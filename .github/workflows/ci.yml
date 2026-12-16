@@ -93,6 +93,14 @@ jobs:
           set -euo pipefail
           node scripts/gen-docs.mjs --check
 
+      - name: Execute and verify all doc, website, playground, and reference snippets
+        if: matrix.coverage_gate
+        working-directory: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/check-snippets.mjs
+
       - name: Run full test suite with coverage gate (>= 95%) (Linux standalone)
         if: matrix.coverage_gate
         working-directory: pkg

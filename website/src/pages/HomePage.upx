@@ -31,16 +31,26 @@ const SHOWCASE_TABS = [
         <CodeBlock
           title="train_mlp.up"
           lang="up"
-          code={`eng = AutogradEngine(deviceCpu(), 42)
-fc1 = LinearLayer(eng, 32, 64)
-fc2 = LinearLayer(eng, 64, 16)
-opt = AdamWOptimizer(params, 0.003, 0.9, 0.999, 1e-8, 0.01)
+          code={`import up.ml
 
-eng.clearTape()
-opt.zeroGrad()
-loss = eng.mseLoss(fc2.forward(eng, eng.relu(fc1.forward(eng, xs))), ys)
-eng.backward(loss)
-opt.step()`}
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc1 = LinearLayer(eng, 4, 16)
+    fc2 = LinearLayer(eng, 16, 2)
+    params = List<Tensor>()
+    params.extend(fc1.params())
+    params.extend(fc2.params())
+    opt = AdamWOptimizer(params, 0.01, 0.9, 0.999, 1e-8, 0.01)
+
+    xs = eng.randnTensor([4, 4], 0.5, false)
+    ys = eng.randnTensor([4, 2], 0.5, false)
+    eng.clearTape()
+    opt.zeroGrad()
+    loss = eng.mseLoss(fc2.forward(eng, eng.relu(fc1.forward(eng, xs))), ys)
+    eng.backward(loss)
+    opt.step()
+    print("loss=" + formatFloat(loss.item(), 4))
+}`}
         />
       </div>
     ),
@@ -59,12 +69,14 @@ opt.step()`}
         <CodeBlock
           title="llm_infer.up"
           lang="up"
-          code={`tk = loadHfTokenizer("./model/tokenizer.json")
-model = loadCompactLlm("./model", deviceAuto())
-ids = [model.cfg.bosTokenId]
-ids.extend(tk.encode("The capital of France is"))
-out = compactGenerateGreedy(model, ids, 16)
-print(tk.decode(out))`}
+          code={`import up.ml
+
+func main() {
+    cfg = qwenConfig(256, 32, 96, 2, 4, 2, true)
+    model = LlmModel(cfg, deviceCpu(), 42)
+    out = llmGenerateSampled(model, [1, 7, 15], 8, 0.7, 32, 0.9, 42)
+    print("tokens=" + str(len(out)))
+}`}
         />
       </div>
     ),
@@ -83,10 +95,24 @@ print(tk.decode(out))`}
         <CodeBlock
           title="lora_dpo.up"
           lang="up"
-          code={`lora = LoRALinear(eng, baseWeight, 8, 16.0)
-opt = AdamWOptimizer(lora.trainableParams(), 0.001, 0.9, 0.999, 1e-8, 0.0)
-merged = lora.mergeIntoBase()
-loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)`}
+          code={`import up.ml
+
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    baseW = eng.randnTensor([32, 32], 0.05, false)
+    lora = LoRALinear(eng, baseW, 4, 8.0)
+    opt = AdamWOptimizer(lora.trainableParams(), 0.001, 0.9, 0.999, 1e-8, 0.0)
+    x = eng.randnTensor([4, 32], 0.5, false)
+    y = eng.randnTensor([4, 32], 0.5, false)
+    eng.clearTape()
+    opt.zeroGrad()
+    loss = eng.mseLoss(lora.forward(eng, x), y)
+    eng.backward(loss)
+    opt.step()
+    merged = lora.mergeIntoBase()
+    dpo = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
+    print("merged=" + str(merged.rows()) + "x" + str(merged.cols()) + " dpo=" + formatFloat(dpo, 4))
+}`}
         />
       </div>
     ),
@@ -105,10 +131,16 @@ loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)`}
         <CodeBlock
           title="edge_serve.up"
           lang="up"
-          code={`q8 = QuantizedLinearInt8(weights, 256, 256)
-srv = EdgeServingEngine("llama-3.2-1b-int8", 8192)
-delta = srv.formatSseDelta("cmpl-1", "Hello")
-jsonResp = srv.formatCompletionResponse("cmpl-1", "Hello", 12, 1)`}
+          code={`import up.ml
+
+func main() {
+    weights = llmInitWeights(64 * 64, 33)
+    q8 = QuantizedLinearInt8(weights, 64, 64)
+    srv = EdgeServingEngine("llama-3.2-1b-int8", 8192)
+    delta = srv.formatSseDelta("cmpl-1", "Hello")
+    jsonResp = srv.formatCompletionResponse("cmpl-1", "Hello", 12, 1)
+    print("ratio=" + formatFloat(q8.compressionRatio(), 2) + "x sse_len=" + str(len(delta)) + " json_len=" + str(len(jsonResp)))
+}`}
         />
       </div>
     ),

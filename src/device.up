@@ -166,7 +166,11 @@ func deviceXpu(index: int) -> Device {
 ## Select the highest-priority available compute device on this host, falling back to CPU.
 ## @return Selected Device instance.
 ## @example
-## dev = deviceAuto()
+## import up.ml
+## func main() {
+##     dev = deviceAuto()
+##     print(dev.toStr())
+## }
 func deviceAuto() -> Device {
     if probeCudaAvailable() { return deviceCuda(0) }
     if probeMpsAvailable() { return deviceMps() }
@@ -241,8 +245,13 @@ class DeviceScope {
 ## @param dev Device to activate while the scope is open.
 ## @return DeviceScope guard whose close method restores the previous device.
 ## @example
-## scope = withDevice(ctx, deviceAuto())
-## scope.close()
+## import up.ml
+## func main() {
+##     ctx = DeviceContext()
+##     scope = withDevice(ctx, deviceAuto())
+##     print(ctx.current.toStr())
+##     scope.close()
+## }
 func withDevice(ctx: DeviceContext, dev: Device) -> DeviceScope {
     return DeviceScope(ctx, dev)
 }

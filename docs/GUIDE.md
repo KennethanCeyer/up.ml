@@ -65,7 +65,7 @@ func main() {
 
 Use `loadCompactLlm` and `loadHfTokenizer` to run Llama 3, Qwen2/2.5/3, and Gemma2/3 models from standard HuggingFace directories (`config.json`, `model.safetensors`, `tokenizer.json`). `CompactLlmModel` keeps BF16 weights packed in raw byte buffers and executes lookup-table matrix-vector products with RoPE, Grouped-Query Attention, and `KvCache`.
 
-```up
+```up no-run
 import up.ml
 
 func main() {
@@ -83,10 +83,24 @@ func main() {
 `LoRALinear` freezes a base weight matrix and attaches trainable low-rank matrices `loraA` and `loraB`. After training, call `mergeIntoBase()` to fold the scaled adapter delta into a single inference matrix with zero runtime overhead.
 
 ```up
-lora = LoRALinear(eng, baseWeight, 8, 16.0)
-opt = AdamWOptimizer(lora.trainableParams(), 0.001, 0.9, 0.999, 1e-8, 0.0)
-merged = lora.mergeIntoBase()
-loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
+import up.ml
+
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    baseWeight = eng.randnTensor([32, 32], 0.05, false)
+    lora = LoRALinear(eng, baseWeight, 8, 16.0)
+    opt = AdamWOptimizer(lora.trainableParams(), 0.001, 0.9, 0.999, 1e-8, 0.0)
+    x = eng.randnTensor([4, 32], 0.5, false)
+    y = eng.randnTensor([4, 32], 0.5, false)
+    eng.clearTape()
+    opt.zeroGrad()
+    loss = eng.mseLoss(lora.forward(eng, x), y)
+    eng.backward(loss)
+    opt.step()
+    merged = lora.mergeIntoBase()
+    dpo = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
+    print("merged:", merged.rows(), "x", merged.cols(), "dpo:", formatFloat(dpo, 4))
+}
 ```
 
 ## Reinforcement Learning

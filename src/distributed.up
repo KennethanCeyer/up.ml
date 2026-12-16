@@ -89,7 +89,17 @@ class ZeroShard {
 ## @param pg Active ProcessGroup.
 ## @param rankParams Parameter lists indexed by rank.
 ## @example
-## ddpSyncGrads(pg, [rank0Params, rank1Params])
+## import up.ml
+## func main() {
+##     eng = AutogradEngine(deviceCpu(), 42)
+##     p0 = eng.makeTensor([2], [1.0, 2.0], true)
+##     p1 = eng.makeTensor([2], [1.0, 2.0], true)
+##     p0.grad = [2.0, 4.0]
+##     p1.grad = [6.0, 8.0]
+##     pg = ProcessGroup(2, "ring")
+##     ddpSyncGrads(pg, [[p0], [p1]])
+##     print("synced=" + formatFloat(p0.grad[0], 1))
+## }
 func ddpSyncGrads(pg: ProcessGroup, rankParams: List<List<Tensor>>) -> nil {
     if len(rankParams) <= 1 { return }
     numP = len(rankParams[0])

@@ -14,7 +14,7 @@
 
 Download any compatible HuggingFace directory containing `config.json`, `tokenizer.json`, and `model.safetensors`, then run directly with `loadCompactLlm`:
 
-```up
+```up no-run
 import up.ml
 
 func main() {

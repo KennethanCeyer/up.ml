@@ -71,7 +71,11 @@ class LoRALinear {
 ## @param beta KL penalty temperature coefficient.
 ## @return Non-negative scalar DPO loss value.
 ## @example
-## loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
+## import up.ml
+## func main() {
+##     loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
+##     print("loss=" + formatFloat(loss, 4))
+## }
 func dpoLossScalar(piChosenLogp: float, piRejectedLogp: float, refChosenLogp: float, refRejectedLogp: float, beta: float) -> float {
     # Direct Preference Optimization (Rafailov et al.): -log(sigmoid(beta * ((pi_w - ref_w) - (pi_l - ref_l))))
     margin = beta * ((piChosenLogp - refChosenLogp) - (piRejectedLogp - refRejectedLogp))

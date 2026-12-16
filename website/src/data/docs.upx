@@ -307,8 +307,12 @@ func main() {
         body: "dpoLossScalar implements the numerically stable Rafailov et al. objective with margin clamping to prevent floating-point overflow.",
         codeTitle: "dpo_eval.up",
         codeLang: "up",
-        code: `loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
-print("dpo loss:", formatFloat(loss, 4))`,
+        code: `import up.ml
+
+func main() {
+    loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
+    print("dpo loss:", formatFloat(loss, 4))
+}`,
       },
     ],
   },
@@ -354,10 +358,14 @@ func main() {
         body: "For policy-gradient and LLM post-training workflows, computeGae calculates smoothed advantages, ppoClippedLoss evaluates clipped surrogate objectives, and grpoLoss normalizes rewards within each sampled completion group.",
         codeTitle: "grpo_step.up",
         codeLang: "up",
-        code: `adv = computeGae([1.0, 1.0, 0.0], [0.5, 0.6, 0.2], [0.0, 0.0, 1.0], 0.99, 0.95)
-ppo = ppoClippedLoss([-1.1, -0.9, -1.4], [-1.2, -1.0, -1.3], adv, 0.2)
-grpo = grpoLoss([-1.0, -1.8, -0.7], [-1.1, -1.7, -0.8], [-1.2, -1.6, -0.9], [1.0, 0.0, 1.0], 0.2, 0.04)
-print("ppo:", formatFloat(ppo, 4), "grpo:", formatFloat(grpo, 4))`,
+        code: `import up.ml
+
+func main() {
+    adv = computeGae([1.0, 1.0, 0.0], [0.5, 0.6, 0.2], [0.0, 0.0, 1.0], 0.99, 0.95)
+    ppo = ppoClippedLoss([-1.1, -0.9, -1.4], [-1.2, -1.0, -1.3], adv, 0.2)
+    grpo = grpoLoss([-1.0, -1.8, -0.7], [-1.1, -1.7, -0.8], [-1.2, -1.6, -0.9], [1.0, 0.0, 1.0], 0.2, 0.04)
+    print("ppo:", formatFloat(ppo, 4), "grpo:", formatFloat(grpo, 4))
+}`,
       },
     ],
   },
@@ -393,9 +401,13 @@ func main() {
         body: "ProcessGroup provides AllReduce mean, Broadcast, and AllGather collectives across ranks. ddpSyncGrads averages gradients across replica parameter lists in place, and ZeroShard slices flat parameters across worldSize ranks.",
         codeTitle: "distributed.up",
         codeLang: "up",
-        code: `pg = ProcessGroup(4, "ring")
-shard = ZeroShard(listFill(1024, 0.1), 0, 4)
-print("rank 0 shard size:", shard.localSize())`,
+        code: `import up.ml
+
+func main() {
+    pg = ProcessGroup(4, "ring")
+    shard = ZeroShard(listFill(1024, 0.1), 0, 4)
+    print("world:", pg.worldSize, "rank 0 shard size:", shard.localSize())
+}`,
       },
     ],
   },

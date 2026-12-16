@@ -435,44 +435,66 @@ export func PlaygroundPage() {
 
   const trainCode = `import up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-fc1 = LinearLayer(eng, ${task === "xor" ? "2" : "1"}, 8)
-fc2 = LinearLayer(eng, 8, 1)
-ps = List<Tensor>(); ps.extend(fc1.params()); ps.extend(fc2.params())
-${optKind === "sgd"
-  ? `opt = SgdOptimizer(ps, ${lrVal.toFixed(3)}, 0.85, 0.0)`
-  : `opt = AdamWOptimizer(ps, ${lrVal.toFixed(3)}, 0.9, 0.999, 1e-8, ${optKind === "adamw" ? "0.01" : "0.0"})`}
-${schedKind === "cosine" ? `sched = CosineAnnealingScheduler(15, 240, ${lrVal.toFixed(3)}, ${(lrVal * 0.1).toFixed(4)})` : ""}
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc1 = LinearLayer(eng, ${task === "xor" ? "2" : "1"}, 8)
+    fc2 = LinearLayer(eng, 8, 1)
+    ps = List<Tensor>()
+    ps.extend(fc1.params())
+    ps.extend(fc2.params())
+    ${optKind === "sgd"
+      ? `opt = SgdOptimizer(ps, ${lrVal.toFixed(3)}, 0.85, 0.0)`
+      : `opt = AdamWOptimizer(ps, ${lrVal.toFixed(3)}, 0.9, 0.999, 1e-8, ${optKind === "adamw" ? "0.01" : "0.0"})`}
+${schedKind === "cosine" ? `    sched = CosineAnnealingScheduler(15, 240, ${lrVal.toFixed(3)}, ${(lrVal * 0.1).toFixed(4)})\n` : ""}${task === "xor"
+      ? `    xs = eng.makeTensor([4, 2], [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], false)
+    ys = eng.makeTensor([4, 1], [0.0, 1.0, 1.0, 0.0], false)`
+      : `    xs = eng.makeTensor([4, 1], [-1.5, -0.5, 0.5, 1.5], false)
+    ys = eng.makeTensor([4, 1], [-0.99, -0.48, 0.48, 0.99], false)`}
 
-for epoch in range(240) {
-    eng.clearTape(); opt.zeroGrad()
-    h = eng.tanhAct(fc1.forward(eng, xs))
-    pred = fc2.forward(eng, h)
-    loss = ${task === "xor" ? "eng.mseLoss(eng.sigmoid(pred), ys)" : "eng.huberLoss(pred, ys, 1.0)"}
-    eng.backward(loss)
-    _ = clipGradNorm(ps, 1.0)
-    ${schedKind === "cosine" && optKind !== "sgd" ? "_ = sched.stepAdamW(opt)" : ""}
-    opt.step()
+    lastLoss = 0.0
+    for epoch in range(40) {
+        eng.clearTape()
+        opt.zeroGrad()
+        h = eng.tanhAct(fc1.forward(eng, xs))
+        pred = fc2.forward(eng, h)
+        loss = ${task === "xor" ? "eng.mseLoss(eng.sigmoid(pred), ys)" : "eng.huberLoss(pred, ys, 1.0)"}
+        lastLoss = loss.item()
+        eng.backward(loss)
+        _ = clipGradNorm(ps, 1.0)
+${schedKind === "cosine" ? "        opt.lr = sched.step()\n" : ""}        opt.step()
+    }
+    print("final_loss=" + formatFloat(lastLoss, 4))
 }`;
 
   const llmCode = `import up.ml
 
-cfg = ${family === "llama" ? "llamaConfig" : family === "qwen3" ? "qwenConfig" : "gemmaConfig"}(
-    128256, ${llmCalc.spec.hidden}, ${llmCalc.spec.hidden * 3}, ${llmCalc.spec.layers}, ${llmCalc.spec.heads}, ${llmCalc.spec.kvHeads}${family === "qwen3" ? ", true" : ""}
-)
-baseW = eng.randnTensor([${llmCalc.spec.hidden}, ${llmCalc.spec.hidden}], 0.02, false)
-lora = LoRALinear(eng, baseW, ${loraRank}, ${loraRank * 2}.0)
-# Quantize linear projection for edge deployment (${precision.toUpperCase()})
-qProj = ${precision === "int4" ? "QuantizedLinearInt4(weights, 256, 256, 32)" : "QuantizedLinearInt8(weights, 256, 256)"}`;
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    cfg = ${family === "llama" ? "llamaConfig" : family === "qwen3" ? "qwenConfig" : "gemmaConfig"}(
+        128256, ${llmCalc.spec.hidden}, ${llmCalc.spec.hidden * 3}, ${llmCalc.spec.layers}, ${llmCalc.spec.heads}, ${llmCalc.spec.kvHeads}${family === "qwen3" ? ", true" : ""}
+    )
+    baseW = eng.randnTensor([128, 128], 0.02, false)
+    lora = LoRALinear(eng, baseW, ${loraRank}, ${loraRank * 2}.0)
+    weights = llmInitWeights(256 * 256, 33)
+    # Quantize linear projection for edge deployment (${precision.toUpperCase()})
+    qProj = ${precision === "int4" ? "QuantizedLinearInt4(weights, 256, 256, 32)" : "QuantizedLinearInt8(weights, 256, 256)"}
+    print("layers=" + str(cfg.numLayers) + " lora_params=" + str(len(lora.trainableParams())) + " ratio=" + formatFloat(qProj.compressionRatio(), 2) + "x")
+}`;
 
   const samplingCode = `import up.ml
 
-# Incremental KV-Cache decode with temperature=${temperature.toFixed(1)}, topK=${topK}, topP=${topP.toFixed(2)}
-tokens = llmGenerateSampled(model, promptIds, 32, ${temperature.toFixed(1)}, ${topK}, ${topP.toFixed(2)}, 42)
-# Measure INT8 (${benchmarkResults.memory.int8CompressionRatio}x) vs INT4 (${benchmarkResults.memory.int4CompressionRatio}x) error
-q8 = QuantizedLinearInt8(weights, 256, 256)
-q4 = QuantizedLinearInt4(weights, 256, 256, 32)
-print("INT8 MSE:", q8.dequantizeMse(weights), "INT4 MSE:", q4.dequantizeMse(weights))`;
+func main() {
+    cfg = qwenConfig(256, 32, 96, 2, 4, 2, true)
+    model = LlmModel(cfg, deviceCpu(), 42)
+    promptIds = [1, 7, 15]
+    # Incremental KV-Cache decode with temperature=${temperature.toFixed(1)}, topK=${topK}, topP=${topP.toFixed(2)}
+    tokens = llmGenerateSampled(model, promptIds, 8, ${temperature.toFixed(1)}, ${topK}, ${topP.toFixed(2)}, 42)
+    # Measure INT8 (${benchmarkResults.memory.int8CompressionRatio}x) vs INT4 (${benchmarkResults.memory.int4CompressionRatio}x) error
+    weights = llmInitWeights(256 * 256, 33)
+    q8 = QuantizedLinearInt8(weights, 256, 256)
+    q4 = QuantizedLinearInt4(weights, 256, 256, 32)
+    print("tokens=" + str(len(tokens)) + " int8_mse=" + formatFloat(q8.dequantizeMse(weights), 6) + " int4_mse=" + formatFloat(q4.dequantizeMse(weights), 6))
+}`;
 
   const labTabs = [
     {

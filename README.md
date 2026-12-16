@@ -50,6 +50,10 @@ Then import it in your `up` source files:
 
 ```up
 import up.ml
+
+func main() {
+    print("up.ml " + upMlVersion())
+}
 ```
 
 ## Quick Start

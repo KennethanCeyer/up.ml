@@ -10,9 +10,13 @@
 ```up
 import up.ml
 
-q8 = QuantizedLinearInt8(fp32Weights, 512, 512)
-out = q8.matvec(hiddenState)
-print("compression ratio:", q8.compressionRatio())
+func main() {
+    fp32Weights = llmInitWeights(64 * 64, 33)
+    hiddenState = listFill(64, 0.25)
+    q8 = QuantizedLinearInt8(fp32Weights, 64, 64)
+    out = q8.matvec(hiddenState)
+    print("out_len:", len(out), "compression ratio:", formatFloat(q8.compressionRatio(), 2))
+}
 ```
 
 ## OpenAI-Compatible Serving & SSE Streaming
@@ -20,9 +24,14 @@ print("compression ratio:", q8.compressionRatio())
 Combine `EdgeServingEngine` with `up`'s built-in `http` / `tcp` stdlib or `uplift` to serve `/v1/chat/completions` and Server-Sent Events (`text/event-stream`) token streams:
 
 ```up
-srv = EdgeServingEngine("smollm2-135m", 8192)
-jsonBody = srv.formatCompletionResponse("chatcmpl-01", generatedText, len(promptIds), len(outIds))
-sseEvent = srv.formatSseDelta("chatcmpl-01", nextTokenStr)
+import up.ml
+
+func main() {
+    srv = EdgeServingEngine("smollm2-135m", 8192)
+    jsonBody = srv.formatCompletionResponse("chatcmpl-01", "Paris", 8, 1)
+    sseEvent = srv.formatSseDelta("chatcmpl-01", "Paris")
+    print("json_len:", len(jsonBody), "sse_len:", len(sseEvent))
+}
 ```
 
 ## Deployment Targets

@@ -28,7 +28,10 @@ Return the semantic version string of the up.ml package.
 Returns: Package version string (for example, "0.1.0").
 
 ```up
-ver = upMlVersion()
+import up.ml
+func main() {
+    print(upMlVersion())
+}
 ```
 
 ## Devices & Backends {#device}
@@ -176,7 +179,11 @@ Select the highest-priority available compute device on this host, falling back 
 Returns: Selected Device instance.
 
 ```up
-dev = deviceAuto()
+import up.ml
+func main() {
+    dev = deviceAuto()
+    print(dev.toStr())
+}
 ```
 
 ### `func listAvailableDevices() -> List<Device>`
@@ -234,8 +241,13 @@ Parameters:
 Returns: DeviceScope guard whose close method restores the previous device.
 
 ```up
-scope = withDevice(ctx, deviceAuto())
-scope.close()
+import up.ml
+func main() {
+    ctx = DeviceContext()
+    scope = withDevice(ctx, deviceAuto())
+    print(ctx.current.toStr())
+    scope.close()
+}
 ```
 
 ## Autograd & Tensors {#tensor}
@@ -1260,7 +1272,14 @@ Parameters:
 Returns: Unclipped global L2 gradient norm before scaling.
 
 ```up
-norm = clipGradNorm(params, 1.0)
+import up.ml
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    w = eng.makeTensor([2], [1.0, 2.0], true)
+    w.grad = [3.0, 4.0]
+    norm = clipGradNorm([w], 1.0)
+    print("norm=" + formatFloat(norm, 2))
+}
 ```
 
 ### `class SgdOptimizer`
@@ -1326,7 +1345,11 @@ Parameters:
 Returns: Scheduled learning rate for step.
 
 ```up
-lr = cosineWarmupLr(100, 50, 1000, 3e-4, 1e-5)
+import up.ml
+func main() {
+    lr = cosineWarmupLr(100, 50, 1000, 3e-4, 1e-5)
+    print("lr=" + formatFloat(lr, 6))
+}
 ```
 
 ### `class CosineAnnealingScheduler`
@@ -1998,7 +2021,11 @@ Parameters:
 Returns: Non-negative scalar DPO loss value.
 
 ```up
-loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
+import up.ml
+func main() {
+    loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
+    print("loss=" + formatFloat(loss, 4))
+}
 ```
 
 ## Classical ML {#regression}
@@ -2640,7 +2667,17 @@ Parameters:
 - `rankParams`: Parameter lists indexed by rank.
 
 ```up
-ddpSyncGrads(pg, [rank0Params, rank1Params])
+import up.ml
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    p0 = eng.makeTensor([2], [1.0, 2.0], true)
+    p1 = eng.makeTensor([2], [1.0, 2.0], true)
+    p0.grad = [2.0, 4.0]
+    p1.grad = [6.0, 8.0]
+    pg = ProcessGroup(2, "ring")
+    ddpSyncGrads(pg, [[p0], [p1]])
+    print("synced=" + formatFloat(p0.grad[0], 1))
+}
 ```
 
 ## Edge Serving & Quantization {#serving}

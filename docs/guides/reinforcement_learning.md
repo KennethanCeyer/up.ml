@@ -18,24 +18,37 @@ GRPO samples a group of `G` completions per prompt, normalizes rewards within th
 ```up
 import up.ml
 
-groupRewards = [1.0, 0.0, 1.0, 0.5]
-advs = grpoGroupAdvantages(groupRewards)
-loss = grpoLoss(newLogps, oldLogps, refLogps, groupRewards, 0.2, 0.04)
+func main() {
+    newLogps = [-1.0, -1.8, -0.7, -1.3]
+    oldLogps = [-1.1, -1.7, -0.8, -1.2]
+    refLogps = [-1.2, -1.6, -0.9, -1.4]
+    groupRewards = [1.0, 0.0, 1.0, 0.5]
+    advs = grpoGroupAdvantages(groupRewards)
+    loss = grpoLoss(newLogps, oldLogps, refLogps, groupRewards, 0.2, 0.04)
+    print("advs:", len(advs), "grpo_loss:", formatFloat(loss, 4))
+}
 ```
 
 ## DQN Control Loop
 
 ```up
-eng = AutogradEngine(deviceCpu(), 42)
-env = CartPoleEnv()
-agent = DqnAgent(eng, 4, 32, 2, 1e-3)
-state = env.reset()
-for step in range(100) {
-    act = agent.selectAction(state, 0.1)
-    res = env.step(act)
-    nextState = [res[0], res[1], res[2], res[3]]
-    _ = agent.trainStep(state, act, res[4], nextState, res[5] > 0.5, 0.99)
-    state = nextState
-    if res[5] > 0.5 { state = env.reset() }
+import up.ml
+
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    env = CartPoleEnv()
+    agent = DqnAgent(eng, 4, 32, 2, 1e-3)
+    state = env.reset()
+    totalReward = 0.0
+    for step in range(40) {
+        act = agent.selectAction(state, 0.1)
+        res = env.step(act)
+        nextState = [res[0], res[1], res[2], res[3]]
+        totalReward += res[4]
+        _ = agent.trainStep(state, act, res[4], nextState, res[5] > 0.5, 0.99)
+        state = nextState
+        if res[5] > 0.5 { state = env.reset() }
+    }
+    print("total_reward:", formatFloat(totalReward, 1))
 }
 ```
