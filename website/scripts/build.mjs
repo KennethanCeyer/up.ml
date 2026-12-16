@@ -160,6 +160,19 @@ async function main() {
     "utf8"
   );
 
+  // Verify bundled CSS contains zero unresolved @import directives
+  const assetsDir = path.join(distDir, "assets");
+  if (fs.existsSync(assetsDir)) {
+    for (const file of fs.readdirSync(assetsDir)) {
+      if (file.endsWith(".css")) {
+        const css = fs.readFileSync(path.join(assetsDir, file), "utf8");
+        if (/@import\b/i.test(css)) {
+          throw new Error(`Unresolved @import directive found in dist/assets/${file}`);
+        }
+      }
+    }
+  }
+
   console.log(`[build] pre-rendered ${routes.length} SSR route(s) + sitemap.xml into dist/`);
 }
 
