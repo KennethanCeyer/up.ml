@@ -254,9 +254,23 @@ jobs:
             cp -f /tmp/up-musl-boot/up-musl "$HOME/.local/bin/up"
           else
             curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
-            up version --verbose
-            up version --verbose | grep -q "libLLVM 18 in-process"
-            export UP_BACKEND=embedded
+            VER_OUT="$(up version --verbose)"
+            echo "$VER_OUT"
+            if echo "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
+              export UP_BACKEND=embedded
+            else
+              echo "Installed up uses driver (zig cc) backend on ${{ matrix.label }}; installing Zig 0.13.0"
+              case "${{ matrix.distro }}" in
+                ubuntu|debian) apt-get install -y -qq --no-install-recommends xz-utils ;;
+                fedora) dnf install -y -q xz ;;
+                arch) pacman -Sy --noconfirm --needed xz ;;
+              esac
+              mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
+              curl -fsSL "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz" \
+                | tar -xJ -C "$HOME/.local/opt"
+              ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
+              "$HOME/.local/bin/zig" version
+            fi
           fi
           chmod +x "$HOME/.local/bin/up"
           cd pkg

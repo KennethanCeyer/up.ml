@@ -11,6 +11,7 @@ enum OpKind {
     Scale
     Matmul
     AddBias
+    Linear
     Relu
     Gelu
     Silu
@@ -61,14 +62,20 @@ class Tensor {
         this.shape = shape.clone()
         this.size = mlComputeSize(this.shape)
         this.data = data
-        this.grad = listFill(this.size, 0.0)
+        if requiresGrad {
+            this.grad = listFill(this.size, 0.0)
+        } else {
+            this.grad = List<float>()
+        }
         this.requiresGrad = requiresGrad
         this.device = dev
     }
 
     ## Reset every element of the gradient buffer to 0.0.
     func zeroGrad() -> nil {
-        for i in range(this.size) { this.grad[i] = 0.0 }
+        g = this.grad
+        n = len(g)
+        for i in range(n) { g[i] = 0.0 }
     }
 
     ## Return the first scalar element of the tensor (or 0.0 if empty).
@@ -302,7 +309,7 @@ class AutogradEngine {
         return t
     }
 
-    ## Compute 2D matrix multiplication a [M, K] * b [K, N] with 4 way unrolled inner loops.
+    ## Compute 2D matrix multiplication a [M, K] * b [K, N] using 4x4 register-blocked loops.
     ## @param a Left matrix tensor of shape [M, K].
     ## @param b Right matrix tensor of shape [K, N].
     ## @return Product matrix tensor of shape [M, N].
@@ -310,29 +317,150 @@ class AutogradEngine {
         m = a.shape[0]; k = a.shape[1]; n = b.shape[1]
         out = listFill(m * n, 0.0)
         ad = a.data; bd = b.data
-        for i in range(m) {
-            aBase = i * k
-            cBase = i * n
-            for p in range(k) {
-                aip = ad[aBase + p]
-                if aip == 0.0 { continue }
-                bBase = p * n
-                j = 0
-                while j + 3 < n {
-                    out[cBase + j] += aip * bd[bBase + j]
-                    out[cBase + j + 1] += aip * bd[bBase + j + 1]
-                    out[cBase + j + 2] += aip * bd[bBase + j + 2]
-                    out[cBase + j + 3] += aip * bd[bBase + j + 3]
-                    j += 4
+        i = 0
+        while i + 3 < m {
+            a0Base = i * k; a1Base = a0Base + k; a2Base = a1Base + k; a3Base = a2Base + k
+            c0Base = i * n; c1Base = c0Base + n; c2Base = c1Base + n; c3Base = c2Base + n
+            j = 0
+            while j + 3 < n {
+                c00 = 0.0; c01 = 0.0; c02 = 0.0; c03 = 0.0
+                c10 = 0.0; c11 = 0.0; c12 = 0.0; c13 = 0.0
+                c20 = 0.0; c21 = 0.0; c22 = 0.0; c23 = 0.0
+                c30 = 0.0; c31 = 0.0; c32 = 0.0; c33 = 0.0
+                for p in range(k) {
+                    bBase = p * n + j
+                    b0 = bd[bBase]; b1 = bd[bBase + 1]; b2 = bd[bBase + 2]; b3 = bd[bBase + 3]
+                    a0 = ad[a0Base + p]
+                    c00 += a0 * b0; c01 += a0 * b1; c02 += a0 * b2; c03 += a0 * b3
+                    a1 = ad[a1Base + p]
+                    c10 += a1 * b0; c11 += a1 * b1; c12 += a1 * b2; c13 += a1 * b3
+                    a2 = ad[a2Base + p]
+                    c20 += a2 * b0; c21 += a2 * b1; c22 += a2 * b2; c23 += a2 * b3
+                    a3 = ad[a3Base + p]
+                    c30 += a3 * b0; c31 += a3 * b1; c32 += a3 * b2; c33 += a3 * b3
                 }
-                while j < n {
-                    out[cBase + j] += aip * bd[bBase + j]
-                    j += 1
-                }
+                out[c0Base + j] = c00; out[c0Base + j + 1] = c01; out[c0Base + j + 2] = c02; out[c0Base + j + 3] = c03
+                out[c1Base + j] = c10; out[c1Base + j + 1] = c11; out[c1Base + j + 2] = c12; out[c1Base + j + 3] = c13
+                out[c2Base + j] = c20; out[c2Base + j + 1] = c21; out[c2Base + j + 2] = c22; out[c2Base + j + 3] = c23
+                out[c3Base + j] = c30; out[c3Base + j + 1] = c31; out[c3Base + j + 2] = c32; out[c3Base + j + 3] = c33
+                j += 4
             }
+            while j < n {
+                c0 = 0.0; c1 = 0.0; c2 = 0.0; c3 = 0.0
+                for p in range(k) {
+                    bv = bd[p * n + j]
+                    c0 += ad[a0Base + p] * bv
+                    c1 += ad[a1Base + p] * bv
+                    c2 += ad[a2Base + p] * bv
+                    c3 += ad[a3Base + p] * bv
+                }
+                out[c0Base + j] = c0; out[c1Base + j] = c1; out[c2Base + j] = c2; out[c3Base + j] = c3
+                j += 1
+            }
+            i += 4
         }
-        t = this.makeTensor([m, n], out, a.requiresGrad || b.requiresGrad)
+        while i < m {
+            aBase = i * k; cBase = i * n
+            j = 0
+            while j + 3 < n {
+                c0 = 0.0; c1 = 0.0; c2 = 0.0; c3 = 0.0
+                for p in range(k) {
+                    av = ad[aBase + p]; bBase = p * n + j
+                    c0 += av * bd[bBase]; c1 += av * bd[bBase + 1]; c2 += av * bd[bBase + 2]; c3 += av * bd[bBase + 3]
+                }
+                out[cBase + j] = c0; out[cBase + j + 1] = c1; out[cBase + j + 2] = c2; out[cBase + j + 3] = c3
+                j += 4
+            }
+            while j < n {
+                c0 = 0.0
+                for p in range(k) { c0 += ad[aBase + p] * bd[p * n + j] }
+                out[cBase + j] = c0
+                j += 1
+            }
+            i += 1
+        }
+        needGrad = this.gradEnabled && (a.requiresGrad || b.requiresGrad)
+        t = this.makeTensor([m, n], out, needGrad)
         this.record(OpKind.Matmul, a.id, b.id, t, 0.0, [m, k, n], List<float>())
+        return t
+    }
+
+    ## Compute fused affine projection x [M, K] * weight [K, N] + bias [N] in a single register-blocked pass.
+    ## @param x Input matrix tensor of shape [M, K].
+    ## @param weight Weight matrix tensor of shape [K, N].
+    ## @param bias Bias vector tensor of shape [N].
+    ## @return Output matrix tensor of shape [M, N].
+    func linear(x: Tensor, weight: Tensor, bias: Tensor) -> Tensor {
+        m = x.shape[0]; k = x.shape[1]; n = weight.shape[1]
+        out = listFill(m * n, 0.0)
+        ad = x.data; bd = weight.data; biasd = bias.data
+        i = 0
+        while i + 3 < m {
+            a0Base = i * k; a1Base = a0Base + k; a2Base = a1Base + k; a3Base = a2Base + k
+            c0Base = i * n; c1Base = c0Base + n; c2Base = c1Base + n; c3Base = c2Base + n
+            j = 0
+            while j + 3 < n {
+                v0 = biasd[j]; v1 = biasd[j + 1]; v2 = biasd[j + 2]; v3 = biasd[j + 3]
+                c00 = v0; c01 = v1; c02 = v2; c03 = v3
+                c10 = v0; c11 = v1; c12 = v2; c13 = v3
+                c20 = v0; c21 = v1; c22 = v2; c23 = v3
+                c30 = v0; c31 = v1; c32 = v2; c33 = v3
+                for p in range(k) {
+                    bBase = p * n + j
+                    b0 = bd[bBase]; b1 = bd[bBase + 1]; b2 = bd[bBase + 2]; b3 = bd[bBase + 3]
+                    a0 = ad[a0Base + p]
+                    c00 += a0 * b0; c01 += a0 * b1; c02 += a0 * b2; c03 += a0 * b3
+                    a1 = ad[a1Base + p]
+                    c10 += a1 * b0; c11 += a1 * b1; c12 += a1 * b2; c13 += a1 * b3
+                    a2 = ad[a2Base + p]
+                    c20 += a2 * b0; c21 += a2 * b1; c22 += a2 * b2; c23 += a2 * b3
+                    a3 = ad[a3Base + p]
+                    c30 += a3 * b0; c31 += a3 * b1; c32 += a3 * b2; c33 += a3 * b3
+                }
+                out[c0Base + j] = c00; out[c0Base + j + 1] = c01; out[c0Base + j + 2] = c02; out[c0Base + j + 3] = c03
+                out[c1Base + j] = c10; out[c1Base + j + 1] = c11; out[c1Base + j + 2] = c12; out[c1Base + j + 3] = c13
+                out[c2Base + j] = c20; out[c2Base + j + 1] = c21; out[c2Base + j + 2] = c22; out[c2Base + j + 3] = c23
+                out[c3Base + j] = c30; out[c3Base + j + 1] = c31; out[c3Base + j + 2] = c32; out[c3Base + j + 3] = c33
+                j += 4
+            }
+            while j < n {
+                bv0 = biasd[j]
+                c0 = bv0; c1 = bv0; c2 = bv0; c3 = bv0
+                for p in range(k) {
+                    bv = bd[p * n + j]
+                    c0 += ad[a0Base + p] * bv
+                    c1 += ad[a1Base + p] * bv
+                    c2 += ad[a2Base + p] * bv
+                    c3 += ad[a3Base + p] * bv
+                }
+                out[c0Base + j] = c0; out[c1Base + j] = c1; out[c2Base + j] = c2; out[c3Base + j] = c3
+                j += 1
+            }
+            i += 4
+        }
+        while i < m {
+            aBase = i * k; cBase = i * n
+            j = 0
+            while j + 3 < n {
+                c0 = biasd[j]; c1 = biasd[j + 1]; c2 = biasd[j + 2]; c3 = biasd[j + 3]
+                for p in range(k) {
+                    av = ad[aBase + p]; bBase = p * n + j
+                    c0 += av * bd[bBase]; c1 += av * bd[bBase + 1]; c2 += av * bd[bBase + 2]; c3 += av * bd[bBase + 3]
+                }
+                out[cBase + j] = c0; out[cBase + j + 1] = c1; out[cBase + j + 2] = c2; out[cBase + j + 3] = c3
+                j += 4
+            }
+            while j < n {
+                c0 = biasd[j]
+                for p in range(k) { c0 += ad[aBase + p] * bd[p * n + j] }
+                out[cBase + j] = c0
+                j += 1
+            }
+            i += 1
+        }
+        needGrad = this.gradEnabled && (x.requiresGrad || weight.requiresGrad || bias.requiresGrad)
+        t = this.makeTensor([m, n], out, needGrad)
+        this.record(OpKind.Linear, x.id, weight.id, t, 0.0, [m, k, n, bias.id], List<float>())
         return t
     }
 
@@ -489,15 +617,33 @@ class AutogradEngine {
         rows = x.shape[0]; cols = x.shape[1]
         out = listFill(rows * cols, 0.0)
         invRms = listFill(rows, 0.0)
+        xd = x.data; wd = weight.data
+        invCols = 1.0 / float(cols)
         for r in range(rows) {
             base = r * cols
-            sq = 0.0
-            for c in range(cols) { sq += x.data[base + c] * x.data[base + c] }
-            ir = 1.0 / sqrt(sq / float(cols) + eps)
+            sq0 = 0.0; sq1 = 0.0; sq2 = 0.0; sq3 = 0.0
+            c = 0
+            while c + 3 < cols {
+                x0 = xd[base + c]; x1 = xd[base + c + 1]; x2 = xd[base + c + 2]; x3 = xd[base + c + 3]
+                sq0 += x0 * x0; sq1 += x1 * x1; sq2 += x2 * x2; sq3 += x3 * x3
+                c += 4
+            }
+            sq = sq0 + sq1 + sq2 + sq3
+            while c < cols { v = xd[base + c]; sq += v * v; c += 1 }
+            ir = 1.0 / sqrt(sq * invCols + eps)
             invRms[r] = ir
-            for c in range(cols) { out[base + c] = x.data[base + c] * ir * weight.data[c] }
+            c = 0
+            while c + 3 < cols {
+                out[base + c] = xd[base + c] * ir * wd[c]
+                out[base + c + 1] = xd[base + c + 1] * ir * wd[c + 1]
+                out[base + c + 2] = xd[base + c + 2] * ir * wd[c + 2]
+                out[base + c + 3] = xd[base + c + 3] * ir * wd[c + 3]
+                c += 4
+            }
+            while c < cols { out[base + c] = xd[base + c] * ir * wd[c]; c += 1 }
         }
-        t = this.makeTensor(x.shape, out, x.requiresGrad || weight.requiresGrad)
+        needGrad = this.gradEnabled && (x.requiresGrad || weight.requiresGrad)
+        t = this.makeTensor(x.shape, out, needGrad)
         this.record(OpKind.RmsNorm, x.id, weight.id, t, eps, [rows, cols], invRms)
         return t
     }
@@ -736,25 +882,124 @@ class AutogradEngine {
                         if b.requiresGrad { b.grad[c] += g }
                     }
                 }
-            } else if op == OpKind.Matmul {
+            } else if op == OpKind.Matmul || op == OpKind.Linear {
                 b = this.tensors[nd.inB]
                 m = nd.auxInts[0]; k = nd.auxInts[1]; n = nd.auxInts[2]
-                if a.requiresGrad {
-                    for i in range(m) {
-                        for p in range(k) {
-                            acc = 0.0
-                            for j in range(n) { acc += out.grad[i * n + j] * b.data[p * n + j] }
-                            a.grad[i * k + p] += acc
+                og = out.grad; ad = a.data; bd = b.data
+                if op == OpKind.Linear {
+                    bias = this.tensors[nd.auxInts[3]]
+                    if bias.requiresGrad {
+                        biasg = bias.grad
+                        for i in range(m) {
+                            oBase = i * n
+                            j = 0
+                            while j + 3 < n {
+                                biasg[j] += og[oBase + j]
+                                biasg[j + 1] += og[oBase + j + 1]
+                                biasg[j + 2] += og[oBase + j + 2]
+                                biasg[j + 3] += og[oBase + j + 3]
+                                j += 4
+                            }
+                            while j < n { biasg[j] += og[oBase + j]; j += 1 }
                         }
                     }
                 }
-                if b.requiresGrad {
-                    for p in range(k) {
-                        for j in range(n) {
-                            acc = 0.0
-                            for i in range(m) { acc += a.data[i * k + p] * out.grad[i * n + j] }
-                            b.grad[p * n + j] += acc
+                if a.requiresGrad {
+                    ag = a.grad
+                    i = 0
+                    while i + 3 < m {
+                        o0Base = i * n; o1Base = o0Base + n; o2Base = o1Base + n; o3Base = o2Base + n
+                        a0Base = i * k; a1Base = a0Base + k; a2Base = a1Base + k; a3Base = a2Base + k
+                        p = 0
+                        while p + 3 < k {
+                            b0Base = p * n; b1Base = b0Base + n; b2Base = b1Base + n; b3Base = b2Base + n
+                            c00 = 0.0; c01 = 0.0; c02 = 0.0; c03 = 0.0
+                            c10 = 0.0; c11 = 0.0; c12 = 0.0; c13 = 0.0
+                            c20 = 0.0; c21 = 0.0; c22 = 0.0; c23 = 0.0
+                            c30 = 0.0; c31 = 0.0; c32 = 0.0; c33 = 0.0
+                            for j in range(n) {
+                                b0 = bd[b0Base + j]; b1 = bd[b1Base + j]; b2 = bd[b2Base + j]; b3 = bd[b3Base + j]
+                                g0 = og[o0Base + j]
+                                c00 += g0 * b0; c01 += g0 * b1; c02 += g0 * b2; c03 += g0 * b3
+                                g1 = og[o1Base + j]
+                                c10 += g1 * b0; c11 += g1 * b1; c12 += g1 * b2; c13 += g1 * b3
+                                g2 = og[o2Base + j]
+                                c20 += g2 * b0; c21 += g2 * b1; c22 += g2 * b2; c23 += g2 * b3
+                                g3 = og[o3Base + j]
+                                c30 += g3 * b0; c31 += g3 * b1; c32 += g3 * b2; c33 += g3 * b3
+                            }
+                            ag[a0Base + p] += c00; ag[a0Base + p + 1] += c01; ag[a0Base + p + 2] += c02; ag[a0Base + p + 3] += c03
+                            ag[a1Base + p] += c10; ag[a1Base + p + 1] += c11; ag[a1Base + p + 2] += c12; ag[a1Base + p + 3] += c13
+                            ag[a2Base + p] += c20; ag[a2Base + p + 1] += c21; ag[a2Base + p + 2] += c22; ag[a2Base + p + 3] += c23
+                            ag[a3Base + p] += c30; ag[a3Base + p + 1] += c31; ag[a3Base + p + 2] += c32; ag[a3Base + p + 3] += c33
+                            p += 4
                         }
+                        while p < k {
+                            bBase = p * n; s0 = 0.0; s1 = 0.0; s2 = 0.0; s3 = 0.0
+                            for j in range(n) {
+                                bv = bd[bBase + j]
+                                s0 += og[o0Base + j] * bv; s1 += og[o1Base + j] * bv; s2 += og[o2Base + j] * bv; s3 += og[o3Base + j] * bv
+                            }
+                            ag[a0Base + p] += s0; ag[a1Base + p] += s1; ag[a2Base + p] += s2; ag[a3Base + p] += s3
+                            p += 1
+                        }
+                        i += 4
+                    }
+                    while i < m {
+                        oBase = i * n; aBase = i * k
+                        for p in range(k) {
+                            bBase = p * n; s0 = 0.0
+                            for j in range(n) { s0 += og[oBase + j] * bd[bBase + j] }
+                            ag[aBase + p] += s0
+                        }
+                        i += 1
+                    }
+                }
+                if b.requiresGrad {
+                    bg = b.grad
+                    p = 0
+                    while p + 3 < k {
+                        bg0 = p * n; bg1 = bg0 + n; bg2 = bg1 + n; bg3 = bg2 + n
+                        j = 0
+                        while j + 3 < n {
+                            c00 = 0.0; c01 = 0.0; c02 = 0.0; c03 = 0.0
+                            c10 = 0.0; c11 = 0.0; c12 = 0.0; c13 = 0.0
+                            c20 = 0.0; c21 = 0.0; c22 = 0.0; c23 = 0.0
+                            c30 = 0.0; c31 = 0.0; c32 = 0.0; c33 = 0.0
+                            for i in range(m) {
+                                oBase = i * n + j
+                                g0 = og[oBase]; g1 = og[oBase + 1]; g2 = og[oBase + 2]; g3 = og[oBase + 3]
+                                aBase = i * k + p
+                                a0 = ad[aBase]; a1 = ad[aBase + 1]; a2 = ad[aBase + 2]; a3 = ad[aBase + 3]
+                                c00 += a0 * g0; c01 += a0 * g1; c02 += a0 * g2; c03 += a0 * g3
+                                c10 += a1 * g0; c11 += a1 * g1; c12 += a1 * g2; c13 += a1 * g3
+                                c20 += a2 * g0; c21 += a2 * g1; c22 += a2 * g2; c23 += a2 * g3
+                                c30 += a3 * g0; c31 += a3 * g1; c32 += a3 * g2; c33 += a3 * g3
+                            }
+                            bg[bg0 + j] += c00; bg[bg0 + j + 1] += c01; bg[bg0 + j + 2] += c02; bg[bg0 + j + 3] += c03
+                            bg[bg1 + j] += c10; bg[bg1 + j + 1] += c11; bg[bg1 + j + 2] += c12; bg[bg1 + j + 3] += c13
+                            bg[bg2 + j] += c20; bg[bg2 + j + 1] += c21; bg[bg2 + j + 2] += c22; bg[bg2 + j + 3] += c23
+                            bg[bg3 + j] += c30; bg[bg3 + j + 1] += c31; bg[bg3 + j + 2] += c32; bg[bg3 + j + 3] += c33
+                            j += 4
+                        }
+                        while j < n {
+                            c0 = 0.0; c1 = 0.0; c2 = 0.0; c3 = 0.0
+                            for i in range(m) {
+                                gv = og[i * n + j]; aBase = i * k + p
+                                c0 += ad[aBase] * gv; c1 += ad[aBase + 1] * gv; c2 += ad[aBase + 2] * gv; c3 += ad[aBase + 3] * gv
+                            }
+                            bg[bg0 + j] += c0; bg[bg1 + j] += c1; bg[bg2 + j] += c2; bg[bg3 + j] += c3
+                            j += 1
+                        }
+                        p += 4
+                    }
+                    while p < k {
+                        bg0 = p * n
+                        for i in range(m) {
+                            av = ad[i * k + p]; oBase = i * n
+                            for j in range(n) { bg[bg0 + j] += av * og[oBase + j] }
+                        }
+                        p += 1
                     }
                 }
             } else if op == OpKind.Transpose2D {

@@ -501,4 +501,29 @@ test "up.ml: extended NN blocks, schedulers, classical ML, sampling, RL replay, 
     b2 = q.flushBatch(engSrv, 98.0)
     assertEq(len(b2), 1)
     assertEq(q.telemetry.count(), 3)
+
+    # Blocked (4x4) and non-multiple-of-4 tail paths for matmul, linear, rmsNorm, INT8 matvec, AdamW
+    engOpt = AutogradEngine(deviceCpu(), 99)
+    a5 = engOpt.randnTensor([5, 7], 0.2, true)
+    w5 = engOpt.randnTensor([7, 5], 0.2, true)
+    b5 = engOpt.zeros([5], true)
+    mm5 = engOpt.matmul(a5, w5)
+    assertEq(mm5.shape[0], 5)
+    assertEq(mm5.shape[1], 5)
+    engOpt.backward(engOpt.mean(mm5))
+    assertTrue(len(a5.grad) == 35)
+
+    engOpt.clearTape()
+    a5.zeroGrad(); w5.zeroGrad(); b5.zeroGrad()
+    lin5 = engOpt.linear(a5, w5, b5)
+    rm5 = engOpt.rmsNorm(lin5, engOpt.ones([5], true), 1e-5)
+    engOpt.backward(engOpt.mean(rm5))
+    opt5 = AdamWOptimizer([a5, w5, b5], 0.01, 0.9, 0.999, 1e-8, 0.01)
+    opt5.step()
+
+    qw5 = listFill(5 * 5, 0.25)
+    qi8_5 = QuantizedLinearInt8(qw5, 5, 5)
+    y5 = qi8_5.matvec([1.0, 2.0, 3.0, 4.0, 5.0])
+    assertEq(len(y5), 5)
+    assertTrue(abs(y5[0] - 3.75) < 0.05)
 }

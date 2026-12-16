@@ -112,20 +112,49 @@ class AdamWOptimizer {
     ## Apply one bias-corrected AdamW parameter update step.
     func step() -> nil {
         this.stepNum += 1
-        bc1 = 1.0 - pow(this.beta1, float(this.stepNum))
-        bc2 = 1.0 - pow(this.beta2, float(this.stepNum))
+        b1 = this.beta1
+        om1 = 1.0 - b1
+        b2 = this.beta2
+        om2 = 1.0 - b2
+        invBc1 = 1.0 / (1.0 - pow(b1, float(this.stepNum)))
+        invSqrtBc2 = sqrt(1.0 / (1.0 - pow(b2, float(this.stepNum))))
+        lr = this.lr
+        effStep = lr * invBc1 / invSqrtBc2
+        effEps = this.eps / invSqrtBc2
+        decay = 1.0 - lr * this.weightDecay
         for pi in range(len(this.params)) {
             p = this.params[pi]
+            pd = p.data
+            pg = p.grad
             mp = this.m[pi]
             vp = this.v[pi]
-            for i in range(p.size) {
-                g = p.grad[i]
-                mp[i] = this.beta1 * mp[i] + (1.0 - this.beta1) * g
-                vp[i] = this.beta2 * vp[i] + (1.0 - this.beta2) * g * g
-                mHat = mp[i] / bc1
-                vHat = vp[i] / bc2
-                p.data[i] *= (1.0 - this.lr * this.weightDecay)
-                p.data[i] -= this.lr * mHat / (sqrt(vHat) + this.eps)
+            sz = p.size
+            i = 0
+            while i + 3 < sz {
+                g0 = pg[i]; g1 = pg[i + 1]; g2 = pg[i + 2]; g3 = pg[i + 3]
+                m0 = b1 * mp[i] + om1 * g0
+                m1 = b1 * mp[i + 1] + om1 * g1
+                m2 = b1 * mp[i + 2] + om1 * g2
+                m3 = b1 * mp[i + 3] + om1 * g3
+                mp[i] = m0; mp[i + 1] = m1; mp[i + 2] = m2; mp[i + 3] = m3
+                v0 = b2 * vp[i] + om2 * g0 * g0
+                v1 = b2 * vp[i + 1] + om2 * g1 * g1
+                v2 = b2 * vp[i + 2] + om2 * g2 * g2
+                v3 = b2 * vp[i + 3] + om2 * g3 * g3
+                vp[i] = v0; vp[i + 1] = v1; vp[i + 2] = v2; vp[i + 3] = v3
+                pd[i] = pd[i] * decay - effStep * m0 / (sqrt(v0) + effEps)
+                pd[i + 1] = pd[i + 1] * decay - effStep * m1 / (sqrt(v1) + effEps)
+                pd[i + 2] = pd[i + 2] * decay - effStep * m2 / (sqrt(v2) + effEps)
+                pd[i + 3] = pd[i + 3] * decay - effStep * m3 / (sqrt(v3) + effEps)
+                i += 4
+            }
+            while i < sz {
+                g = pg[i]
+                m0 = b1 * mp[i] + om1 * g
+                v0 = b2 * vp[i] + om2 * g * g
+                mp[i] = m0; vp[i] = v0
+                pd[i] = pd[i] * decay - effStep * m0 / (sqrt(v0) + effEps)
+                i += 1
             }
         }
     }

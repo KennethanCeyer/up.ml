@@ -1,6 +1,6 @@
 # up.ml API Reference
 
-Generated directly from `##` docstrings across all 12 source modules in `src/` (324/324 public symbols documented, 100% coverage).
+Generated directly from `##` docstrings across all 12 source modules in `src/` (325/325 public symbols documented, 100% coverage).
 
 ## Modules
 
@@ -246,7 +246,7 @@ Source: `src/tensor.up`. N-dimensional Tensor, reverse-mode tape AutogradEngine,
 
 Operation tag recorded on the reverse-mode autograd tape.
 
-Variants: `Add`, `Sub`, `Mul`, `Scale`, `Matmul`, `AddBias`, `Relu`, `Gelu`, `Silu`, `Sigmoid`, `Tanh`, `Sum`, `Mean`, `Reshape`, `Transpose2D`, `Softmax`, `LayerNorm`, `RmsNorm`, `Embedding`, `Conv2d`, `MaxPool2d`, `MseLoss`, `HuberLoss`, `CrossEntropy`
+Variants: `Add`, `Sub`, `Mul`, `Scale`, `Matmul`, `AddBias`, `Linear`, `Relu`, `Gelu`, `Silu`, `Sigmoid`, `Tanh`, `Sum`, `Mean`, `Reshape`, `Transpose2D`, `Softmax`, `LayerNorm`, `RmsNorm`, `Embedding`, `Conv2d`, `MaxPool2d`, `MseLoss`, `HuberLoss`, `CrossEntropy`
 
 ### `func mlComputeSize(shape: List<int>) -> int`
 
@@ -476,7 +476,7 @@ Returns: Bias-shifted tensor of shape [B, D].
 
 #### `AutogradEngine.matmul(a: Tensor, b: Tensor) -> Tensor`
 
-Compute 2D matrix multiplication a [M, K] * b [K, N] with 4 way unrolled inner loops.
+Compute 2D matrix multiplication a [M, K] * b [K, N] using 4x4 register-blocked loops.
 
 Parameters:
 
@@ -484,6 +484,18 @@ Parameters:
 - `b`: Right matrix tensor of shape [K, N].
 
 Returns: Product matrix tensor of shape [M, N].
+
+#### `AutogradEngine.linear(x: Tensor, weight: Tensor, bias: Tensor) -> Tensor`
+
+Compute fused affine projection x [M, K] * weight [K, N] + bias [N] in a single register-blocked pass.
+
+Parameters:
+
+- `x`: Input matrix tensor of shape [M, K].
+- `weight`: Weight matrix tensor of shape [K, N].
+- `bias`: Bias vector tensor of shape [N].
+
+Returns: Output matrix tensor of shape [M, N].
 
 #### `AutogradEngine.transpose2D(a: Tensor) -> Tensor`
 

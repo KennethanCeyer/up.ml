@@ -27,7 +27,7 @@ class LinearLayer {
     ## @param x Input tensor of shape [batch, inDim].
     ## @return Output tensor of shape [batch, outDim].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
-        return eng.addBias(eng.matmul(x, this.weight), this.bias)
+        return eng.linear(x, this.weight, this.bias)
     }
 
     ## Return the trainable parameters [weight, bias].
@@ -618,52 +618,71 @@ class MultiHeadAttentionLayer {
     ## @return Output tensor of shape [seqLen, dim].
     func forward(eng: AutogradEngine, x: Tensor, causal: bool) -> Tensor {
         seqLen = x.shape[0]
+        dim = this.dim
+        hd = this.headDim
+        nh = this.numHeads
         q = this.wq.forward(eng, x)
         k = this.wk.forward(eng, x)
         v = this.wv.forward(eng, x)
-        invScale = 1.0 / sqrt(float(this.headDim))
-        ctxData = listFill(seqLen * this.dim, 0.0)
-        for h in range(this.numHeads) {
-            off = h * this.headDim
-            # Slice per-head scores via attention weights per query row
-            scores = listFill(seqLen * seqLen, 0.0)
+        qd = q.data; kd = k.data; vd = v.data
+        invScale = 1.0 / sqrt(float(hd))
+        ctxData = listFill(seqLen * dim, 0.0)
+        rowScores = listFill(seqLen, 0.0)
+        for h in range(nh) {
+            off = h * hd
             for i in range(seqLen) {
+                qBase = i * dim + off
+                lim = seqLen
+                if causal { lim = i + 1 }
                 mx = -1e30
-                for j in range(seqLen) {
-                    if causal && j > i {
-                        scores[i * seqLen + j] = -1e9
-                    } else {
-                        dot = 0.0
-                        for d in range(this.headDim) {
-                            dot += q.data[i * this.dim + off + d] * k.data[j * this.dim + off + d]
-                        }
-                        s = dot * invScale
-                        scores[i * seqLen + j] = s
-                        if s > mx { mx = s }
+                for j in range(lim) {
+                    kBase = j * dim + off
+                    dot0 = 0.0; dot1 = 0.0; dot2 = 0.0; dot3 = 0.0
+                    d = 0
+                    while d + 3 < hd {
+                        dot0 += qd[qBase + d] * kd[kBase + d]
+                        dot1 += qd[qBase + d + 1] * kd[kBase + d + 1]
+                        dot2 += qd[qBase + d + 2] * kd[kBase + d + 2]
+                        dot3 += qd[qBase + d + 3] * kd[kBase + d + 3]
+                        d += 4
                     }
+                    dot = dot0 + dot1 + dot2 + dot3
+                    while d < hd { dot += qd[qBase + d] * kd[kBase + d]; d += 1 }
+                    s = dot * invScale
+                    rowScores[j] = s
+                    if s > mx { mx = s }
                 }
                 sumE = 0.0
-                for j in range(seqLen) {
-                    if causal && j > i {
-                        scores[i * seqLen + j] = 0.0
-                    } else {
-                        e = math.exp(clamp(scores[i * seqLen + j] - mx, -30.0, 0.0))
-                        scores[i * seqLen + j] = e
-                        sumE += e
-                    }
+                for j in range(lim) {
+                    diff = rowScores[j] - mx
+                    if diff < -30.0 { diff = -30.0 }
+                    if diff > 0.0 { diff = 0.0 }
+                    e = math.exp(diff)
+                    rowScores[j] = e
+                    sumE += e
                 }
                 invS = 1.0 / max(1e-12, sumE)
-                for j in range(seqLen) { scores[i * seqLen + j] *= invS }
-                for d in range(this.headDim) {
-                    acc = 0.0
-                    for j in range(seqLen) {
-                        acc += scores[i * seqLen + j] * v.data[j * this.dim + off + d]
+                cBase = i * dim + off
+                for j in range(lim) {
+                    w = rowScores[j] * invS
+                    vBase = j * dim + off
+                    d = 0
+                    while d + 3 < hd {
+                        ctxData[cBase + d] += w * vd[vBase + d]
+                        ctxData[cBase + d + 1] += w * vd[vBase + d + 1]
+                        ctxData[cBase + d + 2] += w * vd[vBase + d + 2]
+                        ctxData[cBase + d + 3] += w * vd[vBase + d + 3]
+                        d += 4
                     }
-                    ctxData[i * this.dim + off + d] = acc
+                    while d < hd {
+                        ctxData[cBase + d] += w * vd[vBase + d]
+                        d += 1
+                    }
                 }
             }
         }
-        ctx = eng.makeTensor([seqLen, this.dim], ctxData, x.requiresGrad || q.requiresGrad)
+        needGrad = eng.gradEnabled && (x.requiresGrad || q.requiresGrad)
+        ctx = eng.makeTensor([seqLen, dim], ctxData, needGrad)
         return this.wo.forward(eng, ctx)
     }
 

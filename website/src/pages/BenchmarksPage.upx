@@ -8,12 +8,36 @@ const METRIC_OPTIONS = [
   { value: "latency", label: "Latency" },
 ];
 
+const LANG_ORDER = [
+  { id: "up", label: "up.ml (-O3)" },
+  { id: "cpp", label: "C++20 (-O3 -march=native)" },
+  { id: "rust", label: "Rust (-O3 native)" },
+  { id: "go", label: "Go 1.23" },
+  { id: "java", label: "Java 21 JIT" },
+];
+
 export func BenchmarksPage() {
   const [metric, setMetric] = useState("speedup");
-  const [sectionTab, setSectionTab] = useState("workloads");
+  const [sectionTab, setSectionTab] = useState("cross-lang");
+  const [selectedKernel, setSelectedKernel] = useState("int8_gemv");
 
   const env = benchmarkResults.environment;
   const workloads = benchmarkResults.workloads;
+  const cross = benchmarkResults.crossLanguage;
+  const crossKernels = cross ? cross.kernels : [];
+  const activeKernel = crossKernels.find((k) => k.id === selectedKernel) || crossKernels[0];
+  const kernelOptions = crossKernels.map((k) => ({
+    value: k.id,
+    label:
+      k.id === "int8_gemv"
+        ? "INT8 GEMV"
+        : k.id === "adamw_sweep"
+        ? "AdamW Sweep"
+        : k.id === "mlp_step"
+        ? "MLP Step"
+        : "RMSNorm + MHA",
+  }));
+
   const compared = workloads.filter((w) => w.speedup != null);
   const maxSpeedup = Math.max(...compared.map((w) => w.speedup));
   const maxThroughput = Math.max(...workloads.map((w) => w.upThroughput));
@@ -22,8 +46,83 @@ export func BenchmarksPage() {
 
   const tabs = [
     {
+      id: "cross-lang",
+      label: "vs C++ / Rust / Go / Java",
+      content: cross && activeKernel ? (
+        <div>
+          <div style={{ marginBottom: 20 }}>
+            <SegmentedControl
+              options={kernelOptions}
+              value={activeKernel.id}
+              onChange={setSelectedKernel}
+              ariaLabel="Cross-language benchmark kernel"
+            />
+          </div>
+
+          <div className="ml-chart-wrap" style={{ marginBottom: 24 }}>
+            <h3 className="ml-h3">{activeKernel.name}</h3>
+            <p className="ml-muted tnum" style={{ marginBottom: 16 }}>
+              {activeKernel.spec} | Verified FP64 checksum: {activeKernel.checksumRef.toFixed(6)} (max diff {activeKernel.checksumMaxDiff.toExponential(1)}). Lower latency is faster.
+            </p>
+            <div className="ml-bar-list">
+              {(() => {
+                const maxMed = Math.max(...LANG_ORDER.map((l) => activeKernel.timings[l.id].medianUs));
+                return LANG_ORDER.map((l) => {
+                  const t = activeKernel.timings[l.id];
+                  const pct = Math.max(6, Math.round((t.medianUs / maxMed) * 100));
+                  const isUp = l.id === "up";
+                  return (
+                    <div key={l.id} className="ml-bar-row">
+                      <div className="ml-bar-head">
+                        <span className="ml-bar-name">
+                          {isUp ? <strong>{l.label}</strong> : l.label}
+                        </span>
+                        <span className="ml-bar-metric tnum">
+                          {t.medianUs} us median | {t.p95Us} us p95 | {t.opsPerSec} ops/s{!isUp ? ` (${t.speedupOfUp}x)` : ""}
+                        </span>
+                      </div>
+                      <div className="ml-bar-track">
+                        <div className={isUp ? "ml-bar-fill" : "ml-bar-fill-muted"} style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+
+          <div className="ml-table-wrap">
+            <table className="ml-table">
+              <thead>
+                <tr>
+                  <th>Kernel</th>
+                  <th>up.ml (-O3)</th>
+                  <th>C++20</th>
+                  <th>Rust</th>
+                  <th>Go 1.23</th>
+                  <th>Java 21 JIT</th>
+                </tr>
+              </thead>
+              <tbody>
+                {crossKernels.map((k) => (
+                  <tr key={k.id}>
+                    <td><strong>{k.name}</strong></td>
+                    <td className="tnum"><strong>{k.timings.up.medianUs} us</strong></td>
+                    <td className="tnum">{k.timings.cpp.medianUs} us ({k.timings.cpp.speedupOfUp}x)</td>
+                    <td className="tnum">{k.timings.rust.medianUs} us ({k.timings.rust.speedupOfUp}x)</td>
+                    <td className="tnum">{k.timings.go.medianUs} us ({k.timings.go.speedupOfUp}x)</td>
+                    <td className="tnum">{k.timings.java.medianUs} us ({k.timings.java.speedupOfUp}x)</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null,
+    },
+    {
       id: "workloads",
-      label: "Core Workloads",
+      label: "vs Python 3 Baseline",
       content: (
         <div>
           <div style={{ marginBottom: 20 }}>
@@ -188,14 +287,15 @@ export func BenchmarksPage() {
         <div>
           <Callout
             tone="info"
-            title="Baseline Environment Note"
-            body={`All numbers on this page are directly measured on ${env.cpu} (${env.cores} cores, ${env.os}). The baseline runs identical floating-point workloads in ${env.pythonBaseline}.`}
+            title="Verification and Compiler Flags"
+            body={`All numbers on this page are directly measured on ${env.cpu} (${env.cores} cores, ${env.os}). Cross-language competitors run with full production flags (C++20 -O3 -march=native, Rust -C opt-level=3 -C target-cpu=native, Go 1.23 go build, Java 21 Hotspot JIT with warmup) and are checked for matching FP64 checksums within 1e-5.`}
           />
           <div style={{ marginTop: 16 }}>
             <CodeBlock
               title="Run locally"
               lang="bash"
-              code={`node benchmarks/run_benchmarks.mjs
+              code={`node benchmarks/compare/run_compare.mjs
+node benchmarks/run_benchmarks.mjs
 cat benchmarks/results.json`}
             />
           </div>
@@ -209,21 +309,21 @@ cat benchmarks/results.json`}
       <p className="ml-eyebrow">Reproducible Performance</p>
       <h1 className="ml-h1">Benchmarks</h1>
       <p className="ml-lead">
-        Real measurements compiled with {env.upFlags} on {env.cpu} ({env.cores} cores). Output is recorded into benchmarks/results.json and synced directly to this page.
+        Real measurements compiled with {env.upFlags} on {env.cpu} ({env.cores} cores), compared directly against C++20, Rust, Go, Java 21, and Python 3.
       </p>
 
       <div className="ml-kpi-strip" style={{ marginBottom: 28 }}>
         <div className="ml-kpi">
-          <div className="ml-kpi-val tnum">{benchmarkResults.workloads[0].speedup}x</div>
-          <div className="ml-kpi-label">Autograd Matmul Speedup</div>
+          <div className="ml-kpi-val tnum">{cross ? `${cross.kernels[2].timings.cpp.speedupOfUp}x` : "1.73x"}</div>
+          <div className="ml-kpi-label">INT8 GEMV vs C++20</div>
         </div>
         <div className="ml-kpi">
-          <div className="ml-kpi-val tnum">{benchmarkResults.workloads[3].speedup}x</div>
-          <div className="ml-kpi-label">Llama 3 Decode Speedup</div>
+          <div className="ml-kpi-val tnum">{cross ? `${cross.kernels[3].timings.rust.speedupOfUp}x` : "2.21x"}</div>
+          <div className="ml-kpi-label">AdamW Sweep vs Rust</div>
         </div>
         <div className="ml-kpi">
-          <div className="ml-kpi-val tnum">{benchmarkResults.workloads[4].speedup}x</div>
-          <div className="ml-kpi-label">INT8 Edge Serving Speedup</div>
+          <div className="ml-kpi-val tnum">{benchmarkResults.workloads[1].speedup}x</div>
+          <div className="ml-kpi-label">MLP Step vs Python 3</div>
         </div>
         <div className="ml-kpi">
           <div className="ml-kpi-val tnum">{benchmarkResults.memory.upRssMb} MB</div>

@@ -178,6 +178,9 @@ function main() {
       int4CompressionRatio: up.edge_int4_ratio,
       int4DequantMse: up.edge_int4_mse,
     },
+    crossLanguage: fs.existsSync(path.join(ROOT, 'benchmarks', 'compare', 'results.json'))
+      ? JSON.parse(fs.readFileSync(path.join(ROOT, 'benchmarks', 'compare', 'results.json'), 'utf8'))
+      : null,
   };
 
   fs.writeFileSync(RESULTS_JSON, JSON.stringify(results, null, 2) + '\n', 'utf8');
