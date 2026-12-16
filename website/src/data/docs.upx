@@ -142,13 +142,197 @@ func main() {
         table: {
           headers: ["Category", "Operations"],
           rows: [
-            ["Arithmetic", "add, sub, mul, scale, addBias, matmul, transpose2D, reshape"],
-            ["Activations", "relu, gelu, silu, sigmoid, tanhAct, softmaxRows"],
+            ["Arithmetic", "add, sub, mul, scale, addBias, matmul, transpose2D, reshape, concatRows"],
+            ["Activations", "relu, leakyRelu, gelu, silu, sigmoid, tanhAct, softmaxRows, logSoftmaxRows"],
             ["Normalization", "rmsNorm, layerNorm"],
             ["Vision & Sequence", "conv2d, maxPool2d, embeddingLookup"],
-            ["Losses", "mseLoss, huberLoss, crossEntropyLoss, sum, mean"],
+            ["Losses", "mseLoss, l1Loss, huberLoss, crossEntropyLoss, bceWithLogitsLoss, klDivLoss, sum, mean"],
           ],
         },
+      },
+    ],
+  },
+  {
+    slug: "pytorch-comparison",
+    group: "Core",
+    title: "PyTorch Cross-Comparison & Migration",
+    description: "Side-by-side 12-pillar mapping from PyTorch User Guide APIs to native up.ml equivalents, honest architectural differences, and a step-by-step migration recipe.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/pytorch_comparison.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
+      {
+        id: "pytorch-matrix",
+        heading: "12-Pillar PyTorch User Guide Parity Matrix",
+        body: "Every major subsystem in the PyTorch official User Guide maps directly to a compiled native up.ml primitive with zero Python runtime overhead.",
+        table: {
+          headers: ["PyTorch Pillar", "PyTorch API", "up.ml Equivalent"],
+          rows: [
+            ["Autograd & Gradcheck", "loss.backward(), no_grad(), autograd.gradcheck", "eng.backward(loss), noGrad(eng), numericalGradCheck"],
+            ["Datasets & Samplers", "TensorDataset, DataLoader, WeightedRandomSampler", "TensorDataset, DataLoader, WeightedRandomSampler"],
+            ["Weight Init (nn.init)", "xavier_uniform_, xavier_normal_, kaiming_uniform_, kaiming_normal_", "initXavierUniform, initXavierNormal, initKaimingUniform, initKaimingNormal, initConstant"],
+            ["Losses", "MSE, L1, Huber, CrossEntropy, BCEWithLogits, KLDiv", "mseLoss, l1Loss, huberLoss, crossEntropyLoss, bceWithLogitsLoss, klDivLoss"],
+            ["Optimizers & Clipping", "SGD, RMSprop, AdamW, clip_grad_norm_, clip_grad_value_", "SgdOptimizer, RmsPropOptimizer, AdamWOptimizer, clipGradNorm, clipGradValue"],
+            ["LR Schedulers", "StepLR, ExponentialLR, CosineAnnealingLR, OneCycleLR, ReduceLROnPlateau", "StepLrScheduler, ExponentialLrScheduler, CosineAnnealingScheduler, OneCycleLrScheduler, ReduceLrOnPlateau"],
+            ["AMP & Lifecycle", "autocast, GradScaler, ModelEMA, EarlyStopping, torch.profiler", "autocast, GradScaler, ModelEma, EarlyStopping, StepProfiler"],
+            ["Serialization", "torch.save(state_dict()), safetensors", "StateDict.saveSafetensors / loadSafetensors, SafetensorsFile, GGUF"],
+            ["Hub & Open LLMs", "transformers + huggingface_hub + kagglehub", "up.ml.hub.huggingface, up.ml.hub.kaggle, CompactLlmModel, KvCache"],
+            ["PEFT & Alignment", "peft (LoRA/DoRA/QLoRA) + trl (DPO/IPO/KTO/ORPO/SimPO/GRPO/DAPO)", "LoRALinear, DoRALinear, QLoRALinear, sftMaskedCrossEntropy, dpoBatchLoss..dapoClipHigherLoss"],
+            ["RL & HPO", "stable-baselines3 + optuna", "rl.up (Q-Learning..SAC/GRPO), hpo.up (TPE/GP-UCB/Hyperband/PBT)"],
+            ["Distributed", "DDP, FSDP (ZeRO-3), Megatron TP, PP 1F1B, Ring CP, MoE EP", "ProcessGroup, ZeroOptimizerShard, Column/RowParallelLinear, 1F1B, ringAttentionStep, DeviceMesh"],
+          ],
+        },
+      },
+      {
+        id: "pytorch-migration-walkthrough",
+        heading: "Step-by-Step Production Training Loop Migration",
+        body: "Migrate a PyTorch training loop using Kaiming/Xavier init, TensorDataset, WeightedRandomSampler, AdamW, OneCycleLR, AMP GradScaler, ModelEma, EarlyStopping, and safetensors StateDict.",
+        steps: [
+          { title: "Initialize weights explicitly", text: "Apply initKaimingNormal for LeakyReLU hidden layers and initXavierUniform for linear output heads." },
+          { title: "Build balanced mini-batches", text: "Combine TensorDataset with WeightedRandomSampler so minority classes are sampled proportionally." },
+          { title: "Run AMP GradScaler + EMA + EarlyStopping", text: "Scale loss before backward, unscale and verify finite gradients, step AdamW + OneCycleLR, and update ModelEma shadow weights." },
+          { title: "Save standard .safetensors state_dict", text: "Register model parameters in StateDict and serialize cleanly to disk with zero pickle attack surface." },
+        ],
+        codeTitle: "pytorch_migration.up",
+        codeLang: "up",
+        code: `import file
+import up.ml
+
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc1 = LinearLayer(eng, 2, 8)
+    fc2 = LinearLayer(eng, 8, 1)
+    initKaimingNormal(eng, fc1.weight, 0.1)
+    initXavierUniform(eng, fc2.weight, 1.0)
+    params = List<Tensor>()
+    params.extend(fc1.params()); params.extend(fc2.params())
+
+    ds = TensorDataset([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]], [[0.0], [1.0], [1.0], [0.0]])
+    sampler = WeightedRandomSampler([1.0, 1.5, 1.5, 1.0], 7)
+    opt = AdamWOptimizer(params, 0.01, 0.9, 0.999, 1e-8, 0.01)
+    sched = OneCycleLrScheduler(0.05, 25, 0.3, 10.0, 100.0)
+    scaler = GradScaler(64.0, 2.0, 0.5, 10)
+    ema = ModelEma(params, 0.95)
+    stopper = EarlyStopping(12, 1e-4, true)
+
+    lastLoss = 0.0
+    for _ in range(25) {
+        eng.clearTape()
+        opt.zeroGrad()
+        idx = sampler.sample(4)
+        logits = fc2.forward(eng, eng.leakyRelu(fc1.forward(eng, ds.batchFeatures(eng, idx)), 0.1))
+        loss = eng.bceWithLogitsLoss(logits, ds.batchTargets(eng, idx))
+        eng.backward(scaler.scaleLoss(eng, loss))
+        valid = scaler.unscaleAndCheck(params)
+        if valid {
+            _ = clipGradNorm(params, 1.0)
+            _ = sched.stepAdamW(opt)
+            opt.step()
+            ema.update(params)
+        }
+        scaler.update(valid)
+        lastLoss = loss.item()
+        if stopper.observe(lastLoss) { break }
+    }
+    sd = StateDict(); sd.set("fc1.weight", fc1.weight); sd.set("fc2.weight", fc2.weight)
+    ckpt = "/tmp/up_ml_web_migration.safetensors"
+    nBytes = sd.saveSafetensors(ckpt)
+    if file.exists(ckpt) { file.remove(ckpt) }
+    print("bce=" + formatFloat(lastLoss, 4) + " ckpt_bytes=" + str(nBytes))
+}`,
+      },
+    ],
+  },
+  {
+    slug: "autograd-mechanics",
+    group: "Core",
+    title: "Autograd, Init, Optimizers & AMP (LaTeX)",
+    description: "Mathematical derivations in LaTeX for reverse-mode VJP autograd, LogSumExp/BCE stability, finite-difference gradcheck, Xavier/Kaiming init, and AdamW + GradScaler.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/autograd_and_mechanics.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
+      {
+        id: "vjp-and-gradcheck",
+        heading: "Reverse-Mode VJP, Numerically Stable Losses & Gradcheck",
+        body: "AutogradEngine records a forward DAG and propagates Vector-Jacobian Products backwards in O(1) times forward cost. LogSoftmax and BCEWithLogitsLoss avoid floating-point overflow via LogSumExp shifting and softplus identities.",
+        widget: {
+          type: "math",
+          title: "Reverse-Mode VJP, LogSumExp Softmax & Finite-Difference Gradcheck",
+          formulas: [
+            {
+              label: "Chain rule & Matrix-Multiply VJP",
+              tex: "\\bar{v}_i = \\sum_{j \\in \\text{children}(i)} \\bar{v}_j \\frac{\\partial v_j}{\\partial v_i}, \\qquad \\frac{\\partial \\mathcal{L}}{\\partial X} = \\bar{Y} W^{\\top}, \\quad \\frac{\\partial \\mathcal{L}}{\\partial W} = X^{\\top} \\bar{Y}",
+            },
+            {
+              label: "Overflow-free BCEWithLogitsLoss & Central Finite Difference",
+              tex: "\\ell_{\\text{BCE}}(z, y) = \\max(z, 0) - z y + \\ln\\!\\left(1 + e^{-|z|}\\right), \\qquad \\frac{\\partial \\mathcal{L}}{\\partial x_i} \\approx \\frac{\\mathcal{L}(x + \\varepsilon e_i) - \\mathcal{L}(x - \\varepsilon e_i)}{2\\varepsilon}",
+            },
+          ],
+          legend: [
+            "LogSumExp subtracts m = max_c z_c before exponentiating so every exp(z_c - m) lies strictly in (0, 1].",
+            "numericalGradCheck compares analytical reverse-mode gradients against O(eps^2) central finite differences.",
+          ],
+        },
+        steps: [
+          { title: "Allocate differentiable leaf tensor", text: "Create x with requiresGrad = true on AutogradEngine." },
+          { title: "Compose numerically stable ops", text: "Chain leakyRelu, logSoftmaxRows, and klDivLoss inside a scalar loss closure." },
+          { title: "Verify analytical gradients", text: "Call numericalGradCheck and assert report.passed == true with maxAbsError < 1e-6." },
+        ],
+        codeTitle: "gradcheck_verify.up",
+        codeLang: "up",
+        code: `import up.ml
+
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    x = eng.makeTensor([2, 3], [0.5, -0.4, 1.1, -0.8, 0.2, 0.6], true)
+    tgt = eng.makeTensor([2, 3], [0.2, 0.3, 0.5, 0.1, 0.7, 0.2], false)
+    rep = numericalGradCheck(eng, x, func(e: AutogradEngine, t: Tensor) -> Tensor {
+        return e.klDivLoss(e.logSoftmaxRows(e.leakyRelu(t, 0.1)), tgt)
+    }, 1e-4, 1e-3)
+    print("passed=" + str(rep.passed) + " max_abs_err=" + formatFloat(rep.maxAbsError, 8))
+}`,
+      },
+      {
+        id: "init-and-adamw",
+        heading: "Xavier/Kaiming Init & AdamW Decoupled Weight Decay",
+        body: "Variance-preserving initialization keeps activations and gradients O(1) across deep stacks, while AdamW decouples L2 weight decay from the adaptive second-moment denominator.",
+        widget: {
+          type: "math",
+          title: "Variance-Preserving Initialization & AdamW Update",
+          formulas: [
+            {
+              label: "Xavier (Glorot) vs Kaiming (He) Variance",
+              tex: "\\operatorname{Var}(W_{\\text{Xavier}}) = \\frac{2 g^2}{n_{\\text{in}} + n_{\\text{out}}}, \\qquad \\operatorname{Var}(W_{\\text{Kaiming}}) = \\frac{2}{(1 + a^2)\\, n_{\\text{in}}}",
+            },
+            {
+              label: "AdamW Bias-Corrected Moments & Decoupled Decay",
+              tex: "\\hat{m}_t = \\frac{m_t}{1 - \\beta_1^t}, \\qquad \\hat{v}_t = \\frac{v_t}{1 - \\beta_2^t}, \\qquad \\theta_t = (1 - \\eta_t \\lambda)\\theta_{t-1} - \\eta_t \\frac{\\hat{m}_t}{\\sqrt{\\hat{v}_t} + \\varepsilon}",
+            },
+          ],
+          legend: [
+            "Use initKaimingNormal/Uniform for ReLU or LeakyReLU(a) layers, and initXavierNormal/Uniform for linear/tanh heads.",
+            "Decoupled weight decay multiplies theta by (1 - lr * wd) directly rather than adding wd * theta into gradient g_t.",
+          ],
+        },
+        codeTitle: "init_adamw_amp.up",
+        codeLang: "up",
+        code: `import up.ml
+
+func main() {
+    eng = AutogradEngine(deviceCpu(), 11)
+    w = eng.zeros([8, 8], true)
+    initKaimingNormal(eng, w, 0.01)
+    opt = AdamWOptimizer([w], 0.05, 0.9, 0.999, 1e-8, 0.01)
+    sched = OneCycleLrScheduler(0.1, 20, 0.3, 10.0, 100.0)
+    for _ in range(20) {
+        eng.clearTape()
+        opt.zeroGrad()
+        eng.backward(eng.mean(eng.mul(w, w)))
+        _ = clipGradValue([w], 1.0)
+        _ = sched.stepAdamW(opt)
+        opt.step()
+    }
+    print("final_w0=" + formatFloat(w.data[0], 5))
+}`,
       },
     ],
   },
@@ -232,8 +416,31 @@ func main() {
       },
       {
         id: "sampling-decode",
-        heading: "KV-Cache Decode with Top-K and Top-P Sampling",
-        body: "Use llmGenerateSampled for stochastic nucleus sampling or compactGenerateGreedy for deterministic BF16 checkpoint inference.",
+        heading: "RMSNorm, RoPE, GQA & KV-Cache Decode",
+        body: "Modern open-weight decoders normalize with RMSNorm, rotate query/key pairs by relative position m with RoPE, share KV heads via GQA, and cache past K/V projections to reduce per-token decode complexity from O(T^2) to O(T).",
+        widget: {
+          type: "math",
+          title: "RMSNorm, Rotary Position Embedding (RoPE) & Grouped-Query Attention",
+          formulas: [
+            {
+              label: "RMSNorm & Gemma (1 + w) Offset",
+              tex: "\\operatorname{RMSNorm}(x) = \\frac{x}{\\sqrt{\\frac{1}{d}\\sum_{i=1}^{d} x_i^2 + \\varepsilon}} \\odot \\gamma, \\qquad \\gamma_{\\text{Gemma}} = 1 + w",
+            },
+            {
+              label: "RoPE Relative-Distance Rotation & GQA Attention",
+              tex: "R_{\\Theta, m}^{\\top} R_{\\Theta, n} = R_{\\Theta, n - m}, \\qquad \\operatorname{Attn}(q_t^{(h)}, K_{1:t}, V_{1:t}) = \\operatorname{softmax}\\!\\left(\\frac{q_t^{(h)} K_{1:t}^{(\\lfloor h/g \\rfloor)\\top}}{\\sqrt{d_{\\text{head}}}}\\right) V_{1:t}^{(\\lfloor h/g \\rfloor)}",
+            },
+          ],
+          legend: [
+            "g = H_q / H_kv is the GQA sharing ratio; caching K_{1:t-1}, V_{1:t-1} avoids recomputing past tokens.",
+            "Use llmGenerateSampled for temperature + Top-K + Top-P nucleus sampling or compactGenerateGreedy for BF16 checkpoints.",
+          ],
+        },
+        steps: [
+          { title: "Select model architecture preset", text: "Build llamaConfig, qwenConfig (with QK-Norm), or gemmaConfig, or auto-detect from config.json via loadLlmConfig." },
+          { title: "Prefill prompt & populate KvCache", text: "Process the prompt tokens once and append layer-wise K/V projections into KvCache." },
+          { title: "Decode incrementally with nucleus sampling", text: "Call llmGenerateSampled with temperature, topK, and topP to sample each next token in O(t*d)." },
+        ],
         codeTitle: "llm_sampling.up",
         codeLang: "up",
         code: `import up.ml
@@ -353,8 +560,26 @@ func main() {
       },
       {
         id: "alignment-suite",
-        heading: "Complete LLM Alignment Objectives",
+        heading: "Complete LLM Alignment Objectives (LaTeX Theory)",
         body: "Compare reference-based (DPO, cDPO, IPO, KTO, RLHF-PPO) and reference-free (ORPO, SimPO, CPO) alignment losses, prompt-masked SFT, Bradley-Terry reward modeling, DAPO asymmetric clipping, and Best-of-N selection.",
+        widget: {
+          type: "math",
+          title: "LoRA Adaptation, Conservative cDPO & Reference-Free SimPO",
+          formulas: [
+            {
+              label: "LoRA & DoRA Parameterization",
+              tex: "W' = W_0 + \\frac{\\alpha}{r} B A, \\qquad W_{\\text{DoRA}} = m \\odot \\frac{W_0 + \\frac{\\alpha}{r} B A}{\\left\\|W_0 + \\frac{\\alpha}{r} B A\\right\\|_c}",
+            },
+            {
+              label: "cDPO (Label Smoothing eps) & Reference-Free SimPO",
+              tex: "\\mathcal{L}_{\\text{cDPO}} = -(1-\\varepsilon)\\log\\sigma(\\Delta_\\theta) - \\varepsilon\\log\\sigma(-\\Delta_\\theta), \\qquad \\mathcal{L}_{\\text{SimPO}} = -\\log\\sigma\\!\\left(\\beta(\\bar{\\ell}_\\theta(y_w) - \\bar{\\ell}_\\theta(y_l)) - \\gamma\\right)",
+            },
+          ],
+          legend: [
+            "In DPO/cDPO, Delta_theta = beta * [(log pi(y_w) - log pi_ref(y_w)) - (log pi(y_l) - log pi_ref(y_l))], canceling the intractable partition function Z(x).",
+            "SimPO and ORPO drop pi_ref completely, cutting reference-model memory by 50%.",
+          ],
+        },
         demo: {
           light: "/examples/09_rl_and_llm_alignment/alignment_rl_light.svg",
           dark: "/examples/09_rl_and_llm_alignment/alignment_rl_dark.svg",
@@ -387,8 +612,26 @@ func main() {
     sections: [
       {
         id: "dqn-replay",
-        heading: "Double DQN, Prioritized Replay, and PPO",
+        heading: "Double DQN, Prioritized Replay, GAE & PPO (LaTeX)",
         body: "Combine DoubleDqnAgent (Polyak target network) and PrioritizedReplayBuffer (TD-error proportional sampling) for value-based control, or PpoAgent and A2cAgent with GAE for on-policy actor-critic learning.",
+        widget: {
+          type: "math",
+          title: "Double DQN Target, Generalized Advantage Estimation (GAE) & PPO / GRPO",
+          formulas: [
+            {
+              label: "Double DQN Decoupled Target & GAE(gamma, lambda)",
+              tex: "y_t = r_t + \\gamma(1 - d_t) Q_{\\theta^-}\\!\\left(s_{t+1}, \\arg\\max_{a'} Q_\\theta(s_{t+1}, a')\\right), \\qquad \\hat{A}_t^{\\text{GAE}} = \\sum_{l \\ge 0} (\\gamma \\lambda)^l \\delta_{t+l}",
+            },
+            {
+              label: "PPO Clipped Surrogate & GRPO Group Normalization",
+              tex: "\\mathcal{L}_{\\text{PPO}} = -\\mathbb{E}_t\\!\\left[\\min\\!\\left(\\rho_t \\hat{A}_t,\\, \\operatorname{clip}(\\rho_t, 1-\\epsilon, 1+\\epsilon)\\hat{A}_t\\right)\\right], \\qquad \\hat{A}_i^{\\text{GRPO}} = \\frac{r_i - \\mu_G}{\\sigma_G + \\varepsilon}",
+            },
+          ],
+          legend: [
+            "Double DQN prevents max-operator overestimation by selecting actions with online theta and evaluating them with Polyak target theta^-.",
+            "GRPO replaces the critic network with z-scored rewards over G sampled completions per prompt.",
+          ],
+        },
         codeTitle: "rl_discrete.up",
         codeLang: "up",
         code: `import up.ml
@@ -444,8 +687,26 @@ func main() {
     sections: [
       {
         id: "hpo-tpe-gp",
-        heading: "TPE Bayesian, Gaussian Process, Pruning & Hyperband",
+        heading: "TPE Bayesian, Gaussian Process, Pruning & Hyperband (LaTeX)",
         body: "Define continuous, log-uniform, integer, and categorical dimensions in SearchSpace, optimize with TpeSampler or BayesianGpSampler, stop poor trials early with MedianPruner, and schedule multi-fidelity budgets via HyperbandScheduler and PbtScheduler.",
+        widget: {
+          type: "math",
+          title: "TPE Expected Improvement & Gaussian Process RBF-LCB Acquisition",
+          formulas: [
+            {
+              label: "TPE Density Ratio",
+              tex: "\\operatorname{EI}_{y^*}(x) \\propto \\left(\\gamma + \\frac{g(x)}{\\ell(x)}(1 - \\gamma)\\right)^{-1} \\implies x_{\\text{next}} = \\arg\\max_x \\frac{\\ell(x)}{g(x)}",
+            },
+            {
+              label: "RBF Gaussian Process Posterior & LCB Acquisition",
+              tex: "k(x, x') = \\exp\\!\\left(-\\frac{\\|x - x'\\|_2^2}{2\\ell^2}\\right), \\qquad \\alpha_{\\text{LCB}}(x) = \\mu(x) - \\kappa\\,\\sigma(x)",
+            },
+          ],
+          legend: [
+            "TPE models good trials l(x) = p(x | y < y*) and bad trials g(x) = p(x | y >= y*) via Parzen KDEs.",
+            "GP-LCB balances exploitation (low mean mu) and exploration (high uncertainty sigma) via kappa.",
+          ],
+        },
         demo: {
           light: "/examples/11_hpo_tuning/hpo_convergence_light.svg",
           dark: "/examples/11_hpo_tuning/hpo_convergence_dark.svg",
@@ -541,8 +802,26 @@ func main() {
       },
       {
         id: "parallel-strategies",
-        heading: "DDP, ZeRO-1/2/3 (FSDP), Megatron TP, PP 1F1B, Ring CP & MoE EP",
+        heading: "DDP, ZeRO-1/2/3 (FSDP), Megatron TP, PP 1F1B, Ring CP & MoE EP (LaTeX)",
         body: "ProcessGroup provides allReduceMean, allReduceSum, reduceScatterMean, broadcast, allGather, allToAll, and sendRecv. Combine ZeroOptimizerShard (ZeRO-1/2/3 FSDP), ColumnParallelLinear + RowParallelLinear (Megatron TP), pipelineSchedule1f1b (O(P) activation PP), ringAttentionStep (CP), ExpertParallelRouter (MoE EP), and DeviceMesh + estimateParallelMemoryMb to plan multi-GPU clusters.",
+        widget: {
+          type: "math",
+          title: "ZeRO-3 Memory Scaling, Megatron Tensor Parallel Identity & Pipeline Bubble",
+          formulas: [
+            {
+              label: "ZeRO Static Memory per GPU (Mixed Precision 16*Psi Bytes) & Pipeline Bubble",
+              tex: "M_{\\text{ZeRO-3}} = \\frac{16\\Psi}{N_{\\text{DP}}}, \\qquad \\text{Bubble}(P, M) = \\frac{P - 1}{M + P - 1}",
+            },
+            {
+              label: "Megatron-LM Column + Row Parallel Exact Decomposition",
+              tex: "Y = \\sigma(X [A_1, \\dots, A_T]) \\begin{bmatrix} B_1 \\\\ \\vdots \\\\ B_T \\end{bmatrix} = \\sum_{k=1}^{T} \\sigma(X A_k) B_k",
+            },
+          ],
+          legend: [
+            "Megatron TP requires zero communication between A and B and only 1 AllReduceSum after B.",
+            "1F1B bounds peak activation memory to O(P) while keeping bubble overhead < 20% whenever M >= 4P.",
+          ],
+        },
         demo: {
           light: "/examples/10_distributed_parallelism/parallel_memory_light.svg",
           dark: "/examples/10_distributed_parallelism/parallel_memory_dark.svg",

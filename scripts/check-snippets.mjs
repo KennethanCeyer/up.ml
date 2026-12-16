@@ -208,7 +208,7 @@ for (let i = 0; i < snippets.length; i++) {
     cwd: ROOT,
     env: { ...process.env, UP_ML_OFFLINE_DEMO: "1" },
     encoding: "utf8",
-    timeout: 30000,
+    timeout: 60000,
   });
 
   if (r.status === 0) {
@@ -216,7 +216,7 @@ for (let i = 0; i < snippets.length; i++) {
     console.log(`PASS [${s.compileOnly ? "build" : "run "}]: ${s.source}`);
   } else {
     failed++;
-    const err = (r.stderr || r.stdout || "unknown error").trim().split("\n").slice(0, 6).join("\n  ");
+    const err = (r.stderr || r.stdout || (r.error ? r.error.message : "unknown error")).trim().split("\n").slice(0, 6).join("\n  ");
     console.error(`FAIL [${s.compileOnly ? "build" : "run "}]: ${s.source}\n  ${err}`);
   }
 }

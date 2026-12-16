@@ -1,8 +1,10 @@
-# Reinforcement Learning (Q-Learning, SARSA, DQN, Double DQN, PER, REINFORCE, A2C, PPO, TD3, SAC, GRPO)
+# Reinforcement Learning (LaTeX Theory & Step-by-Step Guide)
 
 `up.ml` ships built-in environments, replay buffers, tabular TD methods, deep value-based agents, on-policy actor-critic agents, off-policy continuous control agents, and critic-free LLM reasoning RL in `src/rl.up`.
 
-## Complete Algorithm & Environment Matrix
+---
+
+## 1. Complete Algorithm & Environment Matrix
 
 | Family | Classes / Functions | Action Space | On / Off Policy | Key Mechanism |
 | --- | --- | --- | --- | --- |
@@ -15,7 +17,41 @@
 | **Continuous Control** | `Td3Agent`, `SacAgent` | Continuous `[-u, u]` | Off-policy | Twin critics (`min(Q1, Q2)`), delayed actor, max-entropy `alpha` |
 | **LLM Reasoning RL** | `grpoGroupAdvantages`, `grpoLoss` | Sequence log-probs | On-policy | Critic-free group normalization + KL penalty |
 
-## Discrete Control: Double DQN + Prioritized Replay + PPO
+---
+
+## 2. Value-Based RL: Double DQN & Prioritized Experience Replay (PER)
+
+### Mathematical Formulation
+
+Standard DQN overestimates action values because the same network both selects and evaluates $\max_{a'} Q(s', a')$. **Double DQN (`DoubleDqnAgent`)** decouples action selection (online network $\theta$) from value evaluation (Polyak-averaged target network $\theta^-$):
+
+$$y_t^{\text{DoubleDQN}} = r_t + \gamma (1 - d_t)\, Q_{\theta^-}\!\left(s_{t+1},\; \arg\max_{a'} Q_\theta(s_{t+1}, a')\right)$$
+
+$$\theta^- \leftarrow \tau \theta + (1 - \tau) \theta^-$$
+
+**Prioritized Experience Replay (`PrioritizedReplayBuffer`)** samples transition $i$ with probability proportional to its TD-error magnitude raised to $\alpha \in [0, 1]$:
+
+$$P(i) = \frac{(|\delta_i| + \varepsilon)^\alpha}{\sum_k (|\delta_k| + \varepsilon)^\alpha}$$
+
+---
+
+## 3. On-Policy Actor-Critic: GAE & PPO Clipped Surrogate
+
+### Mathematical Formulation
+
+1. **Generalized Advantage Estimation (`computeGae`)** smoothly interpolates between low-variance 1-step TD ($\lambda = 0$) and unbiased Monte Carlo returns ($\lambda = 1$):
+
+$$\delta_t = r_t + \gamma (1 - d_t) V(s_{t+1}) - V(s_t), \qquad \hat{A}_t^{\text{GAE}(\gamma,\lambda)} = \sum_{l=0}^{T-t-1} (\gamma \lambda)^l \delta_{t+l}$$
+
+2. **PPO Clipped Objective (`ppoClippedLoss`, `PpoAgent`)** constrains the importance ratio $\rho_t(\theta) = \frac{\pi_\theta(a_t \mid s_t)}{\pi_{\theta_{\text{old}}}(a_t \mid s_t)}$ inside $[1-\epsilon, 1+\epsilon]$:
+
+$$\mathcal{L}_{\text{PPO}}(\theta) = -\mathbb{E}_t\!\left[\min\!\left(\rho_t(\theta)\hat{A}_t,\; \operatorname{clip}(\rho_t(\theta), 1-\epsilon, 1+\epsilon)\hat{A}_t\right)\right]$$
+
+### Step-by-Step Discrete Control Implementation (Double DQN + PER + PPO)
+
+1. **Step 1**: Instantiate `CartPoleEnv`, `DoubleDqnAgent`, `PrioritizedReplayBuffer`, and `PpoAgent`.
+2. **Step 2**: Roll out transitions, compute TD loss with `ddqn.trainStep`, and push TD-prioritized transitions into `per`.
+3. **Step 3**: Update `ppo` on the collected trajectory via GAE (`gamma = 0.99`, `lambda = 0.95`).
 
 ```up
 import up.ml
@@ -44,7 +80,21 @@ func main() {
 }
 ```
 
-## Continuous Control: TD3 & Soft Actor-Critic (SAC)
+---
+
+## 4. Continuous Control: TD3 & Soft Actor-Critic (SAC)
+
+### Mathematical Formulation
+
+- **TD3 (`Td3Agent`)** mitigates continuous Q-overestimation using clipped double Q-learning and delayed policy updates:
+
+$$y_t = r_t + \gamma (1 - d_t) \min_{i=1,2} Q_{\theta_i^-}\!\left(s_{t+1},\; \tilde{a}'\right)$$
+
+- **SAC (`SacAgent`)** augments expected return with policy entropy $\mathcal{H}(\pi(\cdot \mid s_t))$ weighted by temperature $\alpha$:
+
+$$J(\pi) = \sum_{t} \mathbb{E}_{(s_t, a_t) \sim \rho_\pi}\!\left[r(s_t, a_t) + \alpha \mathcal{H}\!\left(\pi(\cdot \mid s_t)\right)\right]$$
+
+### Step-by-Step Continuous Control Implementation
 
 ```up
 import up.ml
@@ -68,7 +118,17 @@ func main() {
 }
 ```
 
-## Group Relative Policy Optimization (GRPO)
+---
+
+## 5. Group Relative Policy Optimization (GRPO) for Reasoning LLMs
+
+### Mathematical Formulation
+
+Instead of training a separate value network $V_\phi$ (which doubles LLM memory during PPO), **GRPO (`grpoGroupAdvantages`, `grpoLoss`)** samples a group of $G$ completions $\{o_1, \dots, o_G\}$ for the same prompt, computes z-scored group advantages, and adds an analytical Schulman KL regularizer to $\pi_{\text{ref}}$:
+
+$$\hat{A}_i = \frac{r_i - \operatorname{mean}(\{r_1,\dots,r_G\})}{\operatorname{std}(\{r_1,\dots,r_G\}) + \varepsilon}$$
+
+$$\mathcal{L}_{\text{GRPO}}(\theta) = -\frac{1}{G}\sum_{i=1}^{G}\left[\min\!\left(\rho_i \hat{A}_i,\; \operatorname{clip}(\rho_i, 1-\epsilon, 1+\epsilon)\hat{A}_i\right) - \beta\, \mathbb{D}_{\text{KL}}(\pi_\theta \| \pi_{\text{ref}})\right]$$
 
 ```up
 import up.ml

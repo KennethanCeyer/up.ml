@@ -1,0 +1,216 @@
+# PyTorch parity test suite: new autograd ops (LeakyRelu, LogSoftmax, ConcatRows, L1Loss,
+# BCEWithLogitsLoss, KLDivLoss), numericalGradCheck, nn.init, StateDict safetensors, EarlyStopping,
+# ModelEma, AMP GradScaler, TensorDataset, WeightedRandomSampler, StepProfiler, RMSprop, and LR schedulers.
+
+import file
+import os
+import math
+import mod
+
+test "up.ml parity: autograd ops and finite-difference gradcheck" {
+    eng = AutogradEngine(deviceCpu(), 42)
+
+    # 1. LeakyReLU gradcheck
+    x1 = eng.makeTensor([2, 2], [-0.8, 0.5, -0.2, 1.1], true)
+    r1 = numericalGradCheck(eng, x1, func(e: AutogradEngine, t: Tensor) -> Tensor {
+        return e.mean(e.leakyRelu(t, 0.1))
+    }, 1e-4, 1e-3)
+    assertTrue(r1.passed)
+    assertEq(r1.checkedElements, 4)
+
+    # 2. LogSoftmax + KLDivLoss gradcheck
+    logits = eng.makeTensor([2, 3], [0.4, -0.2, 0.9, -0.5, 0.7, 0.1], true)
+    tgtProbs = eng.makeTensor([2, 3], [0.2, 0.3, 0.5, 0.1, 0.6, 0.3], false)
+    r2 = numericalGradCheck(eng, logits, func(e: AutogradEngine, t: Tensor) -> Tensor {
+        lp = e.logSoftmaxRows(t)
+        return e.klDivLoss(lp, tgtProbs)
+    }, 1e-4, 1e-3)
+    assertTrue(r2.passed)
+
+    # 3. BCEWithLogitsLoss gradcheck
+    z = eng.makeTensor([2, 2], [-1.2, 0.8, 2.5, -0.3], true)
+    y = eng.makeTensor([2, 2], [0.0, 1.0, 1.0, 0.0], false)
+    r3 = numericalGradCheck(eng, z, func(e: AutogradEngine, t: Tensor) -> Tensor {
+        return e.bceWithLogitsLoss(t, y)
+    }, 1e-4, 1e-3)
+    assertTrue(r3.passed)
+
+    # 4. L1Loss gradcheck (away from 0 kink)
+    p = eng.makeTensor([2, 2], [1.2, -0.6, 0.4, 2.1], true)
+    q = eng.makeTensor([2, 2], [0.5, 0.2, 0.9, 1.0], false)
+    r4 = numericalGradCheck(eng, p, func(e: AutogradEngine, t: Tensor) -> Tensor {
+        return e.l1Loss(t, q)
+    }, 1e-4, 1e-3)
+    assertTrue(r4.passed)
+
+    # 5. concatRows forward & backward
+    a = eng.makeTensor([2, 2], [1.0, 2.0, 3.0, 4.0], true)
+    b = eng.makeTensor([1, 2], [5.0, 6.0], true)
+    eng.clearTape()
+    a.zeroGrad(); b.zeroGrad()
+    cat = eng.concatRows(a, b)
+    assertEq(cat.shape[0], 3)
+    assertEq(cat.shape[1], 2)
+    loss = eng.sum(cat)
+    eng.backward(loss)
+    assertTrue(abs(a.grad[0] - 1.0) < 1e-6)
+    assertTrue(abs(b.grad[1] - 1.0) < 1e-6)
+}
+
+test "up.ml parity: nn.init, StateDict safetensors, EarlyStopping, ModelEma, GradScaler" {
+    eng = AutogradEngine(deviceCpu(), 101)
+    w2d = eng.zeros([16, 8], true)
+    w4d = eng.zeros([4, 3, 3, 3], true)
+    b1d = eng.zeros([8], true)
+
+    f1 = calculateFanInAndFanOut(b1d)
+    assertEq(f1[0], 8)
+    f4 = calculateFanInAndFanOut(w4d)
+    assertEq(f4[0], 27)
+    assertEq(f4[1], 36)
+
+    initXavierUniform(eng, w2d, 1.0)
+    initXavierNormal(eng, w2d, 1.0)
+    initKaimingUniform(eng, w4d, 0.01)
+    initKaimingNormal(eng, w2d, 0.0)
+    initConstant(b1d, 0.25)
+    assertTrue(abs(b1d.data[0] - 0.25) < 1e-6)
+
+    # StateDict safetensors save & reload round-trip
+    sd = StateDict()
+    sd.set("fc.weight", w2d)
+    sd.set("fc.bias", b1d)
+    sd.set("fc.bias", b1d)
+    assertTrue(sd.has("fc.weight"))
+    assertFalse(sd.has("missing"))
+    assertEq(len(sd.keys()), 2)
+    ckptPath = "/tmp/up_ml_state_dict_test.safetensors"
+    written = sd.saveSafetensors(ckptPath)
+    assertTrue(written > 64)
+
+    wReload = eng.zeros([16, 8], true)
+    bReload = eng.zeros([8], true)
+    sd2 = StateDict()
+    sd2.set("fc.weight", wReload)
+    sd2.set("fc.bias", bReload)
+    restored = sd2.loadSafetensors(ckptPath)
+    assertEq(restored, 2)
+    assertTrue(abs(wReload.data[0] - w2d.data[0]) < 1e-5)
+    assertTrue(abs(bReload.data[0] - 0.25) < 1e-5)
+    if file.exists(ckptPath) { file.remove(ckptPath) }
+
+    # EarlyStopping (min and max modes)
+    es = EarlyStopping(2, 0.01, true)
+    assertFalse(es.observe(1.0))
+    assertFalse(es.observe(0.8))
+    assertFalse(es.observe(0.81))
+    assertTrue(es.observe(0.82))
+    assertTrue(es.shouldStop)
+    esMax = EarlyStopping(1, 0.0, false)
+    assertFalse(esMax.observe(0.70))
+    assertFalse(esMax.observe(0.85))
+    assertTrue(esMax.observe(0.80))
+
+    # ModelEma update / applyTo / restore
+    p0 = eng.makeTensor([2], [1.0, 2.0], true)
+    ema = ModelEma([p0], 0.5)
+    p0.data[0] = 3.0; p0.data[1] = 4.0
+    ema.update([p0])
+    ema.applyTo([p0])
+    assertTrue(abs(p0.data[0] - 2.0) < 1e-6)
+    ema.restore([p0])
+    assertTrue(abs(p0.data[0] - 3.0) < 1e-6)
+
+    # AMP GradScaler (clean growth + overflow backoff)
+    scaler = GradScaler(64.0, 2.0, 0.5, 2)
+    eng.clearTape()
+    p0.zeroGrad()
+    l = eng.mean(p0)
+    sl = scaler.scaleLoss(eng, l)
+    eng.backward(sl)
+    ok = scaler.unscaleAndCheck([p0])
+    assertTrue(ok)
+    assertTrue(abs(p0.grad[0] - 0.5) < 1e-5)
+    scaler.update(true)
+    scaler.update(true)
+    assertTrue(abs(scaler.scale - 128.0) < 1e-5)
+    p0.grad[0] = 1e35
+    bad = scaler.unscaleAndCheck([p0])
+    assertFalse(bad)
+    scaler.update(false)
+    assertEq(scaler.skippedSteps, 1)
+    assertTrue(abs(scaler.scale - 64.0) < 1e-5)
+}
+
+test "up.ml parity: RMSprop, clipGradValue, OneCycleLR, ReduceLrOnPlateau, ExponentialLR, Dataset & Profiler" {
+    eng = AutogradEngine(deviceCpu(), 7)
+    w = eng.makeTensor([2], [2.0, -2.0], true)
+    rms = RmsPropOptimizer([w], 0.1, 0.9, 1e-8, 0.1, 0.01)
+    for _ in range(5) {
+        eng.clearTape()
+        rms.zeroGrad()
+        loss = eng.mean(eng.mul(w, w))
+        eng.backward(loss)
+        _ = clipGradValue([w], 0.5)
+        rms.step()
+    }
+    assertTrue(abs(w.data[0]) < 2.0)
+
+    # RMSprop without momentum branch
+    w2 = eng.makeTensor([2], [1.5, -1.5], true)
+    rms2 = RmsPropOptimizer([w2], 0.1, 0.9, 1e-8, 0.0, 0.0)
+    w2.grad = [10.0, -10.0]
+    clamped = clipGradValue([w2], 1.0)
+    assertEq(clamped, 2)
+    rms2.step()
+    assertTrue(w2.data[0] < 1.5)
+
+    # Schedulers
+    opt = AdamWOptimizer([w], 0.01, 0.9, 0.999, 1e-8, 0.0)
+    oc = OneCycleLrScheduler(0.1, 10, 0.3, 10.0, 100.0)
+    lr0 = oc.stepAdamW(opt)
+    lrPeak = 0.0
+    for _ in range(9) {
+        v = oc.step()
+        if v > lrPeak { lrPeak = v }
+    }
+    lrEnd = oc.step()
+    assertTrue(lrPeak > lr0)
+    assertTrue(lrEnd < lrPeak)
+
+    plat = ReduceLrOnPlateau(0.1, 0.5, 2, 0.001, true)
+    _ = plat.observe(1.0)
+    _ = plat.observe(1.1)
+    lrDecayed = plat.observe(1.2)
+    assertTrue(abs(lrDecayed - 0.05) < 1e-6)
+    platMax = ReduceLrOnPlateau(0.1, 0.5, 1, 0.08, false)
+    _ = platMax.observe(0.8)
+    lrClamped = platMax.observe(0.7)
+    assertTrue(abs(lrClamped - 0.08) < 1e-6)
+
+    expS = ExponentialLrScheduler(0.1, 0.9)
+    assertTrue(abs(expS.step() - 0.1) < 1e-6)
+    assertTrue(abs(expS.step() - 0.09) < 1e-6)
+
+    # TensorDataset + WeightedRandomSampler + StepProfiler
+    ds = TensorDataset([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], [[0.0], [1.0], [1.0]])
+    assertEq(ds.size(), 3)
+    sampler = WeightedRandomSampler([0.1, 0.1, 0.8], 17)
+    idxs = sampler.sample(20)
+    assertEq(len(idxs), 20)
+    bx = ds.batchFeatures(eng, [0, 2])
+    by = ds.batchTargets(eng, [0, 2])
+    assertEq(bx.shape[0], 2)
+    assertEq(by.shape[1], 1)
+
+    prof = StepProfiler()
+    prof.begin("forward")
+    _ = eng.add(bx, bx)
+    _ = prof.end("forward")
+    prof.begin("forward")
+    _ = prof.end("forward")
+    assertTrue(prof.totalMs("forward") >= 0)
+    assertEq(prof.totalMs("unknown"), 0)
+    rep = prof.report()
+    assertTrue(len(rep) > 10)
+}

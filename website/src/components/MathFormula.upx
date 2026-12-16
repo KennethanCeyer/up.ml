@@ -1,0 +1,34 @@
+import katex from 'katex'
+
+export func MathFormula({ widget }) {
+  const formulas = widget.formulas || (widget.tex ? [{ label: widget.label || "", tex: widget.tex }] : []);
+  const legend = widget.legend || [];
+
+  return (
+    <div className="ml-math-card" role="region" aria-label={widget.title || "Mathematical formulation"}>
+      {widget.title && <div className="ml-math-head">
+        <span className="ml-math-eyebrow">Formula</span>
+        <strong className="ml-math-title">{widget.title}</strong>
+      </div>}
+      <div className="ml-math-body">
+        {formulas.map((item, idx) => {
+          const html = katex.renderToString(item.tex || "", {
+            displayMode: true,
+            output: "mathml",
+            throwOnError: false,
+            strict: false,
+          });
+          return (
+            <div key={idx} className="ml-math-eq">
+              {item.label && <div className="ml-math-label">{item.label}</div>}
+              <div className="ml-math-render" dangerouslySetInnerHTML={{ __html: html }} />
+            </div>
+          );
+        })}
+      </div>
+      {legend.length > 0 && <ul className="ml-math-legend">
+        {legend.map((entry, idx) => <li key={idx}>{entry}</li>)}
+      </ul>}
+    </div>
+  );
+}

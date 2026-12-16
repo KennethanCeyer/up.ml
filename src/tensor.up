@@ -30,6 +30,12 @@ enum OpKind {
     MseLoss
     HuberLoss
     CrossEntropy
+    LeakyRelu
+    LogSoftmax
+    ConcatRows
+    L1Loss
+    BceWithLogits
+    KlDiv
 }
 
 ## Compute the total number of scalar elements for a given tensor shape.
@@ -890,6 +896,104 @@ class AutogradEngine {
         return t
     }
 
+    ## Apply elementwise LeakyReLU activation with configurable negative slope.
+    ## @param a Input tensor.
+    ## @param negativeSlope Slope applied to negative inputs (default 0.01).
+    ## @return Activated tensor with the same shape as a.
+    func leakyRelu(a: Tensor, negativeSlope: float = 0.01) -> Tensor {
+        out = listFill(a.size, 0.0)
+        for i in range(a.size) {
+            v = a.data[i]
+            out[i] = v > 0.0 ? v : negativeSlope * v
+        }
+        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        this.record(OpKind.LeakyRelu, a.id, -1, t, negativeSlope, List<int>(), List<float>())
+        return t
+    }
+
+    ## Compute numerically stable row-wise log-softmax using the LogSumExp shift trick.
+    ## @param a Input 2D tensor of shape [rows, cols].
+    ## @return Log-probability tensor of shape [rows, cols].
+    func logSoftmaxRows(a: Tensor) -> Tensor {
+        rows = a.shape[0]; cols = a.shape[1]
+        out = listFill(a.size, 0.0)
+        for r in range(rows) {
+            base = r * cols
+            mx = a.data[base]
+            for c in range(1, cols) { if a.data[base + c] > mx { mx = a.data[base + c] } }
+            s = 0.0
+            for c in range(cols) { s += math.exp(a.data[base + c] - mx) }
+            lse = mx + math.log(s)
+            for c in range(cols) { out[base + c] = a.data[base + c] - lse }
+        }
+        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        this.record(OpKind.LogSoftmax, a.id, -1, t, 0.0, [rows, cols], List<float>())
+        return t
+    }
+
+    ## Concatenate two 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).
+    ## @param a Top 2D tensor of shape [rowsA, cols].
+    ## @param b Bottom 2D tensor of shape [rowsB, cols].
+    ## @return Concatenated tensor of shape [rowsA + rowsB, cols].
+    func concatRows(a: Tensor, b: Tensor) -> Tensor {
+        rA = a.shape[0]; rB = b.shape[0]
+        cols = len(a.shape) > 1 ? a.shape[1] : 1
+        out = listFill(a.size + b.size, 0.0)
+        for i in range(a.size) { out[i] = a.data[i] }
+        for i in range(b.size) { out[a.size + i] = b.data[i] }
+        newShape = len(a.shape) > 1 ? [rA + rB, cols] : [rA + rB]
+        t = this.makeTensor(newShape, out, a.requiresGrad || b.requiresGrad)
+        this.record(OpKind.ConcatRows, a.id, b.id, t, 0.0, [a.size, b.size], List<float>())
+        return t
+    }
+
+    ## Compute mean absolute error (L1) loss between prediction and target tensors.
+    ## @param pred Predicted tensor.
+    ## @param target Ground-truth target tensor of matching size.
+    ## @return Scalar [1] mean L1 loss tensor.
+    func l1Loss(pred: Tensor, target: Tensor) -> Tensor {
+        acc = 0.0
+        for i in range(pred.size) { acc += abs(pred.data[i] - target.data[i]) }
+        t = this.makeTensor([1], [acc / float(max(1, pred.size))], pred.requiresGrad)
+        this.record(OpKind.L1Loss, pred.id, target.id, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    ## Compute numerically stable binary cross-entropy with logits loss (PyTorch BCEWithLogitsLoss).
+    ## @param logits Unnormalized logit predictions.
+    ## @param targets Binary target probabilities in [0, 1] of matching size.
+    ## @return Scalar [1] mean BCE loss tensor.
+    func bceWithLogitsLoss(logits: Tensor, targets: Tensor) -> Tensor {
+        acc = 0.0
+        for i in range(logits.size) {
+            z = logits.data[i]
+            y = targets.data[i]
+            mz = z > 0.0 ? z : 0.0
+            acc += mz - z * y + math.log(1.0 + math.exp(-abs(z)))
+        }
+        t = this.makeTensor([1], [acc / float(max(1, logits.size))], logits.requiresGrad)
+        this.record(OpKind.BceWithLogits, logits.id, targets.id, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    ## Compute batch-mean Kullback-Leibler divergence KL(targetProbs || exp(logProbs)).
+    ## @param logProbs Predicted log-probabilities (for example from logSoftmaxRows) of shape [batch, classes].
+    ## @param targetProbs Target probability distribution of matching shape.
+    ## @return Scalar [1] batch-mean KL divergence tensor.
+    func klDivLoss(logProbs: Tensor, targetProbs: Tensor) -> Tensor {
+        batch = len(logProbs.shape) > 1 ? max(1, logProbs.shape[0]) : 1
+        acc = 0.0
+        for i in range(logProbs.size) {
+            p = targetProbs.data[i]
+            if p > 1e-12 {
+                acc += p * (math.log(p) - logProbs.data[i])
+            }
+        }
+        t = this.makeTensor([1], [acc / float(batch)], logProbs.requiresGrad)
+        this.record(OpKind.KlDiv, logProbs.id, targetProbs.id, t, 0.0, [batch], List<float>())
+        return t
+    }
+
     ## Run reverse-mode automatic differentiation from loss across the recorded tape.
     ## @param loss Scalar loss tensor whose gradient is seeded to 1.0.
     func backward(loss: Tensor) -> nil {
@@ -1242,6 +1346,69 @@ class AutogradEngine {
                             g = nd.auxFloats[base + c]
                             if c == tgt { g -= 1.0 }
                             a.grad[base + c] += sc * g
+                        }
+                    }
+                }
+            } else if op == OpKind.LeakyRelu {
+                if a.requiresGrad {
+                    sl = nd.scalar
+                    for i in range(out.size) {
+                        a.grad[i] += out.grad[i] * (a.data[i] > 0.0 ? 1.0 : sl)
+                    }
+                }
+            } else if op == OpKind.LogSoftmax {
+                if a.requiresGrad {
+                    rows = nd.auxInts[0]; cols = nd.auxInts[1]
+                    for r in range(rows) {
+                        base = r * cols
+                        sumG = 0.0
+                        for c in range(cols) { sumG += out.grad[base + c] }
+                        for c in range(cols) {
+                            p = math.exp(out.data[base + c])
+                            a.grad[base + c] += out.grad[base + c] - p * sumG
+                        }
+                    }
+                }
+            } else if op == OpKind.ConcatRows {
+                b = this.tensors[nd.inB]
+                szA = nd.auxInts[0]; szB = nd.auxInts[1]
+                if a.requiresGrad {
+                    for i in range(szA) { a.grad[i] += out.grad[i] }
+                }
+                if b.requiresGrad {
+                    for i in range(szB) { b.grad[i] += out.grad[szA + i] }
+                }
+            } else if op == OpKind.L1Loss {
+                tgt = this.tensors[nd.inB]
+                if a.requiresGrad {
+                    sc = out.grad[0] / float(max(1, a.size))
+                    for i in range(a.size) {
+                        diff = a.data[i] - tgt.data[i]
+                        if diff > 0.0 {
+                            a.grad[i] += sc
+                        } else if diff < 0.0 {
+                            a.grad[i] -= sc
+                        }
+                    }
+                }
+            } else if op == OpKind.BceWithLogits {
+                tgt = this.tensors[nd.inB]
+                if a.requiresGrad {
+                    sc = out.grad[0] / float(max(1, a.size))
+                    for i in range(a.size) {
+                        sig = 1.0 / (1.0 + math.exp(-mlClamp(a.data[i], -40.0, 40.0)))
+                        a.grad[i] += sc * (sig - tgt.data[i])
+                    }
+                }
+            } else if op == OpKind.KlDiv {
+                tgt = this.tensors[nd.inB]
+                if a.requiresGrad {
+                    batch = max(1, nd.auxInts[0])
+                    sc = out.grad[0] / float(batch)
+                    for i in range(a.size) {
+                        p = tgt.data[i]
+                        if p > 1e-12 {
+                            a.grad[i] -= sc * p
                         }
                     }
                 }

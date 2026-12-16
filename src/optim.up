@@ -255,3 +255,219 @@ class StepLrScheduler {
         return lr
     }
 }
+
+## Clamp every element of parameter gradients into [-clipValue, +clipValue] in place (PyTorch clip_grad_value_).
+## @param params List of trainable Tensor parameters.
+## @param clipValue Positive upper bound on each scalar gradient magnitude.
+## @return Total number of gradient elements clamped.
+func clipGradValue(params: List<Tensor>, clipValue: float) -> int {
+    lim = abs(clipValue)
+    clamped = 0
+    for pi in range(len(params)) {
+        p = params[pi]
+        for i in range(p.size) {
+            if p.grad[i] > lim {
+                p.grad[i] = lim
+                clamped += 1
+            } else if p.grad[i] < -lim {
+                p.grad[i] = -lim
+                clamped += 1
+            }
+        }
+    }
+    return clamped
+}
+
+## RMSprop optimizer with exponential moving average of squared gradients, optional momentum, and weight decay.
+class RmsPropOptimizer {
+    params: List<Tensor>
+    lr: float
+    alpha: float
+    eps: float
+    momentum: float
+    weightDecay: float
+    sqAvg: List<List<float>>
+    buf: List<List<float>>
+
+    ## Initialize an RmsPropOptimizer with zeroed squared-gradient and momentum buffers.
+    ## @param params Trainable parameter tensors.
+    ## @param lr Learning rate.
+    ## @param alpha Smoothing constant in [0, 1) (typically 0.99).
+    ## @param eps Stability constant added to the denominator.
+    ## @param momentum Momentum factor in [0, 1).
+    ## @param weightDecay L2 weight decay coefficient.
+    func init(params: List<Tensor>, lr: float, alpha: float = 0.99, eps: float = 1e-8, momentum: float = 0.0, weightDecay: float = 0.0) {
+        this.params = params
+        this.lr = lr
+        this.alpha = alpha
+        this.eps = eps
+        this.momentum = momentum
+        this.weightDecay = weightDecay
+        this.sqAvg = List<List<float>>()
+        this.buf = List<List<float>>()
+        for i in range(len(params)) {
+            this.sqAvg.push(listFill(params[i].size, 0.0))
+            this.buf.push(listFill(params[i].size, 0.0))
+        }
+    }
+
+    ## Reset gradient buffers of all managed parameters to zero.
+    func zeroGrad() -> nil {
+        for i in range(len(this.params)) { this.params[i].zeroGrad() }
+    }
+
+    ## Apply one RMSprop update step across all managed parameters.
+    func step() -> nil {
+        a = this.alpha
+        oma = 1.0 - a
+        for pi in range(len(this.params)) {
+            p = this.params[pi]
+            sq = this.sqAvg[pi]
+            mb = this.buf[pi]
+            for i in range(p.size) {
+                g = p.grad[i] + this.weightDecay * p.data[i]
+                sq[i] = a * sq[i] + oma * g * g
+                denom = sqrt(sq[i]) + this.eps
+                if this.momentum > 0.0 {
+                    mb[i] = this.momentum * mb[i] + g / denom
+                    p.data[i] -= this.lr * mb[i]
+                } else {
+                    p.data[i] -= this.lr * g / denom
+                }
+            }
+        }
+    }
+}
+
+## OneCycleLR scheduler implementing super-convergence warmup from initialLr to maxLr followed by cosine annealing to minLr.
+class OneCycleLrScheduler {
+    maxLr: float
+    initialLr: float
+    minLr: float
+    totalSteps: int
+    warmupSteps: int
+    currentStep: int
+
+    ## Initialize a OneCycleLrScheduler (PyTorch OneCycleLR parity).
+    ## @param maxLr Peak learning rate reached at pctStart * totalSteps.
+    ## @param totalSteps Total training steps in the cycle.
+    ## @param pctStart Fraction of totalSteps spent ramping up (typically 0.3).
+    ## @param divFactor Initial LR divisor (initialLr = maxLr / divFactor).
+    ## @param finalDivFactor Final LR divisor (minLr = initialLr / finalDivFactor).
+    func init(maxLr: float, totalSteps: int, pctStart: float = 0.3, divFactor: float = 25.0, finalDivFactor: float = 1000.0) {
+        this.maxLr = maxLr
+        this.initialLr = maxLr / max(1.0, divFactor)
+        this.minLr = this.initialLr / max(1.0, finalDivFactor)
+        this.totalSteps = max(2, totalSteps)
+        w = int(float(this.totalSteps) * pctStart)
+        if w < 1 { w = 1 }
+        if w >= this.totalSteps { w = this.totalSteps - 1 }
+        this.warmupSteps = w
+        this.currentStep = 0
+    }
+
+    ## Advance one step and return the scheduled OneCycle learning rate.
+    ## @return Current step learning rate.
+    func step() -> float {
+        s = this.currentStep
+        this.currentStep += 1
+        if s < this.warmupSteps {
+            prog = float(s) / float(max(1, this.warmupSteps))
+            return this.initialLr + 0.5 * (this.maxLr - this.initialLr) * (1.0 - math.cos(3.14159265358979323846 * prog))
+        }
+        rem = max(1, this.totalSteps - this.warmupSteps)
+        prog = float(s - this.warmupSteps) / float(rem)
+        if prog > 1.0 { prog = 1.0 }
+        return this.minLr + 0.5 * (this.maxLr - this.minLr) * (1.0 + math.cos(3.14159265358979323846 * prog))
+    }
+
+    ## Apply the next OneCycle learning rate to an AdamWOptimizer.
+    ## @param opt Target AdamWOptimizer instance.
+    ## @return Applied learning rate.
+    func stepAdamW(opt: AdamWOptimizer) -> float {
+        lr = this.step()
+        opt.lr = lr
+        return lr
+    }
+}
+
+## Validation-driven learning rate scheduler that multiplies LR by factor when a monitored metric plateaus.
+class ReduceLrOnPlateau {
+    lr: float
+    factor: float
+    patience: int
+    minLr: float
+    minimize: bool
+    bestMetric: float
+    hasBest: bool
+    badEpochs: int
+
+    ## Initialize a ReduceLrOnPlateau scheduler (PyTorch ReduceLROnPlateau parity).
+    ## @param initialLr Starting learning rate.
+    ## @param factor Multiplicative LR reduction factor in (0, 1).
+    ## @param patience Number of non-improving epochs before reducing LR.
+    ## @param minLr Lower bound floor for the learning rate.
+    ## @param minimize True when lower metric values are better (for example validation loss).
+    func init(initialLr: float, factor: float = 0.5, patience: int = 3, minLr: float = 1e-6, minimize: bool = true) {
+        this.lr = initialLr
+        this.factor = factor
+        this.patience = max(1, patience)
+        this.minLr = minLr
+        this.minimize = minimize
+        this.bestMetric = 0.0
+        this.hasBest = false
+        this.badEpochs = 0
+    }
+
+    ## Observe the latest validation metric and decay the learning rate if no improvement occurs for patience epochs.
+    ## @param metric Latest monitored validation metric.
+    ## @return Current (possibly reduced) learning rate.
+    func observe(metric: float) -> float {
+        improved = false
+        if !this.hasBest {
+            improved = true
+        } else if this.minimize {
+            improved = metric < this.bestMetric - 1e-9
+        } else {
+            improved = metric > this.bestMetric + 1e-9
+        }
+        if improved {
+            this.bestMetric = metric
+            this.hasBest = true
+            this.badEpochs = 0
+        } else {
+            this.badEpochs += 1
+            if this.badEpochs >= this.patience {
+                nextLr = this.lr * this.factor
+                if nextLr < this.minLr { nextLr = this.minLr }
+                this.lr = nextLr
+                this.badEpochs = 0
+            }
+        }
+        return this.lr
+    }
+}
+
+## Exponential decay learning rate scheduler multiplying lr by gamma every step.
+class ExponentialLrScheduler {
+    baseLr: float
+    gamma: float
+    currentStep: int
+
+    ## Initialize an ExponentialLrScheduler (PyTorch ExponentialLR parity).
+    ## @param baseLr Starting learning rate at step 0.
+    ## @param gamma Multiplicative decay factor applied per step.
+    func init(baseLr: float, gamma: float) {
+        this.baseLr = baseLr
+        this.gamma = gamma
+        this.currentStep = 0
+    }
+
+    ## Advance by one step and return baseLr * gamma^step.
+    ## @return Decayed learning rate.
+    func step() -> float {
+        lr = this.baseLr * pow(this.gamma, float(this.currentStep))
+        this.currentStep += 1
+        return lr
+    }
+}

@@ -1,6 +1,6 @@
 # up.ml API Reference
 
-Complete API reference across all 18 modules in `up.ml`.
+Complete API reference across all 19 modules in `up.ml`.
 
 ## Modules
 
@@ -9,7 +9,8 @@ Complete API reference across all 18 modules in `up.ml`.
 - [Autograd & Tensors (`src/tensor.up`)](#tensor): N-dimensional Tensor, reverse-mode tape AutogradEngine, activations, norms, convolutions, and losses.
 - [Scoped Runtime & NdArray Interop (`src/context.up`)](#context): MlRuntime scoped noGradBlock/enableGrad/autocast contexts and up.num-compatible NdArrayView.
 - [Neural Networks (`src/nn.up`)](#nn): Linear, LayerNorm, RMSNorm, Embedding, Conv1d/2d, CNN, RNN, LSTM, GRU, MultiHeadAttention, SwiGLU, and TransformerBlock.
-- [Optimizers & Schedules (`src/optim.up`)](#optim): SGD with momentum, AdamW with decoupled weight decay, gradient norm clipping, and cosine warmup.
+- [Optimizers & Schedules (`src/optim.up`)](#optim): SGD, RMSprop, AdamW, gradient norm/value clipping, OneCycleLR, CosineAnnealing, ReduceLrOnPlateau, StepLR, and ExponentialLR.
+- [Training Utilities, Init & Checkpointing (`src/training.up`)](#training): Xavier/Kaiming nn.init, finite-difference gradcheck, safetensors StateDict, EarlyStopping, ModelEma, AMP GradScaler, TensorDataset, WeightedRandomSampler, and StepProfiler.
 - [LLM Inference (`src/llm.up`)](#llm): Llama, Qwen2/2.5/3, and Gemma2/3 decoder architectures with RoPE, GQA, SwiGLU/GeGLU, KV-Cache, and BF16 runner.
 - [Weights & Tokenizers (`src/weights.up`)](#weights): HuggingFace safetensors (F32/F16/BF16), GGUF v2/v3 headers, and linear-time tokenizer.json BPE/SentencePiece engine.
 - [Model Hub (`src/hub/mod.up`)](#hub): Unified external model hub entry point supporting HuggingFace Hub and Kaggle Models.
@@ -276,7 +277,7 @@ Source: `src/tensor.up`. N-dimensional Tensor, reverse-mode tape AutogradEngine,
 
 Operation tag recorded on the reverse-mode autograd tape.
 
-Variants: `Add`, `Sub`, `Mul`, `Scale`, `Matmul`, `AddBias`, `Linear`, `Relu`, `Gelu`, `Silu`, `Sigmoid`, `Tanh`, `Sum`, `Mean`, `Reshape`, `Transpose2D`, `Softmax`, `LayerNorm`, `RmsNorm`, `Embedding`, `Conv2d`, `MaxPool2d`, `MseLoss`, `HuberLoss`, `CrossEntropy`
+Variants: `Add`, `Sub`, `Mul`, `Scale`, `Matmul`, `AddBias`, `Linear`, `Relu`, `Gelu`, `Silu`, `Sigmoid`, `Tanh`, `Sum`, `Mean`, `Reshape`, `Transpose2D`, `Softmax`, `LayerNorm`, `RmsNorm`, `Embedding`, `Conv2d`, `MaxPool2d`, `MseLoss`, `HuberLoss`, `CrossEntropy`, `LeakyRelu`, `LogSoftmax`, `ConcatRows`, `L1Loss`, `BceWithLogits`, `KlDiv`
 
 ### `func mlComputeSize(shape: List<int>) -> int`
 
@@ -748,6 +749,71 @@ Parameters:
 - `targets`: Ground-truth class indices of length batch.
 
 Returns: Scalar [1] cross-entropy loss tensor.
+
+#### `AutogradEngine.leakyRelu(a: Tensor, negativeSlope: float = 0.01) -> Tensor`
+
+Apply elementwise LeakyReLU activation with configurable negative slope.
+
+Parameters:
+
+- `a`: Input tensor.
+- `negativeSlope`: Slope applied to negative inputs (default 0.01).
+
+Returns: Activated tensor with the same shape as a.
+
+#### `AutogradEngine.logSoftmaxRows(a: Tensor) -> Tensor`
+
+Compute numerically stable row-wise log-softmax using the LogSumExp shift trick.
+
+Parameters:
+
+- `a`: Input 2D tensor of shape [rows, cols].
+
+Returns: Log-probability tensor of shape [rows, cols].
+
+#### `AutogradEngine.concatRows(a: Tensor, b: Tensor) -> Tensor`
+
+Concatenate two 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).
+
+Parameters:
+
+- `a`: Top 2D tensor of shape [rowsA, cols].
+- `b`: Bottom 2D tensor of shape [rowsB, cols].
+
+Returns: Concatenated tensor of shape [rowsA + rowsB, cols].
+
+#### `AutogradEngine.l1Loss(pred: Tensor, target: Tensor) -> Tensor`
+
+Compute mean absolute error (L1) loss between prediction and target tensors.
+
+Parameters:
+
+- `pred`: Predicted tensor.
+- `target`: Ground-truth target tensor of matching size.
+
+Returns: Scalar [1] mean L1 loss tensor.
+
+#### `AutogradEngine.bceWithLogitsLoss(logits: Tensor, targets: Tensor) -> Tensor`
+
+Compute numerically stable binary cross-entropy with logits loss (PyTorch BCEWithLogitsLoss).
+
+Parameters:
+
+- `logits`: Unnormalized logit predictions.
+- `targets`: Binary target probabilities in [0, 1] of matching size.
+
+Returns: Scalar [1] mean BCE loss tensor.
+
+#### `AutogradEngine.klDivLoss(logProbs: Tensor, targetProbs: Tensor) -> Tensor`
+
+Compute batch-mean Kullback-Leibler divergence KL(targetProbs || exp(logProbs)).
+
+Parameters:
+
+- `logProbs`: Predicted log-probabilities (for example from logSoftmaxRows) of shape [batch, classes].
+- `targetProbs`: Target probability distribution of matching shape.
+
+Returns: Scalar [1] batch-mean KL divergence tensor.
 
 #### `AutogradEngine.backward(loss: Tensor) -> nil`
 
@@ -1428,7 +1494,7 @@ Returns: List of parameter tensors.
 
 ## Optimizers & Schedules {#optim}
 
-Source: `src/optim.up`. SGD with momentum, AdamW with decoupled weight decay, gradient norm clipping, and cosine warmup.
+Source: `src/optim.up`. SGD, RMSprop, AdamW, gradient norm/value clipping, OneCycleLR, CosineAnnealing, ReduceLrOnPlateau, StepLR, and ExponentialLR.
 
 ### `func clipGradNorm(params: List<Tensor>, maxNorm: float) -> float`
 
@@ -1572,6 +1638,485 @@ Parameters:
 Return the learning rate for the current epoch and increment the epoch counter.
 
 Returns: Decayed learning rate.
+
+### `func clipGradValue(params: List<Tensor>, clipValue: float) -> int`
+
+Clamp every element of parameter gradients into [-clipValue, +clipValue] in place (PyTorch clip_grad_value_).
+
+Parameters:
+
+- `params`: List of trainable Tensor parameters.
+- `clipValue`: Positive upper bound on each scalar gradient magnitude.
+
+Returns: Total number of gradient elements clamped.
+
+### `class RmsPropOptimizer`
+
+RMSprop optimizer with exponential moving average of squared gradients, optional momentum, and weight decay.
+
+#### `RmsPropOptimizer.init(params: List<Tensor>, lr: float, alpha: float = 0.99, eps: float = 1e-8, momentum: float = 0.0, weightDecay: float = 0.0)`
+
+Initialize an RmsPropOptimizer with zeroed squared-gradient and momentum buffers.
+
+Parameters:
+
+- `params`: Trainable parameter tensors.
+- `lr`: Learning rate.
+- `alpha`: Smoothing constant in [0, 1) (typically 0.99).
+- `eps`: Stability constant added to the denominator.
+- `momentum`: Momentum factor in [0, 1).
+- `weightDecay`: L2 weight decay coefficient.
+
+#### `RmsPropOptimizer.zeroGrad() -> nil`
+
+Reset gradient buffers of all managed parameters to zero.
+
+#### `RmsPropOptimizer.step() -> nil`
+
+Apply one RMSprop update step across all managed parameters.
+
+### `class OneCycleLrScheduler`
+
+OneCycleLR scheduler implementing super-convergence warmup from initialLr to maxLr followed by cosine annealing to minLr.
+
+#### `OneCycleLrScheduler.init(maxLr: float, totalSteps: int, pctStart: float = 0.3, divFactor: float = 25.0, finalDivFactor: float = 1000.0)`
+
+Initialize a OneCycleLrScheduler (PyTorch OneCycleLR parity).
+
+Parameters:
+
+- `maxLr`: Peak learning rate reached at pctStart * totalSteps.
+- `totalSteps`: Total training steps in the cycle.
+- `pctStart`: Fraction of totalSteps spent ramping up (typically 0.3).
+- `divFactor`: Initial LR divisor (initialLr = maxLr / divFactor).
+- `finalDivFactor`: Final LR divisor (minLr = initialLr / finalDivFactor).
+
+#### `OneCycleLrScheduler.step() -> float`
+
+Advance one step and return the scheduled OneCycle learning rate.
+
+Returns: Current step learning rate.
+
+#### `OneCycleLrScheduler.stepAdamW(opt: AdamWOptimizer) -> float`
+
+Apply the next OneCycle learning rate to an AdamWOptimizer.
+
+Parameters:
+
+- `opt`: Target AdamWOptimizer instance.
+
+Returns: Applied learning rate.
+
+### `class ReduceLrOnPlateau`
+
+Validation-driven learning rate scheduler that multiplies LR by factor when a monitored metric plateaus.
+
+#### `ReduceLrOnPlateau.init(initialLr: float, factor: float = 0.5, patience: int = 3, minLr: float = 1e-6, minimize: bool = true)`
+
+Initialize a ReduceLrOnPlateau scheduler (PyTorch ReduceLROnPlateau parity).
+
+Parameters:
+
+- `initialLr`: Starting learning rate.
+- `factor`: Multiplicative LR reduction factor in (0, 1).
+- `patience`: Number of non-improving epochs before reducing LR.
+- `minLr`: Lower bound floor for the learning rate.
+- `minimize`: True when lower metric values are better (for example validation loss).
+
+#### `ReduceLrOnPlateau.observe(metric: float) -> float`
+
+Observe the latest validation metric and decay the learning rate if no improvement occurs for patience epochs.
+
+Parameters:
+
+- `metric`: Latest monitored validation metric.
+
+Returns: Current (possibly reduced) learning rate.
+
+### `class ExponentialLrScheduler`
+
+Exponential decay learning rate scheduler multiplying lr by gamma every step.
+
+#### `ExponentialLrScheduler.init(baseLr: float, gamma: float)`
+
+Initialize an ExponentialLrScheduler (PyTorch ExponentialLR parity).
+
+Parameters:
+
+- `baseLr`: Starting learning rate at step 0.
+- `gamma`: Multiplicative decay factor applied per step.
+
+#### `ExponentialLrScheduler.step() -> float`
+
+Advance by one step and return baseLr * gamma^step.
+
+Returns: Decayed learning rate.
+
+## Training Utilities, Init & Checkpointing {#training}
+
+Source: `src/training.up`. Xavier/Kaiming nn.init, finite-difference gradcheck, safetensors StateDict, EarlyStopping, ModelEma, AMP GradScaler, TensorDataset, WeightedRandomSampler, and StepProfiler.
+
+### `func calculateFanInAndFanOut(t: Tensor) -> List<int>`
+
+Compute (fanIn, fanOut) for a weight tensor following PyTorch torch.nn.init._calculate_fan_in_and_fan_out.
+
+Parameters:
+
+- `t`: Target parameter tensor of rank >= 1.
+
+Returns: Two-element list [fanIn, fanOut].
+
+### `func initXavierUniform(eng: AutogradEngine, t: Tensor, gain: float = 1.0) -> nil`
+
+Fill tensor in place with Xavier (Glorot) uniform values U(-a, a), where a = gain * sqrt(6 / (fanIn + fanOut)).
+
+Parameters:
+
+- `eng`: AutogradEngine providing deterministic PRNG state.
+- `t`: Target tensor to initialize in place.
+- `gain`: Activation gain factor (1.0 for linear/sigmoid, sqrt(2) for ReLU, 5/3 for tanh).
+
+### `func initXavierNormal(eng: AutogradEngine, t: Tensor, gain: float = 1.0) -> nil`
+
+Fill tensor in place with Xavier (Glorot) normal values N(0, std^2), where std = gain * sqrt(2 / (fanIn + fanOut)).
+
+Parameters:
+
+- `eng`: AutogradEngine providing deterministic PRNG state.
+- `t`: Target tensor to initialize in place.
+- `gain`: Activation gain factor.
+
+### `func initKaimingUniform(eng: AutogradEngine, t: Tensor, negativeSlope: float = 0.0) -> nil`
+
+Fill tensor in place with Kaiming (He) uniform values U(-b, b), where b = sqrt(6 / ((1 + a^2) * fanIn)).
+
+Parameters:
+
+- `eng`: AutogradEngine providing deterministic PRNG state.
+- `t`: Target tensor to initialize in place.
+- `negativeSlope`: Negative slope a of the following LeakyReLU (0.0 for standard ReLU).
+
+### `func initKaimingNormal(eng: AutogradEngine, t: Tensor, negativeSlope: float = 0.0) -> nil`
+
+Fill tensor in place with Kaiming (He) normal values N(0, std^2), where std = sqrt(2 / ((1 + a^2) * fanIn)).
+
+Parameters:
+
+- `eng`: AutogradEngine providing deterministic PRNG state.
+- `t`: Target tensor to initialize in place.
+- `negativeSlope`: Negative slope a of the following LeakyReLU (0.0 for standard ReLU).
+
+### `func initConstant(t: Tensor, value: float) -> nil`
+
+Fill every element of tensor t in place with a constant scalar value.
+
+Parameters:
+
+- `t`: Target tensor to initialize in place.
+- `value`: Scalar fill value.
+
+### `class GradCheckReport`
+
+Result summary returned by numericalGradCheck comparing analytical autograd against central finite differences.
+
+#### `GradCheckReport.init(passed: bool, maxAbsError: float, maxRelError: float, checkedElements: int)`
+
+Initialize a GradCheckReport.
+
+Parameters:
+
+- `passed`: True when every element satisfies the absolute/relative tolerance.
+- `maxAbsError`: Maximum absolute difference |grad_analytic - grad_numeric|.
+- `maxRelError`: Maximum relative difference across all checked elements.
+- `checkedElements`: Number of scalar input elements verified.
+
+### `func numericalGradCheck(`
+
+Verify analytical autograd gradients against central finite differences (f(x+eps) - f(x-eps)) / (2*eps), matching PyTorch torch.autograd.gradcheck.
+
+Parameters:
+
+- `eng`: AutogradEngine used for forward and backward passes.
+- `input`: Leaf input tensor with requiresGrad=true.
+- `lossFn`: Scalar loss closure accepting (eng, input) and returning a [1] scalar loss Tensor.
+- `eps`: Finite-difference perturbation step (default 1e-4).
+- `tol`: Maximum allowed error tolerance (default 1e-3).
+
+Returns: GradCheckReport containing pass status and maximum absolute/relative errors.
+
+### `class StateDict`
+
+Named parameter registry providing PyTorch state_dict save/load semantics backed by standard safetensors files.
+
+#### `StateDict.init()`
+
+Initialize an empty StateDict registry.
+
+#### `StateDict.set(name: str, t: Tensor) -> nil`
+
+Register or overwrite a named parameter tensor in this StateDict.
+
+Parameters:
+
+- `name`: Canonical parameter key (for example "fc1.weight").
+- `t`: Parameter tensor reference.
+
+#### `StateDict.has(name: str) -> bool`
+
+Return true when key exists in this StateDict.
+
+Parameters:
+
+- `name`: Parameter key name.
+
+Returns: True if registered.
+
+#### `StateDict.keys() -> List<str>`
+
+Return a copy of all registered parameter key names.
+
+Returns: List of parameter names in insertion order.
+
+#### `StateDict.saveSafetensors(path: str) -> int`
+
+Save all registered tensors to a standard F32 .safetensors file.
+
+Parameters:
+
+- `path`: Destination .safetensors file path.
+
+Returns: Number of bytes written to disk.
+
+#### `StateDict.loadSafetensors(path: str) -> int`
+
+Load matching tensor data from a .safetensors checkpoint in place into registered tensors.
+
+Parameters:
+
+- `path`: Source .safetensors file path.
+
+Returns: Number of tensors restored.
+
+### `class EarlyStopping`
+
+Early stopping monitor that halts training after patience consecutive epochs without validation improvement.
+
+#### `EarlyStopping.init(patience: int = 5, minDelta: float = 0.0, minimize: bool = true)`
+
+Initialize an EarlyStopping monitor.
+
+Parameters:
+
+- `patience`: Number of non-improving epochs allowed before stopping.
+- `minDelta`: Minimum improvement required to reset the patience counter.
+- `minimize`: True when smaller metric values are better (for example validation loss).
+
+#### `EarlyStopping.observe(score: float) -> bool`
+
+Observe the latest validation score and return true if training should stop.
+
+Parameters:
+
+- `score`: Current epoch validation metric.
+
+Returns: True when patience has been exhausted.
+
+### `class ModelEma`
+
+Exponential Moving Average (EMA) shadow weights tracker for smoother evaluation and distillation.
+
+#### `ModelEma.init(params: List<Tensor>, decay: float = 0.995)`
+
+Initialize ModelEma shadow buffers by cloning the current parameter values.
+
+Parameters:
+
+- `params`: List of trainable model parameter tensors.
+- `decay`: Exponential decay factor in (0, 1) (typically 0.99 to 0.9999).
+
+#### `ModelEma.update(params: List<Tensor>) -> nil`
+
+Update EMA shadow weights: shadow = decay * shadow + (1 - decay) * param.
+
+Parameters:
+
+- `params`: Trainable model parameter tensors matching init order.
+
+#### `ModelEma.applyTo(params: List<Tensor>) -> nil`
+
+Swap EMA shadow weights into params for evaluation while saving originals in backup.
+
+Parameters:
+
+- `params`: Target model parameter tensors.
+
+#### `ModelEma.restore(params: List<Tensor>) -> nil`
+
+Restore original training weights previously saved by applyTo.
+
+Parameters:
+
+- `params`: Target model parameter tensors.
+
+### `class GradScaler`
+
+Dynamic loss scaler for Automatic Mixed Precision (AMP) training (PyTorch torch.amp.GradScaler parity).
+
+#### `GradScaler.init(initScale: float = 65536.0, growthFactor: float = 2.0, backoffFactor: float = 0.5, growthInterval: int = 2000)`
+
+Initialize a GradScaler with dynamic overflow backoff and periodic scale growth.
+
+Parameters:
+
+- `initScale`: Initial multiplicative loss scale (for example 65536.0).
+- `growthFactor`: Multiplier applied after growthInterval overflow-free steps.
+- `backoffFactor`: Multiplier applied when non-finite or overflowing gradients occur.
+- `growthInterval`: Consecutive clean steps required before growing scale.
+
+#### `GradScaler.scaleLoss(eng: AutogradEngine, loss: Tensor) -> Tensor`
+
+Multiply a scalar loss tensor by the current dynamic scale factor on the autograd tape.
+
+Parameters:
+
+- `eng`: AutogradEngine instance.
+- `loss`: Unscaled scalar loss tensor.
+
+Returns: Scaled scalar loss tensor ready for eng.backward.
+
+#### `GradScaler.unscaleAndCheck(params: List<Tensor>) -> bool`
+
+Unscale parameter gradients by 1/scale and check for NaN/Inf overflow.
+
+Parameters:
+
+- `params`: Trainable parameter tensors after backward.
+
+Returns: True when gradients are finite and safe for opt.step(); false if step should be skipped.
+
+#### `GradScaler.update(stepValid: bool) -> nil`
+
+Update the dynamic loss scale factor based on whether the step was finite.
+
+Parameters:
+
+- `stepValid`: True if unscaleAndCheck reported finite gradients; false on overflow.
+
+### `class TensorDataset`
+
+Paired feature/target tensor dataset supporting indexed mini-batch slicing (PyTorch TensorDataset parity).
+
+#### `TensorDataset.init(features: List<List<float>>, targets: List<List<float>>)`
+
+Initialize a TensorDataset from row-aligned feature and target sample lists.
+
+Parameters:
+
+- `features`: Feature rows of shape [numSamples, featureDim].
+- `targets`: Target rows of shape [numSamples, targetDim].
+
+#### `TensorDataset.size() -> int`
+
+Return total number of samples in the dataset.
+
+Returns: Sample count.
+
+#### `TensorDataset.batchFeatures(eng: AutogradEngine, indices: List<int>) -> Tensor`
+
+Materialize a mini-batch of feature rows into a 2D Tensor.
+
+Parameters:
+
+- `eng`: AutogradEngine used to allocate the tensor.
+- `indices`: Sample indices to collate.
+
+Returns: 2D feature Tensor of shape [len(indices), featureDim].
+
+#### `TensorDataset.batchTargets(eng: AutogradEngine, indices: List<int>) -> Tensor`
+
+Materialize a mini-batch of target rows into a 2D Tensor.
+
+Parameters:
+
+- `eng`: AutogradEngine used to allocate the tensor.
+- `indices`: Sample indices to collate.
+
+Returns: 2D target Tensor of shape [len(indices), targetDim].
+
+### `class WeightedRandomSampler`
+
+Multinomial sampler drawing dataset indices proportional to per-sample weights (PyTorch WeightedRandomSampler parity).
+
+#### `WeightedRandomSampler.init(weights: List<float>, seed: int = 42)`
+
+Initialize a WeightedRandomSampler from non-negative per-sample weights.
+
+Parameters:
+
+- `weights`: Positive sampling weights for each sample.
+- `seed`: Deterministic PRNG seed.
+
+#### `WeightedRandomSampler.sample(numSamples: int) -> List<int>`
+
+Draw numSamples indices with replacement according to the normalized weight CDF.
+
+Parameters:
+
+- `numSamples`: Number of indices to draw.
+
+Returns: Sampled dataset indices.
+
+### `class StepProfiler`
+
+Lightweight per-phase training profiler recording cumulative milliseconds and call counts (PyTorch torch.profiler style).
+
+#### `StepProfiler.init()`
+
+Initialize an empty StepProfiler.
+
+#### `StepProfiler.slotOf(name: str) -> int`
+
+Find or create the index slot for a named profiling phase.
+
+Parameters:
+
+- `name`: Phase label (for example "forward", "backward", "optim").
+
+Returns: Internal slot index.
+
+#### `StepProfiler.begin(name: str) -> nil`
+
+Mark the start timestamp of a named phase.
+
+Parameters:
+
+- `name`: Phase label.
+
+#### `StepProfiler.end(name: str) -> int`
+
+Mark the end timestamp of a named phase and accumulate elapsed milliseconds.
+
+Parameters:
+
+- `name`: Phase label previously passed to begin.
+
+Returns: Elapsed milliseconds for this call.
+
+#### `StepProfiler.totalMs(name: str) -> int`
+
+Return total accumulated milliseconds for a named phase.
+
+Parameters:
+
+- `name`: Phase label.
+
+Returns: Total milliseconds recorded.
+
+#### `StepProfiler.report() -> str`
+
+Render a compact tabular timing summary across all recorded phases.
+
+Returns: Multi-line profiling summary string.
 
 ## LLM Inference {#llm}
 

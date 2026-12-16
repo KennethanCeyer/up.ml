@@ -1,7 +1,15 @@
 import { DocsLayout } from 'wrapup'
 import { DOC_CHAPTERS, DOC_GROUPS } from '../data/docs.upx'
+import { MathFormula } from '../components/MathFormula.upx'
 
 export func DocsPage({ slug, navigate, theme }) {
+  const renderWidget = (widget) => {
+    if (widget && widget.type === "math") {
+      return <MathFormula widget={widget} />;
+    }
+    return null;
+  };
+
   return (
     <DocsLayout
       chapters={DOC_CHAPTERS}
@@ -10,6 +18,7 @@ export func DocsPage({ slug, navigate, theme }) {
       docsBasePath="/docs"
       navigate={navigate}
       theme={theme}
+      renderWidget={renderWidget}
       filterPlaceholder="Filter guides..."
     />
   );

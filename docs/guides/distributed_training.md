@@ -1,37 +1,40 @@
-# Distributed & Parallel Training (DDP, ZeRO-1/2/3 FSDP, Megatron TP, PP GPipe/1F1B, Ring CP, MoE EP, 3D DeviceMesh)
+# Distributed & Parallel Training (LaTeX Theory & Step-by-Step Guide)
 
-Modern foundation models routinely exceed single-device memory and compute budgets. `up.ml` implements every major distributed parallelism paradigm in `src/distributed.up` so you can combine **Data**, **Sharded Data (ZeRO/FSDP)**, **Tensor**, **Pipeline**, **Context/Sequence**, and **Expert** parallelism on a unified `DeviceMesh`.
+Modern foundation models routinely exceed single-device memory and compute budgets. `up.ml` implements every major distributed parallelism paradigm in `src/distributed.up` so you can combine **Data (DDP)**, **Sharded Data (ZeRO-1/2/3 FSDP)**, **Tensor (Megatron TP)**, **Pipeline (GPipe / 1F1B)**, **Context (Ring Attention CP)**, and **Expert (MoE EP)** parallelism on a unified 5D `DeviceMesh`.
+
+---
 
 ## 1. Collective Communication Primitives (`ProcessGroup`)
 
 Every parallel training algorithm is built on seven collective operations in `ProcessGroup(worldSize, backend)` (`"nccl"`, `"gloo"`, `"xla"`, or `"ring"`):
 
-| Collective | Method | Semantics | Primary Users |
+| Collective | Method | Mathematical Action | Primary Users |
 | --- | --- | --- | --- |
-| **AllReduce (Mean)** | `allReduceMean(gradsByRank)` | Averages buffers across all ranks and returns identical copies | DDP |
-| **AllReduce (Sum)** | `allReduceSum(buffersByRank)` | Sums partial results across all ranks | Megatron `RowParallelLinear` |
-| **ReduceScatter** | `reduceScatterMean(gradsByRank)` | Averages across ranks and keeps only rank `r`'s disjoint slice | ZeRO-2, ZeRO-3 / FSDP |
-| **AllGather** | `allGather(shards)` | Reconstructs full parameter or activation vector from per-rank shards | ZeRO-3 / FSDP, `ColumnParallelLinear` |
-| **Broadcast** | `broadcast(srcData)` | Replicates rank 0 weights to all ranks at initialization | DDP / Checkpoint restore |
-| **AllToAll** | `allToAll(sendChunks)` | Transposes an `R x R` matrix of token chunks across ranks | MoE Expert Parallel, Ulysses CP |
-| **Send / Recv (P2P)** | `sendRecv(payload)` | Transfers activations forward and gradients backward between stages | Pipeline Parallelism |
+| **AllReduce (Mean)** | `allReduceMean(gradsByRank)` | $g \leftarrow \frac{1}{N}\sum_{r=0}^{N-1} g^{(r)}$ broadcast to all ranks | DDP |
+| **AllReduce (Sum)** | `allReduceSum(buffersByRank)` | $y \leftarrow \sum_{r=0}^{N-1} y^{(r)}$ broadcast to all ranks | Megatron `RowParallelLinear` |
+| **ReduceScatter** | `reduceScatterMean(gradsByRank)` | Averages across ranks and keeps only rank $r$'s disjoint slice $g_{[r]}$ | ZeRO-2, ZeRO-3 / FSDP |
+| **AllGather** | `allGather(shards)` | Concatenates disjoint per-rank slices $[w_{[0]}, \dots, w_{[N-1]}]$ | ZeRO-3 / FSDP, `ColumnParallelLinear` |
+| **Broadcast** | `broadcast(srcData)` | Replicates rank $0$ weights to all $N$ ranks | DDP / Checkpoint restore |
+| **AllToAll** | `allToAll(sendChunks)` | Transposes an $N \times N$ chunk matrix: rank $i$ sends chunk $j$ to rank $j$ | MoE Expert Parallel, Ulysses CP |
+| **Send / Recv (P2P)** | `sendRecv(payload)` | Point-to-point activation forward / gradient backward transfer | Pipeline Parallelism |
 
-## 2. Parallelism Strategies Compared
+---
 
-| Strategy | What Is Sharded | Per-Device Memory Scaling | Communication Pattern | Ideal Topology |
-| --- | --- | --- | --- | --- |
-| **DDP** (`ddpSyncGrads`) | Data batches only | `1x` (full weights + grads + opt states) | Ring `AllReduceMean` on grads | Models fitting on 1 GPU |
-| **ZeRO-1** (`ZeroOptimizerShard`, `stage=1`) | Optimizer states (`m`, `v`, master FP32) | Weights + grads `1x`, Opt `1/DP` (~3x reduction) | `ReduceScatter` + `AllGather` | Multi-GPU single/multi-node |
-| **ZeRO-2** (`stage=2`) | Optimizer states + Gradients | Weights `1x`, Grads + Opt `1/DP` (~4x reduction) | `ReduceScatterMean` grads | 3B–13B models |
-| **ZeRO-3 / FSDP** (`stage=3`) | Optimizer states + Gradients + Weights | Everything `1/DP` (~8x on 8 GPUs) | `AllGather` weights before fwd/bwd + `ReduceScatter` grads | 7B–70B+ models |
-| **Tensor Parallel (TP)** (`ColumnParallelLinear`, `RowParallelLinear`) | Intra-layer weight matrices | `1/TP` weights + activations | 1 `AllReduceSum` per MLP / Attention block | Intra-node high-BW NVLink / TPU ICI |
-| **Pipeline Parallel (PP)** (`GPipe`, `1F1B`) | Consecutive Transformer layers | `1/PP` layers (`O(M)` acts for GPipe, `O(P)` for 1F1B) | Point-to-point `sendRecv` between stages | Inter-node InfiniBand / Ethernet |
-| **Context Parallel (CP)** (`ringAttentionStep`) | Sequence length tokens | `1/CP` KV-cache & attention activations | Ring K/V pass overlapped with online softmax | Ultra-long context (32k–1M tokens) |
-| **Expert Parallel (EP)** (`ExpertParallelRouter`) | Sparse MoE FFN experts | `1/EP` expert weights | `AllToAll` token dispatch & combine | Mixtral / DeepSeek-MoE / Qwen-MoE |
+## 2. ZeRO-1 / ZeRO-2 / ZeRO-3 (FSDP) Memory Equation
 
-## 3. Data Parallelism, Micro-Batch Gradient Accumulation, and ZeRO-3 / FSDP
+### Mathematical Formulation
 
-When batch size exceeds GPU memory, combine `GradAccumulator` (micro-batching) with `ddpSyncGrads` or `ZeroOptimizerShard` (`ReduceScatterMean` -> local sharded AdamW -> `AllGather`):
+Training a model with $\Psi$ parameters in mixed precision (FP16/BF16 weights $2\Psi$, FP16/BF16 gradients $2\Psi$, plus FP32 Adam master weights + momentum + variance $12\Psi$) requires **$16\Psi$ bytes** of static state per GPU under standard DDP.
+
+Sharding across $N_{\text{DP}}$ data-parallel ranks reduces static per-GPU bytes according to the ZeRO stage $s \in \{0, 1, 2, 3\}$:
+
+$$M_{\text{static}}(\Psi, N_{\text{DP}}, s) = \begin{cases} 2\Psi + 2\Psi + 12\Psi = 16\Psi & s = 0 \text{ (DDP)} \\ 2\Psi + 2\Psi + \dfrac{12\Psi}{N_{\text{DP}}} & s = 1 \text{ (ZeRO-1: Opt)} \\ 2\Psi + \dfrac{14\Psi}{N_{\text{DP}}} & s = 2 \text{ (ZeRO-2: Opt + Grad)} \\ \dfrac{16\Psi}{N_{\text{DP}}} & s = 3 \text{ (ZeRO-3 / FSDP: Full)} \end{cases}$$
+
+### Step-by-Step ZeRO-3 / FSDP Update
+
+1. **Step 1**: Call `pg.reduceScatterMean(rankGrads)` so each rank $r$ receives only its averaged $\frac{1}{N}$ gradient shard.
+2. **Step 2**: Run local sharded AdamW (`ZeroOptimizerShard.stepLocal`) on that $\frac{1}{N}$ slice.
+3. **Step 3**: Materialize synchronized full weights for the next forward pass with `pg.allGather(updated)`.
 
 ```up
 import up.ml
@@ -39,25 +42,32 @@ import up.ml
 func main() {
     pg = ProcessGroup(4, "nccl")
     fullW = listFill(16, 1.0)
-    # ZeRO-2/3 ReduceScatter averages gradients and hands each rank its disjoint 1/4 slice
     gradShards = pg.reduceScatterMean([
         listFill(16, 0.4), listFill(16, 0.6), listFill(16, 0.2), listFill(16, 0.8)
     ])
-    # Each rank updates only its own 1/4 optimizer moments & parameters
     updated = List<List<float>>()
     for r in range(4) {
         optShard = ZeroOptimizerShard(fullW, r, 4, 3, 0.01, 0.01)
         updated.push(optShard.stepLocal(gradShards[r]))
     }
-    # AllGather materializes synchronized weights for the next forward pass
     nextW = pg.allGather(updated)
     print("zero3_len=" + str(len(nextW)) + " w0=" + formatFloat(nextW[0], 4))
 }
 ```
 
-## 4. Megatron-LM Tensor Parallelism (Column + Row Parallel)
+---
 
-In a Transformer MLP (`Y = (X @ W1) @ W2`), splitting `W1` **by columns** (`ColumnParallelLinear`) and `W2` **by rows** (`RowParallelLinear`) keeps intermediate activations sharded across ranks with **zero communication between `W1` and `W2`** — requiring only a single `AllReduceSum` at the output of `W2`:
+## 3. Megatron-LM Tensor Parallelism (Column + Row Parallel)
+
+### Mathematical Derivation
+
+Consider a 2-layer MLP block $Y = \sigma(X A) B$. Partition $A$ **by columns** across $T$ ranks as $A = [A_1, \dots, A_T]$ (`ColumnParallelLinear`) and partition $B$ **by rows** as $B = [B_1^{\top}, \dots, B_T^{\top}]^{\top}$ (`RowParallelLinear`). Because elementwise $\sigma(\cdot)$ acts independently on each shard:
+
+$$Y = \sigma(X [A_1, \dots, A_T]) \begin{bmatrix} B_1 \\ \vdots \\ B_T \end{bmatrix} = \sum_{k=1}^{T} \underbrace{\sigma(X A_k) B_k}_{\text{computed locally on rank } k}$$
+
+This identity is **mathematically exact** (zero approximation error!) and requires **zero communication between $A$ and $B$** — only **one** `AllReduceSum` after $B$!
+
+### Step-by-Step Megatron TP Implementation
 
 ```up
 import up.ml
@@ -75,14 +85,27 @@ func main() {
 }
 ```
 
-## 5. Pipeline Parallelism (GPipe vs 1F1B), Ring Attention CP, MoE EP, and 3D `DeviceMesh`
+---
 
-- **GPipe** runs all `M` micro-batch forwards (`F0..F_{M-1}`) before any backward pass, requiring `O(M)` activation memory.
-- **1F1B (One-Forward-One-Backward)** enters a steady state after `P - stageId` warmup forwards, alternating `B` and `F` so peak activation memory is bounded by `O(P)` independent of `M`.
-- Both share the analytical bubble overhead `pipelineBubbleRatio(P, M) = (P - 1) / (M + P - 1)` — use `M >= 4 * P` to keep idle bubbles under 20%.
-- **Context Parallelism (`ringAttentionStep`)** shards long sequences across ranks and circulates K/V chunks in a ring using online numerically stable softmax.
-- **Expert Parallelism (`ExpertParallelRouter`)** routes each token to top-K sparse experts and computes Switch Transformer load-balancing auxiliary loss.
-- **`DeviceMesh(dp, tp, pp, cp, ep)` & `estimateParallelMemoryMb`** plan full 3D/5D clusters before launching training:
+## 4. Pipeline Parallelism (GPipe vs 1F1B), Ring Attention CP, MoE EP & 5D `DeviceMesh`
+
+### Mathematical Formulas
+
+1. **Pipeline Bubble Overhead (`pipelineBubbleRatio`)**: With $P$ pipeline stages and $M$ micro-batches, both GPipe and 1F1B incur an analytical idle fraction:
+
+$$\text{Bubble}(P, M) = \frac{P - 1}{M + P - 1}$$
+
+Setting $M \ge 4 P$ keeps bubbles below $20\%$. While GPipe stores $O(M)$ activation micro-batches simultaneously, **1F1B (`pipelineSchedule1f1b`)** alternates backward and forward steps in steady state, bounding peak activation memory to **$O(P)$** independent of $M$.
+
+2. **Ring Attention Online Softmax (`ringAttentionStep`)**: Streams K/V blocks $b = 1, \dots, C$ around a ring, updating running row maximum $m^{(b)} = \max(m^{(b-1)}, \tilde{m}^{(b)})$ and running normalizer $\ell^{(b)}$ without ever materializing the full $N \times N$ attention matrix.
+
+3. **Switch Transformer MoE Load-Balancing Loss (`ExpertParallelRouter.loadBalanceLoss`)**: Prevents routing collapse onto a single expert by minimizing the dot product of routed token fraction $f_i$ and mean gate probability $P_i$ across $E$ experts:
+
+$$\mathcal{L}_{\text{aux}} = E \sum_{i=1}^{E} f_i P_i$$
+
+($\mathcal{L}_{\text{aux}} = 1.0$ under perfectly uniform routing across all $E$ experts.)
+
+### Step-by-Step 5D Parallelism Planning
 
 ```up
 import up.ml

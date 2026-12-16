@@ -1,0 +1,576 @@
+# up.ml: PyTorch-parity training utilities — nn.init weight initializers, autograd gradcheck,
+# StateDict safetensors checkpointing, EarlyStopping, ModelEma, AMP GradScaler, TensorDataset,
+# WeightedRandomSampler, and StepProfiler
+
+import math
+import time
+import Tensor, AutogradEngine, noGrad from tensor
+import SafetensorsFile, saveSafetensorsF32 from weights
+
+## Compute (fanIn, fanOut) for a weight tensor following PyTorch torch.nn.init._calculate_fan_in_and_fan_out.
+## @param t Target parameter tensor of rank >= 1.
+## @return Two-element list [fanIn, fanOut].
+func calculateFanInAndFanOut(t: Tensor) -> List<int> {
+    if len(t.shape) <= 1 {
+        n = max(1, t.size)
+        return [n, n]
+    }
+    fanIn = max(1, t.shape[0])
+    fanOut = max(1, t.shape[1])
+    receptive = 1
+    if len(t.shape) > 2 {
+        for i in range(2, len(t.shape)) {
+            receptive *= max(1, t.shape[i])
+        }
+        # Conv layout [outCh, inCh, kH, kW]
+        fanOut = max(1, t.shape[0]) * receptive
+        fanIn = max(1, t.shape[1]) * receptive
+    }
+    return [fanIn, fanOut]
+}
+
+## Fill tensor in place with Xavier (Glorot) uniform values U(-a, a), where a = gain * sqrt(6 / (fanIn + fanOut)).
+## @param eng AutogradEngine providing deterministic PRNG state.
+## @param t Target tensor to initialize in place.
+## @param gain Activation gain factor (1.0 for linear/sigmoid, sqrt(2) for ReLU, 5/3 for tanh).
+func initXavierUniform(eng: AutogradEngine, t: Tensor, gain: float = 1.0) -> nil {
+    fans = calculateFanInAndFanOut(t)
+    bound = gain * sqrt(6.0 / float(max(1, fans[0] + fans[1])))
+    for i in range(t.size) {
+        t.data[i] = (eng.randFloat() * 2.0 - 1.0) * bound
+    }
+}
+
+## Fill tensor in place with Xavier (Glorot) normal values N(0, std^2), where std = gain * sqrt(2 / (fanIn + fanOut)).
+## @param eng AutogradEngine providing deterministic PRNG state.
+## @param t Target tensor to initialize in place.
+## @param gain Activation gain factor.
+func initXavierNormal(eng: AutogradEngine, t: Tensor, gain: float = 1.0) -> nil {
+    fans = calculateFanInAndFanOut(t)
+    std = gain * sqrt(2.0 / float(max(1, fans[0] + fans[1])))
+    for i in range(t.size) {
+        t.data[i] = eng.randn() * std
+    }
+}
+
+## Fill tensor in place with Kaiming (He) uniform values U(-b, b), where b = sqrt(6 / ((1 + a^2) * fanIn)).
+## @param eng AutogradEngine providing deterministic PRNG state.
+## @param t Target tensor to initialize in place.
+## @param negativeSlope Negative slope a of the following LeakyReLU (0.0 for standard ReLU).
+func initKaimingUniform(eng: AutogradEngine, t: Tensor, negativeSlope: float = 0.0) -> nil {
+    fans = calculateFanInAndFanOut(t)
+    gain = sqrt(2.0 / (1.0 + negativeSlope * negativeSlope))
+    bound = sqrt(3.0) * gain / sqrt(float(max(1, fans[0])))
+    for i in range(t.size) {
+        t.data[i] = (eng.randFloat() * 2.0 - 1.0) * bound
+    }
+}
+
+## Fill tensor in place with Kaiming (He) normal values N(0, std^2), where std = sqrt(2 / ((1 + a^2) * fanIn)).
+## @param eng AutogradEngine providing deterministic PRNG state.
+## @param t Target tensor to initialize in place.
+## @param negativeSlope Negative slope a of the following LeakyReLU (0.0 for standard ReLU).
+func initKaimingNormal(eng: AutogradEngine, t: Tensor, negativeSlope: float = 0.0) -> nil {
+    fans = calculateFanInAndFanOut(t)
+    std = sqrt(2.0 / ((1.0 + negativeSlope * negativeSlope) * float(max(1, fans[0]))))
+    for i in range(t.size) {
+        t.data[i] = eng.randn() * std
+    }
+}
+
+## Fill every element of tensor t in place with a constant scalar value.
+## @param t Target tensor to initialize in place.
+## @param value Scalar fill value.
+func initConstant(t: Tensor, value: float) -> nil {
+    for i in range(t.size) {
+        t.data[i] = value
+    }
+}
+
+## Result summary returned by numericalGradCheck comparing analytical autograd against central finite differences.
+class GradCheckReport {
+    passed: bool
+    maxAbsError: float
+    maxRelError: float
+    checkedElements: int
+
+    ## Initialize a GradCheckReport.
+    ## @param passed True when every element satisfies the absolute/relative tolerance.
+    ## @param maxAbsError Maximum absolute difference |grad_analytic - grad_numeric|.
+    ## @param maxRelError Maximum relative difference across all checked elements.
+    ## @param checkedElements Number of scalar input elements verified.
+    func init(passed: bool, maxAbsError: float, maxRelError: float, checkedElements: int) {
+        this.passed = passed
+        this.maxAbsError = maxAbsError
+        this.maxRelError = maxRelError
+        this.checkedElements = checkedElements
+    }
+}
+
+## Verify analytical autograd gradients against central finite differences (f(x+eps) - f(x-eps)) / (2*eps), matching PyTorch torch.autograd.gradcheck.
+## @param eng AutogradEngine used for forward and backward passes.
+## @param input Leaf input tensor with requiresGrad=true.
+## @param lossFn Scalar loss closure accepting (eng, input) and returning a [1] scalar loss Tensor.
+## @param eps Finite-difference perturbation step (default 1e-4).
+## @param tol Maximum allowed error tolerance (default 1e-3).
+## @return GradCheckReport containing pass status and maximum absolute/relative errors.
+func numericalGradCheck(
+    eng: AutogradEngine,
+    input: Tensor,
+    lossFn: func(AutogradEngine, Tensor) -> Tensor,
+    eps: float = 1e-4,
+    tol: float = 1e-3
+) -> GradCheckReport {
+    eng.clearTape()
+    input.zeroGrad()
+    loss = lossFn(eng, input)
+    eng.backward(loss)
+    analytic = listFill(input.size, 0.0)
+    for i in range(input.size) { analytic[i] = input.grad[i] }
+
+    maxAbs = 0.0
+    maxRel = 0.0
+    g = noGrad(eng)
+    for i in range(input.size) {
+        orig = input.data[i]
+        input.data[i] = orig + eps
+        lPos = lossFn(eng, input).item()
+        input.data[i] = orig - eps
+        lNeg = lossFn(eng, input).item()
+        input.data[i] = orig
+        numG = (lPos - lNeg) / (2.0 * eps)
+        absErr = abs(analytic[i] - numG)
+        denom = max(1e-8, abs(analytic[i]) + abs(numG))
+        relErr = absErr / denom
+        if absErr > maxAbs { maxAbs = absErr }
+        if relErr > maxRel { maxRel = relErr }
+    }
+    g.close()
+    ok = maxAbs <= tol || maxRel <= tol
+    return GradCheckReport(ok, maxAbs, maxRel, input.size)
+}
+
+## Named parameter registry providing PyTorch state_dict save/load semantics backed by standard safetensors files.
+class StateDict {
+    names: List<str>
+    tensors: List<Tensor>
+
+    ## Initialize an empty StateDict registry.
+    func init() {
+        this.names = List<str>()
+        this.tensors = List<Tensor>()
+    }
+
+    ## Register or overwrite a named parameter tensor in this StateDict.
+    ## @param name Canonical parameter key (for example "fc1.weight").
+    ## @param t Parameter tensor reference.
+    func set(name: str, t: Tensor) -> nil {
+        for i in range(len(this.names)) {
+            if this.names[i] == name {
+                this.tensors[i] = t
+                return
+            }
+        }
+        this.names.push(name)
+        this.tensors.push(t)
+    }
+
+    ## Return true when key exists in this StateDict.
+    ## @param name Parameter key name.
+    ## @return True if registered.
+    func has(name: str) -> bool {
+        for i in range(len(this.names)) {
+            if this.names[i] == name { return true }
+        }
+        return false
+    }
+
+    ## Return a copy of all registered parameter key names.
+    ## @return List of parameter names in insertion order.
+    func keys() -> List<str> {
+        out = List<str>()
+        for i in range(len(this.names)) { out.push(this.names[i]) }
+        return out
+    }
+
+    ## Save all registered tensors to a standard F32 .safetensors file.
+    ## @param path Destination .safetensors file path.
+    ## @return Number of bytes written to disk.
+    func saveSafetensors(path: str) -> int {
+        shapes = List<List<int>>()
+        datas = List<List<float>>()
+        for i in range(len(this.tensors)) {
+            shapes.push(this.tensors[i].shape)
+            datas.push(this.tensors[i].data)
+        }
+        return saveSafetensorsF32(path, this.names, shapes, datas)
+    }
+
+    ## Load matching tensor data from a .safetensors checkpoint in place into registered tensors.
+    ## @param path Source .safetensors file path.
+    ## @return Number of tensors restored.
+    func loadSafetensors(path: str) -> int {
+        sf = SafetensorsFile(path)
+        restored = 0
+        for i in range(len(this.names)) {
+            nm = this.names[i]
+            if sf.has(nm) {
+                vals = sf.loadTensorData(nm)
+                t = this.tensors[i]
+                n = min(t.size, len(vals))
+                for j in range(n) { t.data[j] = vals[j] }
+                restored += 1
+            }
+        }
+        return restored
+    }
+}
+
+## Early stopping monitor that halts training after patience consecutive epochs without validation improvement.
+class EarlyStopping {
+    patience: int
+    minDelta: float
+    minimize: bool
+    bestScore: float
+    hasBest: bool
+    badEpochs: int
+    shouldStop: bool
+
+    ## Initialize an EarlyStopping monitor.
+    ## @param patience Number of non-improving epochs allowed before stopping.
+    ## @param minDelta Minimum improvement required to reset the patience counter.
+    ## @param minimize True when smaller metric values are better (for example validation loss).
+    func init(patience: int = 5, minDelta: float = 0.0, minimize: bool = true) {
+        this.patience = max(1, patience)
+        this.minDelta = abs(minDelta)
+        this.minimize = minimize
+        this.bestScore = 0.0
+        this.hasBest = false
+        this.badEpochs = 0
+        this.shouldStop = false
+    }
+
+    ## Observe the latest validation score and return true if training should stop.
+    ## @param score Current epoch validation metric.
+    ## @return True when patience has been exhausted.
+    func observe(score: float) -> bool {
+        improved = false
+        if !this.hasBest {
+            improved = true
+        } else if this.minimize {
+            improved = score < this.bestScore - this.minDelta
+        } else {
+            improved = score > this.bestScore + this.minDelta
+        }
+        if improved {
+            this.bestScore = score
+            this.hasBest = true
+            this.badEpochs = 0
+        } else {
+            this.badEpochs += 1
+            if this.badEpochs >= this.patience {
+                this.shouldStop = true
+            }
+        }
+        return this.shouldStop
+    }
+}
+
+## Exponential Moving Average (EMA) shadow weights tracker for smoother evaluation and distillation.
+class ModelEma {
+    decay: float
+    shadow: List<List<float>>
+    backup: List<List<float>>
+
+    ## Initialize ModelEma shadow buffers by cloning the current parameter values.
+    ## @param params List of trainable model parameter tensors.
+    ## @param decay Exponential decay factor in (0, 1) (typically 0.99 to 0.9999).
+    func init(params: List<Tensor>, decay: float = 0.995) {
+        this.decay = decay
+        this.shadow = List<List<float>>()
+        this.backup = List<List<float>>()
+        for pi in range(len(params)) {
+            p = params[pi]
+            s = listFill(p.size, 0.0)
+            b = listFill(p.size, 0.0)
+            for i in range(p.size) {
+                s[i] = p.data[i]
+                b[i] = p.data[i]
+            }
+            this.shadow.push(s)
+            this.backup.push(b)
+        }
+    }
+
+    ## Update EMA shadow weights: shadow = decay * shadow + (1 - decay) * param.
+    ## @param params Trainable model parameter tensors matching init order.
+    func update(params: List<Tensor>) -> nil {
+        d = this.decay
+        omd = 1.0 - d
+        for pi in range(len(params)) {
+            p = params[pi]
+            s = this.shadow[pi]
+            for i in range(p.size) {
+                s[i] = d * s[i] + omd * p.data[i]
+            }
+        }
+    }
+
+    ## Swap EMA shadow weights into params for evaluation while saving originals in backup.
+    ## @param params Target model parameter tensors.
+    func applyTo(params: List<Tensor>) -> nil {
+        for pi in range(len(params)) {
+            p = params[pi]
+            s = this.shadow[pi]
+            b = this.backup[pi]
+            for i in range(p.size) {
+                b[i] = p.data[i]
+                p.data[i] = s[i]
+            }
+        }
+    }
+
+    ## Restore original training weights previously saved by applyTo.
+    ## @param params Target model parameter tensors.
+    func restore(params: List<Tensor>) -> nil {
+        for pi in range(len(params)) {
+            p = params[pi]
+            b = this.backup[pi]
+            for i in range(p.size) {
+                p.data[i] = b[i]
+            }
+        }
+    }
+}
+
+## Dynamic loss scaler for Automatic Mixed Precision (AMP) training (PyTorch torch.amp.GradScaler parity).
+class GradScaler {
+    scale: float
+    growthFactor: float
+    backoffFactor: float
+    growthInterval: int
+    growthTracker: int
+    skippedSteps: int
+
+    ## Initialize a GradScaler with dynamic overflow backoff and periodic scale growth.
+    ## @param initScale Initial multiplicative loss scale (for example 65536.0).
+    ## @param growthFactor Multiplier applied after growthInterval overflow-free steps.
+    ## @param backoffFactor Multiplier applied when non-finite or overflowing gradients occur.
+    ## @param growthInterval Consecutive clean steps required before growing scale.
+    func init(initScale: float = 65536.0, growthFactor: float = 2.0, backoffFactor: float = 0.5, growthInterval: int = 2000) {
+        this.scale = max(1.0, initScale)
+        this.growthFactor = growthFactor
+        this.backoffFactor = backoffFactor
+        this.growthInterval = max(1, growthInterval)
+        this.growthTracker = 0
+        this.skippedSteps = 0
+    }
+
+    ## Multiply a scalar loss tensor by the current dynamic scale factor on the autograd tape.
+    ## @param eng AutogradEngine instance.
+    ## @param loss Unscaled scalar loss tensor.
+    ## @return Scaled scalar loss tensor ready for eng.backward.
+    func scaleLoss(eng: AutogradEngine, loss: Tensor) -> Tensor {
+        return eng.scale(loss, this.scale)
+    }
+
+    ## Unscale parameter gradients by 1/scale and check for NaN/Inf overflow.
+    ## @param params Trainable parameter tensors after backward.
+    ## @return True when gradients are finite and safe for opt.step(); false if step should be skipped.
+    func unscaleAndCheck(params: List<Tensor>) -> bool {
+        invScale = 1.0 / max(1e-12, this.scale)
+        finite = true
+        for pi in range(len(params)) {
+            p = params[pi]
+            for i in range(p.size) {
+                v = p.grad[i] * invScale
+                if v != v || abs(v) > 1e30 {
+                    finite = false
+                }
+                p.grad[i] = v
+            }
+        }
+        return finite
+    }
+
+    ## Update the dynamic loss scale factor based on whether the step was finite.
+    ## @param stepValid True if unscaleAndCheck reported finite gradients; false on overflow.
+    func update(stepValid: bool) -> nil {
+        if !stepValid {
+            this.scale = max(1.0, this.scale * this.backoffFactor)
+            this.growthTracker = 0
+            this.skippedSteps += 1
+        } else {
+            this.growthTracker += 1
+            if this.growthTracker >= this.growthInterval {
+                this.scale *= this.growthFactor
+                this.growthTracker = 0
+            }
+        }
+    }
+}
+
+## Paired feature/target tensor dataset supporting indexed mini-batch slicing (PyTorch TensorDataset parity).
+class TensorDataset {
+    features: List<List<float>>
+    targets: List<List<float>>
+
+    ## Initialize a TensorDataset from row-aligned feature and target sample lists.
+    ## @param features Feature rows of shape [numSamples, featureDim].
+    ## @param targets Target rows of shape [numSamples, targetDim].
+    func init(features: List<List<float>>, targets: List<List<float>>) {
+        this.features = features
+        this.targets = targets
+    }
+
+    ## Return total number of samples in the dataset.
+    ## @return Sample count.
+    func size() -> int {
+        return min(len(this.features), len(this.targets))
+    }
+
+    ## Materialize a mini-batch of feature rows into a 2D Tensor.
+    ## @param eng AutogradEngine used to allocate the tensor.
+    ## @param indices Sample indices to collate.
+    ## @return 2D feature Tensor of shape [len(indices), featureDim].
+    func batchFeatures(eng: AutogradEngine, indices: List<int>) -> Tensor {
+        bs = len(indices)
+        cols = bs > 0 ? len(this.features[indices[0]]) : 0
+        flat = listFill(bs * cols, 0.0)
+        for i in range(bs) {
+            row = this.features[indices[i]]
+            for c in range(cols) { flat[i * cols + c] = row[c] }
+        }
+        return eng.makeTensor([bs, cols], flat, false)
+    }
+
+    ## Materialize a mini-batch of target rows into a 2D Tensor.
+    ## @param eng AutogradEngine used to allocate the tensor.
+    ## @param indices Sample indices to collate.
+    ## @return 2D target Tensor of shape [len(indices), targetDim].
+    func batchTargets(eng: AutogradEngine, indices: List<int>) -> Tensor {
+        bs = len(indices)
+        cols = bs > 0 ? len(this.targets[indices[0]]) : 0
+        flat = listFill(bs * cols, 0.0)
+        for i in range(bs) {
+            row = this.targets[indices[i]]
+            for c in range(cols) { flat[i * cols + c] = row[c] }
+        }
+        return eng.makeTensor([bs, cols], flat, false)
+    }
+}
+
+## Multinomial sampler drawing dataset indices proportional to per-sample weights (PyTorch WeightedRandomSampler parity).
+class WeightedRandomSampler {
+    cdf: List<float>
+    seed: int
+
+    ## Initialize a WeightedRandomSampler from non-negative per-sample weights.
+    ## @param weights Positive sampling weights for each sample.
+    ## @param seed Deterministic PRNG seed.
+    func init(weights: List<float>, seed: int = 42) {
+        this.cdf = List<float>()
+        this.seed = seed > 0 ? seed : 42
+        tot = 0.0
+        for i in range(len(weights)) {
+            w = weights[i] > 0.0 ? weights[i] : 0.0
+            tot += w
+            this.cdf.push(tot)
+        }
+        if tot > 0.0 {
+            for i in range(len(this.cdf)) { this.cdf[i] /= tot }
+        }
+    }
+
+    ## Draw numSamples indices with replacement according to the normalized weight CDF.
+    ## @param numSamples Number of indices to draw.
+    ## @return Sampled dataset indices.
+    func sample(numSamples: int) -> List<int> {
+        out = List<int>()
+        n = len(this.cdf)
+        if n == 0 { return out }
+        for _ in range(numSamples) {
+            this.seed = (this.seed * 1103515245 + 12345) % 2147483647
+            if this.seed < 0 { this.seed = -this.seed }
+            u = float(this.seed) / 2147483647.0
+            lo = 0
+            hi = n - 1
+            while lo < hi {
+                mid = (lo + hi) / 2
+                if this.cdf[mid] < u { lo = mid + 1 } else { hi = mid }
+            }
+            out.push(lo)
+        }
+        return out
+    }
+}
+
+## Lightweight per-phase training profiler recording cumulative milliseconds and call counts (PyTorch torch.profiler style).
+class StepProfiler {
+    names: List<str>
+    totalMsList: List<int>
+    callCounts: List<int>
+    activeStartMs: List<int>
+
+    ## Initialize an empty StepProfiler.
+    func init() {
+        this.names = List<str>()
+        this.totalMsList = List<int>()
+        this.callCounts = List<int>()
+        this.activeStartMs = List<int>()
+    }
+
+    ## Find or create the index slot for a named profiling phase.
+    ## @param name Phase label (for example "forward", "backward", "optim").
+    ## @return Internal slot index.
+    func slotOf(name: str) -> int {
+        for i in range(len(this.names)) {
+            if this.names[i] == name { return i }
+        }
+        this.names.push(name)
+        this.totalMsList.push(0)
+        this.callCounts.push(0)
+        this.activeStartMs.push(0)
+        return len(this.names) - 1
+    }
+
+    ## Mark the start timestamp of a named phase.
+    ## @param name Phase label.
+    func begin(name: str) -> nil {
+        idx = this.slotOf(name)
+        this.activeStartMs[idx] = time.nowMs()
+    }
+
+    ## Mark the end timestamp of a named phase and accumulate elapsed milliseconds.
+    ## @param name Phase label previously passed to begin.
+    ## @return Elapsed milliseconds for this call.
+    func end(name: str) -> int {
+        idx = this.slotOf(name)
+        dt = max(0, time.nowMs() - this.activeStartMs[idx])
+        this.totalMsList[idx] += dt
+        this.callCounts[idx] += 1
+        return dt
+    }
+
+    ## Return total accumulated milliseconds for a named phase.
+    ## @param name Phase label.
+    ## @return Total milliseconds recorded.
+    func totalMs(name: str) -> int {
+        for i in range(len(this.names)) {
+            if this.names[i] == name { return this.totalMsList[i] }
+        }
+        return 0
+    }
+
+    ## Render a compact tabular timing summary across all recorded phases.
+    ## @return Multi-line profiling summary string.
+    func report() -> str {
+        out = "StepProfiler Summary:\n"
+        for i in range(len(this.names)) {
+            calls = max(1, this.callCounts[i])
+            avg = float(this.totalMsList[i]) / float(calls)
+            out += "  " + this.names[i] + ": calls=" + str(this.callCounts[i]) + " total=" + str(this.totalMsList[i]) + "ms avg=" + formatFloat(avg, 2) + "ms\n"
+        }
+        return out
+    }
+}

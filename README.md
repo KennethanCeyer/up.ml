@@ -193,6 +193,8 @@ UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
 | Guide | What it covers |
 | --- | --- |
 | [User Guide](./docs/GUIDE.md) | Reverse-mode tape lifecycle, neural layers, optimizers, external Hub LLMs, PEFT/Alignment, RL, HPO, distributed parallelism, and visualization |
+| [PyTorch Cross-Comparison & Migration](./docs/guides/pytorch_comparison.md) | Complete 12-pillar PyTorch User Guide parity matrix, honest architectural differences, and end-to-end training migration guide |
+| [Autograd, Init, Optimizers & AMP (LaTeX)](./docs/guides/autograd_and_mechanics.md) | Mathematical LaTeX derivations and step-by-step code for VJP autograd, LogSumExp/BCE stability, `gradcheck`, Xavier/Kaiming init, AdamW, OneCycleLR, and `GradScaler` |
 | [Model Hub (HuggingFace & Kaggle)](./docs/guides/model_hub.md) | `up.ml.hub.huggingface` & `up.ml.hub.kaggle` external weight fetching, caching, `HF_TOKEN`, and `kaggle.json` |
 | [LLM Architectures](./docs/guides/llm_architectures.md) | Llama 3, Qwen 2.5/3, and Gemma 2/3 GQA, RoPE, QK-Norm, SwiGLU/GeGLU, KV-Cache decoding, and verified open-weight runs |
 | [Training, PEFT & LLM Alignment](./docs/guides/training_and_finetuning.md) | LoRA, DoRA, QLoRA, SFT masking, Reward Models, RLHF/PPO KL control, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, DAPO, and Best-of-N |

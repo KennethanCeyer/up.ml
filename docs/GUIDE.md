@@ -26,13 +26,15 @@ Always compile training and inference programs with `-O3` (`up run -O3` / `up bu
 
 | Layer | Modules | Core Capabilities |
 | --- | --- | --- |
-| **Core Tensor & Scoped Runtime** | `tensor.up`, `device.up`, `context.up` | N-dim `Tensor`, reverse-mode `AutogradEngine` tape, `noGrad`, `MlRuntime` `autocast`, `NdArrayView`, scoped `DeviceContext` |
-| **Neural Modules & Optimizers** | `nn.up`, `optim.up` | `Linear`, `Conv1d`/`Conv2d`, `LSTM`/`GRU`, `MultiHeadAttention`, `SwiGLU`, `TransformerBlock`, `AdamW`, `CosineAnnealingScheduler` |
+| **Core Tensor & Scoped Runtime** | `tensor.up`, `device.up`, `context.up` | N-dim `Tensor`, reverse-mode `AutogradEngine` tape (`LeakyRelu`, `LogSoftmax`, `L1Loss`, `BCEWithLogitsLoss`, `KLDivLoss`, `concatRows`), `noGrad`, `MlRuntime` `autocast`, `NdArrayView`, scoped `DeviceContext` |
+| **Neural Modules, Optimizers & Training Utils** | `nn.up`, `optim.up`, `training.up` | `Linear`, `Conv1d`/`Conv2d`, `LSTM`/`GRU`, `MultiHeadAttention`, `SwiGLU`, `TransformerBlock`, `AdamW`, `RmsPropOptimizer`, `OneCycleLrScheduler`, `ReduceLrOnPlateau`, `initXavier*`/`initKaiming*`, `numericalGradCheck`, `StateDict` safetensors, `EarlyStopping`, `ModelEma`, `GradScaler`, `TensorDataset`, `WeightedRandomSampler`, `StepProfiler` |
 | **External Hub & LLM Inference** | `hub/huggingface.up`, `hub/kaggle.up`, `llm.up`, `weights.up` | External HF & Kaggle Hub download/cache, packed BF16 `CompactLlmModel` (Llama 3, Qwen 2.5/3, Gemma 2/3), `HfTokenizer`, safetensors & GGUF |
 | **PEFT, Alignment & RL** | `finetune.up`, `rl.up` | LoRA, DoRA, QLoRA, SFT mask, RM, RLHF-KL, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, DAPO, Best-of-N; Q-Learning, SARSA, Double DQN, PER, REINFORCE, A2C, PPO, TD3, SAC |
 | **HPO, Distributed & Visualization** | `hpo.up`, `distributed.up`, `viz.up`, `serving.up` | Grid/Random/TPE/GP-UCB/Hyperband/PBT HPO; DDP/ZeRO-3 FSDP/Megatron TP/GPipe+1F1B PP/Ring CP/MoE EP/`DeviceMesh`; live `ProgressBar` & SVG/ASCII charts; INT8/INT4 OpenAI SSE serving |
 
 ## Reverse-Mode Autograd and Tape Lifecycle
+
+> Coming from PyTorch? Read the [PyTorch User Guide Cross-Comparison & Migration Guide](./guides/pytorch_comparison.md) for a 12-pillar side-by-side map, and see [Autograd, Initialization, Optimizers & AMP Mechanics](./guides/autograd_and_mechanics.md) for full LaTeX mathematical derivations and `numericalGradCheck` walkthroughs.
 
 `AutogradEngine` records differentiable tensor operations onto an append-only tape during the forward pass. Calling `eng.backward(loss)` walks the tape in reverse topological order and accumulates gradients into each leaf tensor's `grad` buffer.
 
