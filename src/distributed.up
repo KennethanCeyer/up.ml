@@ -2,15 +2,22 @@
 
 import Tensor from tensor
 
+## Collective communication group for multi-rank data and model parallel training.
 class ProcessGroup {
     worldSize: int
     backend: str
 
+    ## Initialize a ProcessGroup with the given world size and transport backend.
+    ## @param worldSize Total number of participating ranks (clamped to at least 1).
+    ## @param backend Backend identifier such as "nccl", "gloo", or "ring".
     func init(worldSize: int, backend: str) {
         this.worldSize = max(1, worldSize)
         this.backend = backend
     }
 
+    ## Average gradient buffers across all ranks and return synchronized copies per rank.
+    ## @param gradsByRank Gradient vectors indexed by rank.
+    ## @return Synchronized mean gradient vectors for every rank.
     func allReduceMean(gradsByRank: List<List<float>>) -> List<List<float>> {
         w = len(gradsByRank)
         if w == 0 { return gradsByRank }
@@ -25,12 +32,18 @@ class ProcessGroup {
         return out
     }
 
+    ## Replicate a source buffer from rank 0 to every rank in the process group.
+    ## @param srcData Source parameter or tensor buffer.
+    ## @return List of cloned buffers, one per rank.
     func broadcast(srcData: List<float>) -> List<List<float>> {
         out = List<List<float>>()
         for r in range(this.worldSize) { out.push(srcData.clone()) }
         return out
     }
 
+    ## Concatenate parameter or activation shards from all ranks into a flat buffer.
+    ## @param shards Per-rank shard buffers.
+    ## @return Concatenated full buffer.
     func allGather(shards: List<List<float>>) -> List<float> {
         out = List<float>()
         for r in range(len(shards)) {
@@ -40,6 +53,7 @@ class ProcessGroup {
     }
 }
 
+## ZeRO / FSDP parameter partition holding the contiguous slice owned by a single rank.
 class ZeroShard {
     rank: int
     worldSize: int
@@ -47,6 +61,10 @@ class ZeroShard {
     shardEnd: int
     localParams: List<float>
 
+    ## Partition a full parameter vector and store the slice assigned to rank.
+    ## @param fullParam Full flat parameter buffer.
+    ## @param rank Zero-based rank index.
+    ## @param worldSize Total number of ranks sharing the parameter.
     func init(fullParam: List<float>, rank: int, worldSize: int) {
         this.rank = rank
         this.worldSize = max(1, worldSize)
@@ -60,11 +78,18 @@ class ZeroShard {
         }
     }
 
+    ## Return the number of scalar parameters stored in this local shard.
+    ## @return Local shard element count.
     func localSize() -> int {
         return len(this.localParams)
     }
 }
 
+## Synchronize parameter gradients across data-parallel replicas in place via mean AllReduce.
+## @param pg Active ProcessGroup.
+## @param rankParams Parameter lists indexed by rank.
+## @example
+## ddpSyncGrads(pg, [rank0Params, rank1Params])
 func ddpSyncGrads(pg: ProcessGroup, rankParams: List<List<Tensor>>) -> nil {
     if len(rankParams) <= 1 { return }
     numP = len(rankParams[0])

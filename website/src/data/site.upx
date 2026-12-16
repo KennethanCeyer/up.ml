@@ -1,112 +1,34 @@
-export const SITE = {
-    "repo": "up.ml",
-    "short": "ml",
-    "domain": "ml.uplang.dev",
-    "title": "up.ml",
-    "tagline": "Autograd, Neural Networks, Llama/Qwen/Gemma LLMs, RL, Distributed Training & Edge Serving for up",
-    "heroSub": "Official first-party upkg package providing reverse-mode autograd, CNN/RNN/LSTM/GRU/Transformer layers, regression, LoRA/DPO fine-tuning, RL (DQN/PPO/GRPO), production Llama/Qwen/Gemma inference from real HuggingFace safetensors/GGUF weights, distributed collectives, INT8/INT4 edge serving, and native multi-backend device placement (CPU/CUDA/MPS/TPU/ROCm/Vulkan/XPU).",
-    "coverage": "95.5%",
-    "leaks": "0 bytes (10,188 / 10,188)",
-    "exampleCode": "import up.ml\n\nfunc main() {\n    ctx = DeviceContext()\n    with withDevice(ctx, deviceAuto()) as dev {\n        tk = loadHfTokenizer(\"./smollm2-135m/tokenizer.json\")\n        model = loadCompactLlm(\"./smollm2-135m\", dev.dev)\n        prompt = \"The capital of France is\"\n        ids = [model.cfg.bosTokenId]\n        ids.extend(tk.encode(prompt))\n        outIds = compactGenerateGreedy(model, ids, 12)\n        print(prompt + tk.decode(outIds))\n    }\n}",
-    "features": [
-        {
-            "title": "Autograd, CNN, RNN/LSTM/GRU & Transformer",
-            "desc": "Tape-based reverse-mode differentiation with zero reference cycles, Conv2d/MaxPool2d, RNN/LSTM/GRU, Multi-Head Self-Attention, RMSNorm/LayerNorm, AdamW/SGD, and classical regression."
-        },
-        {
-            "title": "Llama, Qwen & Gemma with Real HuggingFace Weights",
-            "desc": "Full Llama, Qwen2/2.5/3 (QKV-bias & QK-Norm), and Gemma2/3 (GeGLU, (1+w) RMSNorm, sliding/global RoPE) inference loading real BF16/F32 safetensors, GGUF, and tokenizer.json."
-        },
-        {
-            "title": "Fine-Tuning (LoRA/DPO) & RL (DQN/PPO/GRPO)",
-            "desc": "Low-Rank Adaptation with weight merging, DPO preference loss, CartPole & Bandit environments, GAE, DQN, PPO clipped surrogate, and critic-free GRPO."
-        },
-        {
-            "title": "Distributed, Edge Serving & Multi-Backend Devices",
-            "desc": "ProcessGroup collectives (AllReduce/Broadcast/AllGather), DDP, ZeRO shards, INT8/INT4 quantization, OpenAI HTTP/SSE JSON engine, and native CPU/CUDA/MPS/TPU/ROCm/Vulkan/XPU placement."
-        }
-    ],
-    "benchmarks": [
-        {
-            "workload": "50-Step MLP Autograd (32->64->16, b=16)",
-            "up": "32.02 ms (5.6 MB RSS)",
-            "ref": "1,492.27 ms (326.1 MB, PyTorch 2.15 CPU)",
-            "delta": "46.6x faster, 98.3% lower RSS"
-        },
-        {
-            "workload": "HF Llama: SmolLM2-135M-Instruct (BF16)",
-            "up": "8.2 s load / 0.31 tok/s",
-            "ref": "273.4 MB RSS (257 MB safetensors)",
-            "delta": "Output: '...the city of Paris, a city of'"
-        },
-        {
-            "workload": "HF Gemma 3: gemma-3-270m-it (BF16, 262K)",
-            "up": "11.6 s load / 0.16 tok/s",
-            "ref": "569.4 MB RSS (512 MB safetensors)",
-            "delta": "18L QK-Norm + GeGLU + sliding/global RoPE"
-        },
-        {
-            "workload": "HF Qwen 2.5: Qwen2.5-0.5B-Instruct (BF16)",
-            "up": "19.4 s load / 0.08 tok/s",
-            "ref": "975.4 MB RSS (943 MB safetensors)",
-            "delta": "Output: '...Paris.\" is a ______'"
-        }
-    ],
-    "docs": [
-        {
-            "slug": "autograd-nn",
-            "title": "Autograd, Regression, CNN, RNN & Transformer",
-            "body": "Build differentiable models with AutogradEngine, LinearLayer, SimpleCnn, RnnLayer, LstmLayer, GruLayer, TransformerBlock, and classical Linear/LogisticRegression + KMeans.",
-            "code": "eng = AutogradEngine(deviceCpu(), 42)\ntb = TransformerBlock(eng, 64, 256)\nemb = EmbeddingLayer(eng, 1024, 64)\nout = tb.forward(eng, emb.forward(eng, [1, 4, 7]))\neng.backward(eng.mean(out))"
-        },
-        {
-            "slug": "llm-huggingface",
-            "title": "LLM Architectures (Llama, Qwen, Gemma) & HuggingFace Weights",
-            "body": "Load real HuggingFace config.json, tokenizer.json, and BF16/F32 model.safetensors checkpoints for Llama, Qwen2/2.5/3, and Gemma2/3 with KV-cache decoding.",
-            "code": "tk = loadHfTokenizer(\"./qwen25-0.5b/tokenizer.json\")\nm = loadCompactLlm(\"./qwen25-0.5b\", deviceAuto())\nout = compactGenerateGreedy(m, tk.encode(\"The capital of France is\"), 16)\nprint(tk.decode(out))"
-        },
-        {
-            "slug": "training-finetuning",
-            "title": "Training & Fine-Tuning (SFT, LoRA, QLoRA, DPO)",
-            "body": "Train full models with AdamWOptimizer + cosineWarmupLr + clipGradNorm, adapt frozen weights with LoRALinear (with .mergeIntoBase()), and align policies with dpoLossScalar.",
-            "code": "lora = LoRALinear(eng, baseWeight, 8, 16.0)\nopt = AdamWOptimizer(lora.trainableParams(), 3e-4, 0.9, 0.999, 1e-8, 0.0)\n# After fine-tuning, fold adapters back into base weights:\nmerged = lora.mergeIntoBase()"
-        },
-        {
-            "slug": "reinforcement-learning",
-            "title": "Reinforcement Learning (DQN, A2C, PPO, GRPO)",
-            "body": "Run online control loops on CartPoleEnv/BanditEnv with DqnAgent, compute GAE advantages, optimize PPO clipped surrogates, and train critic-free GRPO groups.",
-            "code": "advs = grpoGroupAdvantages([1.0, 0.0, 1.0, 0.5])\nloss = grpoLoss(newLogps, oldLogps, refLogps, [1.0, 0.0, 1.0, 0.5], 0.2, 0.04)"
-        },
-        {
-            "slug": "distributed-serving",
-            "title": "Distributed Training & Edge Serving",
-            "body": "Synchronize multi-rank gradients with ProcessGroup/ddpSyncGrads, shard weights with ZeroShard, quantize layers to INT8/INT4, and serve OpenAI-compatible JSON/SSE responses.",
-            "code": "pg = ProcessGroup(4, \"nccl\")\nddpSyncGrads(pg, rankParams)\nq8 = QuantizedLinearInt8(weights, 512, 512)\nsrv = EdgeServingEngine(\"smollm2-135m\", 8192)\nsse = srv.formatSseDelta(\"cmpl-1\", \"Paris\")"
-        },
-        {
-            "slug": "hardware-backends",
-            "title": "Native Hardware Backends (MPS, TPU, CUDA, ROCm, Vulkan, XPU)",
-            "body": "Target accelerators uniformly via deviceAuto(), deviceCuda(0), deviceMps(), deviceTpu(0), deviceRocm(0), deviceVulkan(0), deviceXpu(0), tensor.to(dev), and lexical withDevice() scopes.",
-            "code": "ctx = DeviceContext()\nwith withDevice(ctx, deviceMps()) as dev {\n    eng = AutogradEngine(dev.dev, 42)\n    x = eng.randnTensor([16, 64], 1.0, false).to(deviceTpu(0))\n}"
-        }
-    ],
-    "reference": [
-        {
-            "mod": "device / tensor",
-            "symbols": "Device, BackendKind, deviceCpu, deviceCuda, deviceMps, deviceTpu, deviceRocm, deviceVulkan, deviceXpu, deviceAuto, listAvailableDevices, DeviceContext, withDevice, Tensor, AutogradEngine, NoGradGuard, noGrad"
-        },
-        {
-            "mod": "nn / regression / optim",
-            "symbols": "LinearLayer, LayerNormLayer, RmsNormLayer, EmbeddingLayer, Conv2dLayer, SimpleCnn, RnnLayer, LstmLayer, GruLayer, SelfAttentionLayer, TransformerBlock, LinearRegression, LogisticRegression, KMeans, StandardScaler, SgdOptimizer, AdamWOptimizer, cosineWarmupLr, clipGradNorm"
-        },
-        {
-            "mod": "finetune / rl",
-            "symbols": "LoRALinear, dpoLossScalar, BanditEnv, CartPoleEnv, computeGae, ppoClippedLoss, grpoGroupAdvantages, grpoLoss, DqnAgent"
-        },
-        {
-            "mod": "weights / llm / distributed / serving",
-            "symbols": "SafetensorsFile, saveSafetensorsF32, parseGgufHeader, HfTokenizer, loadHfTokenizer, LlmConfig, llamaConfig, qwenConfig, gemmaConfig, loadLlmConfig, LlmModel, CompactLlmModel, loadCompactLlm, compactGenerateGreedy, ProcessGroup, ZeroShard, ddpSyncGrads, QuantizedLinearInt8, QuantizedLinearInt4, EdgeServingEngine"
-        }
-    ],
-    "mediaKind": "none"
-}
+export const SITE_BRAND = {
+  name: "up.ml",
+  badge: "v0.1.0",
+  href: "/",
+  ariaLabel: "up.ml home",
+};
+
+export const SITE_NAV = [
+  { label: "Docs", href: "/docs/getting-started", matchPrefix: true, aliases: ["/docs"], isDocs: true },
+  { label: "Playground", href: "/playground", matchPrefix: true },
+  { label: "Reference", href: "/reference", matchPrefix: true },
+  { label: "Benchmarks", href: "/benchmarks", matchPrefix: true },
+];
+
+export const REPO_URL = "https://github.com/KennethanCeyer/up.ml";
+export const SPONSOR_URL = "https://github.com/sponsors/KennethanCeyer";
+export const INSTALL_CMD = "upkg add up.ml";
+
+export const FOOTER_LINKS = [
+  { label: "Docs", href: "/docs/getting-started" },
+  { label: "Playground", href: "/playground" },
+  { label: "Reference", href: "/reference" },
+  { label: "Benchmarks", href: "/benchmarks" },
+  { label: "GitHub", href: REPO_URL, external: true },
+  { label: "Sponsor", href: SPONSOR_URL, external: true },
+];
+
+export const ECOSYSTEM_SITES = [
+  { label: "up", href: "https://uplang.dev" },
+  { label: "uptrans", href: "https://uptrans.uplang.dev" },
+  { label: "wrapup", href: "https://wrapup.uplang.dev" },
+  { label: "termrec", href: "https://termrec.uplang.dev" },
+  { label: "up.ml", href: "https://ml.uplang.dev", current: true },
+];

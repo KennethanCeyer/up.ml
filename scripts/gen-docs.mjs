@@ -1,0 +1,333 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const SRC_DIR = path.join(ROOT, 'src');
+const OUT_MD = path.join(ROOT, 'docs', 'REFERENCE.md');
+const OUT_UPX = path.join(ROOT, 'website', 'src', 'data', 'reference.upx');
+
+const MODULE_META = [
+  { file: 'mod.up', id: 'mod', title: 'Entry Point', summary: 'Unified module re-exports and package version query.' },
+  { file: 'device.up', id: 'device', title: 'Devices & Backends', summary: 'Hardware backend probing (CPU, CUDA, MPS, TPU, ROCm, Vulkan, XPU) and lexical device scopes.' },
+  { file: 'tensor.up', id: 'tensor', title: 'Autograd & Tensors', summary: 'N-dimensional Tensor, reverse-mode tape AutogradEngine, activations, norms, convolutions, and losses.' },
+  { file: 'nn.up', id: 'nn', title: 'Neural Networks', summary: 'Linear, LayerNorm, RMSNorm, Embedding, Conv2d, CNN, RNN, LSTM, GRU, SelfAttention, and TransformerBlock.' },
+  { file: 'optim.up', id: 'optim', title: 'Optimizers & Schedules', summary: 'SGD with momentum, AdamW with decoupled weight decay, gradient norm clipping, and cosine warmup.' },
+  { file: 'llm.up', id: 'llm', title: 'LLM Inference', summary: 'Llama, Qwen2/2.5/3, and Gemma2/3 decoder architectures with RoPE, GQA, SwiGLU/GeGLU, KV-Cache, and BF16 runner.' },
+  { file: 'weights.up', id: 'weights', title: 'Weights & Tokenizers', summary: 'HuggingFace safetensors (F32/F16/BF16), GGUF v2/v3 headers, and linear-time tokenizer.json BPE/SentencePiece engine.' },
+  { file: 'finetune.up', id: 'finetune', title: 'Fine-Tuning & Alignment', summary: 'Low-Rank Adaptation (LoRA) linear wrappers, weight merging, and Direct Preference Optimization (DPO) loss.' },
+  { file: 'regression.up', id: 'regression', title: 'Classical ML', summary: 'StandardScaler, Ridge/Lasso LinearRegression, LogisticRegression, KMeans, and R2/RMSE/MAE/accuracy metrics.' },
+  { file: 'rl.up', id: 'rl', title: 'Reinforcement Learning', summary: 'Bandit and CartPole environments, GAE, PPO clipped surrogate, GRPO group advantages, and DQN agent.' },
+  { file: 'distributed.up', id: 'distributed', title: 'Distributed Training', summary: 'ProcessGroup collectives (AllReduce, Broadcast, AllGather), ZeRO parameter sharding, and DDP gradient sync.' },
+  { file: 'serving.up', id: 'serving', title: 'Edge Serving & Quantization', summary: 'INT8/INT4 post-training linear quantization and OpenAI-compatible JSON and SSE response formatting.' },
+];
+
+function parseDocBlock(lines) {
+  const summaryLines = [];
+  const params = [];
+  let returns = '';
+  const exampleLines = [];
+  let inExample = false;
+
+  for (const raw of lines) {
+    const line = raw.replace(/^\s*##\s?/, '');
+    if (line.startsWith('@example')) {
+      inExample = true;
+      continue;
+    }
+    if (inExample) {
+      if (line.startsWith('@')) {
+        inExample = false;
+      } else {
+        exampleLines.push(line);
+        continue;
+      }
+    }
+    const pm = line.match(/^@param\s+(\S+)\s+(.*)$/);
+    if (pm) {
+      params.push({ name: pm[1], desc: pm[2].trim() });
+      continue;
+    }
+    const rm = line.match(/^@return\s+(.*)$/);
+    if (rm) {
+      returns = rm[1].trim();
+      continue;
+    }
+    if (line.trim()) {
+      summaryLines.push(line.trim());
+    }
+  }
+
+  return {
+    summary: summaryLines.join(' ').trim(),
+    params,
+    returns,
+    example: exampleLines.join('\n').trim(),
+  };
+}
+
+function parseModule(meta) {
+  const fullPath = path.join(SRC_DIR, meta.file);
+  const src = fs.readFileSync(fullPath, 'utf8');
+  const lines = src.split('\n');
+
+  const symbols = [];
+  const missingDocs = [];
+  let currentContainer = null;
+  let braceDepth = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    // Collect preceding ## docstring lines immediately above this declaration
+    const collectDoc = (idx) => {
+      const doc = [];
+      let j = idx - 1;
+      while (j >= 0 && /^\s*##/.test(lines[j])) {
+        doc.unshift(lines[j]);
+        j--;
+      }
+      return doc;
+    };
+
+    const topDecl = braceDepth === 0 && line.match(/^(enum|class|struct|func|const)\s+([A-Za-z_][A-Za-z0-9_]*)(.*)$/);
+    if (topDecl) {
+      const [, kind, name, rest] = topDecl;
+      const docLines = collectDoc(i);
+      const parsed = parseDocBlock(docLines);
+      const signature = `${kind} ${name}${rest.replace(/\s*\{\s*$/, '').trim() ? (kind === 'func' ? rest.replace(/\s*\{\s*$/, '') : '') : ''}`.trim();
+
+      if (!parsed.summary) {
+        missingDocs.push({ file: `src/${meta.file}`, line: i + 1, symbol: name, kind });
+      }
+
+      const sym = {
+        id: `${meta.id}.${name}`,
+        module: meta.id,
+        file: `src/${meta.file}`,
+        line: i + 1,
+        kind,
+        name,
+        signature: kind === 'func' ? `${kind} ${name}${rest.replace(/\s*\{\s*$/, '')}` : `${kind} ${name}`,
+        summary: parsed.summary,
+        params: parsed.params,
+        returns: parsed.returns,
+        example: parsed.example,
+        members: [],
+      };
+      symbols.push(sym);
+      if (kind === 'class' || kind === 'struct' || kind === 'enum') {
+        currentContainer = sym;
+      }
+    } else if (braceDepth === 1 && currentContainer && (currentContainer.kind === 'class' || currentContainer.kind === 'struct')) {
+      const methodDecl = line.match(/^\s{4}func\s+([A-Za-z_][A-Za-z0-9_]*)(.*)$/);
+      if (methodDecl) {
+        const [, mName, mRest] = methodDecl;
+        const docLines = collectDoc(i);
+        const parsed = parseDocBlock(docLines);
+        const sig = `func ${mName}${mRest.replace(/\s*\{\s*$/, '')}`;
+        if (!parsed.summary) {
+          missingDocs.push({ file: `src/${meta.file}`, line: i + 1, symbol: `${currentContainer.name}.${mName}`, kind: 'method' });
+        }
+        currentContainer.members.push({
+          id: `${meta.id}.${currentContainer.name}.${mName}`,
+          name: mName,
+          kind: 'method',
+          line: i + 1,
+          signature: sig,
+          summary: parsed.summary,
+          params: parsed.params,
+          returns: parsed.returns,
+          example: parsed.example,
+        });
+      }
+    } else if (braceDepth === 1 && currentContainer && currentContainer.kind === 'enum') {
+      if (trimmed && !trimmed.startsWith('#') && !trimmed.startsWith('}') && /^[A-Za-z_][A-Za-z0-9_]*$/.test(trimmed)) {
+        currentContainer.members.push({
+          id: `${meta.id}.${currentContainer.name}.${trimmed}`,
+          name: trimmed,
+          kind: 'variant',
+          line: i + 1,
+          signature: `${currentContainer.name}.${trimmed}`,
+          summary: '',
+          params: [],
+          returns: '',
+          example: '',
+        });
+      }
+    }
+
+    // Track brace depth (ignoring comments/strings roughly, sufficient for clean up syntax)
+    const codePart = line.replace(/#.*$/, '').replace(/"(?:\\.|[^"\\])*"/g, '""');
+    for (const ch of codePart) {
+      if (ch === '{') braceDepth++;
+      else if (ch === '}') {
+        braceDepth = Math.max(0, braceDepth - 1);
+        if (braceDepth === 0) currentContainer = null;
+      }
+    }
+  }
+
+  return { ...meta, symbols, missingDocs };
+}
+
+function generateMarkdown(modules, stats) {
+  const lines = [];
+  lines.push('# up.ml API Reference');
+  lines.push('');
+  lines.push(`Generated directly from \`##\` docstrings across all ${stats.moduleCount} source modules in \`src/\` (${stats.documentedSymbols}/${stats.totalSymbols} public symbols documented, ${stats.coveragePct}% coverage).`);
+  lines.push('');
+  lines.push('## Modules');
+  lines.push('');
+  for (const mod of modules) {
+    lines.push(`- [${mod.title} (\`src/${mod.file}\`)](#${mod.id}): ${mod.summary}`);
+  }
+  lines.push('');
+
+  for (const mod of modules) {
+    lines.push(`## ${mod.title} {#${mod.id}}`);
+    lines.push('');
+    lines.push(`Source: \`src/${mod.file}\`. ${mod.summary}`);
+    lines.push('');
+    for (const sym of mod.symbols) {
+      lines.push(`### \`${sym.signature}\``);
+      lines.push('');
+      lines.push(sym.summary);
+      lines.push('');
+      if (sym.params.length > 0) {
+        lines.push('Parameters:');
+        lines.push('');
+        for (const p of sym.params) {
+          lines.push(`- \`${p.name}\`: ${p.desc}`);
+        }
+        lines.push('');
+      }
+      if (sym.returns) {
+        lines.push(`Returns: ${sym.returns}`);
+        lines.push('');
+      }
+      if (sym.example) {
+        lines.push('```up');
+        lines.push(sym.example);
+        lines.push('```');
+        lines.push('');
+      }
+      if (sym.kind === 'enum' && sym.members.length > 0) {
+        lines.push(`Variants: ${sym.members.map((m) => `\`${m.name}\``).join(', ')}`);
+        lines.push('');
+      }
+      if ((sym.kind === 'class' || sym.kind === 'struct') && sym.members.length > 0) {
+        for (const m of sym.members) {
+          lines.push(`#### \`${sym.name}.${m.signature.replace(/^func\s+/, '')}\``);
+          lines.push('');
+          lines.push(m.summary);
+          lines.push('');
+          if (m.params.length > 0) {
+            lines.push('Parameters:');
+            lines.push('');
+            for (const p of m.params) {
+              lines.push(`- \`${p.name}\`: ${p.desc}`);
+            }
+            lines.push('');
+          }
+          if (m.returns) {
+            lines.push(`Returns: ${m.returns}`);
+            lines.push('');
+          }
+        }
+      }
+    }
+  }
+  return lines.join('\n').trimEnd() + '\n';
+}
+
+function generateUpx(modules, stats) {
+  const payload = {
+    stats,
+    modules: modules.map((m) => ({
+      id: m.id,
+      file: `src/${m.file}`,
+      title: m.title,
+      summary: m.summary,
+      symbols: m.symbols,
+    })),
+  };
+  return [
+    '// Auto-generated by scripts/gen-docs.mjs from src/**/*.up docstrings. Do not edit manually.',
+    `export const referenceStats = ${JSON.stringify(payload.stats, null, 2)};`,
+    `export const referenceModules = ${JSON.stringify(payload.modules, null, 2)};`,
+    '',
+  ].join('\n');
+}
+
+function main() {
+  const checkOnly = process.argv.includes('--check');
+
+  // Verify every .up file in src/ is registered in MODULE_META
+  const diskFiles = fs.readdirSync(SRC_DIR).filter((f) => f.endsWith('.up')).sort();
+  const metaFiles = MODULE_META.map((m) => m.file).sort();
+  const unregistered = diskFiles.filter((f) => !metaFiles.includes(f));
+  if (unregistered.length > 0) {
+    console.error('gen-docs: unregistered src/*.up files:', unregistered.join(', '));
+    process.exit(1);
+  }
+
+  const modules = MODULE_META.map(parseModule);
+  const allMissing = modules.flatMap((m) => m.missingDocs);
+
+  let totalSymbols = 0;
+  for (const m of modules) {
+    for (const s of m.symbols) {
+      totalSymbols++;
+      for (const mem of s.members) {
+        if (mem.kind === 'method') totalSymbols++;
+      }
+    }
+  }
+  const documentedSymbols = totalSymbols - allMissing.length;
+  const coveragePct = totalSymbols === 0 ? 100 : Math.round((documentedSymbols / totalSymbols) * 1000) / 10;
+
+  const stats = {
+    moduleCount: modules.length,
+    totalSymbols,
+    documentedSymbols,
+    coveragePct,
+  };
+
+  if (allMissing.length > 0) {
+    console.error(`gen-docs: docstring coverage is ${coveragePct}% (${documentedSymbols}/${totalSymbols}). Missing docstrings:`);
+    for (const miss of allMissing) {
+      console.error(`  - ${miss.file}:${miss.line} (${miss.kind} ${miss.symbol})`);
+    }
+    process.exit(1);
+  }
+
+  const mdContent = generateMarkdown(modules, stats);
+  const upxContent = generateUpx(modules, stats);
+
+  if (checkOnly) {
+    let outOfSync = false;
+    if (!fs.existsSync(OUT_MD) || fs.readFileSync(OUT_MD, 'utf8') !== mdContent) {
+      console.error('gen-docs --check: docs/REFERENCE.md is out of sync. Run `node scripts/gen-docs.mjs`.');
+      outOfSync = true;
+    }
+    if (!fs.existsSync(OUT_UPX) || fs.readFileSync(OUT_UPX, 'utf8') !== upxContent) {
+      console.error('gen-docs --check: website/src/data/reference.upx is out of sync. Run `node scripts/gen-docs.mjs`.');
+      outOfSync = true;
+    }
+    if (outOfSync) process.exit(1);
+    console.log(`gen-docs --check: PASS (${documentedSymbols}/${totalSymbols} symbols, 100% coverage, generated files in sync)`);
+    return;
+  }
+
+  fs.mkdirSync(path.dirname(OUT_MD), { recursive: true });
+  fs.mkdirSync(path.dirname(OUT_UPX), { recursive: true });
+  fs.writeFileSync(OUT_MD, mdContent, 'utf8');
+  fs.writeFileSync(OUT_UPX, upxContent, 'utf8');
+  console.log(`gen-docs: generated docs/REFERENCE.md and website/src/data/reference.upx (${documentedSymbols}/${totalSymbols} symbols, 100% coverage)`);
+}
+
+main();

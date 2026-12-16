@@ -8,6 +8,7 @@ import c
 import Device, deviceCpu from device
 import SafetensorsFile from weights
 
+## Hyperparameter configuration for Llama, Qwen2/2.5/3, and Gemma2/3 transformer models.
 class LlmConfig {
     arch: str
     vocabSize: int
@@ -31,6 +32,14 @@ class LlmConfig {
     bosTokenId: int
     eosTokenId: int
 
+    ## Construct an LlmConfig with core transformer dimensions and architecture defaults.
+    ## @param arch Architecture family name ("llama", "qwen2", "qwen3", or "gemma3").
+    ## @param vocabSize Vocabulary size.
+    ## @param hiddenSize Transformer residual stream dimension.
+    ## @param intermediateSize MLP gate/up intermediate dimension.
+    ## @param numLayers Number of transformer decoder layers.
+    ## @param numHeads Number of query attention heads.
+    ## @param numKvHeads Number of key/value heads for Grouped-Query Attention.
     func init(arch: str, vocabSize: int, hiddenSize: int, intermediateSize: int, numLayers: int, numHeads: int, numKvHeads: int) {
         this.arch = arch
         this.vocabSize = vocabSize
@@ -56,6 +65,14 @@ class LlmConfig {
     }
 }
 
+## Build a Llama 3 style LlmConfig with RoPE theta 500000 and SwiGLU MLP.
+## @param vocab Vocabulary size.
+## @param hidden Hidden dimension.
+## @param inter MLP intermediate dimension.
+## @param layers Number of decoder layers.
+## @param heads Number of query heads.
+## @param kvHeads Number of key/value heads.
+## @return Configured Llama LlmConfig.
 func llamaConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, kvHeads: int) -> LlmConfig {
     c = LlmConfig("llama", vocab, hidden, inter, layers, heads, kvHeads)
     c.ropeTheta = 500000.0
@@ -63,6 +80,15 @@ func llamaConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, k
     return c
 }
 
+## Build a Qwen2/2.5 or Qwen3 LlmConfig with QKV bias (Qwen2) or QK-Norm (Qwen3).
+## @param vocab Vocabulary size.
+## @param hidden Hidden dimension.
+## @param inter MLP intermediate dimension.
+## @param layers Number of decoder layers.
+## @param heads Number of query heads.
+## @param kvHeads Number of key/value heads.
+## @param isQwen3 True for Qwen3 (QK-Norm, no QKV bias); false for Qwen2/2.5.
+## @return Configured Qwen LlmConfig.
 func qwenConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, kvHeads: int, isQwen3: bool) -> LlmConfig {
     nm = "qwen2"
     if isQwen3 { nm = "qwen3" }
@@ -74,6 +100,14 @@ func qwenConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, kv
     return c
 }
 
+## Build a Gemma 3 LlmConfig with GeGLU MLP, +1 RMSNorm, embedding scaling, and post-norms.
+## @param vocab Vocabulary size.
+## @param hidden Hidden dimension.
+## @param inter MLP intermediate dimension.
+## @param layers Number of decoder layers.
+## @param heads Number of query heads.
+## @param kvHeads Number of key/value heads.
+## @return Configured Gemma LlmConfig.
 func gemmaConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, kvHeads: int) -> LlmConfig {
     c = LlmConfig("gemma3", vocab, hidden, inter, layers, heads, kvHeads)
     c.ropeTheta = 1000000.0
@@ -86,6 +120,9 @@ func gemmaConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, k
     return c
 }
 
+## Parse a HuggingFace config.json file into an architecture-aware LlmConfig.
+## @param path Filesystem path to config.json.
+## @return Parsed LlmConfig.
 func loadLlmConfig(path: str) -> LlmConfig {
     doc = json.parse(file.readAll(path))
     if !doc.isValid() { throw Error("loadLlmConfig: invalid config.json") }
@@ -127,6 +164,12 @@ func loadLlmConfig(path: str) -> LlmConfig {
     return cfg
 }
 
+## Apply RMSNorm to a single hidden vector x with optional Gemma (1 + w) scaling.
+## @param x Input activation vector.
+## @param w Normalization scale weights.
+## @param eps Numerical stability epsilon.
+## @param plusOne When true, multiply by (1 + w) as in Gemma models.
+## @return Normalized vector.
 func rmsNormVec(x: List<float>, w: List<float>, eps: float, plusOne: bool) -> List<float> {
     n = len(x)
     sq = 0.0
@@ -141,6 +184,13 @@ func rmsNormVec(x: List<float>, w: List<float>, eps: float, plusOne: bool) -> Li
     return out
 }
 
+## Compute a 4 way unrolled FP32 matrix-vector product W * x + bias.
+## @param w Row-major weight matrix of size outDim * inDim.
+## @param x Input vector of length inDim.
+## @param outDim Output vector length.
+## @param inDim Input vector length.
+## @param bias Optional bias vector of length outDim (empty for no bias).
+## @return Output vector of length outDim.
 func linearVec(w: List<float>, x: List<float>, outDim: int, inDim: int, bias: List<float>) -> List<float> {
     out = listFill(outDim, 0.0)
     hasBias = len(bias) == outDim
@@ -163,6 +213,12 @@ func linearVec(w: List<float>, x: List<float>, outDim: int, inDim: int, bias: Li
     return out
 }
 
+## Apply Rotary Positional Embeddings (RoPE) in place across all attention heads.
+## @param vec Flat query or key vector of length numHeads * headDim.
+## @param numHeads Number of heads packed in vec.
+## @param headDim Per-head dimension.
+## @param pos Sequence position index.
+## @param theta RoPE frequency base.
 func applyRopeInPlace(vec: List<float>, numHeads: int, headDim: int, pos: int, theta: float) -> nil {
     half = headDim / 2
     for h in range(numHeads) {
@@ -180,6 +236,7 @@ func applyRopeInPlace(vec: List<float>, numHeads: int, headDim: int, pos: int, t
     }
 }
 
+## Single FP32 decoder transformer layer holding attention, MLP, and normalization weights.
 class LlmLayer {
     inNorm: List<float>
     postAttnNorm: List<float>
@@ -194,6 +251,9 @@ class LlmLayer {
     wUp: List<float>
     wDown: List<float>
 
+    ## Initialize an LlmLayer with deterministic weights matching cfg.
+    ## @param cfg Model LlmConfig.
+    ## @param seed Deterministic weight initialization seed.
     func init(cfg: LlmConfig, seed: int) {
         h = cfg.hiddenSize
         inter = cfg.intermediateSize
@@ -229,6 +289,10 @@ class LlmLayer {
     }
 }
 
+## Generate n deterministic small-magnitude floating-point weights from seed.
+## @param n Number of weights to generate.
+## @param seed PRNG seed.
+## @return Initialized weight buffer.
 func llmInitWeights(n: int, seed: int) -> List<float> {
     out = listFill(n, 0.0)
     st = seed * 1103515245 + 12345
@@ -240,10 +304,13 @@ func llmInitWeights(n: int, seed: int) -> List<float> {
     return out
 }
 
+## Per-layer key and value cache storing past attention states for autoregressive decoding.
 class KvCache {
     keys: List<List<List<float>>>
     vals: List<List<List<float>>>
 
+    ## Allocate empty key and value caches for numLayers transformer layers.
+    ## @param numLayers Number of decoder layers.
     func init(numLayers: int) {
         this.keys = List<List<List<float>>>()
         this.vals = List<List<List<float>>>()
@@ -253,12 +320,15 @@ class KvCache {
         }
     }
 
+    ## Return the number of cached token positions currently stored in layer 0.
+    ## @return Cached sequence length.
     func seqLen() -> int {
         if len(this.keys) == 0 { return 0 }
         return len(this.keys[0])
     }
 }
 
+## Full FP32 autoregressive decoder model supporting Llama, Qwen, and Gemma architectures.
 class LlmModel {
     cfg: LlmConfig
     device: Device
@@ -267,6 +337,10 @@ class LlmModel {
     lmHead: List<float>
     layers: List<LlmLayer>
 
+    ## Construct an LlmModel with deterministic initialized weights on dev.
+    ## @param cfg Architecture configuration.
+    ## @param dev Target Device descriptor.
+    ## @param seed Deterministic initialization seed.
     func init(cfg: LlmConfig, dev: Device, seed: int) {
         this.cfg = cfg
         this.device = dev
@@ -284,6 +358,11 @@ class LlmModel {
         }
     }
 
+    ## Run one autoregressive forward step for tokenId at position pos and return vocabulary logits.
+    ## @param tokenId Input token ID.
+    ## @param pos Zero-based sequence position.
+    ## @param cache Mutable KvCache updated in place.
+    ## @return Output logits of length vocabSize.
     func forwardToken(tokenId: int, pos: int, cache: KvCache) -> List<float> {
         c = this.cfg
         h = c.hiddenSize
@@ -394,6 +473,10 @@ class LlmModel {
     }
 }
 
+## Load a full FP32 LlmModel from a HuggingFace directory containing config.json and model.safetensors.
+## @param modelDir Directory containing model files.
+## @param dev Target Device descriptor.
+## @return Loaded LlmModel.
 func loadLlmFromSafetensors(modelDir: str, dev: Device) -> LlmModel {
     cfg = loadLlmConfig(modelDir + "/config.json")
     sf = SafetensorsFile(modelDir + "/model.safetensors")
@@ -432,6 +515,9 @@ func loadLlmFromSafetensors(modelDir: str, dev: Device) -> LlmModel {
     return m
 }
 
+## Select the token ID with the highest logit value (argmax).
+## @param logits Vocabulary logit vector.
+## @return Argmax token ID.
 func sampleGreedy(logits: List<float>) -> int {
     best = 0
     bv = logits[0]
@@ -441,6 +527,11 @@ func sampleGreedy(logits: List<float>) -> int {
     return best
 }
 
+## Prefill promptIds and autoregressively decode up to maxNewTokens using greedy sampling.
+## @param model Target LlmModel.
+## @param promptIds Prompt token IDs.
+## @param maxNewTokens Maximum number of new tokens to generate.
+## @return Generated token IDs.
 func llmGenerateGreedy(model: LlmModel, promptIds: List<int>, maxNewTokens: int) -> List<int> {
     cache = KvCache(model.cfg.numLayers)
     generated = List<int>()
@@ -464,6 +555,8 @@ func llmGenerateGreedy(model: LlmModel, promptIds: List<int>, maxNewTokens: int)
 
 # ==================== Compact BF16/F32 Production HuggingFace LLM Runner ====================
 
+## Precompute a 65536 entry BF16-to-float lookup table for fast packed matvec execution.
+## @return Lookup table mapping 16 bit BF16 integers to float values.
 func buildBf16Lut() -> List<float> {
     lut = listFill(65536, 0.0)
     tmp = bytes.alloc(4)
@@ -475,6 +568,15 @@ func buildBf16Lut() -> List<float> {
     return lut
 }
 
+## Compute a matrix-vector product directly over raw BF16 or F32 weight bytes.
+## @param wBytes Packed weight byte buffer.
+## @param isBf16 True if wBytes stores BF16 values; false for F32.
+## @param lut Precomputed BF16 lookup table from buildBf16Lut.
+## @param x Input activation vector.
+## @param outDim Output dimension.
+## @param inDim Input dimension.
+## @param bias Optional bias vector.
+## @return Output vector of length outDim.
 func rawMatvec(wBytes: Bytes, isBf16: bool, lut: List<float>, x: List<float>, outDim: int, inDim: int, bias: List<float>) -> List<float> {
     out = listFill(outDim, 0.0)
     hasBias = len(bias) == outDim
@@ -511,6 +613,7 @@ func rawMatvec(wBytes: Bytes, isBf16: bool, lut: List<float>, x: List<float>, ou
     return out
 }
 
+## Memory-compact transformer layer keeping projection weights in raw BF16 or F32 Bytes.
 class CompactLlmLayer {
     inNorm: List<float>
     postAttnNorm: List<float>
@@ -525,6 +628,23 @@ class CompactLlmLayer {
     wUp: Bytes
     wDown: Bytes
 
+    ## Construct a CompactLlmLayer from preloaded norm vectors and packed projection Bytes.
+    ## @param inNorm Input RMSNorm weights.
+    ## @param postAttnNorm Post-attention RMSNorm weights (Gemma).
+    ## @param preFfnNorm Pre-FFN RMSNorm weights.
+    ## @param postFfnNorm Post-FFN RMSNorm weights (Gemma).
+    ## @param wq Packed query projection weights.
+    ## @param bq Optional query bias.
+    ## @param wk Packed key projection weights.
+    ## @param bk Optional key bias.
+    ## @param wv Packed value projection weights.
+    ## @param bv Optional value bias.
+    ## @param wo Packed output projection weights.
+    ## @param qNorm Optional per-head query RMSNorm weights.
+    ## @param kNorm Optional per-head key RMSNorm weights.
+    ## @param wGate Packed MLP gate projection weights.
+    ## @param wUp Packed MLP up projection weights.
+    ## @param wDown Packed MLP down projection weights.
     func init(inNorm: List<float>, postAttnNorm: List<float>, preFfnNorm: List<float>, postFfnNorm: List<float>, wq: Bytes, bq: List<float>, wk: Bytes, bk: List<float>, wv: Bytes, bv: List<float>, wo: Bytes, qNorm: List<float>, kNorm: List<float>, wGate: Bytes, wUp: Bytes, wDown: Bytes) {
         this.inNorm = inNorm; this.postAttnNorm = postAttnNorm
         this.preFfnNorm = preFfnNorm; this.postFfnNorm = postFfnNorm
@@ -535,6 +655,7 @@ class CompactLlmLayer {
     }
 }
 
+## Production BF16/F32 packed LLM runner minimizing RAM footprint on large HuggingFace checkpoints.
 class CompactLlmModel {
     cfg: LlmConfig
     device: Device
@@ -546,6 +667,15 @@ class CompactLlmModel {
     hasLmHead: bool
     layers: List<CompactLlmLayer>
 
+    ## Construct a CompactLlmModel from packed embedding, head, and layer buffers.
+    ## @param cfg Architecture configuration.
+    ## @param dev Target Device descriptor.
+    ## @param isBf16 True when packed buffers use BF16 encoding.
+    ## @param embedBytes Packed token embedding matrix bytes.
+    ## @param finalNorm Final RMSNorm weight vector.
+    ## @param lmHeadBytes Packed LM head bytes when embeddings are untied.
+    ## @param hasLmHead True when lmHeadBytes is populated.
+    ## @param layers Decoder layer list.
     func init(cfg: LlmConfig, dev: Device, isBf16: bool, embedBytes: Bytes, finalNorm: List<float>, lmHeadBytes: Bytes, hasLmHead: bool, layers: List<CompactLlmLayer>) {
         this.cfg = cfg
         this.device = dev
@@ -558,6 +688,11 @@ class CompactLlmModel {
         this.layers = layers
     }
 
+    ## Run one autoregressive forward step for tokenId at position pos and return vocabulary logits.
+    ## @param tokenId Input token ID.
+    ## @param pos Zero-based sequence position.
+    ## @param cache Mutable KvCache updated in place.
+    ## @return Output logits of length vocabSize.
     func forwardToken(tokenId: int, pos: int, cache: KvCache) -> List<float> {
         c = this.cfg
         h = c.hiddenSize
@@ -676,6 +811,10 @@ class CompactLlmModel {
     }
 }
 
+## Load a memory-compact BF16/F32 model from a HuggingFace directory.
+## @param modelDir Directory containing config.json and model.safetensors.
+## @param dev Target Device descriptor.
+## @return Loaded CompactLlmModel.
 func loadCompactLlm(modelDir: str, dev: Device) -> CompactLlmModel {
     cfg = loadLlmConfig(modelDir + "/config.json")
     sf = SafetensorsFile(modelDir + "/model.safetensors")
@@ -718,6 +857,11 @@ func loadCompactLlm(modelDir: str, dev: Device) -> CompactLlmModel {
     return CompactLlmModel(cfg, dev, isBf16, embB, fnorm, lmHeadB, hasHead, layers)
 }
 
+## Prefill promptIds and autoregressively generate up to maxNewTokens on a CompactLlmModel.
+## @param model Target CompactLlmModel.
+## @param promptIds Prompt token IDs.
+## @param maxNewTokens Maximum number of tokens to generate.
+## @return Generated token IDs.
 func compactGenerateGreedy(model: CompactLlmModel, promptIds: List<int>, maxNewTokens: int) -> List<int> {
     cache = KvCache(model.cfg.numLayers)
     generated = List<int>()

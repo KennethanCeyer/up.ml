@@ -1,233 +1,197 @@
-import { useEffect, useState } from 'react'
-import { SITE } from './data/site.upx'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  ScrollToTop,
+  SearchModal,
+  SiteFooter,
+  SiteHeader,
+  applyTheme,
+  buildDocsSearchIndex,
+  normalizePath,
+  resolveInitialTheme,
+  toggleThemeValue,
+} from 'wrapup'
+import { ECOSYSTEM_SITES, FOOTER_LINKS, REPO_URL, SITE_BRAND, SITE_NAV } from './data/site.upx'
+import { DOC_CHAPTERS, DOC_GROUPS } from './data/docs.upx'
+import { referenceModules } from './data/reference.upx'
+import { HomePage } from './pages/HomePage.upx'
+import { DocsPage } from './pages/DocsPage.upx'
+import { PlaygroundPage } from './pages/PlaygroundPage.upx'
+import { ReferencePage } from './pages/ReferencePage.upx'
+import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 
 export func getRouteMeta(route) {
+  const p = normalizePath(route);
+  if (p === "/playground") {
     return {
-        title: SITE.repo + " | " + SITE.tagline,
-        description: SITE.heroSub
-    }
-}
-
-func MediaShowcase() {
-    if SITE.mediaKind === "image" {
-        return <section className="section">
-            <h2>Rendered Visual Outputs</h2>
-            <p style={{ color: "var(--muted)" }}>Every image below was rendered natively by <code>up.image</code> (LLVM 18 -O3) with zero external C libraries and verified by standard PNG decoders.</p>
-            <div className="gallery-grid">
-                <div className="media-card">
-                    <h3>Anti-Aliased 2D Vector Poster (PNG)</h3>
-                    <img src="./gallery/vector_poster.png" alt="up.image vector poster" />
-                </div>
-                <div className="media-card">
-                    <h3>Procedural Mandelbrot Fractal (PNG)</h3>
-                    <img src="./gallery/mandelbrot.png" alt="up.image mandelbrot fractal" />
-                </div>
-                <div className="media-card">
-                    <h3>Spatial Filter Pipeline (Plasma / Gaussian / Sobel / Dither)</h3>
-                    <img src="./gallery/filter_strip.png" alt="up.image filter strip" />
-                </div>
-                <div className="media-card">
-                    <h3>Native SVG Vector Scene</h3>
-                    <img src="./gallery/vector_scene.svg" alt="up.image svg vector scene" />
-                </div>
-            </div>
-        </section>
-    }
-    if SITE.mediaKind === "audio" {
-        return <section className="section">
-            <h2>Playable Audio Demos &amp; Waveforms</h2>
-            <p style={{ color: "var(--muted)" }}>All stereo WAV demos and SVG waveforms below were synthesized natively by <code>up.audio</code> (LLVM 18 -O3) with zero external audio libraries.</p>
-            <div className="gallery-grid">
-                <div className="media-card">
-                    <h3>Polyphonic FM Chord Progression + Schroeder Reverb</h3>
-                    <img src="./demos/fm_chords_wave.svg" alt="FM chords waveform" />
-                    <audio controls preload="none" src="./demos/fm_chords.wav" />
-                </div>
-                <div className="media-card">
-                    <h3>Karplus-Strong Plucked Acoustic Arpeggio + Stereo Delay</h3>
-                    <img src="./demos/karplus_arp_wave.svg" alt="Karplus-Strong waveform" />
-                    <audio controls preload="none" src="./demos/karplus_arp.wav" />
-                </div>
-                <div className="media-card">
-                    <h3>PolyBLEP Saw + 4-Pole Moog Ladder + Chorus + Compressor</h3>
-                    <img src="./demos/moog_synth_wave.svg" alt="Moog synth waveform" />
-                    <audio controls preload="none" src="./demos/moog_synth.wav" />
-                </div>
-            </div>
-        </section>
-    }
-    return null
+      title: "ML Playground | up.ml",
+      description: "Interactive training loss curves, Llama, Qwen, and Gemma architecture explorer, and LoRA memory estimator.",
+    };
+  }
+  if (p === "/reference") {
+    return {
+      title: "API Reference | up.ml",
+      description: "Searchable API reference generated from 100 percent docstring coverage across all 12 up.ml source modules.",
+    };
+  }
+  if (p === "/benchmarks") {
+    return {
+      title: "Benchmarks | up.ml",
+      description: "Reproducible LLVM O3 performance benchmarks for autograd, MLP, Transformer, Llama, Qwen, Gemma, LoRA, and INT8 edge serving.",
+    };
+  }
+  if (p === "/docs" || p.startsWith("/docs/")) {
+    const slug = p === "/docs" ? "getting-started" : p.slice(6);
+    const ch = DOC_CHAPTERS.find((c) => c.slug === slug) || DOC_CHAPTERS[0];
+    return {
+      title: `${ch.title} | up.ml Docs`,
+      description: ch.description,
+    };
+  }
+  return {
+    title: "up.ml | Machine Learning and Deep Learning for up",
+    description: "Native autograd tensors, neural networks, Llama, Qwen, and Gemma LLM inference, LoRA fine-tuning, reinforcement learning, and INT8/INT4 edge serving.",
+  };
 }
 
 export func App({ initialPath }) {
-    const [tab, setTab] = useState("home")
-    const [theme, setTheme] = useState("light")
+  const [route, setRoute] = useState(() => {
+    if (initialPath) return normalizePath(initialPath);
+    if (typeof window !== "undefined") return normalizePath(window.location.pathname);
+    return "/";
+  });
+  const [theme, setTheme] = useState("light");
+  const [searchOpen, setSearchOpen] = useState(false);
 
-    useEffect(() => {
-        if typeof window === "undefined" { return }
-        const cur = document.documentElement.getAttribute("data-theme")
-        if cur === "dark" || cur === "light" { setTheme(cur) }
-        const h = window.location.hash.replace("#", "")
-        if h === "docs" || h === "reference" || h === "benchmarks" || h === "showcase" {
-            setTab(h)
-        }
-    }, [])
-
-    const toggleTheme = () => {
-        const next = theme === "dark" ? "light" : "dark"
-        setTheme(next)
-        if typeof document !== "undefined" {
-            document.documentElement.setAttribute("data-theme", next)
-        }
-        try { localStorage.setItem(SITE.short + "-theme", next) } catch (e) {}
+  const searchItems = useMemo(() => {
+    const docItems = buildDocsSearchIndex({
+      chapters: DOC_CHAPTERS,
+      docsBasePath: "/docs",
+    });
+    const refItems = [];
+    for (const mod of referenceModules) {
+      for (const sym of mod.symbols) {
+        refItems.push({
+          title: `${sym.name} (${mod.id})`,
+          section: `API Reference / ${mod.title}`,
+          href: `/reference#${sym.id}`,
+          snippet: sym.summary,
+          keywords: `${sym.signature} ${sym.file} ${mod.id}`,
+        });
+      }
     }
+    return [
+      ...docItems,
+      { title: "ML Playground", section: "Interactive", href: "/playground", snippet: "Training curves, LLM architecture explorer, and LoRA VRAM budget estimator." },
+      { title: "Benchmarks", section: "Performance", href: "/benchmarks", snippet: "Reproducible up build -O3 latency, throughput, and memory results." },
+      ...refItems,
+    ];
+  }, []);
 
-    const go = (nextTab) => {
-        setTab(nextTab)
-        if typeof window !== "undefined" {
-            window.location.hash = nextTab === "home" ? "" : nextTab
-            window.scrollTo(0, 0)
-        }
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const init = resolveInitialTheme("ml-theme");
+    setTheme(init);
+    applyTheme(init, "ml-theme");
+
+    const onPop = () => setRoute(normalizePath(window.location.pathname));
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.title = getRouteMeta(route).title;
+  }, [route]);
+
+  const toggleTheme = () => {
+    const next = toggleThemeValue(theme);
+    setTheme(next);
+    applyTheme(next, "ml-theme");
+  };
+
+  const navigate = (nextPath, hash) => {
+    let resolvedHash = hash || "";
+    if (!resolvedHash && nextPath && nextPath.indexOf("#") >= 0) {
+      resolvedHash = nextPath.slice(nextPath.indexOf("#") + 1);
     }
+    const target = normalizePath(nextPath);
+    if (typeof window !== "undefined") {
+      const fullUrl = resolvedHash ? `${target}#${resolvedHash}` : target;
+      if (window.location.pathname !== target || (resolvedHash && window.location.hash !== `#${resolvedHash}`)) {
+        window.history.pushState({}, "", fullUrl);
+      }
+      if (!resolvedHash) {
+        window.scrollTo(0, 0);
+      } else {
+        setTimeout(() => {
+          const el = document.getElementById(resolvedHash);
+          if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 60);
+      }
+    }
+    setRoute(target);
+    setSearchOpen(false);
+  };
 
-    return <div>
-        <header className="nav">
-            <div className="nav-inner">
-                <div className="brand" onClick={() => go("home")}>
-                    <span>{SITE.repo}</span>
-                    <span className="badge">v0.1.0</span>
-                    <span className="badge">cov {SITE.coverage}</span>
-                </div>
-                <nav className="nav-links">
-                    <button className={tab === "home" ? "nav-btn active" : "nav-btn"} onClick={() => go("home")}>Overview</button>
-                    <button className={tab === "docs" ? "nav-btn active" : "nav-btn"} onClick={() => go("docs")}>Guides</button>
-                    <button className={tab === "reference" ? "nav-btn active" : "nav-btn"} onClick={() => go("reference")}>Reference</button>
-                    <button className={tab === "benchmarks" ? "nav-btn active" : "nav-btn"} onClick={() => go("benchmarks")}>Benchmarks</button>
-                    <a className="nav-btn" href={"https://github.com/KennethanCeyer/" + SITE.repo} target="_blank" rel="noreferrer">GitHub</a>
-                    <button className="theme-btn" onClick={toggleTheme}>{theme === "dark" ? "Light" : "Dark"}</button>
-                </nav>
-            </div>
-        </header>
+  let page = <HomePage navigate={navigate} theme={theme} />;
+  if (route === "/playground") {
+    page = <PlaygroundPage />;
+  } else if (route === "/reference") {
+    page = <ReferencePage />;
+  } else if (route === "/benchmarks") {
+    page = <BenchmarksPage />;
+  } else if (route === "/docs" || route.startsWith("/docs/")) {
+    const slug = route === "/docs" ? "getting-started" : route.slice(6);
+    page = <DocsPage slug={slug} navigate={navigate} theme={theme} />;
+  }
 
-        <main className="container">
-            {tab === "home" ? <div>
-                <section className="hero">
-                    <div className="pill-row">
-                        <span className="badge">Official upkg Package</span>
-                        <span className="badge">Coverage {SITE.coverage}</span>
-                        <span className="badge">Leaks: {SITE.leaks}</span>
-                        <span className="badge">Linux · macOS · Windows</span>
-                    </div>
-                    <h1>{SITE.repo}</h1>
-                    <p>{SITE.heroSub}</p>
-                    <div className="install-box">
-                        <code>up pkg add {SITE.repo} &amp;&amp; up pkg install</code>
-                    </div>
-                </section>
-
-                <section className="section">
-                    <h2>Capabilities</h2>
-                    <div className="grid">
-                        {SITE.features.map((f, idx) => (
-                            <div className="card" key={idx}>
-                                <h3>{f.title}</h3>
-                                <p>{f.desc}</p>
-                            </div>
-                        ))}
-                    </div>
-                </section>
-
-                <MediaShowcase />
-
-                <section className="section">
-                    <h2>Quick Example</h2>
-                    <pre className="code-block"><code>{SITE.exampleCode}</code></pre>
-                </section>
-
-                <section className="section">
-                    <h2>Measured Benchmarks</h2>
-                    <table>
-                        <thead>
-                            <tr><th>Workload</th><th>{SITE.repo} (-O3)</th><th>Reference</th><th>Observation</th></tr>
-                        </thead>
-                        <tbody>
-                            {SITE.benchmarks.map((b, idx) => (
-                                <tr key={idx}>
-                                    <td><strong>{b.workload}</strong></td>
-                                    <td><code>{b.up}</code></td>
-                                    <td><code>{b.ref}</code></td>
-                                    <td>{b.delta}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </section>
-            </div> : null}
-
-            {tab === "docs" ? <div>
-                <h1>{SITE.repo} Guides</h1>
-                <p style={{ color: "var(--muted)" }}>Complete guides for installing and building with <code>{SITE.repo}</code>.</p>
-                {SITE.docs.map((ch, idx) => (
-                    <section className="section" key={idx} id={ch.slug}>
-                        <h2>{ch.title}</h2>
-                        <p style={{ color: "var(--muted)" }}>{ch.body}</p>
-                        <pre className="code-block"><code>{ch.code}</code></pre>
-                    </section>
-                ))}
-                <MediaShowcase />
-            </div> : null}
-
-            {tab === "reference" ? <div>
-                <h1>{SITE.repo} API Reference</h1>
-                <p style={{ color: "var(--muted)" }}>Exported modules, types, and functions available via <code>import {SITE.repo}</code>.</p>
-                <table>
-                    <thead>
-                        <tr><th>Module</th><th>Public Symbols</th></tr>
-                    </thead>
-                    <tbody>
-                        {SITE.reference.map((r, idx) => (
-                            <tr key={idx}>
-                                <td><code>{r.mod}</code></td>
-                                <td><code>{r.symbols}</code></td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div> : null}
-
-            {tab === "benchmarks" ? <div>
-                <h1>{SITE.repo} Benchmarks</h1>
-                <p style={{ color: "var(--muted)" }}>Measured natively on Linux x86_64 with LLVM 18 <code>-O3</code> against standard ecosystem libraries.</p>
-                <table>
-                    <thead>
-                        <tr><th>Workload</th><th>{SITE.repo} (-O3)</th><th>Reference</th><th>Observation</th></tr>
-                    </thead>
-                    <tbody>
-                        {SITE.benchmarks.map((b, idx) => (
-                            <tr key={idx}>
-                                <td><strong>{b.workload}</strong></td>
-                                <td><code>{b.up}</code></td>
-                                <td><code>{b.ref}</code></td>
-                                <td>{b.delta}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div> : null}
-        </main>
-
-        <footer className="footer">
-            <div className="footer-inner">
-                <div><strong>{SITE.repo}</strong> · Official first-party package for the <strong>up</strong> language · Apache-2.0</div>
-                <div className="eco-links">
-                    <a href="https://uplang.dev">up</a>
-                    <a href="https://upkg.uplang.dev">upkg</a>
-                    <a href="https://num.uplang.dev">up.num</a>
-                    <a href="https://image.uplang.dev">up.image</a>
-                    <a href="https://audio.uplang.dev">up.audio</a>
-                    <a href="https://ml.uplang.dev">up.ml</a>
-                </div>
-            </div>
-        </footer>
+  return (
+    <div>
+      <SiteHeader
+        brand={SITE_BRAND}
+        navItems={SITE_NAV}
+        docsChapters={DOC_CHAPTERS}
+        docsGroups={DOC_GROUPS}
+        docsBasePath="/docs"
+        defaultDocSlug="getting-started"
+        route={route}
+        navigate={navigate}
+        theme={theme}
+        toggleTheme={toggleTheme}
+        onOpenSearch={() => setSearchOpen(true)}
+        searchLabel="Search docs and API..."
+        repoUrl={REPO_URL}
+        repoTitle="up.ml on GitHub"
+      />
+      <main>{page}</main>
+      <SiteFooter
+        brandName="up.ml"
+        metaText="Machine learning and deep learning for up"
+        copyright="Apache-2.0 License"
+        links={FOOTER_LINKS}
+        ecosystemSites={ECOSYSTEM_SITES}
+        ecosystemLabel="up Ecosystem"
+        navigate={navigate}
+      />
+      <SearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        items={searchItems}
+        navigate={navigate}
+        placeholder="Search guides, tensors, LLM configs, or API symbols..."
+        emptyHint="Type a module, class, function, or guide topic."
+      />
+      <ScrollToTop />
     </div>
+  );
 }

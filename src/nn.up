@@ -3,12 +3,17 @@
 import math
 import Tensor, AutogradEngine from tensor
 
+## Dense affine projection layer computing x * W + b with Xavier initialization.
 class LinearLayer {
     inDim: int
     outDim: int
     weight: Tensor
     bias: Tensor
 
+    ## Initialize a LinearLayer with Xavier-scaled weights and zero bias.
+    ## @param eng AutogradEngine used to allocate parameter tensors.
+    ## @param inDim Input feature width.
+    ## @param outDim Output feature width.
     func init(eng: AutogradEngine, inDim: int, outDim: int) {
         this.inDim = inDim
         this.outDim = outDim
@@ -17,74 +22,121 @@ class LinearLayer {
         this.bias = eng.zeros([outDim], true)
     }
 
+    ## Apply the affine transformation x * weight + bias.
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Input tensor of shape [batch, inDim].
+    ## @return Output tensor of shape [batch, outDim].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
         return eng.addBias(eng.matmul(x, this.weight), this.bias)
     }
 
+    ## Return the trainable parameters [weight, bias].
+    ## @return List of parameter tensors.
     func params() -> List<Tensor> {
         return [this.weight, this.bias]
     }
 }
 
+## Layer normalization module with learnable scale (gamma) and shift (beta).
 class LayerNormLayer {
     gamma: Tensor
     beta: Tensor
     eps: float
 
+    ## Initialize a LayerNormLayer with ones gamma and zeros beta.
+    ## @param eng AutogradEngine used to allocate parameter tensors.
+    ## @param dim Feature dimension normalized per row.
+    ## @param eps Numerical stability epsilon added to variance.
     func init(eng: AutogradEngine, dim: int, eps: float) {
         this.gamma = eng.ones([dim], true)
         this.beta = eng.zeros([dim], true)
         this.eps = eps
     }
 
+    ## Normalize each row of x to zero mean and unit variance, then apply gamma and beta.
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Input tensor of shape [rows, dim].
+    ## @return Normalized tensor of shape [rows, dim].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
         return eng.layerNorm(x, this.gamma, this.beta, this.eps)
     }
 
+    ## Return the trainable parameters [gamma, beta].
+    ## @return List of parameter tensors.
     func params() -> List<Tensor> {
         return [this.gamma, this.beta]
     }
 }
 
+## Root Mean Square normalization module with a learnable scale vector.
 class RmsNormLayer {
     weight: Tensor
     eps: float
 
+    ## Initialize an RmsNormLayer with ones scale weights.
+    ## @param eng AutogradEngine used to allocate the scale tensor.
+    ## @param dim Feature dimension normalized per row.
+    ## @param eps Numerical stability epsilon added inside the square root.
     func init(eng: AutogradEngine, dim: int, eps: float) {
         this.weight = eng.ones([dim], true)
         this.eps = eps
     }
 
+    ## Normalize each row of x by its root mean square and scale by weight.
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Input tensor of shape [rows, dim].
+    ## @return Normalized tensor of shape [rows, dim].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
         return eng.rmsNorm(x, this.weight, this.eps)
     }
 
+    ## Return the trainable parameter [weight].
+    ## @return List containing weight.
     func params() -> List<Tensor> {
         return [this.weight]
     }
 }
 
+## Trainable token embedding lookup table of shape [vocabSize, dim].
 class EmbeddingLayer {
     table: Tensor
 
+    ## Initialize an EmbeddingLayer with Gaussian entries scaled by 0.05.
+    ## @param eng AutogradEngine used to allocate the embedding table.
+    ## @param vocabSize Number of distinct vocabulary entries.
+    ## @param dim Embedding vector dimension.
     func init(eng: AutogradEngine, vocabSize: int, dim: int) {
         this.table = eng.randnTensor([vocabSize, dim], 0.05, true)
     }
 
+    ## Gather embedding vectors for a list of integer token indices.
+    ## @param eng AutogradEngine recording operations.
+    ## @param indices Token IDs in [0, vocabSize).
+    ## @return Tensor of shape [len(indices), dim].
     func forward(eng: AutogradEngine, indices: List<int>) -> Tensor {
         return eng.embeddingLookup(this.table, indices)
     }
 
+    ## Return the trainable embedding table tensor.
+    ## @return List containing table.
     func params() -> List<Tensor> {
         return [this.table]
     }
 }
 
+## 2D spatial convolution layer with He-initialized kernels.
 class Conv2dLayer {
     weight: Tensor
     stride: int
     pad: int
 
+    ## Initialize a Conv2dLayer with square kernel size kSize.
+    ## @param eng AutogradEngine used to allocate kernel weights.
+    ## @param inCh Number of input channels.
+    ## @param outCh Number of output channels.
+    ## @param kSize Spatial kernel width and height.
+    ## @param stride Convolution stride.
+    ## @param pad Zero-padding applied to each spatial side.
     func init(eng: AutogradEngine, inCh: int, outCh: int, kSize: int, stride: int, pad: int) {
         sc = sqrt(2.0 / float(inCh * kSize * kSize))
         this.weight = eng.randnTensor([outCh, inCh, kSize, kSize], sc, true)
@@ -92,20 +144,33 @@ class Conv2dLayer {
         this.pad = pad
     }
 
+    ## Convolve a 3D [C_in, H, W] activation map with the learned kernel.
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Input tensor of shape [inCh, H, W].
+    ## @return Output feature map of shape [outCh, outH, outW].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
         return eng.conv2d(x, this.weight, this.stride, this.pad)
     }
 
+    ## Return the trainable kernel tensor [weight].
+    ## @return List containing weight.
     func params() -> List<Tensor> {
         return [this.weight]
     }
 }
 
+## Minimal convolutional classifier combining Conv2d, ReLU, 2x2 MaxPool2d, and a linear head.
 class SimpleCnn {
     conv1: Conv2dLayer
     fc: LinearLayer
     flatDim: int
 
+    ## Initialize a SimpleCnn for inputs of shape [inCh, h, w].
+    ## @param eng AutogradEngine used to allocate parameters.
+    ## @param inCh Number of input image channels.
+    ## @param h Input height in pixels.
+    ## @param w Input width in pixels.
+    ## @param numClasses Number of output classification logits.
     func init(eng: AutogradEngine, inCh: int, h: int, w: int, numClasses: int) {
         this.conv1 = Conv2dLayer(eng, inCh, 4, 3, 1, 1)
         oh = h / 2
@@ -114,6 +179,10 @@ class SimpleCnn {
         this.fc = LinearLayer(eng, this.flatDim, numClasses)
     }
 
+    ## Run Conv2d, ReLU, MaxPool2d, flatten, and linear classification on x.
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Input tensor of shape [inCh, h, w].
+    ## @return Logit tensor of shape [1, numClasses].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
         c = eng.relu(this.conv1.forward(eng, x))
         p = eng.maxPool2d(c, 2, 2)
@@ -121,11 +190,14 @@ class SimpleCnn {
         return this.fc.forward(eng, flat)
     }
 
+    ## Return all trainable parameters of the convolution and linear head.
+    ## @return List of parameter tensors.
     func params() -> List<Tensor> {
         return [this.conv1.weight, this.fc.weight, this.fc.bias]
     }
 }
 
+## Elman recurrent neural network layer with tanh hidden state transitions.
 class RnnLayer {
     inDim: int
     hidDim: int
@@ -133,6 +205,10 @@ class RnnLayer {
     wHh: Tensor
     bH: Tensor
 
+    ## Initialize an RnnLayer with input-to-hidden, hidden-to-hidden, and bias parameters.
+    ## @param eng AutogradEngine used to allocate parameters.
+    ## @param inDim Input feature width at each step.
+    ## @param hidDim Recurrent hidden state width.
     func init(eng: AutogradEngine, inDim: int, hidDim: int) {
         this.inDim = inDim
         this.hidDim = hidDim
@@ -142,6 +218,10 @@ class RnnLayer {
         this.bH = eng.zeros([hidDim], true)
     }
 
+    ## Unroll the RNN across a sequence of [1, inDim] step tensors and return the final hidden state.
+    ## @param eng AutogradEngine recording operations.
+    ## @param steps Sequence of input tensors.
+    ## @return Final hidden state tensor of shape [1, hidDim].
     func forwardSeq(eng: AutogradEngine, steps: List<Tensor>) -> Tensor {
         h = eng.zeros([1, this.hidDim], false)
         for i in range(len(steps)) {
@@ -152,11 +232,14 @@ class RnnLayer {
         return h
     }
 
+    ## Return trainable parameters [wIh, wHh, bH].
+    ## @return List of parameter tensors.
     func params() -> List<Tensor> {
         return [this.wIh, this.wHh, this.bH]
     }
 }
 
+## Long Short-Term Memory recurrent layer with input, forget, cell, and output gates.
 class LstmLayer {
     inDim: int
     hidDim: int
@@ -165,6 +248,10 @@ class LstmLayer {
     wg: Tensor; ug: Tensor; bg: Tensor
     wo: Tensor; uo: Tensor; bo: Tensor
 
+    ## Initialize an LstmLayer with unit-initialized forget gate biases.
+    ## @param eng AutogradEngine used to allocate parameters.
+    ## @param inDim Input feature width at each step.
+    ## @param hidDim Hidden and cell state width.
     func init(eng: AutogradEngine, inDim: int, hidDim: int) {
         this.inDim = inDim; this.hidDim = hidDim
         sc = sqrt(1.0 / float(hidDim))
@@ -174,6 +261,10 @@ class LstmLayer {
         this.wo = eng.randnTensor([inDim, hidDim], sc, true); this.uo = eng.randnTensor([hidDim, hidDim], sc, true); this.bo = eng.zeros([hidDim], true)
     }
 
+    ## Unroll the LSTM across a sequence of [1, inDim] step tensors and return the final hidden state.
+    ## @param eng AutogradEngine recording operations.
+    ## @param steps Sequence of input tensors.
+    ## @return Final hidden state tensor of shape [1, hidDim].
     func forwardSeq(eng: AutogradEngine, steps: List<Tensor>) -> Tensor {
         h = eng.zeros([1, this.hidDim], false)
         c = eng.zeros([1, this.hidDim], false)
@@ -189,11 +280,14 @@ class LstmLayer {
         return h
     }
 
+    ## Return all 12 trainable gate weight and bias tensors.
+    ## @return List of parameter tensors.
     func params() -> List<Tensor> {
         return [this.wi, this.ui, this.bi, this.wf, this.uf, this.bf, this.wg, this.ug, this.bg, this.wo, this.uo, this.bo]
     }
 }
 
+## Gated Recurrent Unit layer with update, reset, and candidate hidden gates.
 class GruLayer {
     inDim: int
     hidDim: int
@@ -201,6 +295,10 @@ class GruLayer {
     wr: Tensor; ur: Tensor; br: Tensor
     wh: Tensor; uh: Tensor; bh: Tensor
 
+    ## Initialize a GruLayer with update, reset, and candidate gate weights.
+    ## @param eng AutogradEngine used to allocate parameters.
+    ## @param inDim Input feature width at each step.
+    ## @param hidDim Hidden state width.
     func init(eng: AutogradEngine, inDim: int, hidDim: int) {
         this.inDim = inDim; this.hidDim = hidDim
         sc = sqrt(1.0 / float(hidDim))
@@ -209,6 +307,10 @@ class GruLayer {
         this.wh = eng.randnTensor([inDim, hidDim], sc, true); this.uh = eng.randnTensor([hidDim, hidDim], sc, true); this.bh = eng.zeros([hidDim], true)
     }
 
+    ## Unroll the GRU across a sequence of [1, inDim] step tensors and return the final hidden state.
+    ## @param eng AutogradEngine recording operations.
+    ## @param steps Sequence of input tensors.
+    ## @return Final hidden state tensor of shape [1, hidDim].
     func forwardSeq(eng: AutogradEngine, steps: List<Tensor>) -> Tensor {
         h = eng.zeros([1, this.hidDim], false)
         ones = eng.ones([1, this.hidDim], false)
@@ -222,11 +324,14 @@ class GruLayer {
         return h
     }
 
+    ## Return all 9 trainable GRU gate weight and bias tensors.
+    ## @return List of parameter tensors.
     func params() -> List<Tensor> {
         return [this.wz, this.uz, this.bz, this.wr, this.ur, this.br, this.wh, this.uh, this.bh]
     }
 }
 
+## Scaled dot-product self-attention layer with Q, K, V, and output projections.
 class SelfAttentionLayer {
     dim: int
     wq: LinearLayer
@@ -234,6 +339,9 @@ class SelfAttentionLayer {
     wv: LinearLayer
     wo: LinearLayer
 
+    ## Initialize a SelfAttentionLayer with square projection matrices of width dim.
+    ## @param eng AutogradEngine used to allocate projection parameters.
+    ## @param dim Model embedding dimension.
     func init(eng: AutogradEngine, dim: int) {
         this.dim = dim
         this.wq = LinearLayer(eng, dim, dim)
@@ -242,6 +350,10 @@ class SelfAttentionLayer {
         this.wo = LinearLayer(eng, dim, dim)
     }
 
+    ## Compute scaled dot-product self-attention over a [seqLen, dim] input tensor.
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Sequence activation tensor of shape [seqLen, dim].
+    ## @return Contextualized output tensor of shape [seqLen, dim].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
         q = this.wq.forward(eng, x)
         k = this.wk.forward(eng, x)
@@ -252,6 +364,8 @@ class SelfAttentionLayer {
         return this.wo.forward(eng, ctx)
     }
 
+    ## Return all trainable parameters across Q, K, V, and output projections.
+    ## @return List of parameter tensors.
     func params() -> List<Tensor> {
         out = List<Tensor>()
         out.extend(this.wq.params())
@@ -262,6 +376,7 @@ class SelfAttentionLayer {
     }
 }
 
+## Pre-norm Transformer encoder block with self-attention, GELU feed-forward MLP, and residual connections.
 class TransformerBlock {
     norm1: LayerNormLayer
     attn: SelfAttentionLayer
@@ -269,6 +384,10 @@ class TransformerBlock {
     ff1: LinearLayer
     ff2: LinearLayer
 
+    ## Initialize a TransformerBlock with hidden dimension dim and feed-forward width ffDim.
+    ## @param eng AutogradEngine used to allocate block parameters.
+    ## @param dim Model hidden dimension.
+    ## @param ffDim Intermediate feed-forward dimension.
     func init(eng: AutogradEngine, dim: int, ffDim: int) {
         this.norm1 = LayerNormLayer(eng, dim, 1e-5)
         this.attn = SelfAttentionLayer(eng, dim)
@@ -277,12 +396,18 @@ class TransformerBlock {
         this.ff2 = LinearLayer(eng, ffDim, dim)
     }
 
+    ## Run pre-norm self-attention and GELU feed-forward sublayers with residual additions.
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Sequence tensor of shape [seqLen, dim].
+    ## @return Transformed sequence tensor of shape [seqLen, dim].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
         h = eng.add(x, this.attn.forward(eng, this.norm1.forward(eng, x)))
         ff = this.ff2.forward(eng, eng.gelu(this.ff1.forward(eng, this.norm2.forward(eng, h))))
         return eng.add(h, ff)
     }
 
+    ## Return all trainable parameters of the block's normalizations, attention, and MLP.
+    ## @return List of parameter tensors.
     func params() -> List<Tensor> {
         out = List<Tensor>()
         out.extend(this.norm1.params())

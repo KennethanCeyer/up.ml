@@ -3,12 +3,17 @@
 import json
 import math
 
+## Per-channel symmetric INT8 quantized linear projection layer for low-memory inference.
 class QuantizedLinearInt8 {
     outDim: int
     inDim: int
     scales: List<float>
     qWeights: List<int>
 
+    ## Quantize a flat FP32 weight matrix of shape [outDim, inDim] into symmetric INT8 channels.
+    ## @param weights Flat row-major FP32 weight values.
+    ## @param outDim Output feature dimension.
+    ## @param inDim Input feature dimension.
     func init(weights: List<float>, outDim: int, inDim: int) {
         this.outDim = outDim
         this.inDim = inDim
@@ -33,6 +38,9 @@ class QuantizedLinearInt8 {
         }
     }
 
+    ## Compute a dequantized matrix-vector product against input vector x.
+    ## @param x Input activation vector of length inDim.
+    ## @return Output vector of length outDim.
     func matvec(x: List<float>) -> List<float> {
         out = listFill(this.outDim, 0.0)
         for o in range(this.outDim) {
@@ -46,6 +54,8 @@ class QuantizedLinearInt8 {
         return out
     }
 
+    ## Return the storage compression ratio of INT8 weights plus scales relative to FP32.
+    ## @return Compression ratio (approximately 4x for large layers).
     func compressionRatio() -> float {
         # F32 (4 bytes/weight) -> INT8 (1 byte/weight) + scale overhead
         orig = float(this.outDim * this.inDim * 4)
@@ -54,6 +64,7 @@ class QuantizedLinearInt8 {
     }
 }
 
+## Group-wise symmetric INT4 quantized linear projection layer for compact edge deployment.
 class QuantizedLinearInt4 {
     outDim: int
     inDim: int
@@ -61,6 +72,11 @@ class QuantizedLinearInt4 {
     scales: List<float>
     qWeights: List<int>
 
+    ## Quantize a flat FP32 weight matrix into symmetric INT4 groups of size groupSize.
+    ## @param weights Flat row-major FP32 weight values.
+    ## @param outDim Output feature dimension.
+    ## @param inDim Input feature dimension.
+    ## @param groupSize Number of consecutive weights sharing each scale factor.
     func init(weights: List<float>, outDim: int, inDim: int, groupSize: int) {
         this.outDim = outDim
         this.inDim = inDim
@@ -89,6 +105,9 @@ class QuantizedLinearInt4 {
         }
     }
 
+    ## Compute a group-dequantized matrix-vector product against input vector x.
+    ## @param x Input activation vector of length inDim.
+    ## @return Output vector of length outDim.
     func matvec(x: List<float>) -> List<float> {
         out = listFill(this.outDim, 0.0)
         for o in range(this.outDim) {
@@ -105,15 +124,25 @@ class QuantizedLinearInt4 {
     }
 }
 
+## Lightweight edge serving formatter for OpenAI-compatible chat completion and SSE responses.
 class EdgeServingEngine {
     modelName: str
     maxContext: int
 
+    ## Create an EdgeServingEngine for the specified model identifier and context window.
+    ## @param modelName Public model name reported in JSON responses.
+    ## @param maxContext Maximum supported context length in tokens.
     func init(modelName: str, maxContext: int) {
         this.modelName = modelName
         this.maxContext = maxContext
     }
 
+    ## Serialize a complete OpenAI-compatible chat.completion JSON payload with usage counters.
+    ## @param id Unique completion identifier.
+    ## @param text Assistant message content.
+    ## @param promptTokens Number of input prompt tokens.
+    ## @param completionTokens Number of generated output tokens.
+    ## @return JSON string ready for HTTP response bodies.
     func formatCompletionResponse(id: str, text: str, promptTokens: int, completionTokens: int) -> str {
         resp = json.object()
         _ = resp.setStr("id", id)
@@ -137,6 +166,10 @@ class EdgeServingEngine {
         return resp.stringify()
     }
 
+    ## Serialize a single Server-Sent Events streaming token delta frame.
+    ## @param id Unique completion identifier.
+    ## @param tokenText Incremental token text emitted in this chunk.
+    ## @return Formatted SSE line ending with double newline.
     func formatSseDelta(id: str, tokenText: str) -> str {
         chunk = json.object()
         _ = chunk.setStr("id", id)

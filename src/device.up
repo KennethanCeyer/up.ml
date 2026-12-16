@@ -4,6 +4,7 @@ import os
 import file
 import c
 
+## Hardware backend kind identifier for device placement and probing.
 enum BackendKind {
     Cpu
     Cuda
@@ -14,6 +15,7 @@ enum BackendKind {
     Xpu
 }
 
+## Compute device descriptor holding backend kind, index, capability flags, and availability.
 class Device {
     kind: int
     index: int
@@ -23,6 +25,14 @@ class Device {
     supportsBf16: bool
     supportsInt8: bool
 
+    ## Construct a Device descriptor with backend metadata and precision flags.
+    ## @param kind BackendKind enum value.
+    ## @param index Zero-based device ordinal.
+    ## @param name Human-readable backend name.
+    ## @param available Whether the backend is currently available on this host.
+    ## @param fp16 Whether FP16 arithmetic is supported.
+    ## @param bf16 Whether BF16 arithmetic is supported.
+    ## @param int8 Whether INT8 quantized inference is supported.
     func init(kind: int, index: int, name: str, available: bool, fp16: bool, bf16: bool, int8: bool) {
         this.kind = kind
         this.index = index
@@ -33,6 +43,8 @@ class Device {
         this.supportsInt8 = int8
     }
 
+    ## Format the device as a canonical string identifier such as "cpu" or "cuda:0".
+    ## @return Canonical device string.
     func toStr() -> str {
         if this.kind == BackendKind.Cpu { return "cpu" }
         if this.kind == BackendKind.Mps { return "mps:" + str(this.index) }
@@ -43,11 +55,15 @@ class Device {
         return "xpu:" + str(this.index)
     }
 
+    ## Return true when this device is a hardware accelerator rather than CPU.
+    ## @return True for GPU, TPU, or NPU backends; false for CPU.
     func isAccelerator() -> bool {
         return this.kind != BackendKind.Cpu
     }
 }
 
+## Probe whether NVIDIA CUDA runtime libraries or device nodes are present on the host.
+## @return True if CUDA is available or forced via UP_ML_FORCE_CUDA=1.
 func probeCudaAvailable() -> bool {
     if os.env("UP_ML_FORCE_CUDA") == "1" { return true }
     if os.platform() == "linux" {
@@ -59,6 +75,8 @@ func probeCudaAvailable() -> bool {
     return false
 }
 
+## Probe whether Apple Metal / MPS frameworks are present on macOS.
+## @return True if MPS is available or forced via UP_ML_FORCE_MPS=1.
 func probeMpsAvailable() -> bool {
     if os.env("UP_ML_FORCE_MPS") == "1" { return true }
     if os.platform() == "macos" || os.platform() == "darwin" {
@@ -67,17 +85,23 @@ func probeMpsAvailable() -> bool {
     return false
 }
 
+## Probe whether Google Cloud TPU / PJRT runtime is present on the host.
+## @return True if TPU is available or forced via UP_ML_FORCE_TPU=1.
 func probeTpuAvailable() -> bool {
     if os.env("UP_ML_FORCE_TPU") == "1" { return true }
     if os.env("PJRT_DEVICE") == "TPU" || os.env("TPU_NAME") != "" { return true }
     return file.exists("/dev/accel0") || file.exists("/dev/vfio/0") && c.hasLib("libtpu.so")
 }
 
+## Probe whether AMD ROCm / hipBLAS libraries or KFD device nodes are present on Linux.
+## @return True if ROCm is available or forced via UP_ML_FORCE_ROCM=1.
 func probeRocmAvailable() -> bool {
     if os.env("UP_ML_FORCE_ROCM") == "1" { return true }
     return os.platform() == "linux" && (c.hasLib("libhipblas.so") || file.exists("/dev/kfd"))
 }
 
+## Probe whether Vulkan Compute shared libraries are present on Linux or Windows.
+## @return True if Vulkan is available or forced via UP_ML_FORCE_VULKAN=1.
 func probeVulkanAvailable() -> bool {
     if os.env("UP_ML_FORCE_VULKAN") == "1" { return true }
     if os.platform() == "linux" { return c.hasLib("libvulkan.so.1") }
@@ -85,39 +109,64 @@ func probeVulkanAvailable() -> bool {
     return false
 }
 
+## Probe whether Intel XPU / LevelZero loader is present on Linux.
+## @return True if Intel XPU is available or forced via UP_ML_FORCE_XPU=1.
 func probeXpuAvailable() -> bool {
     if os.env("UP_ML_FORCE_XPU") == "1" { return true }
     return os.platform() == "linux" && c.hasLib("libze_loader.so.1")
 }
 
+## Create a CPU device descriptor backed by LLVM O3 native execution.
+## @return CPU Device instance.
 func deviceCpu() -> Device {
     return Device(BackendKind.Cpu, 0, "CPU (LLVM-O3 / Parallel)", true, true, true, true)
 }
 
+## Create an NVIDIA CUDA device descriptor for the given ordinal.
+## @param index Zero-based CUDA device index.
+## @return CUDA Device instance.
 func deviceCuda(index: int) -> Device {
     return Device(BackendKind.Cuda, index, "NVIDIA CUDA / cuBLAS", probeCudaAvailable(), true, true, true)
 }
 
+## Create an Apple Silicon MPS / Metal device descriptor.
+## @return MPS Device instance.
 func deviceMps() -> Device {
     return Device(BackendKind.Mps, 0, "Apple Silicon MPS / Metal", probeMpsAvailable(), true, true, true)
 }
 
+## Create a Google Cloud TPU / PJRT-XLA device descriptor for the given ordinal.
+## @param index Zero-based TPU device index.
+## @return TPU Device instance.
 func deviceTpu(index: int) -> Device {
     return Device(BackendKind.Tpu, index, "Google Cloud TPU / PJRT-XLA", probeTpuAvailable(), true, true, true)
 }
 
+## Create an AMD ROCm / hipBLAS device descriptor for the given ordinal.
+## @param index Zero-based ROCm device index.
+## @return ROCm Device instance.
 func deviceRocm(index: int) -> Device {
     return Device(BackendKind.Rocm, index, "AMD ROCm / hipBLAS", probeRocmAvailable(), true, true, true)
 }
 
+## Create a Vulkan Compute device descriptor for the given ordinal.
+## @param index Zero-based Vulkan device index.
+## @return Vulkan Device instance.
 func deviceVulkan(index: int) -> Device {
     return Device(BackendKind.Vulkan, index, "Vulkan Compute", probeVulkanAvailable(), true, false, true)
 }
 
+## Create an Intel XPU / LevelZero device descriptor for the given ordinal.
+## @param index Zero-based XPU device index.
+## @return XPU Device instance.
 func deviceXpu(index: int) -> Device {
     return Device(BackendKind.Xpu, index, "Intel XPU / LevelZero", probeXpuAvailable(), true, true, true)
 }
 
+## Select the highest-priority available compute device on this host, falling back to CPU.
+## @return Selected Device instance.
+## @example
+## dev = deviceAuto()
 func deviceAuto() -> Device {
     if probeCudaAvailable() { return deviceCuda(0) }
     if probeMpsAvailable() { return deviceMps() }
@@ -128,6 +177,8 @@ func deviceAuto() -> Device {
     return deviceCpu()
 }
 
+## Enumerate all compute devices currently available on the host, always including CPU.
+## @return List of available Device descriptors.
 func listAvailableDevices() -> List<Device> {
     out = [deviceCpu()]
     if probeCudaAvailable() { out.push(deviceCuda(0)) }
@@ -139,20 +190,25 @@ func listAvailableDevices() -> List<Device> {
     return out
 }
 
+## Mutable stack tracking the active compute device for scoped placement.
 class DeviceContext {
     current: Device
     stack: List<Device>
 
+    ## Initialize a DeviceContext defaulting to CPU.
     func init() {
         this.current = deviceCpu()
         this.stack = List<Device>()
     }
 
+    ## Push the current device onto the stack and activate a new device.
+    ## @param dev Device to activate.
     func push(dev: Device) -> nil {
         this.stack.push(this.current)
         this.current = dev
     }
 
+    ## Restore the previously active device from the stack.
     func pop() -> nil {
         if len(this.stack) > 0 {
             this.current = this.stack.pop()
@@ -160,21 +216,33 @@ class DeviceContext {
     }
 }
 
+## Lexical scope guard that activates a device on entry and restores the prior device on close.
 class DeviceScope {
     ctx: DeviceContext
     dev: Device
 
+    ## Enter a device scope by pushing dev onto ctx.
+    ## @param ctx Target DeviceContext.
+    ## @param dev Device to activate inside the scope.
     func init(ctx: DeviceContext, dev: Device) {
         this.ctx = ctx
         this.dev = dev
         ctx.push(dev)
     }
 
+    ## Exit the scope and restore the previous active device on ctx.
     func close() -> nil {
         this.ctx.pop()
     }
 }
 
+## Create a lexical DeviceScope for use with scoped device placement.
+## @param ctx Target DeviceContext.
+## @param dev Device to activate while the scope is open.
+## @return DeviceScope guard whose close method restores the previous device.
+## @example
+## scope = withDevice(ctx, deviceAuto())
+## scope.close()
 func withDevice(ctx: DeviceContext, dev: Device) -> DeviceScope {
     return DeviceScope(ctx, dev)
 }

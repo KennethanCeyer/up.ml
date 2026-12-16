@@ -1,0 +1,16 @@
+import { DocsLayout } from 'wrapup'
+import { DOC_CHAPTERS, DOC_GROUPS } from '../data/docs.upx'
+
+export func DocsPage({ slug, navigate, theme }) {
+  return (
+    <DocsLayout
+      chapters={DOC_CHAPTERS}
+      groups={DOC_GROUPS}
+      activeSlug={slug}
+      docsBasePath="/docs"
+      navigate={navigate}
+      theme={theme}
+      filterPlaceholder="Filter guides..."
+    />
+  );
+}

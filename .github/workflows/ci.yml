@@ -71,6 +71,14 @@ jobs:
             throw "Expected embedded libLLVM 18 backend on Windows"
           }
 
+      - name: Verify 100% docstring coverage and generated API reference sync
+        if: matrix.coverage_gate
+        working-directory: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/gen-docs.mjs --check
+
       - name: Run full test suite with coverage gate (>= 95%) (Linux standalone)
         if: matrix.coverage_gate
         working-directory: pkg

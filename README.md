@@ -1,63 +1,75 @@
-<h1 align="center">up.ml</h1>
+<p align="center">
+  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="440" alt="up.ml logo" />
+  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="440" alt="up.ml logo" />
+</p>
 
 <p align="center">
-  Official machine learning, deep learning, reverse-mode autograd, LLM inference (Llama/Qwen/Gemma), RL, distributed training, and edge serving library for <a href="https://uplang.dev">up</a>.
+  Native machine learning and deep learning library for <a href="https://uplang.dev">up</a> with reverse-mode autograd, neural networks, Llama, Qwen, and Gemma inference, LoRA fine-tuning, reinforcement learning, distributed collectives, and quantized edge serving.
 </p>
 
 <p align="center">
   <a href="https://github.com/KennethanCeyer/up.ml/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KennethanCeyer/up.ml/ci.yml?branch=main&style=flat&label=CI&labelColor=222222" alt="CI" /></a>
+  <a href="https://github.com/KennethanCeyer/up.ml/releases"><img src="https://img.shields.io/github/v/release/KennethanCeyer/up.ml?style=flat&label=release&labelColor=222222&color=555555" alt="Release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/KennethanCeyer/up.ml?style=flat&label=license&labelColor=222222&color=555555" alt="License" /></a>
-  <a href="https://ml.uplang.dev"><img src="https://img.shields.io/badge/docs-ml.uplang.dev-555555?style=flat&labelColor=222222" alt="Docs" /></a>
+  <a href="https://ml.uplang.dev"><img src="https://img.shields.io/badge/docs-live-555555?style=flat&labelColor=222222" alt="Live Docs" /></a>
 </p>
 
-`up.ml` is an official first-party [`upkg`](https://upkg.uplang.dev) package implementing tape-based reverse-mode automatic differentiation, neural network layers (CNN, RNN, LSTM, GRU, Transformer), classical regression, parameter-efficient fine-tuning (LoRA, DPO), reinforcement learning (REINFORCE, DQN, A2C, PPO, GRPO), production LLM architectures (**Llama**, **Qwen 2 / 2.5 / 3**, **Gemma 2 / 3**) with native HuggingFace `safetensors` / GGUF / `tokenizer.json` weight loading, distributed training collectives, INT8/INT4 edge serving, and multi-backend device placement (`CPU`, `CUDA`, `MPS`, `TPU`, `ROCm`, `Vulkan`, `XPU`). Verified at **95.5% test coverage** and **0 leaked bytes**.
+![up.ml terminal demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
+![up.ml terminal demo](./docs/assets/demo_light.svg#gh-light-mode-only)
+
+`up.ml` compiles directly to native machine code through LLVM O3 without requiring Python or external C++ runtimes. Every public API across all 12 modules in `src/` carries `##` docstrings verified at 100 percent coverage in CI, backed by 95.5 percent line test coverage and 0 leaked bytes.
 
 ## Install
 
+Add `up.ml` to your project with `upkg` or run the test suite from source:
+
 ```bash
-up pkg add up.ml
-up pkg install
+upkg add up.ml
+up test --coverage --min-coverage 95 tests/
 ```
 
 ## Quick Start
 
-### Autograd Training & Lexical Device Placement
+### Autograd Training and Device Scopes
 
 ```up
-import up.ml
+import mod
 
 func main() {
     ctx = DeviceContext()
-    with withDevice(ctx, deviceAuto()) as dev {
-        eng = AutogradEngine(dev.dev, 42)
-        fc1 = LinearLayer(eng, 2, 16)
-        fc2 = LinearLayer(eng, 16, 1)
-        params = List<Tensor>()
-        params.extend(fc1.params())
-        params.extend(fc2.params())
-        opt = AdamWOptimizer(params, 0.05, 0.9, 0.999, 1e-8, 0.001)
+    scope = withDevice(ctx, deviceAuto())
+    eng = AutogradEngine(ctx.current, 42)
 
-        xs = eng.makeTensor([4, 2], [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], false)
-        ys = eng.makeTensor([4, 1], [0.0, 1.0, 1.0, 0.0], false)
-        for step in range(50) {
-            eng.clearTape()
-            opt.zeroGrad()
-            loss = eng.mseLoss(fc2.forward(eng, eng.relu(fc1.forward(eng, xs))), ys)
-            eng.backward(loss)
-            opt.step()
-        }
+    fc1 = LinearLayer(eng, 2, 16)
+    fc2 = LinearLayer(eng, 16, 1)
+    params = List<Tensor>()
+    params.extend(fc1.params())
+    params.extend(fc2.params())
+    opt = AdamWOptimizer(params, 0.05, 0.9, 0.999, 1e-8, 0.001)
+
+    xs = eng.makeTensor([4, 2], [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], false)
+    ys = eng.makeTensor([4, 1], [0.0, 1.0, 1.0, 0.0], false)
+    for step in range(50) {
+        eng.clearTape()
+        opt.zeroGrad()
+        loss = eng.mseLoss(fc2.forward(eng, eng.relu(fc1.forward(eng, xs))), ys)
+        eng.backward(loss)
+        opt.step()
     }
+    scope.close()
 }
 ```
 
-### Loading & Running Real HuggingFace Weights (Llama / Qwen / Gemma)
+### Running HuggingFace LLM Weights
+
+`CompactLlmModel` loads Llama 3, Qwen2/2.5/3, and Gemma2/3 checkpoints directly from `config.json`, `model.safetensors` (BF16 or F32), and `tokenizer.json`:
 
 ```up
-import up.ml
+import mod
 
 func main() {
-    tk = loadHfTokenizer("./smollm2-135m/tokenizer.json")
-    model = loadCompactLlm("./smollm2-135m", deviceCpu())
+    tk = loadHfTokenizer("./model/tokenizer.json")
+    model = loadCompactLlm("./model", deviceAuto())
     prompt = "The capital of France is"
     ids = [model.cfg.bosTokenId]
     ids.extend(tk.encode(prompt))
@@ -66,37 +78,39 @@ func main() {
 }
 ```
 
-## Verified HuggingFace Weight Execution & Benchmarks
+## Benchmarks
 
-### 1. Real HuggingFace BF16 Production Checkpoints (Pure `up.ml` `-O3`, 2 vCPU Linux x86_64)
+All numbers below are reproducible measurements generated by `node benchmarks/run_benchmarks.mjs` into [benchmarks/results.json](./benchmarks/results.json). Measured on Intel Xeon CPU @ 2.20GHz (4 cores, Linux x64) compiling `up.ml` with `up 0.2.0` (`up build -O3`, embedded libLLVM 18) against Python 3.12.3 pure stdlib (NumPy and PyTorch are not installed on the benchmark host).
 
-| Checkpoint | Architecture | Weight Format | Load Time | Peak RSS | Throughput | Verified Output Sample |
-| --- | --- | --- | ---: | ---: | ---: | --- |
-| `HuggingFaceTB/SmolLM2-135M-Instruct` | `LlamaForCausalLM` (30L, GQA 9/3) | BF16 `safetensors` (257 MB) | 8.2 s | **273.4 MB** | 0.31 tok/s | `"The capital of France is the city of Paris, a city of"` |
-| `unsloth/gemma-3-270m-it` | `Gemma3ForCausalLM` (18L, QK-Norm, GeGLU, 262K vocab) | BF16 `safetensors` (512 MB) | 11.6 s | **569.4 MB** | 0.16 tok/s | Executed 18-layer sliding/global RoPE forward pass |
-| `Qwen/Qwen2.5-0.5B-Instruct` | `Qwen2ForCausalLM` (24L, QKV-bias, 152K vocab) | BF16 `safetensors` (943 MB) | 19.4 s | **975.4 MB** | 0.08 tok/s | `"The capital of France is Paris.\" is a ______"` |
+| Workload | Input | up.ml (-O3) | Python 3.12 Baseline | Speedup |
+| --- | --- | ---: | ---: | ---: |
+| Autograd Matmul + GELU | 64x64 matmul, GELU, mean, backward | 4.04 ms/step | 122.49 ms/step | 30.4x |
+| MLP Train Step (AdamW) | Batch 16, 64 to 128 to 64, ReLU, MSE | 3.15 ms/step | 73.50 ms/step | 23.3x |
+| Transformer Block Step | Seq 16, dim 32, ffDim 64, AdamW | 2.52 ms/step | Not run | N/A |
+| Llama 3 Forward Decode | 4 layer, dim 128, vocab 2048, GQA 4:2 | 1.89 ms/tok (528.7 tok/s) | 77.80 ms/tok | 41.1x |
+| Qwen 3 Forward Decode | 4 layer, dim 128, QK-Norm, GQA 4:2 | 1.80 ms/tok (555.4 tok/s) | Not run | N/A |
+| Gemma 3 Forward Decode | 4 layer, dim 128, GeGLU, post-norms | 1.86 ms/tok (538.2 tok/s) | Not run | N/A |
+| LoRA Fine-Tuning (r=8) | 128x128 Linear (2048 vs 16384 params) | 0.47 ms/step | 1.31 ms/step (full up.ml) | 2.77x |
+| Edge Serving (INT8 + SSE) | 256x256 INT8 matvec, JSON, SSE delta | 101.55 us/req (9847 req/s) | 7041.45 us/req | 69.3x |
 
-### 2. Autograd Training Benchmark (`up.ml -O3` vs PyTorch 2.15.0+cpu)
+Peak benchmark process RSS is 23.81 MB for `up.ml` versus 52.14 MB for Python 3.12, with 3.94x INT8 weight compression. Interactive charts and full methodology live at [ml.uplang.dev/benchmarks](https://ml.uplang.dev/benchmarks).
 
-50-step MLP training loop (`Linear(32→64) → ReLU → Linear(64→16)`, batch 16, MSE loss, AdamW, Linux x86_64):
+## Modules and Documentation
 
-| Runtime | 50-Step Wall Time | Final Loss | Peak RSS |
-| --- | ---: | ---: | ---: |
-| **`up.ml` (LLVM 18 `-O3`)** | **32.02 ms** | 0.0017 | **5.6 MB** |
-| **PyTorch 2.15.0+cpu** | 1,492.27 ms | 0.0018 | 326.1 MB |
+All 248 public APIs are documented in [docs/REFERENCE.md](./docs/REFERENCE.md) (generated automatically from `src/*.up` docstrings via `node scripts/gen-docs.mjs`).
 
-## Guides & Documentation
-
-| Area | Guide |
+| Area | Documentation |
 | --- | --- |
-| **LLM Architectures & HuggingFace Weights** | [docs/guides/llm_architectures.md](./docs/guides/llm_architectures.md) |
-| **Training & Fine-Tuning (SFT, LoRA, QLoRA, DPO)** | [docs/guides/training_and_finetuning.md](./docs/guides/training_and_finetuning.md) |
-| **Reinforcement Learning (REINFORCE, DQN, A2C, PPO, GRPO)** | [docs/guides/reinforcement_learning.md](./docs/guides/reinforcement_learning.md) |
-| **Distributed Training (DDP, ZeRO/FSDP, Tensor & Pipeline Parallelism)** | [docs/guides/distributed_training.md](./docs/guides/distributed_training.md) |
-| **Edge Serving & Quantization (INT8/INT4, KV-Cache, OpenAI HTTP/SSE)** | [docs/guides/edge_serving.md](./docs/guides/edge_serving.md) |
-| **Hardware Backends (CPU, CUDA, Apple MPS, Cloud TPU, ROCm, Vulkan, XPU)** | [docs/guides/hardware_backends.md](./docs/guides/hardware_backends.md) |
-| **Web Documentation** | [ml.uplang.dev](https://ml.uplang.dev) |
+| User Guide | [docs/GUIDE.md](./docs/GUIDE.md) |
+| API Reference (100 percent coverage) | [docs/REFERENCE.md](./docs/REFERENCE.md) |
+| LLM Architectures and Weights | [docs/guides/llm_architectures.md](./docs/guides/llm_architectures.md) |
+| Training, LoRA, and DPO | [docs/guides/training_and_finetuning.md](./docs/guides/training_and_finetuning.md) |
+| Reinforcement Learning | [docs/guides/reinforcement_learning.md](./docs/guides/reinforcement_learning.md) |
+| Distributed Training | [docs/guides/distributed_training.md](./docs/guides/distributed_training.md) |
+| Edge Serving and Quantization | [docs/guides/edge_serving.md](./docs/guides/edge_serving.md) |
+| Hardware Backends | [docs/guides/hardware_backends.md](./docs/guides/hardware_backends.md) |
+| Interactive Website and Playground | [ml.uplang.dev](https://ml.uplang.dev) |
 
 ## License
 
-Apache License 2.0. See [LICENSE](./LICENSE).
+Apache-2.0. See [LICENSE](./LICENSE).

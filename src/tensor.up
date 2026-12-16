@@ -3,6 +3,7 @@
 import math
 import Device, deviceCpu from device
 
+## Operation tag recorded on the reverse-mode autograd tape.
 enum OpKind {
     Add
     Sub
@@ -29,12 +30,16 @@ enum OpKind {
     CrossEntropy
 }
 
+## Compute the total number of scalar elements for a given tensor shape.
+## @param shape Dimension sizes along each axis.
+## @return Product of all dimension sizes.
 func mlComputeSize(shape: List<int>) -> int {
     sz = 1
     for i in range(len(shape)) { sz *= shape[i] }
     return sz
 }
 
+## N-dimensional floating-point tensor carrying shape, data, gradient buffer, and device placement.
 class Tensor {
     id: int
     shape: List<int>
@@ -44,6 +49,12 @@ class Tensor {
     requiresGrad: bool
     device: Device
 
+    ## Construct a Tensor with an explicit tape ID, shape, backing buffer, and device.
+    ## @param id AutogradEngine tensor identifier.
+    ## @param shape Tensor dimensions.
+    ## @param data Flat row-major element values.
+    ## @param requiresGrad Whether gradients should be accumulated during backward.
+    ## @param dev Compute device descriptor.
     func init(id: int, shape: List<int>, data: List<float>, requiresGrad: bool, dev: Device) {
         this.id = id
         this.shape = shape.clone()
@@ -54,36 +65,49 @@ class Tensor {
         this.device = dev
     }
 
+    ## Reset every element of the gradient buffer to 0.0.
     func zeroGrad() -> nil {
         for i in range(this.size) { this.grad[i] = 0.0 }
     }
 
+    ## Return the first scalar element of the tensor (or 0.0 if empty).
+    ## @return Scalar float value.
     func item() -> float {
         if this.size == 0 { return 0.0 }
         return this.data[0]
     }
 
+    ## Clone the tensor and its gradient buffer onto a target compute device.
+    ## @param dev Destination Device descriptor.
+    ## @return New Tensor placed on dev.
     func to(dev: Device) -> Tensor {
         t = Tensor(this.id, this.shape, this.data.clone(), this.requiresGrad, dev)
         t.grad = this.grad.clone()
         return t
     }
 
+    ## Return a cloned Tensor detached from the autograd graph with requiresGrad set to false.
+    ## @return Detached Tensor copy.
     func detach() -> Tensor {
         return Tensor(-1, this.shape, this.data.clone(), false, this.device)
     }
 
+    ## Return the size of dimension 0 (or 0 for empty shapes).
+    ## @return Row count.
     func rows() -> int {
         if len(this.shape) < 1 { return 0 }
         return this.shape[0]
     }
 
+    ## Return the size of dimension 1 (or 1 for 1D tensors).
+    ## @return Column count.
     func cols() -> int {
         if len(this.shape) < 2 { return 1 }
         return this.shape[1]
     }
 }
 
+## Single recorded forward operation on the reverse-mode autograd tape.
 class TapeNode {
     op: int
     inA: int
@@ -93,6 +117,14 @@ class TapeNode {
     auxInts: List<int>
     auxFloats: List<float>
 
+    ## Construct a TapeNode capturing input IDs, output ID, and auxiliary backward metadata.
+    ## @param op OpKind enum value.
+    ## @param a First input tensor ID.
+    ## @param b Second input tensor ID (or -1 if unary).
+    ## @param outId Output tensor ID.
+    ## @param sc Auxiliary scalar constant.
+    ## @param ints Auxiliary integer metadata (shapes, indices).
+    ## @param floats Auxiliary float metadata (cached activations or stats).
     func init(op: int, a: int, b: int, outId: int, sc: float, ints: List<int>, floats: List<float>) {
         this.op = op
         this.inA = a
@@ -104,6 +136,7 @@ class TapeNode {
     }
 }
 
+## Tape-based reverse-mode automatic differentiation engine and tensor factory.
 class AutogradEngine {
     tensors: List<Tensor>
     tape: List<TapeNode>
@@ -111,6 +144,9 @@ class AutogradEngine {
     device: Device
     rngState: int
 
+    ## Initialize an AutogradEngine bound to a device and deterministic PRNG seed.
+    ## @param dev Target Device descriptor.
+    ## @param seed Non-zero PRNG seed (0 defaults to 42).
     func init(dev: Device, seed: int) {
         this.tensors = List<Tensor>()
         this.tape = List<TapeNode>()
@@ -120,11 +156,15 @@ class AutogradEngine {
         if this.rngState == 0 { this.rngState = 42 }
     }
 
+    ## Draw a uniform pseudo-random float in [0.0, 1.0).
+    ## @return Uniform random float.
     func randFloat() -> float {
         this.rngState = (this.rngState * 1103515245 + 12345) & 2147483647
         return float(this.rngState) / 2147483648.0
     }
 
+    ## Draw a standard normal pseudo-random float using the Box-Muller transform.
+    ## @return Standard normal float.
     func randn() -> float {
         u1 = this.randFloat()
         if u1 < 1e-12 { u1 = 1e-12 }
@@ -132,10 +172,16 @@ class AutogradEngine {
         return sqrt(-2.0 * math.log(u1)) * math.cos(6.283185307179586 * u2)
     }
 
+    ## Clear all recorded forward operations from the autograd tape.
     func clearTape() -> nil {
         this.tape = List<TapeNode>()
     }
 
+    ## Register a new Tensor backed by data on the engine.
+    ## @param shape Tensor dimensions.
+    ## @param data Flat element buffer.
+    ## @param requiresGrad Whether to track gradients.
+    ## @return Newly registered Tensor.
     func makeTensor(shape: List<int>, data: List<float>, requiresGrad: bool) -> Tensor {
         tid = len(this.tensors)
         t = Tensor(tid, shape, data, requiresGrad, this.device)
@@ -143,14 +189,27 @@ class AutogradEngine {
         return t
     }
 
+    ## Allocate a zero-initialized Tensor with the specified shape.
+    ## @param shape Tensor dimensions.
+    ## @param requiresGrad Whether to track gradients.
+    ## @return Zero-filled Tensor.
     func zeros(shape: List<int>, requiresGrad: bool) -> Tensor {
         return this.makeTensor(shape, listFill(mlComputeSize(shape), 0.0), requiresGrad)
     }
 
+    ## Allocate a one-initialized Tensor with the specified shape.
+    ## @param shape Tensor dimensions.
+    ## @param requiresGrad Whether to track gradients.
+    ## @return One-filled Tensor.
     func ones(shape: List<int>, requiresGrad: bool) -> Tensor {
         return this.makeTensor(shape, listFill(mlComputeSize(shape), 1.0), requiresGrad)
     }
 
+    ## Allocate a Gaussian-initialized Tensor scaled by scale.
+    ## @param shape Tensor dimensions.
+    ## @param scale Standard deviation multiplier.
+    ## @param requiresGrad Whether to track gradients.
+    ## @return Randomly initialized Tensor.
     func randnTensor(shape: List<int>, scale: float, requiresGrad: bool) -> Tensor {
         sz = mlComputeSize(shape)
         d = listFill(sz, 0.0)
@@ -158,12 +217,24 @@ class AutogradEngine {
         return this.makeTensor(shape, d, requiresGrad)
     }
 
+    ## Append a TapeNode when gradient tracking is enabled and out requires gradients.
+    ## @param op OpKind enum value.
+    ## @param a First input tensor ID.
+    ## @param b Second input tensor ID.
+    ## @param out Output Tensor.
+    ## @param sc Auxiliary scalar value.
+    ## @param ints Auxiliary integer metadata.
+    ## @param floats Auxiliary float metadata.
     func record(op: int, a: int, b: int, out: Tensor, sc: float, ints: List<int>, floats: List<float>) -> nil {
         if this.gradEnabled && out.requiresGrad {
             this.tape.push(TapeNode(op, a, b, out.id, sc, ints, floats))
         }
     }
 
+    ## Compute element-wise tensor addition a + b.
+    ## @param a Left operand tensor.
+    ## @param b Right operand tensor of matching size.
+    ## @return Sum tensor.
     func add(a: Tensor, b: Tensor) -> Tensor {
         n = a.size
         out = listFill(n, 0.0)
@@ -173,6 +244,10 @@ class AutogradEngine {
         return t
     }
 
+    ## Compute element-wise tensor subtraction a - b.
+    ## @param a Left operand tensor.
+    ## @param b Right operand tensor of matching size.
+    ## @return Difference tensor.
     func sub(a: Tensor, b: Tensor) -> Tensor {
         n = a.size
         out = listFill(n, 0.0)
@@ -182,6 +257,10 @@ class AutogradEngine {
         return t
     }
 
+    ## Compute element-wise Hadamard product a * b.
+    ## @param a Left operand tensor.
+    ## @param b Right operand tensor of matching size.
+    ## @return Product tensor.
     func mul(a: Tensor, b: Tensor) -> Tensor {
         n = a.size
         out = listFill(n, 0.0)
@@ -191,6 +270,10 @@ class AutogradEngine {
         return t
     }
 
+    ## Multiply every element of tensor a by scalar s.
+    ## @param a Input tensor.
+    ## @param s Scalar multiplier.
+    ## @return Scaled tensor.
     func scale(a: Tensor, s: float) -> Tensor {
         n = a.size
         out = listFill(n, 0.0)
@@ -200,6 +283,10 @@ class AutogradEngine {
         return t
     }
 
+    ## Add a 1D bias vector [D] to every row of a 2D tensor [B, D].
+    ## @param x Input 2D tensor of shape [B, D].
+    ## @param bias 1D bias tensor of shape [D].
+    ## @return Bias-shifted tensor of shape [B, D].
     func addBias(x: Tensor, bias: Tensor) -> Tensor {
         # x: [B, D], bias: [D]
         rows = x.shape[0]
@@ -214,6 +301,10 @@ class AutogradEngine {
         return t
     }
 
+    ## Compute 2D matrix multiplication a [M, K] * b [K, N] with 4 way unrolled inner loops.
+    ## @param a Left matrix tensor of shape [M, K].
+    ## @param b Right matrix tensor of shape [K, N].
+    ## @return Product matrix tensor of shape [M, N].
     func matmul(a: Tensor, b: Tensor) -> Tensor {
         m = a.shape[0]; k = a.shape[1]; n = b.shape[1]
         out = listFill(m * n, 0.0)
@@ -244,6 +335,9 @@ class AutogradEngine {
         return t
     }
 
+    ## Transpose a 2D matrix tensor from shape [M, N] to [N, M].
+    ## @param a Input 2D tensor.
+    ## @return Transposed tensor.
     func transpose2D(a: Tensor) -> Tensor {
         m = a.shape[0]; n = a.shape[1]
         out = listFill(m * n, 0.0)
@@ -255,12 +349,19 @@ class AutogradEngine {
         return t
     }
 
+    ## Return a tensor with the same flat elements reshaped to newShape.
+    ## @param a Input tensor.
+    ## @param newShape Target shape with identical total element count.
+    ## @return Reshaped tensor.
     func reshape(a: Tensor, newShape: List<int>) -> Tensor {
         t = this.makeTensor(newShape, a.data.clone(), a.requiresGrad)
         this.record(OpKind.Reshape, a.id, -1, t, 0.0, List<int>(), List<float>())
         return t
     }
 
+    ## Apply the element-wise Rectified Linear Unit activation max(0, x).
+    ## @param a Input tensor.
+    ## @return Activated tensor.
     func relu(a: Tensor) -> Tensor {
         out = listFill(a.size, 0.0)
         for i in range(a.size) {
@@ -271,6 +372,9 @@ class AutogradEngine {
         return t
     }
 
+    ## Apply the element-wise tanh-approximated Gaussian Error Linear Unit activation.
+    ## @param a Input tensor.
+    ## @return Activated tensor.
     func gelu(a: Tensor) -> Tensor {
         c = sqrt(2.0 / 3.14159265358979323846)
         out = listFill(a.size, 0.0)
@@ -286,6 +390,9 @@ class AutogradEngine {
         return t
     }
 
+    ## Apply the element-wise Sigmoid Linear Unit (Swish) activation x * sigmoid(x).
+    ## @param a Input tensor.
+    ## @return Activated tensor.
     func silu(a: Tensor) -> Tensor {
         out = listFill(a.size, 0.0)
         for i in range(a.size) {
@@ -298,6 +405,9 @@ class AutogradEngine {
         return t
     }
 
+    ## Apply the element-wise logistic sigmoid activation 1 / (1 + exp(-x)).
+    ## @param a Input tensor.
+    ## @return Activated tensor.
     func sigmoid(a: Tensor) -> Tensor {
         out = listFill(a.size, 0.0)
         for i in range(a.size) {
@@ -308,6 +418,9 @@ class AutogradEngine {
         return t
     }
 
+    ## Apply the element-wise hyperbolic tangent activation.
+    ## @param a Input tensor.
+    ## @return Activated tensor.
     func tanhAct(a: Tensor) -> Tensor {
         out = listFill(a.size, 0.0)
         for i in range(a.size) {
@@ -319,6 +432,9 @@ class AutogradEngine {
         return t
     }
 
+    ## Reduce all elements of tensor a to a scalar [1] sum tensor.
+    ## @param a Input tensor.
+    ## @return Scalar sum tensor.
     func sum(a: Tensor) -> Tensor {
         s = 0.0
         for i in range(a.size) { s += a.data[i] }
@@ -327,6 +443,9 @@ class AutogradEngine {
         return t
     }
 
+    ## Reduce all elements of tensor a to a scalar [1] arithmetic mean tensor.
+    ## @param a Input tensor.
+    ## @return Scalar mean tensor.
     func mean(a: Tensor) -> Tensor {
         s = 0.0
         for i in range(a.size) { s += a.data[i] }
@@ -335,6 +454,9 @@ class AutogradEngine {
         return t
     }
 
+    ## Apply numerically stable row-wise softmax to a 2D tensor [rows, cols].
+    ## @param a Input 2D logit tensor.
+    ## @return Row-normalized probability tensor.
     func softmaxRows(a: Tensor) -> Tensor {
         rows = a.shape[0]
         cols = a.shape[1]
@@ -357,6 +479,11 @@ class AutogradEngine {
         return t
     }
 
+    ## Apply row-wise Root Mean Square normalization scaled by weight.
+    ## @param x Input 2D tensor of shape [rows, cols].
+    ## @param weight Scale vector tensor of shape [cols].
+    ## @param eps Numerical stability epsilon.
+    ## @return Normalized tensor.
     func rmsNorm(x: Tensor, weight: Tensor, eps: float) -> Tensor {
         rows = x.shape[0]; cols = x.shape[1]
         out = listFill(rows * cols, 0.0)
@@ -374,6 +501,12 @@ class AutogradEngine {
         return t
     }
 
+    ## Apply row-wise Layer Normalization with scale gamma and shift beta.
+    ## @param x Input 2D tensor of shape [rows, cols].
+    ## @param gamma Scale vector tensor of shape [cols].
+    ## @param beta Shift vector tensor of shape [cols].
+    ## @param eps Numerical stability epsilon.
+    ## @return Normalized tensor.
     func layerNorm(x: Tensor, gamma: Tensor, beta: Tensor, eps: float) -> Tensor {
         rows = x.shape[0]; cols = x.shape[1]
         out = listFill(rows * cols, 0.0)
@@ -400,6 +533,10 @@ class AutogradEngine {
         return t
     }
 
+    ## Gather rows from a 2D embedding table for the specified integer indices.
+    ## @param table Embedding matrix of shape [vocabSize, dim].
+    ## @param indices Row indices to gather.
+    ## @return Gathered tensor of shape [len(indices), dim].
     func embeddingLookup(table: Tensor, indices: List<int>) -> Tensor {
         dim = table.shape[1]
         seq = len(indices)
@@ -413,6 +550,12 @@ class AutogradEngine {
         return t
     }
 
+    ## Compute 2D spatial convolution over a [C_in, H, W] input and [C_out, C_in, KH, KW] kernel.
+    ## @param x Input feature map of shape [C_in, H, W].
+    ## @param w Kernel tensor of shape [C_out, C_in, KH, KW].
+    ## @param stride Convolution stride.
+    ## @param pad Symmetric zero-padding.
+    ## @return Output feature map of shape [C_out, outH, outW].
     func conv2d(x: Tensor, w: Tensor, stride: int, pad: int) -> Tensor {
         # x: [C_in, H, W], w: [C_out, C_in, KH, KW]
         cin = x.shape[0]; h = x.shape[1]; wd = x.shape[2]
@@ -446,6 +589,11 @@ class AutogradEngine {
         return t
     }
 
+    ## Apply 2D spatial max pooling over a [C, H, W] feature map.
+    ## @param x Input feature map of shape [C, H, W].
+    ## @param kSize Pooling window size.
+    ## @param stride Pooling stride.
+    ## @return Downsampled feature map.
     func maxPool2d(x: Tensor, kSize: int, stride: int) -> Tensor {
         ch = x.shape[0]; h = x.shape[1]; wd = x.shape[2]
         oh = (h - kSize) / stride + 1
@@ -474,6 +622,10 @@ class AutogradEngine {
         return t
     }
 
+    ## Compute Mean Squared Error loss between pred and target.
+    ## @param pred Predicted tensor.
+    ## @param target Ground-truth tensor of matching size.
+    ## @return Scalar [1] MSE loss tensor.
     func mseLoss(pred: Tensor, target: Tensor) -> Tensor {
         n = pred.size
         acc = 0.0
@@ -486,6 +638,10 @@ class AutogradEngine {
         return t
     }
 
+    ## Compute mean cross-entropy loss from unnormalized 2D logits and integer class targets.
+    ## @param logits Unnormalized logit tensor of shape [batch, classes].
+    ## @param targets Ground-truth class indices of length batch.
+    ## @return Scalar [1] cross-entropy loss tensor.
     func crossEntropyLoss(logits: Tensor, targets: List<int>) -> Tensor {
         rows = logits.shape[0]; cols = logits.shape[1]
         probs = listFill(rows * cols, 0.0)
@@ -514,6 +670,8 @@ class AutogradEngine {
         return t
     }
 
+    ## Run reverse-mode automatic differentiation from loss across the recorded tape.
+    ## @param loss Scalar loss tensor whose gradient is seeded to 1.0.
     func backward(loss: Tensor) -> nil {
         loss.grad[0] = 1.0
         idx = len(this.tape) - 1
@@ -758,21 +916,28 @@ class AutogradEngine {
     }
 }
 
+## Scoped guard that temporarily disables autograd tape recording on an AutogradEngine.
 class NoGradGuard {
     eng: AutogradEngine
     prev: bool
 
+    ## Disable gradient recording on eng while saving the previous state.
+    ## @param eng Target AutogradEngine.
     func init(eng: AutogradEngine) {
         this.eng = eng
         this.prev = eng.gradEnabled
         eng.gradEnabled = false
     }
 
+    ## Restore the previous gradEnabled flag on the guarded AutogradEngine.
     func close() -> nil {
         this.eng.gradEnabled = this.prev
     }
 }
 
+## Create a NoGradGuard to disable gradient tracking during inference or evaluation.
+## @param eng Target AutogradEngine.
+## @return NoGradGuard whose close method restores gradient tracking.
 func noGrad(eng: AutogradEngine) -> NoGradGuard {
     return NoGradGuard(eng)
 }

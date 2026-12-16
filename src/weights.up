@@ -5,6 +5,9 @@ import file
 import json
 import math
 
+## Convert an unsigned 16 bit bfloat16 bit pattern into an IEEE 754 float value.
+## @param bits Raw 16 bit BF16 integer representation.
+## @return Decoded floating-point value.
 func bf16BitsToFloat(bits: int) -> float {
     # BF16 is the upper 16 bits of IEEE 754 binary32!
     tmp = bytes.alloc(4)
@@ -12,6 +15,9 @@ func bf16BitsToFloat(bits: int) -> float {
     return tmp.ptr().readF32(0)
 }
 
+## Convert an unsigned 16 bit IEEE 754 float16 bit pattern into a float value.
+## @param bits Raw 16 bit FP16 integer representation.
+## @return Decoded floating-point value.
 func f16BitsToFloat(bits: int) -> float {
     sign = (bits >> 15) & 1
     exp = (bits >> 10) & 31
@@ -28,6 +34,7 @@ func f16BitsToFloat(bits: int) -> float {
     return val
 }
 
+## Metadata entry for a single tensor stored inside a safetensors archive.
 class SafetensorEntry {
     name: str
     dtype: str
@@ -35,6 +42,12 @@ class SafetensorEntry {
     startOff: int
     endOff: int
 
+    ## Construct a SafetensorEntry describing a tensor's dtype, shape, and byte range.
+    ## @param name Tensor key name.
+    ## @param dtype Element dtype string such as "F32", "BF16", "F16", or "F64".
+    ## @param shape Tensor dimensions.
+    ## @param startOff Byte offset relative to the payload section start.
+    ## @param endOff Exclusive end byte offset relative to the payload section start.
     func init(name: str, dtype: str, shape: List<int>, startOff: int, endOff: int) {
         this.name = name
         this.dtype = dtype
@@ -44,12 +57,15 @@ class SafetensorEntry {
     }
 }
 
+## Random-access reader for HuggingFace safetensors archives supporting F32, F64, F16, and BF16.
 class SafetensorsFile {
     path: str
     dataStart: int
     entries: Map<str, SafetensorEntry>
     names: List<str>
 
+    ## Open a safetensors file and parse its JSON tensor index without loading weight payloads.
+    ## @param path Filesystem path to the .safetensors archive.
     func init(path: str) {
         this.path = path
         this.entries = Map<str, SafetensorEntry>()
@@ -85,21 +101,33 @@ class SafetensorsFile {
         }
     }
 
+    ## Check whether a tensor key exists in the archive header.
+    ## @param name Tensor key name.
+    ## @return True if present.
     func has(name: str) -> bool {
         return this.entries.has(name)
     }
 
+    ## Return the dtype string of a tensor key, or an empty string if absent.
+    ## @param name Tensor key name.
+    ## @return Dtype string such as "BF16" or "F32".
     func dtypeOf(name: str) -> str {
         if !this.entries.has(name) { return "" }
         return this.entries[name].dtype
     }
 
+    ## Read the raw uninterpreted byte slice for a tensor directly from disk.
+    ## @param name Tensor key name.
+    ## @return Raw tensor payload bytes.
     func loadTensorBytes(name: str) -> Bytes {
         if !this.entries.has(name) { throw Error("safetensors: missing tensor " + name) }
         ent = this.entries[name]
         return file.readBytesRange(this.path, this.dataStart + ent.startOff, ent.endOff - ent.startOff)
     }
 
+    ## Load and decode a tensor payload into a flat List<float>.
+    ## @param name Tensor key name.
+    ## @return Decoded floating-point tensor elements.
     func loadTensorData(name: str) -> List<float> {
         if !this.entries.has(name) { throw Error("safetensors: missing tensor " + name) }
         ent = this.entries[name]
@@ -144,6 +172,11 @@ class SafetensorsFile {
         throw Error("safetensors: unsupported dtype " + ent.dtype)
     }
 
+    ## Stream and decode a single row from a 2D tensor without loading the entire table into RAM.
+    ## @param name Tensor key name (for example, an embedding matrix).
+    ## @param rowIdx Zero-based row index to read.
+    ## @param rowWidth Number of elements per row.
+    ## @return Decoded row values as List<float>.
     func loadTensorRow(name: str, rowIdx: int, rowWidth: int) -> List<float> {
         # Zero-full-load streaming row lookup (critical for 150k-262k vocab embedding tables!)
         if !this.entries.has(name) { throw Error("safetensors: missing tensor " + name) }
@@ -173,6 +206,12 @@ class SafetensorsFile {
     }
 }
 
+## Serialize a collection of F32 tensors into a standard HuggingFace safetensors file.
+## @param path Destination file path.
+## @param names Tensor key names.
+## @param shapes Shape lists matching names.
+## @param datas Flat float buffers matching names.
+## @return Number of bytes written to disk.
 func saveSafetensorsF32(path: str, names: List<str>, shapes: List<List<int>>, datas: List<List<float>>) -> int {
     # Write standard HuggingFace safetensors F32 file
     hdr = json.object()
@@ -210,11 +249,16 @@ func saveSafetensorsF32(path: str, names: List<str>, shapes: List<List<int>>, da
     return file.writeBytes(path, out)
 }
 
+## Parsed binary header of a GGUF v2 or v3 model file.
 class GgufHeader {
     version: int
     tensorCount: int
     kvCount: int
 
+    ## Construct a GgufHeader with format version, tensor count, and metadata KV count.
+    ## @param v GGUF format version number.
+    ## @param tc Number of tensors in the archive.
+    ## @param kv Number of metadata key-value entries.
     func init(v: int, tc: int, kv: int) {
         this.version = v
         this.tensorCount = tc
@@ -222,6 +266,9 @@ class GgufHeader {
     }
 }
 
+## Parse and validate the 24 byte header prefix of a GGUF binary buffer.
+## @param data Raw bytes starting at byte 0 of a GGUF file.
+## @return Parsed GgufHeader instance.
 func parseGgufHeader(data: Bytes) -> GgufHeader {
     if data.len() < 24 || data.slice(0, 4).toStr() != "GGUF" {
         throw Error("parseGgufHeader: invalid GGUF magic")
@@ -232,6 +279,11 @@ func parseGgufHeader(data: Bytes) -> GgufHeader {
     return GgufHeader(ver, tc, kv)
 }
 
+## Build a valid 24 byte GGUF binary header buffer.
+## @param version GGUF format version (for example, 3).
+## @param tensorCount Number of tensors declared in the file.
+## @param kvCount Number of metadata KV pairs declared in the file.
+## @return 24 byte GGUF header buffer.
 func buildGgufHeaderBytes(version: int, tensorCount: int, kvCount: int) -> Bytes {
     out = bytes.alloc(24)
     _ = out.copyFrom(0, bytes.fromStr("GGUF"), 0, 4)
@@ -245,6 +297,7 @@ func buildGgufHeaderBytes(version: int, tensorCount: int, kvCount: int) -> Bytes
 
 # ==================== Real HuggingFace tokenizer.json BPE / SentencePiece Engine ====================
 
+## Subword tokenizer compatible with HuggingFace BPE and SentencePiece vocabularies.
 class HfTokenizer {
     tokenToId: Map<str, int>
     idToToken: Map<int, str>
@@ -254,6 +307,7 @@ class HfTokenizer {
     usesSpacePrefix: bool
     spaceChar: str
 
+    ## Initialize an empty HfTokenizer with default BOS/EOS IDs and GPT-2 space marker.
     func init() {
         this.tokenToId = Map<str, int>()
         this.idToToken = Map<int, str>()
@@ -264,12 +318,18 @@ class HfTokenizer {
         this.spaceChar = "Ġ"
     }
 
+    ## Register a token string and its integer ID in both forward and reverse lookup maps.
+    ## @param tok Subword token string.
+    ## @param id Non-negative integer token ID.
     func addToken(tok: str, id: int) -> nil {
         this.tokenToId[tok] = id
         this.idToToken[id] = tok
         if id + 1 > this.vocabSize { this.vocabSize = id + 1 }
     }
 
+    ## Encode UTF-8 text into a sequence of integer token IDs via greedy longest-match.
+    ## @param text Input text string.
+    ## @return List of integer token IDs.
     func encode(text: str) -> List<int> {
         # Greedy longest-match subword encoder over loaded HuggingFace vocab
         s = text.replace(" ", this.spaceChar).replace("\n", "Ċ")
@@ -302,6 +362,9 @@ class HfTokenizer {
         return ids
     }
 
+    ## Decode a list of integer token IDs back into readable UTF-8 text.
+    ## @param ids Sequence of token IDs.
+    ## @return Reconstructed text string.
     func decode(ids: List<int>) -> str {
         sb = StrBuf()
         for i in range(len(ids)) {
@@ -316,6 +379,9 @@ class HfTokenizer {
     }
 }
 
+## Unescape basic JSON string escape sequences including \uXXXX UTF-8 code points.
+## @param raw Raw JSON string contents without surrounding quotes.
+## @return Unescaped UTF-8 string.
 func jsonUnescapeSimple(raw: str) -> str {
     if !raw.contains("\\") { return raw }
     sb = StrBuf()
@@ -361,6 +427,9 @@ func jsonUnescapeSimple(raw: str) -> str {
     return sb.str()
 }
 
+## Stream-parse a HuggingFace tokenizer.json file into an HfTokenizer instance.
+## @param path Filesystem path to tokenizer.json.
+## @return Populated HfTokenizer with auto-detected BPE or SentencePiece space prefix.
 func loadHfTokenizer(path: str) -> HfTokenizer {
     # Fast linear O(N) streaming scanner for HuggingFace tokenizer.json (handles 32MB 262k-vocab Gemma/Qwen files in <150ms!)
     raw = file.readAll(path)

@@ -3,6 +3,12 @@
 import math
 import Tensor from tensor
 
+## Clip the global L2 norm of parameter gradients in place when it exceeds maxNorm.
+## @param params List of trainable Tensor parameters.
+## @param maxNorm Maximum allowed L2 gradient norm.
+## @return Unclipped global L2 gradient norm before scaling.
+## @example
+## norm = clipGradNorm(params, 1.0)
 func clipGradNorm(params: List<Tensor>, maxNorm: float) -> float {
     totSq = 0.0
     for pi in range(len(params)) {
@@ -20,6 +26,7 @@ func clipGradNorm(params: List<Tensor>, maxNorm: float) -> float {
     return norm
 }
 
+## Stochastic Gradient Descent optimizer with optional momentum and L2 weight decay.
 class SgdOptimizer {
     params: List<Tensor>
     lr: float
@@ -27,6 +34,11 @@ class SgdOptimizer {
     weightDecay: float
     vel: List<List<float>>
 
+    ## Initialize an SgdOptimizer with velocity buffers matching each parameter tensor.
+    ## @param params Trainable parameter tensors.
+    ## @param lr Learning rate.
+    ## @param momentum Momentum factor in [0, 1).
+    ## @param weightDecay L2 weight decay coefficient.
     func init(params: List<Tensor>, lr: float, momentum: float, weightDecay: float) {
         this.params = params
         this.lr = lr
@@ -38,10 +50,12 @@ class SgdOptimizer {
         }
     }
 
+    ## Reset gradient buffers of all managed parameters to zero.
     func zeroGrad() -> nil {
         for i in range(len(this.params)) { this.params[i].zeroGrad() }
     }
 
+    ## Apply one SGD update step using accumulated gradients and momentum buffers.
     func step() -> nil {
         for pi in range(len(this.params)) {
             p = this.params[pi]
@@ -55,6 +69,7 @@ class SgdOptimizer {
     }
 }
 
+## AdamW optimizer with bias-corrected first and second moment estimates and decoupled weight decay.
 class AdamWOptimizer {
     params: List<Tensor>
     lr: float
@@ -66,6 +81,13 @@ class AdamWOptimizer {
     m: List<List<float>>
     v: List<List<float>>
 
+    ## Initialize an AdamWOptimizer with zero-filled moment buffers for every parameter tensor.
+    ## @param params Trainable parameter tensors.
+    ## @param lr Learning rate.
+    ## @param beta1 Exponential decay rate for the first moment estimate.
+    ## @param beta2 Exponential decay rate for the second moment estimate.
+    ## @param eps Numerical stability constant added to the denominator.
+    ## @param weightDecay Decoupled weight decay coefficient.
     func init(params: List<Tensor>, lr: float, beta1: float, beta2: float, eps: float, weightDecay: float) {
         this.params = params
         this.lr = lr
@@ -82,10 +104,12 @@ class AdamWOptimizer {
         }
     }
 
+    ## Reset gradient buffers of all managed parameters to zero.
     func zeroGrad() -> nil {
         for i in range(len(this.params)) { this.params[i].zeroGrad() }
     }
 
+    ## Apply one bias-corrected AdamW parameter update step.
     func step() -> nil {
         this.stepNum += 1
         bc1 = 1.0 - pow(this.beta1, float(this.stepNum))
@@ -107,6 +131,15 @@ class AdamWOptimizer {
     }
 }
 
+## Compute the learning rate at a given step under linear warmup followed by cosine decay.
+## @param step Current zero-based optimization step.
+## @param warmupSteps Number of linear warmup steps.
+## @param totalSteps Total scheduled training steps.
+## @param maxLr Peak learning rate reached at the end of warmup.
+## @param minLr Floor learning rate reached at totalSteps.
+## @return Scheduled learning rate for step.
+## @example
+## lr = cosineWarmupLr(100, 50, 1000, 3e-4, 1e-5)
 func cosineWarmupLr(step: int, warmupSteps: int, totalSteps: int, maxLr: float, minLr: float) -> float {
     if step < warmupSteps {
         return maxLr * float(step + 1) / float(max(1, warmupSteps))

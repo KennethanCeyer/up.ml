@@ -3,6 +3,7 @@
 import math
 import Tensor, AutogradEngine from tensor
 
+## Low-Rank Adaptation wrapper around a frozen base weight matrix for parameter-efficient fine-tuning.
 class LoRALinear {
     inDim: int
     outDim: int
@@ -12,6 +13,11 @@ class LoRALinear {
     loraA: Tensor
     loraB: Tensor
 
+    ## Wrap a frozen base weight tensor with trainable low-rank matrices A and B.
+    ## @param eng AutogradEngine used to allocate adapter tensors.
+    ## @param baseWeight Frozen 2D base weight tensor of shape [inDim, outDim].
+    ## @param rank Low-rank bottleneck dimension r.
+    ## @param alpha Scaling numerator applied as alpha / rank.
     func init(eng: AutogradEngine, baseWeight: Tensor, rank: int, alpha: float) {
         this.inDim = baseWeight.shape[0]
         this.outDim = baseWeight.shape[1]
@@ -23,16 +29,24 @@ class LoRALinear {
         this.loraB = eng.zeros([rank, this.outDim], true)
     }
 
+    ## Compute x * W + (alpha / rank) * (x * A * B) while keeping the base weight frozen.
+    ## @param eng AutogradEngine recording the forward graph.
+    ## @param x Input activation tensor of shape [batch, inDim].
+    ## @return Output tensor of shape [batch, outDim].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
         baseOut = eng.matmul(x, this.baseWeight)
         delta = eng.matmul(eng.matmul(x, this.loraA), this.loraB)
         return eng.add(baseOut, eng.scale(delta, this.alpha / float(this.rank)))
     }
 
+    ## Return only the trainable LoRA adapter parameters [loraA, loraB].
+    ## @return List containing loraA and loraB.
     func trainableParams() -> List<Tensor> {
         return [this.loraA, this.loraB]
     }
 
+    ## Fold the scaled low-rank delta into the base weight matrix for zero-overhead inference.
+    ## @return Merged weight tensor with requiresGrad set to false.
     func mergeIntoBase() -> Tensor {
         scale = this.alpha / float(this.rank)
         out = this.baseWeight.data.clone()
@@ -49,6 +63,15 @@ class LoRALinear {
     }
 }
 
+## Compute the scalar Direct Preference Optimization loss for a chosen/rejected log-probability pair.
+## @param piChosenLogp Policy log-probability on the preferred response.
+## @param piRejectedLogp Policy log-probability on the rejected response.
+## @param refChosenLogp Reference model log-probability on the preferred response.
+## @param refRejectedLogp Reference model log-probability on the rejected response.
+## @param beta KL penalty temperature coefficient.
+## @return Non-negative scalar DPO loss value.
+## @example
+## loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
 func dpoLossScalar(piChosenLogp: float, piRejectedLogp: float, refChosenLogp: float, refRejectedLogp: float, beta: float) -> float {
     # Direct Preference Optimization (Rafailov et al.): -log(sigmoid(beta * ((pi_w - ref_w) - (pi_l - ref_l))))
     margin = beta * ((piChosenLogp - refChosenLogp) - (piRejectedLogp - refRejectedLogp))

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 138" width="520" height="138" role="img" aria-label="up.ml logo">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&amp;display=swap');
+    text {
+      font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+  </style>
+  <rect width="520" height="138" fill="#ffffff" />
+  <text x="20" y="36.0" xml:space="preserve"><tspan fill="#0a0a0a">  ▄▄████▄▄  </tspan><tspan fill="#0a0a0a">   </tspan><tspan fill="#0a0a0a">                                  </tspan></text>
+  <text x="20" y="51.6" xml:space="preserve"><tspan fill="#0a0a0a"> ██▀</tspan><tspan fill="#6e6e6e">▄▀▀▄</tspan><tspan fill="#0a0a0a">▀██ </tspan><tspan fill="#0a0a0a">   </tspan><tspan fill="#0a0a0a">█   █  ████▄      ██▄ ▄██  █     </tspan></text>
+  <text x="20" y="67.2" xml:space="preserve"><tspan fill="#0a0a0a"> ██ </tspan><tspan fill="#6e6e6e">█</tspan><tspan fill="#0a0a0a">██</tspan><tspan fill="#6e6e6e">█</tspan><tspan fill="#0a0a0a"> ██ </tspan><tspan fill="#0a0a0a">   </tspan><tspan fill="#0a0a0a">█   █  █   █      █ ▀█▀ █  █     </tspan></text>
+  <text x="20" y="82.8" xml:space="preserve"><tspan fill="#0a0a0a"> ██ </tspan><tspan fill="#6e6e6e">█</tspan><tspan fill="#0a0a0a">██</tspan><tspan fill="#6e6e6e">█</tspan><tspan fill="#0a0a0a"> ██ </tspan><tspan fill="#0a0a0a">   </tspan><tspan fill="#0a0a0a">█   █  ████▀      █  █  █  █     </tspan></text>
+  <text x="20" y="98.4" xml:space="preserve"><tspan fill="#0a0a0a"> ██▄</tspan><tspan fill="#6e6e6e">▀▄▄▀</tspan><tspan fill="#0a0a0a">▄██ </tspan><tspan fill="#0a0a0a">   </tspan><tspan fill="#0a0a0a">▀███▀  █     </tspan><tspan fill="#6e6e6e">██</tspan><tspan fill="#0a0a0a">  █     █  █████ </tspan></text>
+  <text x="20" y="114.0" xml:space="preserve"><tspan fill="#0a0a0a">  ▀▀████▀▀  </tspan><tspan fill="#0a0a0a">   </tspan><tspan fill="#0a0a0a">       █                          </tspan></text>
+</svg>

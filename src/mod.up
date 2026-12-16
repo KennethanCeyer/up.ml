@@ -12,6 +12,10 @@ import llm
 import distributed
 import serving
 
+## Return the semantic version string of the up.ml package.
+## @return Package version string (for example, "0.1.0").
+## @example
+## ver = upMlVersion()
 func upMlVersion() -> str {
     return "0.1.0"
 }

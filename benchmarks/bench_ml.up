@@ -1,28 +1,213 @@
+# up.ml: Reproducible benchmark suite compiled with `up build -O3`
+# Measures: autograd tensor fwd+bwd, MLP & Transformer block step, Llama/Qwen3/Gemma3 token throughput,
+# LoRA fine-tuning overhead, and INT8 + OpenAI JSON/SSE edge serving latency.
+
 import time
 import os
 import mod
 
-func main() {
+func benchAutograd(warmup: int, iters: int) -> List<float> {
     eng = AutogradEngine(deviceCpu(), 42)
-    fc1 = LinearLayer(eng, 32, 64)
-    fc2 = LinearLayer(eng, 64, 16)
+    a = eng.randnTensor([64, 64], 0.1, true)
+    b = eng.randnTensor([64, 64], 0.1, true)
+    for w in range(warmup) {
+        eng.clearTape()
+        a.zeroGrad(); b.zeroGrad()
+        out = eng.mean(eng.gelu(eng.matmul(a, b)))
+        eng.backward(out)
+    }
+    t0 = time.nowUs()
+    acc = 0.0
+    for it in range(iters) {
+        eng.clearTape()
+        a.zeroGrad(); b.zeroGrad()
+        out = eng.mean(eng.gelu(eng.matmul(a, b)))
+        eng.backward(out)
+        acc += out.item()
+    }
+    t1 = time.nowUs()
+    totalMs = float(t1 - t0) / 1000.0
+    avgMs = totalMs / float(iters)
+    opsPerSec = float(iters) / (totalMs / 1000.0)
+    return [avgMs, opsPerSec, acc]
+}
+
+func benchMlpBlock(warmup: int, iters: int) -> List<float> {
+    eng = AutogradEngine(deviceCpu(), 7)
+    fc1 = LinearLayer(eng, 64, 128)
+    fc2 = LinearLayer(eng, 128, 64)
     ps = List<Tensor>()
     ps.extend(fc1.params()); ps.extend(fc2.params())
-    opt = AdamWOptimizer(ps, 0.01, 0.9, 0.999, 1e-8, 0.001)
-    xs = eng.randnTensor([16, 32], 1.0, false)
-    ys = eng.randnTensor([16, 16], 1.0, false)
+    opt = AdamWOptimizer(ps, 0.003, 0.9, 0.999, 1e-8, 0.01)
+    xs = eng.randnTensor([16, 64], 0.5, false)
+    ys = eng.randnTensor([16, 64], 0.5, false)
+    for w in range(warmup) {
+        eng.clearTape(); opt.zeroGrad()
+        pred = fc2.forward(eng, eng.relu(fc1.forward(eng, xs)))
+        l = eng.mseLoss(pred, ys)
+        eng.backward(l); opt.step()
+    }
     t0 = time.nowUs()
     lastL = 0.0
-    for step in range(50) {
-        eng.clearTape()
-        opt.zeroGrad()
+    for it in range(iters) {
+        eng.clearTape(); opt.zeroGrad()
         pred = fc2.forward(eng, eng.relu(fc1.forward(eng, xs)))
         l = eng.mseLoss(pred, ys)
         lastL = l.item()
-        eng.backward(l)
-        opt.step()
+        eng.backward(l); opt.step()
     }
     t1 = time.nowUs()
+    totalMs = float(t1 - t0) / 1000.0
+    avgMs = totalMs / float(iters)
+    stepsPerSec = float(iters) / (totalMs / 1000.0)
+    return [avgMs, stepsPerSec, lastL]
+}
+
+func benchAttentionBlock(warmup: int, iters: int) -> List<float> {
+    eng = AutogradEngine(deviceCpu(), 11)
+    blk = TransformerBlock(eng, 32, 64)
+    opt = AdamWOptimizer(blk.params(), 0.002, 0.9, 0.999, 1e-8, 0.01)
+    xs = eng.randnTensor([16, 32], 0.5, false)
+    ys = eng.randnTensor([16, 32], 0.5, false)
+    for w in range(warmup) {
+        eng.clearTape(); opt.zeroGrad()
+        pred = blk.forward(eng, xs)
+        l = eng.mseLoss(pred, ys)
+        eng.backward(l); opt.step()
+    }
+    t0 = time.nowUs()
+    lastL = 0.0
+    for it in range(iters) {
+        eng.clearTape(); opt.zeroGrad()
+        pred = blk.forward(eng, xs)
+        l = eng.mseLoss(pred, ys)
+        lastL = l.item()
+        eng.backward(l); opt.step()
+    }
+    t1 = time.nowUs()
+    totalMs = float(t1 - t0) / 1000.0
+    avgMs = totalMs / float(iters)
+    stepsPerSec = float(iters) / (totalMs / 1000.0)
+    return [avgMs, stepsPerSec, lastL]
+}
+
+func benchLlmArch(cfg: LlmConfig, warmupToks: int, decodeToks: int) -> List<float> {
+    model = LlmModel(cfg, deviceCpu(), 17)
+    cache = KvCache(cfg.numLayers)
+    pos = 0
+    for w in range(warmupToks) {
+        _ = model.forwardToken((w * 7 + 3) % cfg.vocabSize, pos, cache)
+        pos += 1
+    }
+    t0 = time.nowUs()
+    tok = 5
+    for s in range(decodeToks) {
+        logits = model.forwardToken(tok, pos, cache)
+        tok = sampleGreedy(logits)
+        pos += 1
+    }
+    t1 = time.nowUs()
+    totalMs = float(t1 - t0) / 1000.0
+    msPerTok = totalMs / float(decodeToks)
+    tokPerSec = float(decodeToks) / (totalMs / 1000.0)
+    return [msPerTok, tokPerSec, float(tok)]
+}
+
+func benchLoraFinetune(warmup: int, iters: int) -> List<float> {
+    engFull = AutogradEngine(deviceCpu(), 21)
+    baseFull = engFull.randnTensor([128, 128], 0.05, true)
+    optFull = AdamWOptimizer([baseFull], 0.001, 0.9, 0.999, 1e-8, 0.01)
+    xFull = engFull.randnTensor([8, 128], 0.5, false)
+    yFull = engFull.randnTensor([8, 128], 0.5, false)
+    for w in range(warmup) {
+        engFull.clearTape(); optFull.zeroGrad()
+        l = engFull.mseLoss(engFull.matmul(xFull, baseFull), yFull)
+        engFull.backward(l); optFull.step()
+    }
+    t0 = time.nowUs()
+    for it in range(iters) {
+        engFull.clearTape(); optFull.zeroGrad()
+        l = engFull.mseLoss(engFull.matmul(xFull, baseFull), yFull)
+        engFull.backward(l); optFull.step()
+    }
+    t1 = time.nowUs()
+    fullAvgMs = (float(t1 - t0) / 1000.0) / float(iters)
+
+    engLora = AutogradEngine(deviceCpu(), 21)
+    baseFrozen = engLora.randnTensor([128, 128], 0.05, false)
+    lora = LoRALinear(engLora, baseFrozen, 8, 16.0)
+    optLora = AdamWOptimizer(lora.trainableParams(), 0.001, 0.9, 0.999, 1e-8, 0.0)
+    xLora = engLora.randnTensor([8, 128], 0.5, false)
+    yLora = engLora.randnTensor([8, 128], 0.5, false)
+    for w in range(warmup) {
+        engLora.clearTape(); optLora.zeroGrad()
+        l = engLora.mseLoss(lora.forward(engLora, xLora), yLora)
+        engLora.backward(l); optLora.step()
+    }
+    t2 = time.nowUs()
+    for it in range(iters) {
+        engLora.clearTape(); optLora.zeroGrad()
+        l = engLora.mseLoss(lora.forward(engLora, xLora), yLora)
+        engLora.backward(l); optLora.step()
+    }
+    t3 = time.nowUs()
+    loraAvgMs = (float(t3 - t2) / 1000.0) / float(iters)
+    return [fullAvgMs, loraAvgMs, 16384.0, 2048.0]
+}
+
+func benchEdgeServing(warmup: int, iters: int) -> List<float> {
+    weights = llmInitWeights(256 * 256, 33)
+    qLin = QuantizedLinearInt8(weights, 256, 256)
+    x = listFill(256, 0.25)
+    srv = EdgeServingEngine("llama-3.2-1b-int8", 8192)
+    for w in range(warmup) {
+        _ = qLin.matvec(x)
+        _ = srv.formatSseDelta("cmpl-bench", "hello")
+    }
+    t0 = time.nowUs()
+    acc = 0.0
+    for it in range(iters) {
+        y = qLin.matvec(x)
+        _ = srv.formatSseDelta("cmpl-bench", "token")
+        _ = srv.formatCompletionResponse("cmpl-bench", "ok", 16, 1)
+        acc += y[0]
+    }
+    t1 = time.nowUs()
+    totalUs = float(t1 - t0)
+    avgUs = totalUs / float(iters)
+    reqPerSec = float(iters) / (totalUs / 1000000.0)
+    return [avgUs, reqPerSec, qLin.compressionRatio(), acc]
+}
+
+func main() {
+    ag = benchAutograd(10, 100)
+    mlp = benchMlpBlock(10, 100)
+    attn = benchAttentionBlock(10, 80)
+    llama = benchLlmArch(llamaConfig(2048, 128, 384, 4, 4, 2), 8, 32)
+    qwen = benchLlmArch(qwenConfig(2048, 128, 384, 4, 4, 2, true), 8, 32)
+    gemma = benchLlmArch(gemmaConfig(2048, 128, 384, 4, 4, 2), 8, 32)
+    lora = benchLoraFinetune(10, 80)
+    edge = benchEdgeServing(30, 300)
     rssMb = float(os.rssBytes()) / (1024.0 * 1024.0)
-    print("UP_ML_MLP50_MS", formatFloat(float(t1 - t0) / 1000.0, 2), "RSS_MB", formatFloat(rssMb, 1), "LOSS", formatFloat(lastL, 4))
+
+    print("BENCH_JSON_START")
+    print("autograd_avg_ms=" + formatFloat(ag[0], 4))
+    print("autograd_ops_sec=" + formatFloat(ag[1], 2))
+    print("mlp_avg_ms=" + formatFloat(mlp[0], 4))
+    print("mlp_steps_sec=" + formatFloat(mlp[1], 2))
+    print("attn_avg_ms=" + formatFloat(attn[0], 4))
+    print("attn_steps_sec=" + formatFloat(attn[1], 2))
+    print("llama_ms_tok=" + formatFloat(llama[0], 4))
+    print("llama_tok_sec=" + formatFloat(llama[1], 2))
+    print("qwen3_ms_tok=" + formatFloat(qwen[0], 4))
+    print("qwen3_tok_sec=" + formatFloat(qwen[1], 2))
+    print("gemma3_ms_tok=" + formatFloat(gemma[0], 4))
+    print("gemma3_tok_sec=" + formatFloat(gemma[1], 2))
+    print("lora_full_ms=" + formatFloat(lora[0], 4))
+    print("lora_adapter_ms=" + formatFloat(lora[1], 4))
+    print("edge_avg_us=" + formatFloat(edge[0], 2))
+    print("edge_req_sec=" + formatFloat(edge[1], 2))
+    print("edge_int8_ratio=" + formatFloat(edge[2], 2))
+    print("rss_mb=" + formatFloat(rssMb, 2))
+    print("BENCH_JSON_END")
 }

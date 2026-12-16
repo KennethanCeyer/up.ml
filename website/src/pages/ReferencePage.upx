@@ -1,0 +1,122 @@
+import { useMemo, useState } from 'react'
+import { CodeBlock } from 'wrapup'
+import { referenceModules, referenceStats } from '../data/reference.upx'
+
+export func ReferencePage() {
+  const [selectedMod, setSelectedMod] = useState("all");
+  const [query, setQuery] = useState("");
+
+  const filteredModules = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return referenceModules
+      .filter((m) => selectedMod === "all" || m.id === selectedMod)
+      .map((m) => {
+        if (!q) return m;
+        const syms = m.symbols.filter((s) => {
+          if (s.name.toLowerCase().includes(q) || s.signature.toLowerCase().includes(q) || s.summary.toLowerCase().includes(q)) {
+            return true;
+          }
+          return s.members.some((mem) => mem.name.toLowerCase().includes(q) || mem.summary.toLowerCase().includes(q));
+        });
+        return { ...m, symbols: syms };
+      })
+      .filter((m) => m.symbols.length > 0);
+  }, [selectedMod, query]);
+
+  return (
+    <div className="ml-page">
+      <p className="ml-eyebrow">100 Percent Docstring Coverage</p>
+      <h1 className="ml-h1">API Reference</h1>
+      <p className="ml-lead">
+        Generated automatically from ## docstrings across all {referenceStats.moduleCount} source modules ({referenceStats.documentedSymbols}/{referenceStats.totalSymbols} public symbols verified by CI).
+      </p>
+
+      <div className="ml-ref-controls">
+        <input
+          type="search"
+          className="ml-ref-search"
+          placeholder="Search functions, classes, methods, or descriptions..."
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search API reference"
+        />
+      </div>
+
+      <div className="ml-pill-row" role="tablist" aria-label="Filter by module">
+        <button
+          type="button"
+          className={selectedMod === "all" ? "ml-pill is-active" : "ml-pill"}
+          onClick={() => setSelectedMod("all")}
+        >
+          all ({referenceStats.moduleCount})
+        </button>
+        {referenceModules.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            className={selectedMod === m.id ? "ml-pill is-active" : "ml-pill"}
+            onClick={() => setSelectedMod(m.id)}
+          >
+            {m.id}
+          </button>
+        ))}
+      </div>
+
+      {filteredModules.length === 0 ? (
+        <div className="ml-panel">
+          <p className="ml-muted">No matching API symbols found for "{query}".</p>
+        </div>
+      ) : (
+        filteredModules.map((mod) => (
+          <section key={mod.id} id={`mod-${mod.id}`} style={{ marginBottom: 40 }}>
+            <h2 className="ml-h2">{mod.title}</h2>
+            <p className="ml-muted" style={{ marginBottom: 16 }}>
+              <code>{mod.file}</code> — {mod.summary}
+            </p>
+            {mod.symbols.map((sym) => (
+              <div key={sym.id} id={sym.id} className="ml-symbol-card">
+                <div className="ml-symbol-meta">
+                  <span>{sym.kind}</span>
+                  <span className="tnum">{sym.file}:{sym.line}</span>
+                </div>
+                <div className="ml-symbol-sig">{sym.signature}</div>
+                <p className="ml-muted">{sym.summary}</p>
+                {sym.params && sym.params.length > 0 && (
+                  <div className="ml-member-list">
+                    {sym.params.map((p) => (
+                      <div key={p.name} className="ml-member-item ml-muted">
+                        <code>{p.name}</code>: {p.desc}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {sym.returns && (
+                  <p className="ml-muted" style={{ marginTop: 8 }}>
+                    <strong>Returns:</strong> {sym.returns}
+                  </p>
+                )}
+                {sym.example && (
+                  <div style={{ marginTop: 12 }}>
+                    <CodeBlock title="Example" lang="up" code={sym.example} />
+                  </div>
+                )}
+                {sym.members && sym.members.length > 0 && (
+                  <div className="ml-member-list">
+                    {sym.members.map((mem) => (
+                      <div key={mem.id} className="ml-member-item">
+                        <div className="ml-symbol-sig" style={{ fontSize: 12, marginBottom: 4 }}>
+                          {sym.kind === "enum" ? mem.signature : `${sym.name}.${mem.signature.replace(/^func\s+/, "")}`}
+                        </div>
+                        {mem.summary && <p className="ml-muted">{mem.summary}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </section>
+        ))
+      )}
+    </div>
+  );
+}

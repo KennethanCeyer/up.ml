@@ -2,6 +2,10 @@
 
 import math
 
+## Compute the coefficient of determination (R2) between ground-truth and predicted values.
+## @param yTrue Ground-truth target values.
+## @param yPred Predicted values.
+## @return R2 score (1.0 indicates a perfect fit).
 func r2Score(yTrue: List<float>, yPred: List<float>) -> float {
     n = len(yTrue)
     if n == 0 { return 0.0 }
@@ -19,6 +23,10 @@ func r2Score(yTrue: List<float>, yPred: List<float>) -> float {
     return 1.0 - ssRes / ssTot
 }
 
+## Compute the Root Mean Squared Error (RMSE) between ground-truth and predicted values.
+## @param yTrue Ground-truth target values.
+## @param yPred Predicted values.
+## @return Non-negative RMSE scalar.
 func rmseScore(yTrue: List<float>, yPred: List<float>) -> float {
     n = len(yTrue)
     if n == 0 { return 0.0 }
@@ -27,6 +35,10 @@ func rmseScore(yTrue: List<float>, yPred: List<float>) -> float {
     return sqrt(s / float(n))
 }
 
+## Compute the Mean Absolute Error (MAE) between ground-truth and predicted values.
+## @param yTrue Ground-truth target values.
+## @param yPred Predicted values.
+## @return Non-negative MAE scalar.
 func maeScore(yTrue: List<float>, yPred: List<float>) -> float {
     n = len(yTrue)
     if n == 0 { return 0.0 }
@@ -35,6 +47,10 @@ func maeScore(yTrue: List<float>, yPred: List<float>) -> float {
     return s / float(n)
 }
 
+## Compute classification accuracy as the fraction of matching integer labels.
+## @param yTrue Ground-truth integer class labels.
+## @param yPred Predicted integer class labels.
+## @return Accuracy in [0.0, 1.0].
 func accuracyScore(yTrue: List<int>, yPred: List<int>) -> float {
     n = len(yTrue)
     if n == 0 { return 0.0 }
@@ -43,15 +59,19 @@ func accuracyScore(yTrue: List<int>, yPred: List<int>) -> float {
     return float(ok) / float(n)
 }
 
+## Feature standardizer that centers each column to zero mean and unit standard deviation.
 class StandardScaler {
     means: List<float>
     stds: List<float>
 
+    ## Initialize an empty StandardScaler before fitting.
     func init() {
         this.means = List<float>()
         this.stds = List<float>()
     }
 
+    ## Compute per-feature means and standard deviations from a 2D dataset.
+    ## @param xs List of feature rows.
     func fit(xs: List<List<float>>) -> nil {
         n = len(xs)
         if n == 0 { return }
@@ -71,6 +91,9 @@ class StandardScaler {
         }
     }
 
+    ## Standardize every row in xs using the statistics learned by fit.
+    ## @param xs Input feature rows.
+    ## @return Standardized feature matrix.
     func transform(xs: List<List<float>>) -> List<List<float>> {
         out = List<List<float>>()
         for i in range(len(xs)) {
@@ -84,12 +107,16 @@ class StandardScaler {
     }
 }
 
+## Gradient-descent linear regression model supporting L1 (Lasso) and L2 (Ridge) regularization.
 class LinearRegression {
     weights: List<float>
     bias: float
     l2Reg: float
     l1Reg: float
 
+    ## Initialize a LinearRegression estimator with optional L2 and L1 penalties.
+    ## @param l2Reg L2 Ridge regularization strength.
+    ## @param l1Reg L1 Lasso regularization strength.
     func init(l2Reg: float, l1Reg: float) {
         this.weights = List<float>()
         this.bias = 0.0
@@ -97,6 +124,11 @@ class LinearRegression {
         this.l1Reg = l1Reg
     }
 
+    ## Fit model weights and bias via batch gradient descent on MSE plus regularization.
+    ## @param xs Training feature rows.
+    ## @param ys Target regression values.
+    ## @param lr Learning rate.
+    ## @param epochs Number of gradient descent passes.
     func fit(xs: List<List<float>>, ys: List<float>, lr: float, epochs: int) -> nil {
         n = len(xs)
         if n == 0 { return }
@@ -124,6 +156,9 @@ class LinearRegression {
         }
     }
 
+    ## Predict continuous scalar targets for each feature row in xs.
+    ## @param xs Feature rows to score.
+    ## @return Predicted scalar values.
     func predict(xs: List<List<float>>) -> List<float> {
         out = listFill(len(xs), 0.0)
         for i in range(len(xs)) {
@@ -135,17 +170,25 @@ class LinearRegression {
     }
 }
 
+## Binary logistic regression classifier trained with gradient descent and optional L2 decay.
 class LogisticRegression {
     weights: List<float>
     bias: float
     l2Reg: float
 
+    ## Initialize a LogisticRegression classifier with L2 regularization strength.
+    ## @param l2Reg L2 penalty weight.
     func init(l2Reg: float) {
         this.weights = List<float>()
         this.bias = 0.0
         this.l2Reg = l2Reg
     }
 
+    ## Fit binary logistic regression weights via batch gradient descent on binary cross-entropy.
+    ## @param xs Training feature rows.
+    ## @param ys Binary integer class labels (0 or 1).
+    ## @param lr Learning rate.
+    ## @param epochs Number of optimization iterations.
     func fit(xs: List<List<float>>, ys: List<int>, lr: float, epochs: int) -> nil {
         n = len(xs)
         if n == 0 { return }
@@ -171,6 +214,9 @@ class LogisticRegression {
         }
     }
 
+    ## Predict positive-class probabilities in (0, 1) for each feature row.
+    ## @param xs Feature rows to score.
+    ## @return Positive-class probabilities.
     func predictProba(xs: List<List<float>>) -> List<float> {
         out = listFill(len(xs), 0.0)
         for i in range(len(xs)) {
@@ -181,6 +227,9 @@ class LogisticRegression {
         return out
     }
 
+    ## Predict binary class labels (0 or 1) using a 0.5 probability threshold.
+    ## @param xs Feature rows to classify.
+    ## @return Predicted integer class labels.
     func predict(xs: List<List<float>>) -> List<int> {
         probs = this.predictProba(xs)
         out = listFill(len(probs), 0)
@@ -191,15 +240,22 @@ class LogisticRegression {
     }
 }
 
+## Unsupervised K-Means clustering algorithm using Euclidean distance and Lloyd iterations.
 class KMeans {
     k: int
     centroids: List<List<float>>
 
+    ## Initialize a KMeans clusterer with the target number of clusters k.
+    ## @param k Number of clusters.
     func init(k: int) {
         this.k = k
         this.centroids = List<List<float>>()
     }
 
+    ## Fit cluster centroids on xs and return the assigned cluster index for each sample.
+    ## @param xs Input feature rows.
+    ## @param maxIter Maximum number of Lloyd update iterations.
+    ## @return Cluster assignments in [0, k).
     func fit(xs: List<List<float>>, maxIter: int) -> List<int> {
         n = len(xs)
         d = len(xs[0])

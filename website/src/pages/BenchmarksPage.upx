@@ -1,0 +1,240 @@
+import { useState } from 'react'
+import { Callout, CodeBlock, SegmentedControl, Tabs } from 'wrapup'
+import { benchmarkResults } from '../data/benchmarks.upx'
+
+const METRIC_OPTIONS = [
+  { value: "speedup", label: "Speedup (x)" },
+  { value: "throughput", label: "Throughput" },
+  { value: "latency", label: "Latency" },
+];
+
+export func BenchmarksPage() {
+  const [metric, setMetric] = useState("speedup");
+  const [sectionTab, setSectionTab] = useState("workloads");
+
+  const env = benchmarkResults.environment;
+  const workloads = benchmarkResults.workloads;
+  const compared = workloads.filter((w) => w.speedup != null);
+  const maxSpeedup = Math.max(...compared.map((w) => w.speedup));
+  const maxThroughput = Math.max(...workloads.map((w) => w.upThroughput));
+  const maxLatency = Math.max(...workloads.map((w) => w.upMs));
+  const maxLlmTok = Math.max(...benchmarkResults.llmArchitectures.map((a) => a.tokensPerSec));
+
+  const tabs = [
+    {
+      id: "workloads",
+      label: "Core Workloads",
+      content: (
+        <div>
+          <div style={{ marginBottom: 20 }}>
+            <SegmentedControl
+              options={METRIC_OPTIONS}
+              value={metric}
+              onChange={setMetric}
+              ariaLabel="Benchmark metric view"
+            />
+          </div>
+
+          <div className="ml-chart-wrap" style={{ marginBottom: 24 }}>
+            <div className="ml-bar-list">
+              {(metric === "speedup" ? compared : workloads).map((w) => {
+                if (metric === "speedup") {
+                  const pct = Math.max(8, Math.round((w.speedup / maxSpeedup) * 100));
+                  return (
+                    <div key={w.id} className="ml-bar-row">
+                      <div className="ml-bar-head">
+                        <span className="ml-bar-name">{w.name}</span>
+                        <span className="ml-bar-metric tnum">{w.speedup}x vs Python 3</span>
+                      </div>
+                      <div className="ml-bar-track">
+                        <div className="ml-bar-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                }
+                if (metric === "throughput") {
+                  const upPct = Math.max(4, Math.round((w.upThroughput / maxThroughput) * 100));
+                  const pyPct = w.pyThroughput != null ? Math.max(2, Math.round((w.pyThroughput / maxThroughput) * 100)) : 0;
+                  return (
+                    <div key={w.id} className="ml-bar-row">
+                      <div className="ml-bar-head">
+                        <span className="ml-bar-name">{w.name}</span>
+                        <span className="ml-bar-metric tnum">
+                          up.ml: {w.upThroughput} {w.throughputUnit}{w.pyThroughput != null ? ` | Python: ${w.pyThroughput} ${w.throughputUnit}` : ""}
+                        </span>
+                      </div>
+                      <div className="ml-bar-track">
+                        <div className="ml-bar-fill" style={{ width: `${upPct}%` }} />
+                      </div>
+                      {w.pyThroughput != null && (
+                        <div className="ml-bar-track">
+                          <div className="ml-bar-fill-muted" style={{ width: `${pyPct}%` }} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+                const pct = Math.max(4, Math.round((w.upMs / maxLatency) * 100));
+                return (
+                  <div key={w.id} className="ml-bar-row">
+                    <div className="ml-bar-head">
+                      <span className="ml-bar-name">{w.name}</span>
+                      <span className="ml-bar-metric tnum">
+                        up.ml: {w.upUs != null ? `${w.upUs} us` : `${w.upMs} ms`}{w.pyMs != null ? ` | Python: ${w.pyMs} ms` : (w.pyUs != null ? ` | Python: ${w.pyUs} us` : "")}
+                      </span>
+                    </div>
+                    <div className="ml-bar-track">
+                      <div className="ml-bar-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="ml-table-wrap">
+            <table className="ml-table">
+              <thead>
+                <tr>
+                  <th>Workload</th>
+                  <th>Input Shape</th>
+                  <th>Warmup / Iters</th>
+                  <th>up.ml (-O3)</th>
+                  <th>Python 3 Baseline</th>
+                  <th>Speedup</th>
+                </tr>
+              </thead>
+              <tbody>
+                {workloads.map((w) => (
+                  <tr key={w.id}>
+                    <td><strong>{w.name}</strong></td>
+                    <td>{w.input}</td>
+                    <td className="tnum">{w.warmup} / {w.iterations}</td>
+                    <td className="tnum">{w.upUs != null ? `${w.upUs} us (${w.upThroughput} req/s)` : `${w.upMs} ms (${w.upThroughput} ${w.throughputUnit})`}</td>
+                    <td className="tnum">{w.pyUs != null ? `${w.pyUs} us` : (w.pyMs != null ? `${w.pyMs} ms` : "Not run")}</td>
+                    <td className="tnum"><strong>{w.speedup != null ? `${w.speedup}x` : "N/A"}</strong></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: "llm-lora",
+      label: "LLM Decode & LoRA",
+      content: (
+        <div className="ml-grid-2">
+          <div className="ml-chart-wrap">
+            <h3 className="ml-h3">LLM Forward Decode Throughput</h3>
+            <p className="ml-muted" style={{ marginBottom: 16 }}>
+              4 layers, hidden 128, intermediate 384, vocab 2048, GQA 4:2 with KV-Cache (8 warmup, 32 decode tokens).
+            </p>
+            <div className="ml-bar-list">
+              {benchmarkResults.llmArchitectures.map((a) => {
+                const pct = Math.max(10, Math.round((a.tokensPerSec / maxLlmTok) * 100));
+                return (
+                  <div key={a.id} className="ml-bar-row">
+                    <div className="ml-bar-head">
+                      <span className="ml-bar-name">{a.name} ({a.activation})</span>
+                      <span className="ml-bar-metric tnum">{a.tokensPerSec} tok/s ({a.msPerToken} ms/tok)</span>
+                    </div>
+                    <div className="ml-bar-track">
+                      <div className="ml-bar-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="ml-chart-wrap">
+            <h3 className="ml-h3">LoRA Fine-Tuning Overhead</h3>
+            <p className="ml-muted" style={{ marginBottom: 16 }}>
+              {benchmarkResults.loraComparison.shape} comparing full matrix training against frozen base plus rank 8 adapters.
+            </p>
+            <div className="ml-bar-list">
+              <div className="ml-bar-row">
+                <div className="ml-bar-head">
+                  <span className="ml-bar-name">Full Linear Parameters</span>
+                  <span className="ml-bar-metric tnum">{benchmarkResults.loraComparison.fullParams} params ({benchmarkResults.loraComparison.fullStepMs} ms/step)</span>
+                </div>
+                <div className="ml-bar-track">
+                  <div className="ml-bar-fill-muted" style={{ width: "100%" }} />
+                </div>
+              </div>
+              <div className="ml-bar-row">
+                <div className="ml-bar-head">
+                  <span className="ml-bar-name">LoRALinear (rank 8)</span>
+                  <span className="ml-bar-metric tnum">{benchmarkResults.loraComparison.loraParams} params ({benchmarkResults.loraComparison.loraStepMs} ms/step)</span>
+                </div>
+                <div className="ml-bar-track">
+                  <div className="ml-bar-fill" style={{ width: `${Math.round((benchmarkResults.loraComparison.loraParams / benchmarkResults.loraComparison.fullParams) * 100)}%` }} />
+                </div>
+              </div>
+            </div>
+            <p className="ml-muted tnum" style={{ marginTop: 16 }}>
+              Parameter reduction: {benchmarkResults.loraComparison.paramReductionPct} percent, step speedup: {benchmarkResults.loraComparison.speedup}x, INT8 compression: {benchmarkResults.memory.int8CompressionRatio}x.
+            </p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: "methodology",
+      label: "Reproduce",
+      content: (
+        <div>
+          <Callout
+            tone="info"
+            title="Baseline Environment Note"
+            body={`All numbers on this page are directly measured on ${env.cpu} (${env.cores} cores, ${env.os}). The baseline runs identical floating-point workloads in ${env.pythonBaseline}.`}
+          />
+          <div style={{ marginTop: 16 }}>
+            <CodeBlock
+              title="Run locally"
+              lang="bash"
+              code={`node benchmarks/run_benchmarks.mjs
+cat benchmarks/results.json`}
+            />
+          </div>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="ml-page">
+      <p className="ml-eyebrow">Reproducible Performance</p>
+      <h1 className="ml-h1">Benchmarks</h1>
+      <p className="ml-lead">
+        Real measurements compiled with {env.upFlags} on {env.cpu} ({env.cores} cores). Output is recorded into benchmarks/results.json and synced directly to this page.
+      </p>
+
+      <div className="ml-kpi-strip" style={{ marginBottom: 28 }}>
+        <div className="ml-kpi">
+          <div className="ml-kpi-val tnum">{benchmarkResults.workloads[0].speedup}x</div>
+          <div className="ml-kpi-label">Autograd Matmul Speedup</div>
+        </div>
+        <div className="ml-kpi">
+          <div className="ml-kpi-val tnum">{benchmarkResults.workloads[3].speedup}x</div>
+          <div className="ml-kpi-label">Llama 3 Decode Speedup</div>
+        </div>
+        <div className="ml-kpi">
+          <div className="ml-kpi-val tnum">{benchmarkResults.workloads[4].speedup}x</div>
+          <div className="ml-kpi-label">INT8 Edge Serving Speedup</div>
+        </div>
+        <div className="ml-kpi">
+          <div className="ml-kpi-val tnum">{benchmarkResults.memory.upRssMb} MB</div>
+          <div className="ml-kpi-label">up.ml RSS vs {benchmarkResults.memory.pyRssMb} MB Python</div>
+        </div>
+      </div>
+
+      <Tabs tabs={tabs} activeId={sectionTab} onChange={setSectionTab} ariaLabel="Benchmark views" />
+      <div style={{ marginTop: 20 }}>
+        {(tabs.find((t) => t.id === sectionTab) || tabs[0]).content}
+      </div>
+    </div>
+  );
+}

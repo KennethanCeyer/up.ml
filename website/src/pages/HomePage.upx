@@ -1,0 +1,247 @@
+import { useState } from 'react'
+import { CodeBlock, CopyButton, Tabs, TermrecPlayer } from 'wrapup'
+import { mountTermrecPlayer } from '@kennethanceyer/termrec-player'
+import { INSTALL_CMD, SPONSOR_URL } from '../data/site.upx'
+import { ML_DEMO_CAST } from '../data/demoCast.upx'
+import { benchmarkResults } from '../data/benchmarks.upx'
+import { referenceStats } from '../data/reference.upx'
+
+const SHOWCASE_TABS = [
+  {
+    id: "autograd",
+    label: "Autograd & NN",
+    content: (
+      <div className="ml-grid-2">
+        <div className="ml-panel">
+          <h3 className="ml-h3">Reverse-Mode Tape Engine</h3>
+          <p className="ml-muted">
+            Compose Linear, Conv2d, RNN, LSTM, GRU, and pre-norm Transformer blocks with automatic differentiation, AdamW, gradient clipping, and cosine warmup schedules.
+          </p>
+        </div>
+        <CodeBlock
+          title="train_mlp.up"
+          lang="up"
+          code={`eng = AutogradEngine(deviceCpu(), 42)
+fc1 = LinearLayer(eng, 32, 64)
+fc2 = LinearLayer(eng, 64, 16)
+opt = AdamWOptimizer(params, 0.003, 0.9, 0.999, 1e-8, 0.01)
+
+eng.clearTape()
+opt.zeroGrad()
+loss = eng.mseLoss(fc2.forward(eng, eng.relu(fc1.forward(eng, xs))), ys)
+eng.backward(loss)
+opt.step()`}
+        />
+      </div>
+    ),
+  },
+  {
+    id: "llm",
+    label: "Llama / Qwen / Gemma",
+    content: (
+      <div className="ml-grid-2">
+        <div className="ml-panel">
+          <h3 className="ml-h3">Native HuggingFace Safetensors Runner</h3>
+          <p className="ml-muted">
+            Load Llama 3, Qwen2/2.5/3, and Gemma2/3 checkpoints directly from config.json, model.safetensors, and tokenizer.json with BF16 lookup matvec, RoPE, GQA, and KV-Cache.
+          </p>
+        </div>
+        <CodeBlock
+          title="llm_infer.up"
+          lang="up"
+          code={`tk = loadHfTokenizer("./model/tokenizer.json")
+model = loadCompactLlm("./model", deviceAuto())
+ids = [model.cfg.bosTokenId]
+ids.extend(tk.encode("The capital of France is"))
+out = compactGenerateGreedy(model, ids, 16)
+print(tk.decode(out))`}
+        />
+      </div>
+    ),
+  },
+  {
+    id: "lora-rl",
+    label: "LoRA & RL",
+    content: (
+      <div className="ml-grid-2">
+        <div className="ml-panel">
+          <h3 className="ml-h3">Fine-Tuning, DPO, PPO, and GRPO</h3>
+          <p className="ml-muted">
+            Adapt frozen matrices with LoRALinear and fold adapters back via mergeIntoBase. Train policies with DQN, GAE, PPO clipped surrogate, DPO, and GRPO group normalization.
+          </p>
+        </div>
+        <CodeBlock
+          title="lora_dpo.up"
+          lang="up"
+          code={`lora = LoRALinear(eng, baseWeight, 8, 16.0)
+opt = AdamWOptimizer(lora.trainableParams(), 0.001, 0.9, 0.999, 1e-8, 0.0)
+merged = lora.mergeIntoBase()
+loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)`}
+        />
+      </div>
+    ),
+  },
+  {
+    id: "edge",
+    label: "Edge & Distributed",
+    content: (
+      <div className="ml-grid-2">
+        <div className="ml-panel">
+          <h3 className="ml-h3">INT8/INT4 Quantization and DDP</h3>
+          <p className="ml-muted">
+            Compress linear weights to INT8 or INT4, emit OpenAI-compatible JSON and SSE token streams, and scale training with ProcessGroup AllReduce and ZeroShard partitions.
+          </p>
+        </div>
+        <CodeBlock
+          title="edge_serve.up"
+          lang="up"
+          code={`q8 = QuantizedLinearInt8(weights, 256, 256)
+srv = EdgeServingEngine("llama-3.2-1b-int8", 8192)
+delta = srv.formatSseDelta("cmpl-1", "Hello")
+jsonResp = srv.formatCompletionResponse("cmpl-1", "Hello", 12, 1)`}
+        />
+      </div>
+    ),
+  },
+];
+
+export func HomePage({ navigate, theme }) {
+  const [showcaseTab, setShowcaseTab] = useState("autograd");
+  const workloads = benchmarkResults.workloads.filter((w) => w.speedup != null);
+  const maxSpeedup = Math.max(...workloads.map((w) => w.speedup));
+
+  const go = (e, href) => {
+    e.preventDefault();
+    navigate(href);
+  };
+
+  return (
+    <div className="ml-page">
+      <section className="ml-hero">
+        <div className="ml-hero-left">
+          <p className="ml-eyebrow">Native Machine Learning for up</p>
+          <h1 className="ml-h1">Tensors, LLMs, and edge serving compiled to native code.</h1>
+          <p className="ml-lead">
+            up.ml provides reverse-mode autograd, neural networks, Llama, Qwen, and Gemma inference, LoRA fine-tuning, reinforcement learning, and INT8/INT4 edge serving in pure up compiled with LLVM O3.
+          </p>
+
+          <div className="ml-install-bar">
+            <code className="ml-install-cmd">$ {INSTALL_CMD}</code>
+            <CopyButton text={INSTALL_CMD} label="Copy" copiedLabel="Copied" showText={true} />
+          </div>
+
+          <div className="ml-cta-row">
+            <a href="/docs/getting-started" className="ml-btn ml-btn-primary" onClick={(e) => go(e, "/docs/getting-started")}>
+              <i className="ri-book-open-line" aria-hidden="true" />
+              <span>Read Guides</span>
+            </a>
+            <a href="/playground" className="ml-btn ml-btn-secondary" onClick={(e) => go(e, "/playground")}>
+              <i className="ri-sliders-horizontal" aria-hidden="true" />
+              <span>Open Playground</span>
+            </a>
+            <a href="/reference" className="ml-btn ml-btn-secondary" onClick={(e) => go(e, "/reference")}>
+              <i className="ri-code-s-slash-line" aria-hidden="true" />
+              <span>API Reference</span>
+            </a>
+          </div>
+        </div>
+
+        <div className="ml-hero-right">
+          <TermrecPlayer
+            cast={ML_DEMO_CAST}
+            mountPlayer={mountTermrecPlayer}
+            title="up.ml test & -O3 benchmark"
+            autoplay={true}
+            loop={true}
+            themeOverride={theme}
+          />
+        </div>
+      </section>
+
+      <section className="ml-section-tight">
+        <div className="ml-kpi-strip">
+          <div className="ml-kpi">
+            <div className="ml-kpi-val tnum">{referenceStats.totalSymbols}</div>
+            <div className="ml-kpi-label">Documented Public APIs (100 percent)</div>
+          </div>
+          <div className="ml-kpi">
+            <div className="ml-kpi-val tnum">95.5 percent</div>
+            <div className="ml-kpi-label">Verified Line Test Coverage</div>
+          </div>
+          <div className="ml-kpi">
+            <div className="ml-kpi-val tnum">{benchmarkResults.llmArchitectures[1].tokensPerSec} tok/s</div>
+            <div className="ml-kpi-label">Qwen 3 Decode (4L, LLVM O3)</div>
+          </div>
+          <div className="ml-kpi">
+            <div className="ml-kpi-val tnum">{benchmarkResults.memory.upRssMb} MB</div>
+            <div className="ml-kpi-label">Measured Benchmark Peak RSS</div>
+          </div>
+        </div>
+      </section>
+
+      <section className="ml-section">
+        <p className="ml-eyebrow">Modules</p>
+        <h2 className="ml-h2">One package from autograd to edge inference</h2>
+        <Tabs tabs={SHOWCASE_TABS} activeId={showcaseTab} onChange={setShowcaseTab} ariaLabel="Package capabilities" />
+        <div style={{ marginTop: 20 }}>
+          {(SHOWCASE_TABS.find((t) => t.id === showcaseTab) || SHOWCASE_TABS[0]).content}
+        </div>
+      </section>
+
+      <section className="ml-section">
+        <div className="ml-grid-2">
+          <div>
+            <p className="ml-eyebrow">Measured Speedups</p>
+            <h2 className="ml-h2">Compiled with up build -O3</h2>
+            <p className="ml-lead">
+              Every benchmark runs on the same {benchmarkResults.environment.cpu} host comparing {benchmarkResults.environment.upVersion} against {benchmarkResults.environment.pythonBaseline}.
+            </p>
+            <a href="/benchmarks" className="ml-btn ml-btn-secondary" onClick={(e) => go(e, "/benchmarks")}>
+              <i className="ri-bar-chart-2-line" aria-hidden="true" />
+              <span>View Full Benchmarks</span>
+            </a>
+          </div>
+
+          <div className="ml-chart-wrap">
+            <div className="ml-bar-list">
+              {workloads.map((w) => {
+                const pct = Math.max(8, Math.round((w.speedup / maxSpeedup) * 100));
+                return (
+                  <div key={w.id} className="ml-bar-row">
+                    <div className="ml-bar-head">
+                      <span className="ml-bar-name">{w.name}</span>
+                      <span className="ml-bar-metric tnum">{w.speedup}x faster ({w.upUs != null ? `${w.upUs} us` : `${w.upMs} ms`})</span>
+                    </div>
+                    <div className="ml-bar-track">
+                      <div className="ml-bar-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="ml-section-tight">
+        <div className="ml-sponsors">
+          <div>
+            <div className="ml-sponsors-brand">
+              <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M4.25 2.5c-1.336 0-2.75 1.164-2.75 3 0 2.15 1.58 4.144 3.365 5.682A20.565 20.565 0 0 0 8 13.393a20.561 20.561 0 0 0 3.135-2.211C12.92 9.644 14.5 7.65 14.5 5.5c0-1.836-1.414-3-2.75-3-1.373 0-2.609.986-3.029 2.456a.749.749 0 0 1-1.442 0C6.859 3.486 5.623 2.5 4.25 2.5Z" />
+              </svg>
+              <span>Open Source and GitHub Sponsors</span>
+            </div>
+            <p className="ml-muted">
+              up.ml is Apache-2.0 licensed and maintained alongside the up language ecosystem. Sponsorship funds CI runners, accelerator backend testing, and documentation maintenance.
+            </p>
+          </div>
+          <a href={SPONSOR_URL} target="_blank" rel="noopener noreferrer" className="ml-btn ml-btn-primary">
+            <i className="ri-heart-line" aria-hidden="true" />
+            <span>Sponsor on GitHub</span>
+          </a>
+        </div>
+      </section>
+    </div>
+  );
+}

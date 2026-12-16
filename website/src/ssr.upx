@@ -1,11 +1,22 @@
 import { renderToString } from 'react-dom/server'
 import { App, getRouteMeta } from './App.upx'
+import { DOC_CHAPTERS } from './data/docs.upx'
 
 export func getPrerenderRoutes() {
-    const meta = getRouteMeta("/")
-    return [{ path: "/", title: meta.title, description: meta.description }]
+  const paths = [
+    "/",
+    "/docs",
+    ...DOC_CHAPTERS.map((c) => "/docs/" + c.slug),
+    "/playground",
+    "/reference",
+    "/benchmarks",
+  ];
+  return paths.map((p) => {
+    const meta = getRouteMeta(p);
+    return { path: p, title: meta.title, description: meta.description };
+  });
 }
 
 export func renderRoute(routePath) {
-    return renderToString(<App initialPath={routePath} />)
+  return renderToString(<App initialPath={routePath} />);
 }
