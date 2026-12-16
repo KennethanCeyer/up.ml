@@ -98,7 +98,7 @@ export func HomePage({ navigate, theme }) {
                     <TermrecPlayer
                         cast={ML_DEMO_CAST}
                         theme={theme}
-                        title="up run -O3 examples/01_autograd_mlp/main.up"
+                        title="up.ml quickstart"
                         mountPlayer={mountTermrecPlayer}
                     />
                 </div>
