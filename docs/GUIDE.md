@@ -1,20 +1,26 @@
 # up.ml User Guide
 
-This guide walks through installing `up.ml`, building autograd training loops, loading Llama, Qwen, and Gemma checkpoints, adapting weights with LoRA, training reinforcement learning agents, and deploying quantized edge serving endpoints. Every code snippet compiles directly with `up`.
+This guide walks through installing `up.ml`, building autograd training loops, loading Llama, Qwen, and Gemma checkpoints, adapting weights with LoRA, training reinforcement learning agents, and deploying quantized edge serving endpoints.
 
-## Getting Started and Autograd
+## Installation and Autograd
 
-Install `up.ml` using `upkg` and verify the local toolchain:
+Add `up.ml` to your project with [upkg](https://upkg.uplang.dev):
 
 ```bash
 up pkg add up.ml
-up test --coverage --min-coverage 95 tests/
+```
+
+Or declare it in `upkg.toml`:
+
+```toml
+[dependencies]
+"up.ml" = "0.1.0"
 ```
 
 `AutogradEngine` tracks tensor operations onto a reverse-mode tape. Allocate parameters with `requiresGrad = true`, run a forward pass, call `backward` on the scalar loss tensor, and read gradients from each tensor's `grad` buffer.
 
 ```up
-import mod
+import up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -31,10 +37,10 @@ Disable tape recording during evaluation with `guard = noGrad(eng)` and call `gu
 
 ## Neural Networks and Optimizers
 
-The `nn` module provides `LinearLayer`, `LayerNormLayer`, `RmsNormLayer`, `EmbeddingLayer`, `Conv2dLayer`, `SimpleCnn`, `RnnLayer`, `LstmLayer`, `GruLayer`, `SelfAttentionLayer`, and `TransformerBlock`. Each layer exposes `params()` for `SgdOptimizer` or `AdamWOptimizer`.
+The `nn` module provides `LinearLayer`, `BatchNorm1dLayer`, `DropoutLayer`, `LayerNormLayer`, `RmsNormLayer`, `EmbeddingLayer`, `Conv1dLayer`, `Conv2dLayer`, `SimpleCnn`, `RnnLayer`, `LstmLayer`, `GruLayer`, `SelfAttentionLayer`, `MultiHeadAttentionLayer`, `SwiGluLayer`, and `TransformerBlock`. Each layer exposes `params()` for `SgdOptimizer` or `AdamWOptimizer`.
 
 ```up
-import mod
+import up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 7)
@@ -60,7 +66,7 @@ func main() {
 Use `loadCompactLlm` and `loadHfTokenizer` to run Llama 3, Qwen2/2.5/3, and Gemma2/3 models from standard HuggingFace directories (`config.json`, `model.safetensors`, `tokenizer.json`). `CompactLlmModel` keeps BF16 weights packed in raw byte buffers and executes lookup-table matrix-vector products with RoPE, Grouped-Query Attention, and `KvCache`.
 
 ```up
-import mod
+import up.ml
 
 func main() {
     tk = loadHfTokenizer("./model/tokenizer.json")
@@ -85,7 +91,7 @@ loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
 
 ## Reinforcement Learning
 
-`rl.up` includes `BanditEnv`, `CartPoleEnv`, `DqnAgent`, `computeGae`, `ppoClippedLoss`, `grpoGroupAdvantages`, and `grpoLoss`. Use `DqnAgent` for discrete control or `grpoLoss` for group-normalized LLM policy alignment.
+`rl.up` includes `BanditEnv`, `CartPoleEnv`, `ReplayBuffer`, `EpsilonGreedySchedule`, `DqnAgent`, `computeGae`, `ppoClippedLoss`, `grpoGroupAdvantages`, and `grpoLoss`. Use `DqnAgent` for discrete control or `grpoLoss` for group-normalized LLM policy alignment.
 
 ## Distributed Training and Hardware Backends
 
@@ -93,6 +99,6 @@ loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
 
 ## Edge Serving and Quantization
 
-`QuantizedLinearInt8` and `QuantizedLinearInt4` compress FP32 weights for low-memory deployment, while `EdgeServingEngine` formats OpenAI-compatible `chat.completion` JSON bodies and Server-Sent Events token chunks.
+`QuantizedLinearInt8` and `QuantizedLinearInt4` compress FP32 weights for low-memory deployment, while `EdgeServingEngine`, `BatchInferenceQueue`, and `LatencyTelemetry` format OpenAI-compatible `chat.completion` JSON bodies and Server-Sent Events token chunks with p50, p95, and p99 tracking.
 
-For the full list of all 248 documented symbols across `src/*.up`, see [REFERENCE.md](./REFERENCE.md) or browse [ml.uplang.dev/reference](https://ml.uplang.dev/reference).
+For the full API reference, see [REFERENCE.md](./REFERENCE.md) or browse [ml.uplang.dev/reference](https://ml.uplang.dev/reference).

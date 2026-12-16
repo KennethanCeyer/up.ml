@@ -178,7 +178,7 @@ function generateMarkdown(modules, stats) {
   const lines = [];
   lines.push('# up.ml API Reference');
   lines.push('');
-  lines.push(`Generated directly from \`##\` docstrings across all ${stats.moduleCount} source modules in \`src/\` (${stats.documentedSymbols}/${stats.totalSymbols} public symbols documented, ${stats.coveragePct}% coverage).`);
+  lines.push(`Complete API reference across all ${stats.moduleCount} modules in \`up.ml\`.`);
   lines.push('');
   lines.push('## Modules');
   lines.push('');

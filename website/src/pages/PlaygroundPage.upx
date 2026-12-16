@@ -433,7 +433,7 @@ export func PlaygroundPage() {
     setSampledToken(picked);
   };
 
-  const trainCode = `import mod
+  const trainCode = `import up.ml
 
 eng = AutogradEngine(deviceCpu(), 42)
 fc1 = LinearLayer(eng, ${task === "xor" ? "2" : "1"}, 8)
@@ -455,7 +455,7 @@ for epoch in range(240) {
     opt.step()
 }`;
 
-  const llmCode = `import mod
+  const llmCode = `import up.ml
 
 cfg = ${family === "llama" ? "llamaConfig" : family === "qwen3" ? "qwenConfig" : "gemmaConfig"}(
     128256, ${llmCalc.spec.hidden}, ${llmCalc.spec.hidden * 3}, ${llmCalc.spec.layers}, ${llmCalc.spec.heads}, ${llmCalc.spec.kvHeads}${family === "qwen3" ? ", true" : ""}
@@ -465,7 +465,7 @@ lora = LoRALinear(eng, baseW, ${loraRank}, ${loraRank * 2}.0)
 # Quantize linear projection for edge deployment (${precision.toUpperCase()})
 qProj = ${precision === "int4" ? "QuantizedLinearInt4(weights, 256, 256, 32)" : "QuantizedLinearInt8(weights, 256, 256)"}`;
 
-  const samplingCode = `import mod
+  const samplingCode = `import up.ml
 
 # Incremental KV-Cache decode with temperature=${temperature.toFixed(1)}, topK=${topK}, topP=${topP.toFixed(2)}
 tokens = llmGenerateSampled(model, promptIds, 32, ${temperature.toFixed(1)}, ${topK}, ${topP.toFixed(2)}, 42)

@@ -37,4 +37,4 @@ func main() {
 
 ## Portable Fallback Guarantee
 
-When an explicit accelerator device (such as `deviceMps()` or `deviceTpu(0)`) is targeted on a machine without that physical hardware (for example, during unit tests or CI on generic CPU runners), `up.ml` preserves full device metadata and routes compute transparently through the deterministic native LLVM `-O3` kernels so every test and pipeline remains reproducible across platforms.
+When an explicit accelerator device (such as `deviceMps()` or `deviceTpu(0)`) is targeted on a machine without that physical hardware, `up.ml` preserves full device metadata and routes compute transparently through the deterministic native LLVM `-O3` kernels so pipelines remain reproducible across platforms.

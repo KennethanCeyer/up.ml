@@ -1,6 +1,6 @@
 # up.ml API Reference
 
-Generated directly from `##` docstrings across all 12 source modules in `src/` (325/325 public symbols documented, 100% coverage).
+Complete API reference across all 12 modules in `up.ml`.
 
 ## Modules
 

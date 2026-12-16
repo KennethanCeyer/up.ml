@@ -31,7 +31,7 @@ export func getRouteMeta(route) {
   if (p === "/reference") {
     return {
       title: "API Reference | up.ml",
-      description: "Searchable API reference generated from 100 percent docstring coverage across all 12 up.ml source modules.",
+      description: "Complete API reference across all 12 up.ml modules covering autograd, neural networks, LLMs, LoRA, RL, and edge serving.",
     };
   }
   if (p === "/benchmarks") {

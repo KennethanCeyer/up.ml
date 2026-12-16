@@ -8,46 +8,23 @@ export const DOC_CHAPTERS = [
   {
     slug: "install",
     group: "Core",
-    title: "Installation and Toolchain Setup",
-    description: "Install the up v0.2.0+ compiler on Linux, macOS, or Windows, add up.ml via upkg, and verify your build.",
+    title: "Installation",
+    description: "Add up.ml to your up project with upkg, declare it in upkg.toml, and run your first program.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/README.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
-        id: "toolchain",
-        heading: "Install the up Toolchain",
-        body: "up.ml compiles directly to native machine code using up v0.2.0 or newer. Install the standalone up toolchain for your operating system first.",
-        table: {
-          headers: ["Platform", "Install Command", "Compiler Backend"],
-          rows: [
-            ["Linux (x86_64 / arm64)", "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh", "Embedded libLLVM 18 + lld (zero external dependencies)"],
-            ["macOS (Apple Silicon / Intel)", "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh", "Native driver (install Zig 0.13.0 if prompted)"],
-            ["Windows (x86_64 PowerShell)", "irm https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1 | iex", "Embedded libLLVM 18 + lld"],
-          ],
-        },
-        codeTitle: "Verify up installation",
-        codeLang: "bash",
-        code: `up version --verbose
-# Expected output (Linux/Windows):
-# up 0.2.0
-# backend: embedded (libLLVM 18 in-process + lld 18 in-process)`,
-      },
-      {
         id: "add-package",
-        heading: "Add up.ml to Your Project",
-        body: "Use upkg to install up.ml or declare it directly in upkg.toml. Then verify all 5 test suites and the 95 percent coverage gate.",
+        heading: "Install with upkg",
+        body: "up.ml is distributed through upkg (upkg.uplang.dev). With the up toolchain installed (uplang.dev), add up.ml to your project in one command.",
         codeTitle: "Terminal",
         codeLang: "bash",
-        code: `up pkg add up.ml
-# Or clone and run the full test suite locally:
-git clone https://github.com/KennethanCeyer/up.ml.git
-cd up.ml
-up test --coverage --min-coverage 95 --no-cache tests/`,
+        code: `up pkg add up.ml`,
       },
       {
         id: "upkg-manifest",
-        heading: "Project Manifest (upkg.toml)",
-        body: "Pin up.ml in your project manifest so builds stay reproducible across CI runners and developer machines.",
+        heading: "Declare in upkg.toml",
+        body: "You can also declare up.ml directly in your project's upkg.toml manifest to pin the version across builds.",
         codeTitle: "upkg.toml",
         codeLang: "toml",
         code: `[package]
@@ -59,16 +36,30 @@ entry = "src/main.up"
 "up.ml" = "0.1.0"`,
       },
       {
+        id: "verify-import",
+        heading: "Verify Your Setup",
+        body: "Import up.ml in src/main.up and run it with up run (or compile with up build -O3 for full LLVM optimization).",
+        codeTitle: "src/main.up",
+        codeLang: "up",
+        code: `import up.ml
+
+func main() {
+    dev = deviceAuto()
+    eng = AutogradEngine(dev, 42)
+    x = eng.makeTensor([2, 2], [1.0, 2.0, 3.0, 4.0], false)
+    print("device=" + dev.toStr() + " mean=" + formatFloat(eng.mean(x).item(), 2))
+}`,
+      },
+      {
         id: "troubleshooting",
-        heading: "Troubleshooting",
-        body: "Common setup issues and exact fixes across Linux, macOS, and Windows.",
+        heading: "Tips and Troubleshooting",
+        body: "Common runtime and performance tips when building ML workloads with up.ml.",
         table: {
           headers: ["Symptom", "Cause", "Fix"],
           rows: [
-            ["up: command not found", "~/.local/bin is not in PATH", "Export PATH=\"$HOME/.local/bin:$PATH\" and restart your shell"],
-            ["macOS zig cc not found", "up 0.2.0 macOS binary uses driver backend", "Install Zig 0.13.0 (brew install zig or download tar.xz) and add to PATH"],
-            ["Slow benchmark execution", "Running unoptimized -O0 build", "Compile with up build -O3 for full LLVM auto-vectorization and inlining"],
-            ["Out-of-memory loading BF16 LLM", "Expanding full FP64 weight copy", "Use loadCompactLlm to stream raw BF16 buffers with lookup-table matvec"],
+            ["Slow training or inference", "Running an unoptimized -O0 build", "Compile with up build -O3 for LLVM auto-vectorization and inlining"],
+            ["High RAM on large BF16 checkpoints", "Expanding full FP64 weight copies", "Use loadCompactLlm to stream raw BF16 buffers with lookup-table matvec"],
+            ["Unnecessary tape growth during eval", "Autograd recording left enabled", "Wrap inference passes in guard = noGrad(eng) and call guard.close()"],
           ],
         },
       },
@@ -99,7 +90,7 @@ entry = "src/main.up"
         body: "Create src/main.up to train a 2 layer regressor with Huber loss, AdamW, gradient clipping, and CosineAnnealingScheduler. Compile with up build -O3 and inspect the decreasing loss.",
         codeTitle: "src/main.up",
         codeLang: "up",
-        code: `import mod
+        code: `import up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -192,7 +183,7 @@ func main() {
         body: "For tabular workloads, src/regression.up ships StandardScaler, trainTestSplit, DataLoader minibatching, Pca dimensionality reduction, KnnClassifier, KMeans, LinearRegression, LogisticRegression, and full classification metrics.",
         codeTitle: "tabular_pipeline.up",
         codeLang: "up",
-        code: `import mod
+        code: `import up.ml
 
 func main() {
     xs = [[0.0, 0.1], [0.2, 0.0], [0.1, 0.2], [4.9, 5.1], [5.2, 4.8], [5.0, 5.0]]
@@ -245,7 +236,7 @@ func main() {
         body: "Use llmGenerateSampled for stochastic nucleus sampling or compactGenerateGreedy for deterministic BF16 checkpoint inference.",
         codeTitle: "llm_sampling.up",
         codeLang: "up",
-        code: `import mod
+        code: `import up.ml
 
 func main() {
     cfg = qwenConfig(2048, 128, 384, 4, 4, 2, true)
@@ -289,7 +280,7 @@ func main() {
         },
         codeTitle: "lora_merge.up",
         codeLang: "up",
-        code: `import mod
+        code: `import up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 21)
@@ -335,7 +326,7 @@ print("dpo loss:", formatFloat(loss, 4))`,
         body: "Combine DqnAgent with ReplayBuffer for experience replay and EpsilonGreedySchedule for deterministic exploration decay on CartPoleEnv.",
         codeTitle: "dqn_replay.up",
         codeLang: "up",
-        code: `import mod
+        code: `import up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 13)
@@ -384,7 +375,7 @@ print("ppo:", formatFloat(ppo, 4), "grpo:", formatFloat(grpo, 4))`,
         body: "deviceAuto selects the highest-priority available accelerator on the host and falls back to native LLVM O3 CPU execution. Use DeviceContext and withDevice to nest device overrides cleanly.",
         codeTitle: "devices.up",
         codeLang: "up",
-        code: `import mod
+        code: `import up.ml
 
 func main() {
     for dev in listAvailableDevices() {
@@ -422,7 +413,7 @@ print("rank 0 shard size:", shard.localSize())`,
         body: "QuantizedLinearInt8 achieves 3.94x compression with near-zero MSE, while QuantizedLinearInt4 achieves 6.40x compression at group size 32. Pair them with BatchInferenceQueue and LatencyTelemetry to serve OpenAI-compatible payloads with exact p50, p95, and p99 tracking.",
         codeTitle: "quantize_serve.up",
         codeLang: "up",
-        code: `import mod
+        code: `import up.ml
 
 func main() {
     w = llmInitWeights(256 * 256, 33)

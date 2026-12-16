@@ -173,12 +173,12 @@ export func HomePage({ navigate, theme }) {
       <section className="ml-section-tight">
         <div className="ml-kpi-strip">
           <div className="ml-kpi">
-            <div className="ml-kpi-val tnum">{referenceStats.totalSymbols}</div>
-            <div className="ml-kpi-label">Documented Public APIs (100 percent)</div>
+            <div className="ml-kpi-val tnum">{referenceStats.moduleCount}</div>
+            <div className="ml-kpi-label">Native ML Modules</div>
           </div>
           <div className="ml-kpi">
-            <div className="ml-kpi-val tnum">96.4 percent</div>
-            <div className="ml-kpi-label">Verified Line Test Coverage</div>
+            <div className="ml-kpi-val tnum">3 Families</div>
+            <div className="ml-kpi-label">Llama, Qwen, and Gemma</div>
           </div>
           <div className="ml-kpi">
             <div className="ml-kpi-val tnum">{benchmarkResults.llmArchitectures[0].tokensPerSec} tok/s</div>
