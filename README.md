@@ -33,7 +33,7 @@ Install the standalone `up` v0.2.0+ compiler for your platform first, then add `
 | Platform | Install `up` Command | Compiler Backend |
 | --- | --- | --- |
 | Linux (`x86_64`, `arm64`) | `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh \| sh` | Embedded libLLVM 18 and lld |
-| macOS (Apple Silicon, Intel) | `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh \| sh` | Native driver (install Zig 0.13.0 if prompted) |
+| macOS (Apple Silicon, Intel) | `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh \| sh` | Embedded libLLVM 18 and lld (Apple Silicon) / native driver (Intel) |
 | Windows (`x86_64` PowerShell) | `irm https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1 \| iex` | Embedded libLLVM 18 and lld |
 
 Add `up.ml` with `upkg` or declare it in `upkg.toml`:
@@ -66,7 +66,7 @@ up test --coverage --min-coverage 95 --no-cache tests/
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `up: command not found` | `~/.local/bin` is missing from `PATH` | Export `PATH="$HOME/.local/bin:$PATH"` and reopen your terminal |
-| macOS `zig cc` not found | `up` 0.2.0 macOS binary uses the driver backend | Install Zig 0.13.0 (`brew install zig`) and verify `zig version` |
+| macOS Intel `zig cc` not found | Intel macOS uses the driver backend | Install Zig 0.13.0 (`brew install zig`) or use Apple Silicon embedded `libup_llvm.dylib` |
 | Slow benchmark timing | Compiled at default `-O0` | Pass `-O3` (`up build -O3`) for LLVM auto-vectorization and inlining |
 | High RAM on large BF16 checkpoints | Expanding full FP64 weight tensors | Use `loadCompactLlm` to stream raw BF16 buffers with lookup-table matvec |
 

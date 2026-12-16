@@ -7,7 +7,7 @@ This guide walks through installing `up.ml`, building autograd training loops, l
 Install `up.ml` using `upkg` and verify the local toolchain:
 
 ```bash
-upkg add up.ml
+up pkg add up.ml
 up test --coverage --min-coverage 95 tests/
 ```
 
