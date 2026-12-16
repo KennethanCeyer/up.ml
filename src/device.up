@@ -240,6 +240,17 @@ class DeviceScope {
     }
 }
 
+## Clamp a floating-point value to the inclusive interval [lo, hi].
+## @param x Input scalar value.
+## @param lo Lower bound.
+## @param hi Upper bound.
+## @return Value clamped to [lo, hi].
+func mlClamp(x: float, lo: float, hi: float) -> float {
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}
+
 ## Create a lexical DeviceScope for use with scoped device placement.
 ## @param ctx Target DeviceContext.
 ## @param dev Device to activate while the scope is open.

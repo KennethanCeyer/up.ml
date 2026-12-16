@@ -13,15 +13,21 @@ const MODULE_META = [
   { file: 'mod.up', id: 'mod', title: 'Entry Point', summary: 'Unified module re-exports and package version query.' },
   { file: 'device.up', id: 'device', title: 'Devices & Backends', summary: 'Hardware backend probing (CPU, CUDA, MPS, TPU, ROCm, Vulkan, XPU) and lexical device scopes.' },
   { file: 'tensor.up', id: 'tensor', title: 'Autograd & Tensors', summary: 'N-dimensional Tensor, reverse-mode tape AutogradEngine, activations, norms, convolutions, and losses.' },
-  { file: 'nn.up', id: 'nn', title: 'Neural Networks', summary: 'Linear, LayerNorm, RMSNorm, Embedding, Conv2d, CNN, RNN, LSTM, GRU, SelfAttention, and TransformerBlock.' },
+  { file: 'context.up', id: 'context', title: 'Scoped Runtime & NdArray Interop', summary: 'MlRuntime scoped noGradBlock/enableGrad/autocast contexts and up.num-compatible NdArrayView.' },
+  { file: 'nn.up', id: 'nn', title: 'Neural Networks', summary: 'Linear, LayerNorm, RMSNorm, Embedding, Conv1d/2d, CNN, RNN, LSTM, GRU, MultiHeadAttention, SwiGLU, and TransformerBlock.' },
   { file: 'optim.up', id: 'optim', title: 'Optimizers & Schedules', summary: 'SGD with momentum, AdamW with decoupled weight decay, gradient norm clipping, and cosine warmup.' },
   { file: 'llm.up', id: 'llm', title: 'LLM Inference', summary: 'Llama, Qwen2/2.5/3, and Gemma2/3 decoder architectures with RoPE, GQA, SwiGLU/GeGLU, KV-Cache, and BF16 runner.' },
   { file: 'weights.up', id: 'weights', title: 'Weights & Tokenizers', summary: 'HuggingFace safetensors (F32/F16/BF16), GGUF v2/v3 headers, and linear-time tokenizer.json BPE/SentencePiece engine.' },
-  { file: 'finetune.up', id: 'finetune', title: 'Fine-Tuning & Alignment', summary: 'Low-Rank Adaptation (LoRA) linear wrappers, weight merging, and Direct Preference Optimization (DPO) loss.' },
-  { file: 'regression.up', id: 'regression', title: 'Classical ML', summary: 'StandardScaler, Ridge/Lasso LinearRegression, LogisticRegression, KMeans, and R2/RMSE/MAE/accuracy metrics.' },
-  { file: 'rl.up', id: 'rl', title: 'Reinforcement Learning', summary: 'Bandit and CartPole environments, GAE, PPO clipped surrogate, GRPO group advantages, and DQN agent.' },
-  { file: 'distributed.up', id: 'distributed', title: 'Distributed Training', summary: 'ProcessGroup collectives (AllReduce, Broadcast, AllGather), ZeRO parameter sharding, and DDP gradient sync.' },
-  { file: 'serving.up', id: 'serving', title: 'Edge Serving & Quantization', summary: 'INT8/INT4 post-training linear quantization and OpenAI-compatible JSON and SSE response formatting.' },
+  { file: 'hub/mod.up', id: 'hub', title: 'Model Hub', summary: 'Unified external model hub entry point supporting HuggingFace Hub and Kaggle Models.' },
+  { file: 'hub/huggingface.up', id: 'hub-huggingface', title: 'HuggingFace Hub', summary: 'External HuggingFace Hub URL resolution, local snapshot caching, HF_TOKEN auth, and open-weight LLM loaders.' },
+  { file: 'hub/kaggle.up', id: 'hub-kaggle', title: 'Kaggle Models Hub', summary: 'External Kaggle Models handle parser, kaggle.json/env credential loader, archive extractor, and LLM loaders.' },
+  { file: 'finetune.up', id: 'finetune', title: 'Fine-Tuning & LLM Alignment', summary: 'LoRA, DoRA, QLoRA, SFT masking, Reward Models, RLHF/PPO KL control, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, DAPO, and Best-of-N.' },
+  { file: 'regression.up', id: 'regression', title: 'Classical ML', summary: 'StandardScaler, PCA, KNN, Ridge/Lasso LinearRegression, LogisticRegression, KMeans, DataLoader, and metrics.' },
+  { file: 'rl.up', id: 'rl', title: 'Reinforcement Learning', summary: 'Bandit, CartPole, GridWorld, Pendulum, PER/Replay, Q-Learning, SARSA, REINFORCE, A2C, DQN, Double DQN, PPO, TD3, SAC, and GRPO.' },
+  { file: 'distributed.up', id: 'distributed', title: 'Distributed & Parallel Training', summary: 'ProcessGroup collectives (AllReduce, ReduceScatter, AllGather, AllToAll, P2P), DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, and 3D DeviceMesh.' },
+  { file: 'hpo.up', id: 'hpo', title: 'Hyperparameter Optimization (HPO)', summary: 'SearchSpace, Grid, Random, TPE Bayesian, GP-UCB/EI, MedianPruner, Successive Halving/ASHA, Hyperband, and PBT.' },
+  { file: 'viz.up', id: 'viz', title: 'Visualization & Live Progress', summary: 'In-place animated for-loop ProgressBar, Unicode sparklines, terminal ASCII line charts, confusion matrices, SVG/CSV exporters, and up.num interop.' },
+  { file: 'serving.up', id: 'serving', title: 'Edge Serving & Quantization', summary: 'INT8/INT4 post-training linear quantization, dynamic batching, latency telemetry, and OpenAI JSON/SSE serving.' },
 ];
 
 function parseDocBlock(lines) {
@@ -266,8 +272,17 @@ function generateUpx(modules, stats) {
 function main() {
   const checkOnly = process.argv.includes('--check');
 
-  // Verify every .up file in src/ is registered in MODULE_META
-  const diskFiles = fs.readdirSync(SRC_DIR).filter((f) => f.endsWith('.up')).sort();
+  // Verify every .up file in src/ (including nested subdirs like src/hub/) is registered in MODULE_META
+  const walkUpFiles = (dir, prefix = '') => {
+    const out = [];
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) out.push(...walkUpFiles(path.join(dir, ent.name), rel));
+      else if (ent.name.endsWith('.up')) out.push(rel);
+    }
+    return out;
+  };
+  const diskFiles = walkUpFiles(SRC_DIR).sort();
   const metaFiles = MODULE_META.map((m) => m.file).sort();
   const unregistered = diskFiles.filter((f) => !metaFiles.includes(f));
   if (unregistered.length > 0) {

@@ -1,21 +1,39 @@
-# up.ml: Distributed training collectives (Ring AllReduce, Broadcast, AllGather), DDP, ZeRO/FSDP, and Tensor/Pipeline Parallelism
+# up.ml: Distributed & Parallel Training — Collectives (AllReduce, Broadcast, AllGather, ReduceScatter, AllToAll, P2P), DDP, ZeRO-1/2/3 (FSDP), Megatron Tensor Parallel, Pipeline Parallel (GPipe/1F1B), Ring Context Parallel, MoE Expert Parallel, and 3D/4D DeviceMesh
 
-import Tensor from tensor
+import math
+import mlClamp from device
+import Tensor, AutogradEngine from tensor
 
-## Collective communication group for multi-rank data and model parallel training.
+## Collective communication group for multi-rank data, tensor, pipeline, context, and expert parallel training.
 class ProcessGroup {
     worldSize: int
     backend: str
 
     ## Initialize a ProcessGroup with the given world size and transport backend.
     ## @param worldSize Total number of participating ranks (clamped to at least 1).
-    ## @param backend Backend identifier such as "nccl", "gloo", or "ring".
+    ## @param backend Backend identifier such as "nccl", "gloo", "xla", or "ring".
     func init(worldSize: int, backend: str) {
         this.worldSize = max(1, worldSize)
         this.backend = backend
     }
 
-    ## Average gradient buffers across all ranks and return synchronized copies per rank.
+    ## Sum buffers across all ranks and return identical reduced copies to every rank (used by RowParallelLinear).
+    ## @param buffersByRank Per-rank float buffers of equal length.
+    ## @return Summed buffers replicated across all ranks.
+    func allReduceSum(buffersByRank: List<List<float>>) -> List<List<float>> {
+        w = len(buffersByRank)
+        if w == 0 { return buffersByRank }
+        n = len(buffersByRank[0])
+        tot = listFill(n, 0.0)
+        for r in range(w) {
+            for i in range(n) { tot[i] += buffersByRank[r][i] }
+        }
+        out = List<List<float>>()
+        for r in range(w) { out.push(tot.clone()) }
+        return out
+    }
+
+    ## Average gradient buffers across all ranks and return synchronized copies per rank (core DDP collective).
     ## @param gradsByRank Gradient vectors indexed by rank.
     ## @return Synchronized mean gradient vectors for every rank.
     func allReduceMean(gradsByRank: List<List<float>>) -> List<List<float>> {
@@ -32,6 +50,30 @@ class ProcessGroup {
         return out
     }
 
+    ## Reduce-scatter mean gradients across ranks so each rank receives only its disjoint shard (core ZeRO-2/FSDP collective).
+    ## @param gradsByRank Full gradient vectors indexed by rank.
+    ## @return List of disjoint reduced gradient shards, one per rank.
+    func reduceScatterMean(gradsByRank: List<List<float>>) -> List<List<float>> {
+        w = len(gradsByRank)
+        if w == 0 { return List<List<float>>() }
+        n = len(gradsByRank[0])
+        avg = listFill(n, 0.0)
+        invW = 1.0 / float(w)
+        for r in range(w) {
+            for i in range(n) { avg[i] += gradsByRank[r][i] * invW }
+        }
+        chunk = (n + w - 1) / w
+        out = List<List<float>>()
+        for r in range(w) {
+            s = min(n, r * chunk)
+            e = min(n, s + chunk)
+            shard = List<float>()
+            for i in range(s, e) { shard.push(avg[i]) }
+            out.push(shard)
+        }
+        return out
+    }
+
     ## Replicate a source buffer from rank 0 to every rank in the process group.
     ## @param srcData Source parameter or tensor buffer.
     ## @return List of cloned buffers, one per rank.
@@ -41,7 +83,7 @@ class ProcessGroup {
         return out
     }
 
-    ## Concatenate parameter or activation shards from all ranks into a flat buffer.
+    ## Concatenate parameter or activation shards from all ranks into a flat buffer (core ZeRO-3/FSDP & ColumnParallel collective).
     ## @param shards Per-rank shard buffers.
     ## @return Concatenated full buffer.
     func allGather(shards: List<List<float>>) -> List<float> {
@@ -50,6 +92,72 @@ class ProcessGroup {
             for i in range(len(shards[r])) { out.push(shards[r][i]) }
         }
         return out
+    }
+
+    ## Transpose an R x R grid of payload chunks across ranks so rank j receives chunk j from every rank i (core MoE EP & Ulysses CP collective).
+    ## @param sendChunks 2D list where sendChunks[srcRank][dstRank] is the payload sent from srcRank to dstRank.
+    ## @return 2D list where recv[dstRank][srcRank] holds the received payloads.
+    func allToAll(sendChunks: List<List<List<float>>>) -> List<List<List<float>>> {
+        w = len(sendChunks)
+        recv = List<List<List<float>>>()
+        for dst in range(w) {
+            row = List<List<float>>()
+            for src in range(w) {
+                row.push(sendChunks[src][dst].clone())
+            }
+            recv.push(row)
+        }
+        return recv
+    }
+
+    ## Point-to-point activation or gradient transfer between adjacent pipeline stages.
+    ## @param payload Activation or gradient buffer sent from srcRank to dstRank.
+    ## @return Cloned payload received by dstRank.
+    func sendRecv(payload: List<float>) -> List<float> {
+        return payload.clone()
+    }
+}
+
+## Micro-batch gradient accumulator enabling large effective batch sizes with constant activation memory.
+class GradAccumulator {
+    accumSteps: int
+    currentStep: int
+    buffers: List<List<float>>
+
+    ## Initialize a GradAccumulator for a parameter list and micro-batch accumulation count.
+    ## @param params Model parameter tensors.
+    ## @param accumSteps Number of micro-batches accumulated before each optimizer step.
+    func init(params: List<Tensor>, accumSteps: int) {
+        this.accumSteps = max(1, accumSteps)
+        this.currentStep = 0
+        this.buffers = List<List<float>>()
+        for i in range(len(params)) {
+            this.buffers.push(listFill(params[i].size, 0.0))
+        }
+    }
+
+    ## Accumulate current parameter gradients scaled by 1/accumSteps and return true when ready to step.
+    ## @param params Parameter tensors whose .grad buffers hold the latest micro-batch gradients.
+    ## @return True on the final micro-batch when averaged gradients have been written back to params.
+    func accumulate(params: List<Tensor>) -> bool {
+        inv = 1.0 / float(this.accumSteps)
+        for p in range(min(len(params), len(this.buffers))) {
+            g = params[p].grad
+            b = this.buffers[p]
+            for i in range(min(len(g), len(b))) {
+                b[i] += g[i] * inv
+            }
+        }
+        this.currentStep += 1
+        if this.currentStep >= this.accumSteps {
+            for p in range(min(len(params), len(this.buffers))) {
+                params[p].grad = this.buffers[p].clone()
+                for i in range(len(this.buffers[p])) { this.buffers[p][i] = 0.0 }
+            }
+            this.currentStep = 0
+            return true
+        }
+        return false
     }
 }
 
@@ -83,6 +191,397 @@ class ZeroShard {
     func localSize() -> int {
         return len(this.localParams)
     }
+}
+
+## ZeRO Stage 1/2/3 (FSDP) sharded AdamW optimizer keeping first/second moments partitioned across data-parallel ranks.
+class ZeroOptimizerShard {
+    rank: int
+    worldSize: int
+    stage: int
+    lr: float
+    beta1: float
+    beta2: float
+    eps: float
+    weightDecay: float
+    stepNum: int
+    shard: ZeroShard
+    m: List<float>
+    v: List<float>
+
+    ## Initialize a ZeRO sharded AdamW optimizer partition for a single rank.
+    ## @param fullParam Full flat parameter vector replicated or sharded across ranks.
+    ## @param rank Zero-based rank index.
+    ## @param worldSize Number of data-parallel ranks.
+    ## @param stage ZeRO optimization stage (1 = optimizer states, 2 = +grads, 3 = +parameters/FSDP).
+    ## @param lr Learning rate.
+    ## @param weightDecay Decoupled weight decay coefficient.
+    func init(fullParam: List<float>, rank: int, worldSize: int, stage: int = 3, lr: float = 0.001, weightDecay: float = 0.01) {
+        this.rank = rank
+        this.worldSize = max(1, worldSize)
+        this.stage = stage < 1 ? 1 : (stage > 3 ? 3 : stage)
+        this.lr = lr
+        this.beta1 = 0.9
+        this.beta2 = 0.999
+        this.eps = 1e-8
+        this.weightDecay = weightDecay
+        this.stepNum = 0
+        this.shard = ZeroShard(fullParam, rank, this.worldSize)
+        sz = this.shard.localSize()
+        this.m = listFill(sz, 0.0)
+        this.v = listFill(sz, 0.0)
+    }
+
+    ## Apply one sharded AdamW update on this rank's local parameter slice using its reduced gradient shard.
+    ## @param localGrad Reduced gradient slice matching this rank's localSize().
+    ## @return Updated local parameter shard ready for pg.allGather.
+    func stepLocal(localGrad: List<float>) -> List<float> {
+        this.stepNum += 1
+        bc1 = 1.0 - pow(this.beta1, float(this.stepNum))
+        bc2 = 1.0 - pow(this.beta2, float(this.stepNum))
+        sz = this.shard.localSize()
+        for i in range(min(sz, len(localGrad))) {
+            g = localGrad[i]
+            this.m[i] = this.beta1 * this.m[i] + (1.0 - this.beta1) * g
+            this.v[i] = this.beta2 * this.v[i] + (1.0 - this.beta2) * g * g
+            mHat = this.m[i] / bc1
+            vHat = this.v[i] / bc2
+            p = this.shard.localParams[i]
+            p -= this.lr * this.weightDecay * p
+            p -= this.lr * mHat / (sqrt(vHat) + this.eps)
+            this.shard.localParams[i] = p
+        }
+        return this.shard.localParams.clone()
+    }
+}
+
+## Megatron-LM Column-Parallel Linear layer splitting output columns across tpSize tensor-parallel ranks.
+class ColumnParallelLinear {
+    inDim: int
+    outDim: int
+    tpSize: int
+    weightShards: List<List<float>>
+
+    ## Partition a full weight matrix W [inDim, outDim] column-wise across tpSize ranks.
+    ## @param fullWeight Flat row-major weight matrix of shape [inDim, outDim].
+    ## @param inDim Input feature dimension.
+    ## @param outDim Total output feature dimension (must be divisible by tpSize).
+    ## @param tpSize Tensor parallel group size.
+    func init(fullWeight: List<float>, inDim: int, outDim: int, tpSize: int) {
+        this.inDim = inDim
+        this.outDim = outDim
+        this.tpSize = max(1, tpSize)
+        localOut = outDim / this.tpSize
+        this.weightShards = List<List<float>>()
+        for r in range(this.tpSize) {
+            sh = listFill(inDim * localOut, 0.0)
+            colStart = r * localOut
+            for i in range(inDim) {
+                for j in range(localOut) {
+                    sh[i * localOut + j] = fullWeight[i * outDim + colStart + j]
+                }
+            }
+            this.weightShards.push(sh)
+        }
+    }
+
+    ## Execute local column-sharded projections Y_r = X @ W_r on every tensor-parallel rank without communication.
+    ## @param x Flat input vector of length inDim.
+    ## @return Per-rank output shards of length outDim / tpSize.
+    func forwardSharded(x: List<float>) -> List<List<float>> {
+        localOut = this.outDim / this.tpSize
+        outs = List<List<float>>()
+        for r in range(this.tpSize) {
+            sh = this.weightShards[r]
+            y = listFill(localOut, 0.0)
+            for j in range(localOut) {
+                acc = 0.0
+                for i in range(this.inDim) { acc += x[i] * sh[i * localOut + j] }
+                y[j] = acc
+            }
+            outs.push(y)
+        }
+        return outs
+    }
+}
+
+## Megatron-LM Row-Parallel Linear layer splitting input rows across tpSize ranks followed by AllReduceSum.
+class RowParallelLinear {
+    inDim: int
+    outDim: int
+    tpSize: int
+    weightShards: List<List<float>>
+
+    ## Partition a full weight matrix W [inDim, outDim] row-wise across tpSize ranks.
+    ## @param fullWeight Flat row-major weight matrix of shape [inDim, outDim].
+    ## @param inDim Total input feature dimension (must be divisible by tpSize).
+    ## @param outDim Output feature dimension.
+    ## @param tpSize Tensor parallel group size.
+    func init(fullWeight: List<float>, inDim: int, outDim: int, tpSize: int) {
+        this.inDim = inDim
+        this.outDim = outDim
+        this.tpSize = max(1, tpSize)
+        localIn = inDim / this.tpSize
+        this.weightShards = List<List<float>>()
+        for r in range(this.tpSize) {
+            sh = listFill(localIn * outDim, 0.0)
+            rowStart = r * localIn
+            for i in range(localIn) {
+                for j in range(outDim) {
+                    sh[i * outDim + j] = fullWeight[(rowStart + i) * outDim + j]
+                }
+            }
+            this.weightShards.push(sh)
+        }
+    }
+
+    ## Execute local partial matmuls Y_r = X_r @ W_r and synchronize with a single ProcessGroup.allReduceSum.
+    ## @param pg Tensor-parallel ProcessGroup.
+    ## @param xShards Per-rank input shards of length inDim / tpSize (for example, directly from ColumnParallelLinear).
+    ## @return Replicated full output vector of length outDim matching unsharded X @ W.
+    func forward(pg: ProcessGroup, xShards: List<List<float>>) -> List<float> {
+        localIn = this.inDim / this.tpSize
+        partials = List<List<float>>()
+        for r in range(this.tpSize) {
+            sh = this.weightShards[r]
+            xr = xShards[r]
+            y = listFill(this.outDim, 0.0)
+            for j in range(this.outDim) {
+                acc = 0.0
+                for i in range(localIn) { acc += xr[i] * sh[i * this.outDim + j] }
+                y[j] = acc
+            }
+            partials.push(y)
+        }
+        reduced = pg.allReduceSum(partials)
+        return reduced[0]
+    }
+}
+
+## Compute the analytical pipeline bubble overhead fraction (P - 1) / (M + P - 1) for GPipe / 1F1B schedules.
+## @param numStages Number of pipeline stages P.
+## @param numMicroBatches Number of micro-batches M per global step.
+## @return Pipeline idle bubble fraction in [0, 1).
+func pipelineBubbleRatio(numStages: int, numMicroBatches: int) -> float {
+    p = max(1, numStages)
+    m = max(1, numMicroBatches)
+    return float(p - 1) / float(m + p - 1)
+}
+
+## Generate a GPipe execution schedule for stage 0 (all M forwards followed by all M backwards; O(M) activation memory).
+## @param numStages Number of pipeline stages P.
+## @param numMicroBatches Number of micro-batches M.
+## @return Ordered step labels such as ["F0", "F1", ..., "B1", "B0"].
+func pipelineScheduleGpipe(numStages: int, numMicroBatches: int) -> List<str> {
+    m = max(1, numMicroBatches)
+    sched = List<str>()
+    for i in range(m) { sched.push("F" + str(i)) }
+    i = m - 1
+    while i >= 0 {
+        sched.push("B" + str(i))
+        i -= 1
+    }
+    return sched
+}
+
+## Generate a 1F1B (One-Forward-One-Backward) schedule for a given stage bounding in-flight activations to O(P).
+## @param stageId Zero-based pipeline stage index in [0, numStages).
+## @param numStages Total number of pipeline stages P.
+## @param numMicroBatches Total micro-batches M.
+## @return Ordered step labels ("F<id>" and "B<id>") for the stage.
+func pipelineSchedule1f1b(stageId: int, numStages: int, numMicroBatches: int) -> List<str> {
+    p = max(1, numStages)
+    m = max(1, numMicroBatches)
+    warmup = min(m, p - stageId)
+    sched = List<str>()
+    for f in range(warmup) { sched.push("F" + str(f)) }
+    nextF = warmup
+    nextB = 0
+    while nextF < m {
+        sched.push("B" + str(nextB))
+        nextB += 1
+        sched.push("F" + str(nextF))
+        nextF += 1
+    }
+    while nextB < m {
+        sched.push("B" + str(nextB))
+        nextB += 1
+    }
+    return sched
+}
+
+## Execute one Context Parallelism Ring Attention pass over sequence-sharded K/V blocks using online softmax accumulation.
+## @param qVec Local query vector of length headDim.
+## @param kShards List of key vectors sharded across context-parallel ranks (each of length headDim).
+## @param vShards List of value vectors sharded across context-parallel ranks (each of length headDim).
+## @return Exact attention output vector of length headDim matching unsharded attention.
+func ringAttentionStep(qVec: List<float>, kShards: List<List<float>>, vShards: List<List<float>>) -> List<float> {
+    d = len(qVec)
+    n = min(len(kShards), len(vShards))
+    if n == 0 || d == 0 { return listFill(d, 0.0) }
+    invSqrtD = 1.0 / sqrt(float(d))
+    # Online numerically stable softmax across ring hops
+    mMax = -1e18
+    lSum = 0.0
+    acc = listFill(d, 0.0)
+    for r in range(n) {
+        dot = 0.0
+        for i in range(d) { dot += qVec[i] * kShards[r][i] }
+        score = dot * invSqrtD
+        newMax = max(mMax, score)
+        scaleOld = lSum > 0.0 ? math.exp(mMax - newMax) : 0.0
+        wNew = math.exp(score - newMax)
+        lSum = lSum * scaleOld + wNew
+        for i in range(d) {
+            acc[i] = acc[i] * scaleOld + wNew * vShards[r][i]
+        }
+        mMax = newMax
+    }
+    out = listFill(d, 0.0)
+    for i in range(d) { out[i] = acc[i] / max(1e-12, lSum) }
+    return out
+}
+
+## Mixture-of-Experts (MoE) Expert Parallelism router computing Top-K assignments and Switch Transformer load-balancing auxiliary loss.
+class ExpertParallelRouter {
+    numExperts: int
+    topK: int
+
+    ## Initialize an ExpertParallelRouter.
+    ## @param numExperts Total number of experts distributed across EP ranks.
+    ## @param topK Number of active experts routed per token (typically 1 or 2).
+    func init(numExperts: int, topK: int = 2) {
+        this.numExperts = max(1, numExperts)
+        this.topK = max(1, min(topK, this.numExperts))
+    }
+
+    ## Route a batch of gate logits [numTokens][numExperts] to top-K expert indices per token.
+    ## @param gateLogits Per-token router logits over all experts.
+    ## @return Per-token list of selected top-K expert IDs.
+    func routeTopK(gateLogits: List<List<float>>) -> List<List<int>> {
+        out = List<List<int>>()
+        for t in range(len(gateLogits)) {
+            logits = gateLogits[t]
+            used = listFill(this.numExperts, 0)
+            chosen = List<int>()
+            for k in range(this.topK) {
+                best = -1
+                bestV = -1e18
+                for e in range(min(this.numExperts, len(logits))) {
+                    if used[e] == 0 && logits[e] > bestV {
+                        bestV = logits[e]
+                        best = e
+                    }
+                }
+                if best >= 0 {
+                    used[best] = 1
+                    chosen.push(best)
+                }
+            }
+            out.push(chosen)
+        }
+        return out
+    }
+
+    ## Compute the Switch Transformer load-balancing auxiliary loss E * sum_i (f_i * P_i) (1.0 when perfectly balanced).
+    ## @param gateLogits Per-token router logits over all experts.
+    ## @return Scalar load-balancing auxiliary loss (>= 1.0 ideally near 1.0).
+    func loadBalanceLoss(gateLogits: List<List<float>>) -> float {
+        nTok = len(gateLogits)
+        if nTok == 0 { return 0.0 }
+        fCount = listFill(this.numExperts, 0.0)
+        pSum = listFill(this.numExperts, 0.0)
+        for t in range(nTok) {
+            lg = gateLogits[t]
+            mx = lg[0]
+            best = 0
+            for e in range(1, this.numExperts) {
+                if lg[e] > mx { mx = lg[e]; best = e }
+            }
+            fCount[best] += 1.0
+            sExp = 0.0
+            exps = listFill(this.numExperts, 0.0)
+            for e in range(this.numExperts) {
+                ev = math.exp(mlClamp(lg[e] - mx, -30.0, 0.0))
+                exps[e] = ev
+                sExp += ev
+            }
+            for e in range(this.numExperts) { pSum[e] += exps[e] / max(1e-12, sExp) }
+        }
+        acc = 0.0
+        for e in range(this.numExperts) {
+            fi = fCount[e] / float(nTok)
+            pi = pSum[e] / float(nTok)
+            acc += fi * pi
+        }
+        return float(this.numExperts) * acc
+    }
+}
+
+## Multi-dimensional 3D/4D/5D Hybrid Parallelism DeviceMesh mapping global rank IDs to (DP, TP, PP, CP, EP) coordinates.
+class DeviceMesh {
+    dpSize: int
+    tpSize: int
+    ppSize: int
+    cpSize: int
+    epSize: int
+
+    ## Construct a DeviceMesh specifying Data, Tensor, Pipeline, Context, and Expert parallelism degrees.
+    ## @param dpSize Data parallel replicas (DDP / FSDP).
+    ## @param tpSize Tensor parallel degree (intra-node NVLink).
+    ## @param ppSize Pipeline parallel stages (inter-node).
+    ## @param cpSize Context / sequence parallel degree (Ring / Ulysses).
+    ## @param epSize Expert parallel degree for MoE models.
+    func init(dpSize: int, tpSize: int = 1, ppSize: int = 1, cpSize: int = 1, epSize: int = 1) {
+        this.dpSize = max(1, dpSize)
+        this.tpSize = max(1, tpSize)
+        this.ppSize = max(1, ppSize)
+        this.cpSize = max(1, cpSize)
+        this.epSize = max(1, epSize)
+    }
+
+    ## Return total number of accelerators required by the mesh.
+    ## @return Product dpSize * tpSize * ppSize * cpSize * epSize.
+    func worldSize() -> int {
+        return this.dpSize * this.tpSize * this.ppSize * this.cpSize * this.epSize
+    }
+
+    ## Decode a global rank into [dpRank, tpRank, ppRank, cpRank, epRank] coordinates.
+    ## @param globalRank Zero-based rank in [0, worldSize()).
+    ## @return Five-element integer coordinate list [dp, tp, pp, cp, ep].
+    func coordsOf(globalRank: int) -> List<int> {
+        r = globalRank
+        tp = r % this.tpSize; r = r / this.tpSize
+        cp = r % this.cpSize; r = r / this.cpSize
+        ep = r % this.epSize; r = r / this.epSize
+        pp = r % this.ppSize; r = r / this.ppSize
+        dp = r % this.dpSize
+        return [dp, tp, pp, cp, ep]
+    }
+}
+
+## Analytical per-GPU training memory estimator (MB) across DDP, ZeRO-1/2/3 (FSDP), Tensor Parallel, and Pipeline Parallel.
+## @param numParamsMillions Model parameter count in millions (for example, 7000.0 for a 7B LLM).
+## @param dpSize Data parallel degree.
+## @param tpSize Tensor parallel degree.
+## @param ppSize Pipeline parallel degree.
+## @param zeroStage ZeRO sharding stage (0 = DDP, 1 = optimizer states, 2 = +grads, 3 = +weights/FSDP).
+## @param mixedPrecision True for BF16/FP16 weights+grads with FP32 AdamW master states (16 bytes/param total), false for pure FP32.
+## @return Estimated per-device static model+grad+optimizer memory in megabytes.
+func estimateParallelMemoryMb(numParamsMillions: float, dpSize: int = 1, tpSize: int = 1, ppSize: int = 1, zeroStage: int = 0, mixedPrecision: bool = true) -> float {
+    dp = float(max(1, dpSize))
+    modelShard = float(max(1, tpSize) * max(1, ppSize))
+    # Bytes per parameter before sharding:
+    # Mixed precision AdamW: 2B weights + 2B grads + 12B FP32 optimizer states (master w + m + v)
+    # Full FP32 AdamW: 4B weights + 4B grads + 8B optimizer states (m + v)
+    wBytes = mixedPrecision ? 2.0 : 4.0
+    gBytes = mixedPrecision ? 2.0 : 4.0
+    optBytes = mixedPrecision ? 12.0 : 8.0
+    if zeroStage >= 1 { optBytes /= dp }
+    if zeroStage >= 2 { gBytes /= dp }
+    if zeroStage >= 3 { wBytes /= dp }
+    totalBytesPerParam = (wBytes + gBytes + optBytes) / modelShard
+    # 1M params * bytes = MB (base-10^6 / 1.048576 MiB)
+    return (numParamsMillions * totalBytesPerParam) / 1.048576
 }
 
 ## Synchronize parameter gradients across data-parallel replicas in place via mean AllReduce.

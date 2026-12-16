@@ -261,57 +261,118 @@ func main() {
     ],
   },
   {
+    slug: "model-hub",
+    group: "Models & Fine-Tuning",
+    title: "External Model Hub (HuggingFace & Kaggle)",
+    description: "Fetch and cache open-weight Llama, Qwen, and Gemma checkpoints externally via up.ml.hub.huggingface and up.ml.hub.kaggle with zero weights in git.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/model_hub.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
+      {
+        id: "hub-huggingface",
+        heading: "HuggingFace Hub Resolver & Snapshot Cache",
+        body: "Import up.ml.hub.huggingface to resolve download URLs, reuse local ~/.cache/up.ml/huggingface snapshots, authenticate gated models via HF_TOKEN, and load CompactLlmModel and HfTokenizer directly without storing heavy safetensors in git.",
+        demo: {
+          light: "/examples/07_llm_hub_llama_qwen_gemma/termrec_llama_light.svg",
+          dark: "/examples/07_llm_hub_llama_qwen_gemma/termrec_llama_dark.svg",
+          alt: "Llama HuggingFace Hub terminal recording",
+          caption: "Live termrec capture loading HuggingFaceTB/SmolLM2-135M-Instruct via up.ml.hub.huggingface.",
+        },
+        codeTitle: "hf_hub.up",
+        codeLang: "up",
+        code: `import up.ml
+import up.ml.hub.huggingface
+
+func main() {
+    presets = hfOpenWeightPresets()
+    spec = HfRepoSpec("Qwen/Qwen3-0.6B", "main")
+    print("presets=" + str(len(presets)))
+    print("url=" + spec.fileUrl("model.safetensors"))
+    print("cache=" + spec.snapshotDir())
+}`,
+      },
+      {
+        id: "hub-kaggle",
+        heading: "Kaggle Models Hub Loader",
+        body: "Import up.ml.hub.kaggle to parse canonical Kaggle Models handles (owner/model/framework/variation[/version]), automatically load KAGGLE_USERNAME/KAGGLE_KEY or ~/.kaggle/kaggle.json credentials, and extract archives into ~/.cache/up.ml/kaggle.",
+        demo: {
+          light: "/examples/07_llm_hub_llama_qwen_gemma/termrec_gemma_light.svg",
+          dark: "/examples/07_llm_hub_llama_qwen_gemma/termrec_gemma_dark.svg",
+          alt: "Gemma 3 open-weight terminal recording",
+          caption: "Live termrec capture running 18-layer BF16 Gemma 3 (262k vocab) natively in up.ml.",
+        },
+        codeTitle: "kaggle_hub.up",
+        codeLang: "up",
+        code: `import up.ml
+import up.ml.hub.kaggle
+
+func main() {
+    spec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it")
+    print("handle=" + spec.handle())
+    print("url=" + spec.downloadUrl())
+    print("kaggle_presets=" + str(len(kaggleOpenWeightPresets())))
+}`,
+      },
+    ],
+  },
+  {
     slug: "lora-finetuning",
     group: "Models & Fine-Tuning",
-    title: "LoRA Fine-Tuning and DPO Alignment",
-    description: "Adapt frozen linear layers with low-rank matrices, merge adapters back for zero-overhead inference, and optimize preferences with DPO.",
+    title: "PEFT & LLM Alignment (LoRA, DoRA, QLoRA, SFT, DPO, IPO, KTO, ORPO, SimPO, DAPO)",
+    description: "Adapt frozen weights with LoRA, DoRA, and 4-bit QLoRA, mask SFT prompts, train reward models, and align policies with DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, RLHF-KL, DAPO, and Best-of-N.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/training_and_finetuning.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
         id: "lora-adapter",
-        heading: "Low-Rank Adaptation with LoRALinear",
-        body: "LoRALinear freezes baseWeight and initializes low-rank matrices A [inDim, rank] and B [rank, outDim]. Only trainableParams() enter AdamW, cutting trainable parameters by 87.5 percent on a 128x128 layer at rank 8 and speeding up optimization steps by 2.64x.",
+        heading: "PEFT Adapters: LoRA, DoRA, and 4-bit QLoRA",
+        body: "LoRALinear freezes baseWeight and merges back with zero inference penalty; DoRALinear decouples directional low-rank updates from column magnitudes; QLoRALinear stores frozen base weights in group-packed INT4 (~5.3x–6.4x smaller) while training FP32 adapters.",
         demo: {
           light: "/diagrams/lora_kvcache_light.svg",
           dark: "/diagrams/lora_kvcache_dark.svg",
           alt: "LoRA low-rank adaptation schematic",
           caption: "Frozen W stays untouched during backprop while small A and B matrices learn task updates.",
         },
-        codeTitle: "lora_merge.up",
+        codeTitle: "peft_adapters.up",
         codeLang: "up",
         code: `import up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 21)
-    baseW = eng.randnTensor([128, 128], 0.05, false)
-    lora = LoRALinear(eng, baseW, 8, 16.0)
-    opt = AdamWOptimizer(lora.trainableParams(), 0.001, 0.9, 0.999, 1e-8, 0.0)
-
-    x = eng.randnTensor([8, 128], 0.5, false)
-    target = eng.randnTensor([8, 128], 0.5, false)
-    for step in range(20) {
-        eng.clearTape()
-        opt.zeroGrad()
-        loss = eng.mseLoss(lora.forward(eng, x), target)
-        eng.backward(loss)
-        opt.step()
-    }
+    baseW = eng.randnTensor([32, 32], 0.05, false)
+    lora = LoRALinear(eng, baseW, 4, 8.0)
+    dora = DoRALinear(eng, baseW, 4, 8.0)
+    qlora = QLoRALinear(eng, baseW.data, 32, 32, 4, 8.0, 16)
+    x = eng.randnTensor([4, 32], 0.5, false)
+    _ = lora.forward(eng, x)
+    _ = dora.forward(eng, x)
+    _ = qlora.forward(eng, x)
     merged = lora.mergeIntoBase()
-    print("merged shape:", merged.rows(), "x", merged.cols())
+    print("merged:", merged.rows(), "x", merged.cols(), "qlora_ratio:", formatFloat(qlora.baseCompressionRatio(), 2) + "x")
 }`,
       },
       {
-        id: "dpo-loss",
-        heading: "Direct Preference Optimization",
-        body: "dpoLossScalar implements the numerically stable Rafailov et al. objective with margin clamping to prevent floating-point overflow.",
-        codeTitle: "dpo_eval.up",
+        id: "alignment-suite",
+        heading: "Complete LLM Alignment Objectives",
+        body: "Compare reference-based (DPO, cDPO, IPO, KTO, RLHF-PPO) and reference-free (ORPO, SimPO, CPO) alignment losses, prompt-masked SFT, Bradley-Terry reward modeling, DAPO asymmetric clipping, and Best-of-N selection.",
+        demo: {
+          light: "/examples/09_rl_and_llm_alignment/alignment_rl_light.svg",
+          dark: "/examples/09_rl_and_llm_alignment/alignment_rl_dark.svg",
+          alt: "LLM alignment objectives comparison",
+          caption: "Side-by-side evaluation of SFT, DPO, IPO, KTO, ORPO, SimPO, CPO, and Reward Modeling.",
+        },
+        codeTitle: "alignment_suite.up",
         codeLang: "up",
         code: `import up.ml
 
 func main() {
-    loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
-    print("dpo loss:", formatFloat(loss, 4))
+    dpo = dpoBatchLoss([-1.2], [-3.4], [-1.5], [-3.0], 0.1, 0.05)
+    ipo = ipoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.2)
+    kto = ktoLossScalar(-1.2, -1.5, 0.05, true, 0.1, 1.0, 1.0)
+    orpo = orpoLossScalar(0.9, -0.5, -1.7, 0.1)
+    simpo = simpoLossScalar(-0.5, -1.7, 2.0, 0.5)
+    dapo = dapoClipHigherLoss([-0.7, -1.3], [-0.9, -1.2], [1.1, -0.6], 0.2, 0.28)
+    print("dpo:", formatFloat(dpo, 3), "ipo:", formatFloat(ipo, 3), "kto:", formatFloat(kto, 3), "orpo:", formatFloat(orpo, 3), "simpo:", formatFloat(simpo, 3), "dapo:", formatFloat(dapo, 3))
 }`,
       },
     ],
@@ -319,52 +380,135 @@ func main() {
   {
     slug: "reinforcement-learning",
     group: "Models & Fine-Tuning",
-    title: "Reinforcement Learning",
-    description: "Train agents on BanditEnv and CartPoleEnv using ReplayBuffer, EpsilonGreedySchedule, DQN, GAE, PPO, and GRPO.",
+    title: "Reinforcement Learning (Tabular, Value, Actor-Critic, Continuous, GRPO)",
+    description: "Train agents across BanditEnv, GridWorldEnv, CartPoleEnv, and ContinuousPendulumEnv with Q-Learning, SARSA, Double DQN, PER, REINFORCE, A2C, PPO, TD3, SAC, and GRPO.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/reinforcement_learning.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
         id: "dqn-replay",
-        heading: "DQN with ReplayBuffer and Epsilon Decay",
-        body: "Combine DqnAgent with ReplayBuffer for experience replay and EpsilonGreedySchedule for deterministic exploration decay on CartPoleEnv.",
-        codeTitle: "dqn_replay.up",
+        heading: "Double DQN, Prioritized Replay, and PPO",
+        body: "Combine DoubleDqnAgent (Polyak target network) and PrioritizedReplayBuffer (TD-error proportional sampling) for value-based control, or PpoAgent and A2cAgent with GAE for on-policy actor-critic learning.",
+        codeTitle: "rl_discrete.up",
         codeLang: "up",
         code: `import up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 13)
     env = CartPoleEnv()
-    agent = DqnAgent(eng, 4, 32, 2, 0.005)
-    replay = ReplayBuffer(512, 7)
-    eps = EpsilonGreedySchedule(1.0, 0.05, 200)
-    state = env.reset()
+    ddqn = DoubleDqnAgent(eng, 4, 16, 2, 0.005, 0.05)
+    per = PrioritizedReplayBuffer(128, 0.6, 7)
+    st = env.reset()
 
-    for step in range(40) {
-        action = agent.selectAction(state, eps.valueAt(step))
-        res = env.step(action)
-        nextState = [res[0], res[1], res[2], res[3]]
+    for step in range(20) {
+        a = step % 2
+        res = env.step(a)
+        ns = [res[0], res[1], res[2], res[3]]
         done = res[5] > 0.5
-        replay.push(state, action, res[4], nextState, done)
-        _ = agent.trainStep(state, action, res[4], nextState, done, 0.99)
-        if done { state = env.reset() } else { state = nextState }
+        tdL = ddqn.trainStep(st, a, res[4], ns, done, 0.99)
+        per.push(st, a, res[4], ns, done, abs(tdL) + 0.01)
+        st = done ? env.reset() : ns
     }
-    print("replay_size=" + str(replay.size()))
+    print("per_sampled=" + str(len(per.sampleIndices(4))))
 }`,
       },
       {
-        id: "ppo-grpo",
-        heading: "GAE, PPO, and GRPO",
-        body: "For policy-gradient and LLM post-training workflows, computeGae calculates smoothed advantages, ppoClippedLoss evaluates clipped surrogate objectives, and grpoLoss normalizes rewards within each sampled completion group.",
-        codeTitle: "grpo_step.up",
+        id: "continuous-grpo",
+        heading: "Continuous Control (TD3 / SAC) and GRPO",
+        body: "Use Td3Agent (twin critics + delayed policy) and SacAgent (maximum-entropy continuous control) on ContinuousPendulumEnv, and grpoLoss for critic-free LLM reasoning RL.",
+        codeTitle: "rl_td3_sac_grpo.up",
         codeLang: "up",
         code: `import up.ml
 
 func main() {
-    adv = computeGae([1.0, 1.0, 0.0], [0.5, 0.6, 0.2], [0.0, 0.0, 1.0], 0.99, 0.95)
-    ppo = ppoClippedLoss([-1.1, -0.9, -1.4], [-1.2, -1.0, -1.3], adv, 0.2)
+    eng = AutogradEngine(deviceCpu(), 19)
+    pend = ContinuousPendulumEnv(30)
+    sac = SacAgent(eng, 3, 12, 2.0, 0.2, 0.005)
+    st = pend.reset()
+    u = sac.sampleAction(st, 0.15)
+    res = pend.step(u)
+    cLoss = sac.trainStep(st, u, res[3], [res[0], res[1], res[2]], res[4] > 0.5, 0.99)
     grpo = grpoLoss([-1.0, -1.8, -0.7], [-1.1, -1.7, -0.8], [-1.2, -1.6, -0.9], [1.0, 0.0, 1.0], 0.2, 0.04)
-    print("ppo:", formatFloat(ppo, 4), "grpo:", formatFloat(grpo, 4))
+    print("sac_loss:", formatFloat(cLoss, 4), "grpo:", formatFloat(grpo, 4))
+}`,
+      },
+    ],
+  },
+  {
+    slug: "hpo",
+    group: "Models & Fine-Tuning",
+    title: "Hyperparameter Optimization (HPO)",
+    description: "Tune models natively with SearchSpace, Grid, Random, TPE Bayesian, GP-UCB, MedianPruner, Successive Halving/ASHA, Hyperband, and Population-Based Training.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/hpo.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
+      {
+        id: "hpo-tpe-gp",
+        heading: "TPE Bayesian, Gaussian Process, Pruning & Hyperband",
+        body: "Define continuous, log-uniform, integer, and categorical dimensions in SearchSpace, optimize with TpeSampler or BayesianGpSampler, stop poor trials early with MedianPruner, and schedule multi-fidelity budgets via HyperbandScheduler and PbtScheduler.",
+        demo: {
+          light: "/examples/11_hpo_tuning/hpo_convergence_light.svg",
+          dark: "/examples/11_hpo_tuning/hpo_convergence_dark.svg",
+          alt: "HPO best-so-far convergence curve",
+          caption: "Best-so-far objective trajectory across TPE + GP-UCB + MedianPruner trials.",
+        },
+        codeTitle: "hpo_search.up",
+        codeLang: "up",
+        code: `import math
+import up.ml
+
+func main() {
+    space = SearchSpace()
+    space.addLogFloat("lr", 0.001, 0.1, 3)
+    space.addFloat("wd", 0.0, 0.05, 2)
+    space.addCategorical("act", ["relu", "silu"])
+
+    study = HpoStudy("hpo-demo", space, true)
+    tpe = TpeSampler(space, 17, 4, 0.25, 16)
+    for i in range(10) {
+        cfg = tpe.suggest(study)
+        d = math.log(cfg.getFloat("lr")) - math.log(0.015)
+        score = d * d + cfg.getFloat("wd") * 0.2
+        _ = study.record(cfg, score, "completed")
+    }
+    print("best=" + formatFloat(study.bestScore(), 5) + " cfg=" + study.bestTrial().config.describe(space))
+}`,
+      },
+    ],
+  },
+  {
+    slug: "visualization-progress",
+    group: "Systems & Deployment",
+    title: "Visualization, up.num Interop & Live Progress Bars",
+    description: "Animate in-place for-loop ProgressBar output with ETA and inline sparklines, render terminal ASCII charts, exchange NdArrayView with up.num, and export SVG/CSV.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/visualization_and_progress.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
+      {
+        id: "live-progress",
+        heading: "Animated for-Loop Progress Bar & Terminal Charts",
+        body: "ProgressBar overwrites the current terminal line in place using ANSI carriage return (\\r\\x1b[K) and io.flush(), displaying a live spinner, completion percentage, throughput (it/s), ETA, inline Unicode loss sparkline, and custom metrics. Follow up with asciiLineChart, confusionMatrixAscii, exportLossCurveSvg, and tensorToNdArrayView for up.num interop.",
+        demo: {
+          light: "/examples/08_training_viz_and_progress/termrec_progress_light.svg",
+          dark: "/examples/08_training_viz_and_progress/termrec_progress_dark.svg",
+          alt: "Live for-loop ProgressBar and ASCII chart terminal recording",
+          caption: "Live termrec recording of ProgressBar animating 40 training steps + terminal ASCII Huber loss curve.",
+        },
+        codeTitle: "live_progress_viz.up",
+        codeLang: "up",
+        code: `import up.ml
+
+func main() {
+    pb = ProgressBar(10, 20, "train", true)
+    losses = List<float>()
+    for step in range(10) {
+        lv = 1.0 / float(step + 1)
+        losses.push(lv)
+        pb.update(step + 1, lv, "loss=" + formatFloat(lv, 3))
+    }
+    pb.finish("done")
+    print("sparkline=" + sparkline(losses))
+    print(asciiLineChart(losses, 30, 5, "Loss"))
 }`,
       },
     ],
@@ -372,15 +516,15 @@ func main() {
   {
     slug: "distributed-backends",
     group: "Systems & Deployment",
-    title: "Distributed Training and Hardware Backends",
-    description: "Discover CPU, CUDA, MPS, TPU, ROCm, Vulkan, and XPU devices, scope placement lexically, and synchronize gradients with DDP and ZeRO.",
+    title: "Distributed Parallelism & Hardware Backends",
+    description: "Scale training with DDP, ZeRO-1/2/3 FSDP, Megatron Tensor Parallel, Pipeline Parallel (GPipe/1F1B), Ring Context Parallel, MoE Expert Parallel, and 3D DeviceMesh.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/distributed_training.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
         id: "device-scopes",
         heading: "Hardware Probing and Lexical Scopes",
-        body: "deviceAuto selects the highest-priority available accelerator on the host and falls back to native LLVM O3 CPU execution. Use DeviceContext and withDevice to nest device overrides cleanly.",
+        body: "deviceAuto selects the highest-priority available accelerator on the host and falls back to native LLVM O3 CPU execution. Use DeviceContext and withDevice (or MlRuntime with autocast) to scope placement cleanly.",
         codeTitle: "devices.up",
         codeLang: "up",
         code: `import up.ml
@@ -396,17 +540,40 @@ func main() {
 }`,
       },
       {
-        id: "ddp-zero",
-        heading: "DDP Gradient Sync and ZeRO Sharding",
-        body: "ProcessGroup provides AllReduce mean, Broadcast, and AllGather collectives across ranks. ddpSyncGrads averages gradients across replica parameter lists in place, and ZeroShard slices flat parameters across worldSize ranks.",
-        codeTitle: "distributed.up",
+        id: "parallel-strategies",
+        heading: "DDP, ZeRO-1/2/3 (FSDP), Megatron TP, PP 1F1B, Ring CP & MoE EP",
+        body: "ProcessGroup provides allReduceMean, allReduceSum, reduceScatterMean, broadcast, allGather, allToAll, and sendRecv. Combine ZeroOptimizerShard (ZeRO-1/2/3 FSDP), ColumnParallelLinear + RowParallelLinear (Megatron TP), pipelineSchedule1f1b (O(P) activation PP), ringAttentionStep (CP), ExpertParallelRouter (MoE EP), and DeviceMesh + estimateParallelMemoryMb to plan multi-GPU clusters.",
+        demo: {
+          light: "/examples/10_distributed_parallelism/parallel_memory_light.svg",
+          dark: "/examples/10_distributed_parallelism/parallel_memory_dark.svg",
+          alt: "Per-GPU memory comparison across distributed strategies",
+          caption: "7B LLM static per-GPU memory dropping from 104.3 GB (DDP) to 13.0 GB (ZeRO-3 / FSDP) on 8 GPUs.",
+        },
+        table: {
+          headers: ["Strategy", "Sharded State", "Core Collective", "API"],
+          rows: [
+            ["DDP", "Data batches", "AllReduceMean", "ddpSyncGrads, GradAccumulator"],
+            ["ZeRO-1 / 2 / 3 (FSDP)", "Opt -> +Grads -> +Weights", "ReduceScatterMean + AllGather", "ZeroShard, ZeroOptimizerShard"],
+            ["Tensor Parallel (TP)", "Intra-layer matrices", "1 AllReduceSum per block", "ColumnParallelLinear, RowParallelLinear"],
+            ["Pipeline Parallel (PP)", "Transformer layers", "P2P sendRecv", "pipelineScheduleGpipe, pipelineSchedule1f1b"],
+            ["Context Parallel (CP)", "Sequence length", "Ring K/V pass", "ringAttentionStep"],
+            ["Expert Parallel (EP)", "MoE FFN experts", "AllToAll token dispatch", "ExpertParallelRouter, DeviceMesh"],
+          ],
+        },
+        codeTitle: "distributed_parallel.up",
         codeLang: "up",
         code: `import up.ml
 
 func main() {
-    pg = ProcessGroup(4, "ring")
-    shard = ZeroShard(listFill(1024, 0.1), 0, 4)
-    print("world:", pg.worldSize, "rank 0 shard size:", shard.localSize())
+    pg = ProcessGroup(2, "nccl")
+    w1 = [0.2, -0.3, 0.4, 0.1, -0.1, 0.5, 0.2, -0.2]
+    w2 = [0.3, -0.4, 0.2, 0.5, -0.2, 0.1, 0.6, -0.3]
+    col = ColumnParallelLinear(w1, 2, 4, 2)
+    row = RowParallelLinear(w2, 4, 2, 2)
+    yTp = row.forward(pg, col.forwardSharded([1.5, -0.5]))
+    mesh = DeviceMesh(2, 2, 2, 1, 1)
+    fsdpGb = estimateParallelMemoryMb(7000.0, 8, 1, 1, 3, true) / 1024.0
+    print("tp0=" + formatFloat(yTp[0], 4) + " world=" + str(mesh.worldSize()) + " fsdp_7b_gb=" + formatFloat(fsdpGb, 1))
 }`,
       },
     ],

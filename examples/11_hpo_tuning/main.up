@@ -1,0 +1,89 @@
+# Hyperparameter Optimization (HPO): Grid, Random, TPE Bayesian, GP-UCB, MedianPruner, Hyperband, and PBT
+# Run from repo root: up run -O3 examples/11_hpo_tuning/main.up
+
+import bytes
+import file
+import math
+import up.ml
+
+func evaluateMlpTrial(cfg: TrialConfig, steps: int, pruner: MedianPruner) -> List<float> {
+    eng = AutogradEngine(deviceCpu(), 42)
+    hid = cfg.getInt("hid")
+    lr = cfg.getFloat("lr")
+    wd = cfg.getFloat("wd")
+    act = cfg.getStr("act")
+
+    fc1 = LinearLayer(eng, 4, hid)
+    fc2 = LinearLayer(eng, hid, 1)
+    ps = List<Tensor>()
+    ps.extend(fc1.params())
+    ps.extend(fc2.params())
+    opt = AdamWOptimizer(ps, lr, 0.9, 0.999, 1e-8, wd)
+
+    xs = eng.makeTensor([4, 4], [
+        1.0, 0.0, 0.5, -0.5,
+        0.0, 1.0, -0.5, 0.5,
+        1.0, 1.0, 0.2, 0.2,
+       -1.0, 0.5, 0.0, 1.0
+    ], false)
+    ys = eng.makeTensor([4, 1], [1.5, -0.5, 2.0, -1.0], false)
+
+    lastL = 10.0
+    for s in range(steps) {
+        eng.clearTape()
+        opt.zeroGrad()
+        hLin = fc1.forward(eng, xs)
+        h = act == "silu" ? eng.silu(hLin) : eng.relu(hLin)
+        loss = eng.huberLoss(fc2.forward(eng, h), ys, 1.0)
+        lastL = loss.item()
+        eng.backward(loss)
+        opt.step()
+        if s == 8 && pruner.shouldPrune(8, lastL) {
+            return [lastL, 1.0]
+        }
+    }
+    return [lastL, 0.0]
+}
+
+func main() {
+    space = SearchSpace()
+    space.addLogFloat("lr", 0.002, 0.08, 3)
+    space.addFloat("wd", 0.0, 0.05, 2)
+    space.addInt("hid", 8, 24, 3)
+    space.addCategorical("act", ["relu", "silu"])
+
+    study = HpoStudy("mlp-tpe-gp", space, true)
+    tpe = TpeSampler(space, 17, 5, 0.25, 24)
+    gp = BayesianGpSampler(space, 31, 0.35, 1e-4, 1.96, 5)
+    pruner = MedianPruner(6, 3, true)
+
+    bestCurve = List<float>()
+    prunedCount = 0
+    for t in range(18) {
+        cfg = t < 12 ? tpe.suggest(study) : gp.suggest(study, 24)
+        res = evaluateMlpTrial(cfg, 24, pruner)
+        st = res[1] > 0.5 ? "pruned" : "completed"
+        if st == "pruned" { prunedCount += 1 }
+        _ = study.record(cfg, res[0], st)
+        if study.bestIndex() >= 0 {
+            bestCurve.push(study.bestScore())
+        }
+    }
+
+    best = study.bestTrial()
+    imp = study.paramImportance()
+    hb = HyperbandScheduler(27, 3)
+    pbt = PbtScheduler(0.25, 0.8, 1.2, true, 9)
+    pbtNext = pbt.stepPopulation([0.003, 0.02, 0.05, 0.12], [0.40, 0.02, 0.15, 0.85], 0.001, 0.2)
+
+    if file.exists("examples/11_hpo_tuning") {
+        sub = "18 trials (TPE + GP-UCB + MedianPruner)  best_loss=" + formatFloat(best.score, 5) + "  pruned=" + str(prunedCount)
+        _ = file.writeBytes("examples/11_hpo_tuning/hpo_convergence_dark.svg", bytes.fromStr(exportLossCurveSvg(bestCurve, List<float>(), "HPO Best-So-Far Convergence", sub, true)))
+        _ = file.writeBytes("examples/11_hpo_tuning/hpo_convergence_light.svg", bytes.fromStr(exportLossCurveSvg(bestCurve, List<float>(), "HPO Best-So-Far Convergence", sub, false)))
+    }
+
+    print("best_trial=#" + str(best.trialId) + " best_loss=" + formatFloat(best.score, 5) + " pruned=" + str(prunedCount))
+    print("best_config: " + best.config.describe(space))
+    print("importance: lr=" + formatFloat(imp["lr"], 2) + " wd=" + formatFloat(imp["wd"], 2) + " hid=" + formatFloat(imp["hid"], 2) + " act=" + formatFloat(imp["act"], 2))
+    print("hyperband_brackets=" + str(len(hb.brackets())) + " pbt_adapted_lr=" + formatFloat(pbtNext[3], 4))
+}

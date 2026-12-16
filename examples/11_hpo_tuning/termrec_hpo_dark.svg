@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 769 323" width="769" height="323" role="img" aria-label="up.ml — HPO (TPE Bayesian, GP-UCB, MedianPruner, Hyperband, PBT)">
+<style>
+text { font-family: Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; white-space: pre; }
+.b { font-weight: 600; } .d { opacity: 0.58; } .i { font-style: italic; } .u { text-decoration: underline; }
+.fr { opacity: 0; }
+@keyframes k0 { 0%, 4.367% { opacity: 1; } 4.368%, 100% { opacity: 0; } }
+#f0 { animation: k0 4.121s linear infinite; }
+@keyframes k1 { 0%, 4.367% { opacity: 0; } 4.368%, 6.478% { opacity: 1; } 6.479%, 100% { opacity: 0; } }
+#f1 { animation: k1 4.121s linear infinite; }
+@keyframes k2 { 0%, 6.478% { opacity: 0; } 6.479%, 8.589% { opacity: 1; } 8.590%, 100% { opacity: 0; } }
+#f2 { animation: k2 4.121s linear infinite; }
+@keyframes k3 { 0%, 8.589% { opacity: 0; } 8.590%, 10.700% { opacity: 1; } 10.701%, 100% { opacity: 0; } }
+#f3 { animation: k3 4.121s linear infinite; }
+@keyframes k4 { 0%, 10.700% { opacity: 0; } 10.701%, 12.811% { opacity: 1; } 12.812%, 100% { opacity: 0; } }
+#f4 { animation: k4 4.121s linear infinite; }
+@keyframes k5 { 0%, 12.811% { opacity: 0; } 12.812%, 14.923% { opacity: 1; } 14.924%, 100% { opacity: 0; } }
+#f5 { animation: k5 4.121s linear infinite; }
+@keyframes k6 { 0%, 14.923% { opacity: 0; } 14.924%, 17.034% { opacity: 1; } 17.035%, 100% { opacity: 0; } }
+#f6 { animation: k6 4.121s linear infinite; }
+@keyframes k7 { 0%, 17.034% { opacity: 0; } 17.035%, 19.145% { opacity: 1; } 19.146%, 100% { opacity: 0; } }
+#f7 { animation: k7 4.121s linear infinite; }
+@keyframes k8 { 0%, 19.145% { opacity: 0; } 19.146%, 21.256% { opacity: 1; } 21.257%, 100% { opacity: 0; } }
+#f8 { animation: k8 4.121s linear infinite; }
+@keyframes k9 { 0%, 21.256% { opacity: 0; } 21.257%, 23.367% { opacity: 1; } 23.368%, 100% { opacity: 0; } }
+#f9 { animation: k9 4.121s linear infinite; }
+@keyframes k10 { 0%, 23.367% { opacity: 0; } 23.368%, 25.478% { opacity: 1; } 25.479%, 100% { opacity: 0; } }
+#f10 { animation: k10 4.121s linear infinite; }
+@keyframes k11 { 0%, 25.478% { opacity: 0; } 25.479%, 27.589% { opacity: 1; } 27.590%, 100% { opacity: 0; } }
+#f11 { animation: k11 4.121s linear infinite; }
+@keyframes k12 { 0%, 27.589% { opacity: 0; } 27.590%, 29.701% { opacity: 1; } 29.702%, 100% { opacity: 0; } }
+#f12 { animation: k12 4.121s linear infinite; }
+@keyframes k13 { 0%, 29.701% { opacity: 0; } 29.702%, 31.812% { opacity: 1; } 31.813%, 100% { opacity: 0; } }
+#f13 { animation: k13 4.121s linear infinite; }
+@keyframes k14 { 0%, 31.812% { opacity: 0; } 31.813%, 36.616% { opacity: 1; } 36.617%, 100% { opacity: 0; } }
+#f14 { animation: k14 4.121s linear infinite; }
+@keyframes k15 { 0%, 36.616% { opacity: 0; } 36.617%, 38.655% { opacity: 1; } 38.656%, 100% { opacity: 0; } }
+#f15 { animation: k15 4.121s linear infinite; }
+@keyframes k16 { 0%, 38.655% { opacity: 0; } 38.656%, 56.320% { opacity: 1; } 56.321%, 100% { opacity: 0; } }
+#f16 { animation: k16 4.121s linear infinite; }
+@keyframes k17 { 0%, 56.320% { opacity: 0; } 56.321%, 100% { opacity: 1; } }
+#f17 { animation: k17 4.121s linear infinite; }
+</style>
+<rect x="0.5" y="0.5" width="768" height="322" rx="10" fill="#000000" stroke="#262626" stroke-width="1"/>
+<path d="M 1 10.5 Q 1 1 10.5 1 L 758 1 Q 768 1 768 10.5 L 768 38 L 1 38 Z" fill="#111111"/>
+<line x1="1" y1="38" x2="768" y2="38" stroke="#262626" stroke-width="1"/>
+<circle cx="20" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<circle cx="35" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<circle cx="50" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<text x="384" y="23" text-anchor="middle" fill="#ffffff" opacity="0.62" font-size="12">up.ml — HPO (TPE Bayesian, GP-UCB, MedianPruner, Hyperband, PBT)</text>
+<g id="f0" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text>
+<rect x="38.9" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f1" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text>
+<rect x="64.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f2" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text>
+<rect x="89.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f3" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O</text>
+<rect x="114.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f4" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> e</text>
+<rect x="140.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f5" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> exam</text>
+<rect x="165.3" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f6" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> example</text>
+<rect x="190.6" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f7" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/1</text>
+<rect x="215.8" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f8" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/11_h</text>
+<rect x="241.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f9" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/11_hpo_</text>
+<rect x="266.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f10" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/11_hpo_tun</text>
+<rect x="291.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f11" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/11_hpo_tuning</text>
+<rect x="317.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f12" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/11_hpo_tuning/ma</text>
+<rect x="342.3" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f13" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/11_hpo_tuning/main.</text>
+<rect x="367.5" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f14" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/11_hpo_tuning/main.up</text>
+<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f15" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/11_hpo_tuning/main.up</text>
+<text x="22.0" y="90.7" fill="#ffffff">best_trial=#6 best_loss=0.00235 pruned=6</text>
+<text x="22.0" y="111.4" fill="#ffffff">best_config: lr=0.08000 wd=0.01895 hid=12 act=silu</text>
+<text x="22.0" y="132.2" fill="#ffffff">importance: lr=0.47 wd=0.08 hid=0.24 act=0.21</text>
+<rect x="22.0" y="140.9" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f16" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/11_hpo_tuning/main.up</text>
+<text x="22.0" y="90.7" fill="#ffffff">best_trial=#6 best_loss=0.00235 pruned=6</text>
+<text x="22.0" y="111.4" fill="#ffffff">best_config: lr=0.08000 wd=0.01895 hid=12 act=silu</text>
+<text x="22.0" y="132.2" fill="#ffffff">importance: lr=0.47 wd=0.08 hid=0.24 act=0.21</text>
+<text x="22.0" y="152.9" fill="#ffffff">hyperband_brackets=4 pbt_adapted_lr=0.0240</text>
+<rect x="22.0" y="161.6" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f17" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/11_hpo_tuning/main.up</text>
+<text x="22.0" y="90.7" fill="#ffffff">best_trial=#6 best_loss=0.00235 pruned=6</text>
+<text x="22.0" y="111.4" fill="#ffffff">best_config: lr=0.08000 wd=0.01895 hid=12 act=silu</text>
+<text x="22.0" y="132.2" fill="#ffffff">importance: lr=0.47 wd=0.08 hid=0.24 act=0.21</text>
+<text x="22.0" y="152.9" fill="#ffffff">hyperband_brackets=4 pbt_adapted_lr=0.0240</text>
+<text x="22.0" y="173.6" fill="#22d3ee" class="b">$</text>
+<rect x="38.9" y="161.6" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+</svg>

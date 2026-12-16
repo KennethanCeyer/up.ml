@@ -1,0 +1,77 @@
+# Training Visualization, up.num NdArrayView Interop, and Live for-Loop Progress Bar Animation
+# Run from repo root: up run -O3 examples/08_training_viz_and_progress/main.up
+
+import bytes
+import file
+import os
+import time
+import up.ml
+
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc1 = LinearLayer(eng, 4, 16)
+    fc2 = LinearLayer(eng, 16, 1)
+    params = List<Tensor>()
+    params.extend(fc1.params())
+    params.extend(fc2.params())
+
+    opt = AdamWOptimizer(params, 0.03, 0.9, 0.999, 1e-8, 0.01)
+    sched = CosineAnnealingScheduler(5, 40, 0.03, 0.002)
+
+    # Zero-copy up.num-compatible NdArrayView interop
+    trainView = NdArrayView([
+        1.0, 0.0, 0.5, -0.5,
+        0.0, 1.0, -0.5, 0.5,
+        1.0, 1.0, 0.2, 0.2,
+       -1.0, 0.5, 0.0, 1.0
+    ], [4, 4], 0)
+    xs = ndArrayViewToTensor(eng, trainView, false)
+    ys = eng.makeTensor([4, 1], [1.5, -0.5, 2.0, -1.0], false)
+    valXs = eng.makeTensor([2, 4], [0.8, 0.2, 0.4, -0.3, -0.8, 0.6, -0.1, 0.9], false)
+    valYs = eng.makeTensor([2, 1], [1.2, -0.9], false)
+
+    totalSteps = 40
+    animateDelay = os.env("UP_ML_DEMO_ANIM").trim() == "1"
+    pb = ProgressBar(totalSteps, 24, "mlp-train", false)
+    trainLosses = List<float>()
+    valLosses = List<float>()
+
+    for step in range(totalSteps) {
+        eng.clearTape()
+        opt.zeroGrad()
+        pred = fc2.forward(eng, eng.silu(fc1.forward(eng, xs)))
+        loss = eng.huberLoss(pred, ys, 1.0)
+        trL = loss.item()
+        trainLosses.push(trL)
+        eng.backward(loss)
+        _ = clipGradNorm(params, 1.0)
+        curLr = sched.stepAdamW(opt)
+        opt.step()
+
+        # Evaluate validation loss inside noGrad scope
+        with noGrad(eng) as ng {
+            vPred = fc2.forward(eng, eng.silu(fc1.forward(eng, valXs)))
+            vL = eng.huberLoss(vPred, valYs, 1.0).item()
+            valLosses.push(vL)
+        }
+
+        pb.update(step + 1, trL, "loss=" + formatFloat(trL, 4) + " val=" + formatFloat(valLosses[step], 4) + " lr=" + formatFloat(curLr, 4))
+        if animateDelay { sleep(45) }
+    }
+    pb.finish("loss=" + formatFloat(trainLosses[totalSteps - 1], 4) + " val=" + formatFloat(valLosses[totalSteps - 1], 4))
+
+    # Render terminal ASCII curve & inspect zero-copy NdArrayView of learned weights
+    print("")
+    print(asciiLineChart(trainLosses, 46, 7, "Training Huber Loss (40 steps)"))
+    wView = tensorToNdArrayView(fc1.weight)
+    print("up.num NdArrayView: shape=[" + str(wView.shape[0]) + "," + str(wView.shape[1]) + "] contiguous=" + str(wView.isContiguous()))
+    print("loss_sparkline=" + sparkline(trainLosses))
+    print(confusionMatrixAscii([0, 0, 1, 1, 1, 0], [0, 0, 1, 1, 0, 0], 2))
+
+    # Export SVG charts and CSV metrics (for up.num / up.plot / docs)
+    if file.exists("examples/08_training_viz_and_progress") {
+        sub = "40 steps  train=" + formatFloat(trainLosses[0], 3) + "->" + formatFloat(trainLosses[totalSteps - 1], 4) + "  val=" + formatFloat(valLosses[totalSteps - 1], 4)
+        _ = file.writeBytes("examples/08_training_viz_and_progress/train_val_curve_dark.svg", bytes.fromStr(exportLossCurveSvg(trainLosses, valLosses, "Training & Validation Loss Curve", sub, true)))
+        _ = file.writeBytes("examples/08_training_viz_and_progress/train_val_curve_light.svg", bytes.fromStr(exportLossCurveSvg(trainLosses, valLosses, "Training & Validation Loss Curve", sub, false)))
+    }
+}

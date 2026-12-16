@@ -1,0 +1,109 @@
+# Distributed & Parallel Training: DDP, ZeRO-1/2/3 (FSDP), Megatron Tensor Parallel, Pipeline (GPipe/1F1B), Ring Context Parallel, MoE Expert Parallel, and 3D DeviceMesh
+# Run from repo root: up run -O3 examples/10_distributed_parallelism/main.up
+
+import bytes
+import file
+import math
+import up.ml
+
+func renderParallelSvg(labels: List<str>, memGb: List<float>, title: str, sub: str, dark: bool) -> str {
+    bg = dark ? "#000000" : "#ffffff"
+    panel = dark ? "#0a0a0a" : "#fafafa"
+    ink = dark ? "#ffffff" : "#101216"
+    muted = dark ? "#a1a1aa" : "#52525b"
+    border = dark ? "#262626" : "#eaeaea"
+    track = dark ? "#18181b" : "#f4f4f5"
+
+    maxV = 1.0
+    for i in range(len(memGb)) { if memGb[i] > maxV { maxV = memGb[i] } }
+
+    sb = StrBuf()
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-label=\"" + title + "\">\n")
+    sb.append("<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\n")
+    sb.append("<rect width=\"640\" height=\"400\" fill=\"" + bg + "\"/>\n")
+    sb.append("<rect x=\"20\" y=\"20\" width=\"600\" height=\"360\" rx=\"8\" fill=\"" + panel + "\" stroke=\"" + border + "\"/>\n")
+    sb.append("<text x=\"40\" y=\"52\" fill=\"" + ink + "\" font-size=\"15\" font-weight=\"700\">" + title + "</text>\n")
+    sb.append("<text x=\"40\" y=\"72\" fill=\"" + muted + "\" font-size=\"11\">" + sub + "</text>\n")
+    sb.append("<line x1=\"40\" y1=\"88\" x2=\"600\" y2=\"88\" stroke=\"" + border + "\"/>\n")
+
+    for i in range(len(memGb)) {
+        y = 110 + i * 44
+        bw = int(math.round((memGb[i] / maxV) * 260.0))
+        if bw < 6 { bw = 6 }
+        sb.append("<text x=\"40\" y=\"" + str(y + 16) + "\" fill=\"" + muted + "\" font-size=\"11\">" + labels[i] + "</text>\n")
+        sb.append("<rect x=\"245\" y=\"" + str(y + 2) + "\" width=\"260\" height=\"18\" rx=\"3\" fill=\"" + track + "\"/>\n")
+        sb.append("<rect x=\"245\" y=\"" + str(y + 2) + "\" width=\"" + str(bw) + "\" height=\"18\" rx=\"3\" fill=\"" + ink + "\"/>\n")
+        sb.append("<text x=\"516\" y=\"" + str(y + 16) + "\" fill=\"" + ink + "\" font-size=\"11\" font-weight=\"600\">" + formatFloat(memGb[i], 1) + " GB</text>\n")
+    }
+    sb.append("<text x=\"40\" y=\"366\" fill=\"" + muted + "\" font-size=\"10\">Computed natively by up.ml (src/distributed.up — BF16 weights+grads + FP32 AdamW states)</text>\n")
+    sb.append("</svg>\n")
+    return sb.str()
+}
+
+func main() {
+    pg = ProcessGroup(4, "nccl")
+
+    # 1. Megatron-LM Tensor Parallelism (ColumnParallel -> RowParallel) exact numerical check
+    w1 = llmInitWeights(8 * 16, 11)
+    w2 = llmInitWeights(16 * 8, 17)
+    x = [0.5, -0.2, 0.8, -0.4, 0.1, 0.7, -0.3, 0.6]
+    # Unsharded reference
+    hRef = listFill(16, 0.0)
+    for j in range(16) {
+        s = 0.0
+        for i in range(8) { s += x[i] * w1[i * 16 + j] }
+        hRef[j] = s
+    }
+    yRef = listFill(8, 0.0)
+    for j in range(8) {
+        s = 0.0
+        for i in range(16) { s += hRef[i] * w2[i * 8 + j] }
+        yRef[j] = s
+    }
+    colTp = ColumnParallelLinear(w1, 8, 16, 4)
+    rowTp = RowParallelLinear(w2, 16, 8, 4)
+    yTp = rowTp.forward(pg, colTp.forwardSharded(x))
+    maxDiff = 0.0
+    for j in range(8) {
+        d = abs(yTp[j] - yRef[j])
+        if d > maxDiff { maxDiff = d }
+    }
+
+    # 2. ZeRO-3 / FSDP sharded AdamW step + AllGather
+    fullW = listFill(16, 1.0)
+    gShards = pg.reduceScatterMean([listFill(16, 0.4), listFill(16, 0.6), listFill(16, 0.2), listFill(16, 0.8)])
+    updatedShards = List<List<float>>()
+    for r in range(4) {
+        optShard = ZeroOptimizerShard(fullW, r, 4, 3, 0.01, 0.01)
+        updatedShards.push(optShard.stepLocal(gShards[r]))
+    }
+    syncedW = pg.allGather(updatedShards)
+
+    # 3. Pipeline Parallelism (GPipe vs 1F1B), Ring Attention CP, MoE EP, 3D DeviceMesh
+    bubble4x16 = pipelineBubbleRatio(4, 16)
+    sched1f1b = pipelineSchedule1f1b(0, 4, 8)
+    raOut = ringAttentionStep([1.0, 0.0, 0.5, -0.5], [[1.0, 0.0, 0.5, -0.5], [0.0, 1.0, -0.5, 0.5]], [[2.0, 1.0, 0.0, 3.0], [4.0, 5.0, 6.0, 7.0]])
+    router = ExpertParallelRouter(8, 2)
+    balLoss = router.loadBalanceLoss([[2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0]])
+    mesh = DeviceMesh(2, 4, 2, 2, 1)
+
+    # 4. Per-GPU memory scaling for a 7B LLM across 8 GPUs (GB)
+    mDdp = estimateParallelMemoryMb(7000.0, 8, 1, 1, 0, true) / 1024.0
+    mZ1 = estimateParallelMemoryMb(7000.0, 8, 1, 1, 1, true) / 1024.0
+    mZ2 = estimateParallelMemoryMb(7000.0, 8, 1, 1, 2, true) / 1024.0
+    mZ3 = estimateParallelMemoryMb(7000.0, 8, 1, 1, 3, true) / 1024.0
+    m3d = estimateParallelMemoryMb(7000.0, 2, 2, 2, 3, true) / 1024.0
+
+    labels = ["DDP (8x DP, ZeRO-0)", "ZeRO-1 (Opt Sharded)", "ZeRO-2 (+Grad Sharded)", "ZeRO-3 / FSDP (Full)", "3D Hybrid (DP2 TP2 PP2)"]
+    mems = [mDdp, mZ1, mZ2, mZ3, m3d]
+    if file.exists("examples/10_distributed_parallelism") {
+        sub = "7B LLM static per-GPU memory (8 GPUs, BF16 + FP32 AdamW) — lower is better"
+        _ = file.writeBytes("examples/10_distributed_parallelism/parallel_memory_dark.svg", bytes.fromStr(renderParallelSvg(labels, mems, "Per-GPU Memory Across Parallel Strategies", sub, true)))
+        _ = file.writeBytes("examples/10_distributed_parallelism/parallel_memory_light.svg", bytes.fromStr(renderParallelSvg(labels, mems, "Per-GPU Memory Across Parallel Strategies", sub, false)))
+    }
+
+    print("tp_max_diff=" + formatFloat(maxDiff, 9) + " zero3_w0=" + formatFloat(syncedW[0], 4))
+    print("pp_bubble_4x16=" + formatFloat(bubble4x16, 3) + " 1f1b_steps=" + str(len(sched1f1b)) + " ring_attn0=" + formatFloat(raOut[0], 3))
+    print("moe_balance_loss=" + formatFloat(balLoss, 3) + " mesh_world=" + str(mesh.worldSize()))
+    print("mem_7b_gb ddp=" + formatFloat(mDdp, 1) + " zero1=" + formatFloat(mZ1, 1) + " zero2=" + formatFloat(mZ2, 1) + " fsdp=" + formatFloat(mZ3, 1))
+}

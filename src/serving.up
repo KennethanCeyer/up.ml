@@ -1,6 +1,7 @@
 # up.ml: Edge serving, INT8/INT4 post-training quantization, and OpenAI-compatible HTTP/SSE JSON inference handler
 
 import json
+import mlClamp from device
 import math
 
 ## Per-channel symmetric INT8 quantized linear projection layer for low-memory inference.
@@ -316,7 +317,7 @@ class LatencyTelemetry {
             }
             sorted[j + 1] = key
         }
-        idx = int(floor(clamp(p, 0.0, 1.0) * float(n - 1)))
+        idx = int(floor(mlClamp(p, 0.0, 1.0) * float(n - 1)))
         return sorted[idx]
     }
 

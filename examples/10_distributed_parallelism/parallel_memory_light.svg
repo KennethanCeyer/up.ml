@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="Per-GPU Memory Across Parallel Strategies">
+<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>
+<rect width="640" height="400" fill="#ffffff"/>
+<rect x="20" y="20" width="600" height="360" rx="8" fill="#fafafa" stroke="#eaeaea"/>
+<text x="40" y="52" fill="#101216" font-size="15" font-weight="700">Per-GPU Memory Across Parallel Strategies</text>
+<text x="40" y="72" fill="#52525b" font-size="11">7B LLM static per-GPU memory (8 GPUs, BF16 + FP32 AdamW) — lower is better</text>
+<line x1="40" y1="88" x2="600" y2="88" stroke="#eaeaea"/>
+<text x="40" y="126" fill="#52525b" font-size="11">DDP (8x DP, ZeRO-0)</text>
+<rect x="245" y="112" width="260" height="18" rx="3" fill="#f4f4f5"/>
+<rect x="245" y="112" width="260" height="18" rx="3" fill="#101216"/>
+<text x="516" y="126" fill="#101216" font-size="11" font-weight="600">104.3 GB</text>
+<text x="40" y="170" fill="#52525b" font-size="11">ZeRO-1 (Opt Sharded)</text>
+<rect x="245" y="156" width="260" height="18" rx="3" fill="#f4f4f5"/>
+<rect x="245" y="156" width="89" height="18" rx="3" fill="#101216"/>
+<text x="516" y="170" fill="#101216" font-size="11" font-weight="600">35.9 GB</text>
+<text x="40" y="214" fill="#52525b" font-size="11">ZeRO-2 (+Grad Sharded)</text>
+<rect x="245" y="200" width="260" height="18" rx="3" fill="#f4f4f5"/>
+<rect x="245" y="200" width="61" height="18" rx="3" fill="#101216"/>
+<text x="516" y="214" fill="#101216" font-size="11" font-weight="600">24.4 GB</text>
+<text x="40" y="258" fill="#52525b" font-size="11">ZeRO-3 / FSDP (Full)</text>
+<rect x="245" y="244" width="260" height="18" rx="3" fill="#f4f4f5"/>
+<rect x="245" y="244" width="33" height="18" rx="3" fill="#101216"/>
+<text x="516" y="258" fill="#101216" font-size="11" font-weight="600">13.0 GB</text>
+<text x="40" y="302" fill="#52525b" font-size="11">3D Hybrid (DP2 TP2 PP2)</text>
+<rect x="245" y="288" width="260" height="18" rx="3" fill="#f4f4f5"/>
+<rect x="245" y="288" width="33" height="18" rx="3" fill="#101216"/>
+<text x="516" y="302" fill="#101216" font-size="11" font-weight="600">13.0 GB</text>
+<text x="40" y="366" fill="#52525b" font-size="10">Computed natively by up.ml (src/distributed.up — BF16 weights+grads + FP32 AdamW states)</text>
+</svg>

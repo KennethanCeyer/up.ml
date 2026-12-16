@@ -1,0 +1,241 @@
+# up.ml.hub.huggingface: External HuggingFace Hub resolver, cache manager, and open-weight LLM loader
+
+import file
+import os
+import json
+import process
+import Device from device
+import CompactLlmModel, loadCompactLlm from llm
+import HfTokenizer, loadHfTokenizer from weights
+
+## Shell-quote a string safely for POSIX or Windows curl invocations.
+## @param s Raw string argument.
+## @return Escaped shell-quoted argument.
+func hfShellQuote(s: str) -> str {
+    if os.platform() == "windows" {
+        return "\"" + s.replace("\"", "\\\"") + "\""
+    }
+    return "'" + s.replace("'", "'\\''") + "'"
+}
+
+## Resolve the default local cache root for HuggingFace Hub snapshots.
+## @return Absolute or user-relative directory path for cached HF models.
+func hfDefaultCacheDir() -> str {
+    envCache = os.env("UP_ML_HF_CACHE").trim()
+    if envCache != "" { return envCache }
+    hfHome = os.env("HF_HOME").trim()
+    if hfHome != "" { return hfHome + "/up_ml" }
+    home = os.env("HOME").trim()
+    if home == "" { home = os.env("USERPROFILE").trim().replace("\\", "/") }
+    if home != "" { return home + "/.cache/up.ml/huggingface" }
+    return file.tempDir().replace("\\", "/") + "/up_ml_hf_cache"
+}
+
+## Resolve the HuggingFace Hub endpoint URL, honoring the HF_ENDPOINT environment variable.
+## @return Base endpoint URL without trailing slash.
+func hfDefaultEndpoint() -> str {
+    ep = os.env("HF_ENDPOINT").trim()
+    if ep != "" {
+        while ep.endsWith("/") { ep = ep.slice(0, len(ep) - 1) }
+        return ep
+    }
+    return "https://huggingface.co"
+}
+
+## Sanitize a HuggingFace repository ID into a filesystem-safe directory segment.
+## @param repoId Repository identifier such as "Qwen/Qwen2.5-0.5B-Instruct".
+## @return Directory-safe slug such as "Qwen--Qwen2.5-0.5B-Instruct".
+func hfSanitizeRepoId(repoId: str) -> str {
+    return repoId.trim().replace("/", "--").replace("\\", "--").replace(":", "_")
+}
+
+## Build the direct HuggingFace Hub file download URL for a repository file.
+## @param repoId Repository identifier (for example, "HuggingFaceTB/SmolLM2-135M-Instruct").
+## @param filename Relative file path inside the repository (for example, "model.safetensors").
+## @param revision Git branch, tag, or commit SHA (defaults to "main").
+## @param endpoint Hub base URL (defaults to hfDefaultEndpoint()).
+## @return Direct HTTPS resolve URL.
+## @example
+## import up.ml.hub.huggingface
+## func main() {
+##     url = hfResolveUrl("Qwen/Qwen2.5-0.5B-Instruct", "config.json")
+##     print(url)
+## }
+func hfResolveUrl(repoId: str, filename: str, revision: str = "main", endpoint: str = "") -> str {
+    ep = endpoint
+    if ep == "" { ep = hfDefaultEndpoint() }
+    while ep.endsWith("/") { ep = ep.slice(0, len(ep) - 1) }
+    rev = revision
+    if rev == "" { rev = "main" }
+    return ep + "/" + repoId + "/resolve/" + rev + "/" + filename
+}
+
+## Configuration descriptor for fetching and caching a HuggingFace Hub repository.
+class HfRepoSpec {
+    repoId: str
+    revision: str
+    endpoint: str
+    cacheDir: str
+    token: str
+
+    ## Construct an HfRepoSpec with optional revision, cache root, endpoint, and auth token.
+    ## @param repoId HuggingFace model repository ID (owner/model).
+    ## @param revision Git revision such as "main" or a commit SHA.
+    ## @param cacheDir Local cache root directory (empty uses hfDefaultCacheDir()).
+    ## @param token Optional Bearer token (empty reads HF_TOKEN environment variable).
+    ## @param endpoint Optional Hub endpoint URL (empty uses hfDefaultEndpoint()).
+    func init(repoId: str, revision: str = "main", cacheDir: str = "", token: str = "", endpoint: str = "") {
+        this.repoId = repoId.trim()
+        this.revision = revision == "" ? "main" : revision
+        this.cacheDir = cacheDir == "" ? hfDefaultCacheDir() : cacheDir
+        this.token = token == "" ? os.env("HF_TOKEN").trim() : token
+        this.endpoint = endpoint == "" ? hfDefaultEndpoint() : endpoint
+    }
+
+    ## Return the local snapshot directory for this repository and revision.
+    ## @return Local directory path where downloaded files are stored.
+    func snapshotDir() -> str {
+        return this.cacheDir + "/" + hfSanitizeRepoId(this.repoId) + "/" + this.revision
+    }
+
+    ## Return the local cached path for a single file inside this repository.
+    ## @param filename File path relative to the repository root.
+    ## @return Local filesystem path.
+    func localFilePath(filename: str) -> str {
+        return this.snapshotDir() + "/" + filename
+    }
+
+    ## Build the direct download URL for a file in this repository.
+    ## @param filename File path relative to the repository root.
+    ## @return HTTPS URL.
+    func fileUrl(filename: str) -> str {
+        return hfResolveUrl(this.repoId, filename, this.revision, this.endpoint)
+    }
+}
+
+## Curated open-weight LLM preset descriptor pointing to an external HuggingFace repository.
+class HfModelPreset {
+    family: str
+    repoId: str
+    paramsLabel: str
+    notes: str
+
+    ## Construct a curated HuggingFace open-weight model preset.
+    ## @param family Architecture family ("llama", "qwen", or "gemma").
+    ## @param repoId HuggingFace repository ID.
+    ## @param paramsLabel Parameter scale label (for example, "135M", "0.5B", "270M").
+    ## @param notes Architectural notes.
+    func init(family: str, repoId: str, paramsLabel: str, notes: str) {
+        this.family = family
+        this.repoId = repoId
+        this.paramsLabel = paramsLabel
+        this.notes = notes
+    }
+}
+
+## Return curated open-weight Llama, Qwen, and Gemma presets hosted on HuggingFace Hub.
+## @return List of HfModelPreset descriptors ready for external download.
+func hfOpenWeightPresets() -> List<HfModelPreset> {
+    return [
+        HfModelPreset("llama", "HuggingFaceTB/SmolLM2-135M-Instruct", "135M", "Llama architecture (GQA, RoPE, SwiGLU, tied embeddings, ungated)"),
+        HfModelPreset("llama", "meta-llama/Llama-3.2-1B-Instruct", "1B", "Llama 3.2 (requires HF_TOKEN after accepting Meta license)"),
+        HfModelPreset("qwen", "Qwen/Qwen2.5-0.5B-Instruct", "0.5B", "Qwen 2.5 (GQA with QKV bias, RoPE 1e6, SwiGLU, ungated)"),
+        HfModelPreset("qwen", "Qwen/Qwen3-0.6B", "0.6B", "Qwen 3 (GQA with QK-RMSNorm, RoPE 1e6, SwiGLU, ungated)"),
+        HfModelPreset("gemma", "unsloth/gemma-3-270m-it", "270M", "Gemma 3 (GeGLU, QK-Norm, local+global RoPE, 262k vocab, ungated)"),
+        HfModelPreset("gemma", "google/gemma-3-1b-it", "1B", "Official Google Gemma 3 1B (requires HF_TOKEN after license acceptance)")
+    ]
+}
+
+## Download a single file from HuggingFace Hub into the local cache (or reuse cached copy if present).
+## @param spec Configured HfRepoSpec.
+## @param filename Relative file name in the repository.
+## @param forceDownload When true, re-downloads even if the cached file already exists.
+## @return Local cached file path.
+func hfDownloadFile(spec: HfRepoSpec, filename: str, forceDownload: bool = false) -> str {
+    dst = spec.localFilePath(filename)
+    if !forceDownload && file.exists(dst) {
+        return dst
+    }
+    snapDir = spec.snapshotDir()
+    file.mkdirAll(snapDir)
+    # Create nested parent directories when filename contains "/"
+    if filename.contains("/") {
+        parts = filename.split("/")
+        cur = snapDir
+        for i in range(len(parts) - 1) {
+            cur = cur + "/" + parts[i]
+            file.mkdirAll(cur)
+        }
+    }
+    url = spec.fileUrl(filename)
+    tmp = dst + ".part"
+    authFlag = ""
+    if spec.token != "" {
+        authFlag = " -H " + hfShellQuote("Authorization: Bearer " + spec.token)
+    }
+    cmd = "curl -fsSL --retry 3 --connect-timeout 20" + authFlag + " -o " + hfShellQuote(tmp) + " " + hfShellQuote(url)
+    rc = process.exec(cmd)
+    if rc != 0 || !file.exists(tmp) {
+        if file.exists(tmp) { file.remove(tmp) }
+        throw Error("hfDownloadFile: failed to download " + url + " (exit " + str(rc) + "). Set HF_TOKEN for gated repos.")
+    }
+    raw = file.readBytesRange(tmp, 0, 1)
+    if raw.len() == 0 {
+        file.remove(tmp)
+        throw Error("hfDownloadFile: downloaded empty file from " + url)
+    }
+    if os.platform() == "windows" {
+        _ = process.exec("move /Y " + hfShellQuote(tmp) + " " + hfShellQuote(dst) + " >NUL 2>&1")
+    } else {
+        _ = process.exec("mv -f " + hfShellQuote(tmp) + " " + hfShellQuote(dst))
+    }
+    return dst
+}
+
+## Download a snapshot of repository files into the local cache directory and return the directory path.
+## @param spec Configured HfRepoSpec.
+## @param filenames List of relative repository files to ensure exist locally.
+## @param forceDownload When true, re-downloads even if cached files already exist.
+## @return Local snapshot directory containing all requested files.
+func hfSnapshotDownload(spec: HfRepoSpec, filenames: List<str>, forceDownload: bool = false) -> str {
+    file.mkdirAll(spec.snapshotDir())
+    for i in range(len(filenames)) {
+        _ = hfDownloadFile(spec, filenames[i], forceDownload)
+    }
+    return spec.snapshotDir()
+}
+
+## Download config.json, tokenizer.json, and model.safetensors for a HuggingFace LLM repository.
+## @param repoId HuggingFace model repository ID.
+## @param revision Git revision (defaults to "main").
+## @param cacheDir Optional local cache directory override.
+## @param token Optional HuggingFace access token.
+## @return Local directory path ready for loadCompactLlm and loadHfTokenizer.
+func hfDownloadLlm(repoId: str, revision: str = "main", cacheDir: str = "", token: str = "") -> str {
+    spec = HfRepoSpec(repoId, revision, cacheDir, token)
+    return hfSnapshotDownload(spec, ["config.json", "tokenizer.json", "model.safetensors"], false)
+}
+
+## Download (or reuse cache for) a HuggingFace LLM and load it directly as a CompactLlmModel.
+## @param repoId HuggingFace model repository ID.
+## @param dev Target compute device.
+## @param revision Git revision (defaults to "main").
+## @param cacheDir Optional local cache directory override.
+## @param token Optional HuggingFace access token.
+## @return Loaded CompactLlmModel ready for compactGenerateGreedy.
+func hfLoadCompactLlm(repoId: str, dev: Device, revision: str = "main", cacheDir: str = "", token: str = "") -> CompactLlmModel {
+    dir = hfDownloadLlm(repoId, revision, cacheDir, token)
+    return loadCompactLlm(dir, dev)
+}
+
+## Download (or reuse cache for) a HuggingFace tokenizer.json and parse it into an HfTokenizer.
+## @param repoId HuggingFace model repository ID.
+## @param revision Git revision (defaults to "main").
+## @param cacheDir Optional local cache directory override.
+## @param token Optional HuggingFace access token.
+## @return Loaded HfTokenizer.
+func hfLoadTokenizer(repoId: str, revision: str = "main", cacheDir: str = "", token: str = "") -> HfTokenizer {
+    spec = HfRepoSpec(repoId, revision, cacheDir, token)
+    tokPath = hfDownloadFile(spec, "tokenizer.json", false)
+    return loadHfTokenizer(tokPath)
+}

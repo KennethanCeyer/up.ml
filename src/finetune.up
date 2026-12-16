@@ -1,7 +1,9 @@
-# up.ml: Parameter-efficient fine-tuning (LoRA, QLoRA), SFT, and DPO alignment
+# up.ml: Parameter-efficient fine-tuning (LoRA, DoRA, QLoRA), SFT, Reward Modeling, and LLM Alignment (RLHF/PPO, DPO, cDPO, IPO, KTO, ORPO, SimPO, CPO, DAPO, Best-of-N)
 
 import math
+import mlClamp from device
 import Tensor, AutogradEngine from tensor
+import QuantizedLinearInt4 from serving
 
 ## Low-Rank Adaptation wrapper around a frozen base weight matrix for parameter-efficient fine-tuning.
 class LoRALinear {
@@ -63,7 +65,214 @@ class LoRALinear {
     }
 }
 
-## Compute the scalar Direct Preference Optimization loss for a chosen/rejected log-probability pair.
+## Weight-Decomposed Low-Rank Adaptation (DoRA) decoupling column magnitude vector m from low-rank directional updates.
+class DoRALinear {
+    lora: LoRALinear
+    magnitude: Tensor
+
+    ## Construct a DoRALinear wrapper initialized from the column norms of baseWeight.
+    ## @param eng AutogradEngine.
+    ## @param baseWeight Frozen 2D base weight tensor [inDim, outDim].
+    ## @param rank Low-rank dimension r.
+    ## @param alpha Scaling numerator.
+    func init(eng: AutogradEngine, baseWeight: Tensor, rank: int, alpha: float) {
+        this.lora = LoRALinear(eng, baseWeight, rank, alpha)
+        inD = baseWeight.shape[0]
+        outD = baseWeight.shape[1]
+        mags = listFill(outD, 0.0)
+        for j in range(outD) {
+            s2 = 0.0
+            for i in range(inD) {
+                v = baseWeight.data[i * outD + j]
+                s2 += v * v
+            }
+            mags[j] = sqrt(max(1e-12, s2))
+        }
+        this.magnitude = eng.makeTensor([outD], mags, true)
+    }
+
+    ## Forward pass applying DoRA directional column normalization followed by learned per-channel magnitude scaling.
+    ## @param eng AutogradEngine.
+    ## @param x Input activation tensor [batch, inDim].
+    ## @return Output tensor [batch, outDim].
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        # Compute effective column-wise norm factor from current merged direction
+        raw = this.lora.forward(eng, x)
+        # Scale each output feature by learned magnitude ratio (m_j / ||W_j + dW_j||_2)
+        inD = this.lora.inDim
+        outD = this.lora.outDim
+        scale = this.lora.alpha / float(this.lora.rank)
+        invNorms = listFill(outD, 1.0)
+        for j in range(outD) {
+            s2 = 0.0
+            for i in range(inD) {
+                v = this.lora.baseWeight.data[i * outD + j]
+                for r in range(this.lora.rank) {
+                    v += scale * this.lora.loraA.data[i * this.lora.rank + r] * this.lora.loraB.data[r * outD + j]
+                }
+                s2 += v * v
+            }
+            invNorms[j] = 1.0 / sqrt(max(1e-12, s2))
+        }
+        # Broadcast multiply raw [B, outD] by (magnitude * invNorms)
+        batch = raw.shape[0]
+        invT = eng.makeTensor([outD], invNorms, false)
+        ratio1d = eng.mul(this.magnitude, invT)
+        # Expand ratio1d [outD] to [batch, outD] via ones([batch, 1]) @ reshape([1, outD])
+        onesB = eng.ones([batch, 1], false)
+        ratio2d = eng.matmul(onesB, eng.reshape(ratio1d, [1, outD]))
+        return eng.mul(raw, ratio2d)
+    }
+
+    ## Return trainable DoRA parameters [loraA, loraB, magnitude].
+    ## @return List of trainable adapter tensors.
+    func trainableParams() -> List<Tensor> {
+        return [this.lora.loraA, this.lora.loraB, this.magnitude]
+    }
+}
+
+## QLoRA linear layer keeping frozen base weights packed in 4-bit quantized storage with FP32 trainable LoRA adapters.
+class QLoRALinear {
+    inDim: int
+    outDim: int
+    rank: int
+    alpha: float
+    quantBase: QuantizedLinearInt4
+    loraA: Tensor
+    loraB: Tensor
+
+    ## Quantize baseWeight to group-packed INT4 and attach trainable low-rank adapters A and B.
+    ## @param eng AutogradEngine.
+    ## @param baseWeight Row-major float weights of length outDim * inDim.
+    ## @param inDim Input feature dimension.
+    ## @param outDim Output feature dimension.
+    ## @param rank Low-rank dimension r.
+    ## @param alpha Adapter scaling factor.
+    ## @param groupSize INT4 quantization group size (defaults to 32).
+    func init(eng: AutogradEngine, baseWeight: List<float>, inDim: int, outDim: int, rank: int, alpha: float, groupSize: int = 32) {
+        this.inDim = inDim
+        this.outDim = outDim
+        this.rank = rank
+        this.alpha = alpha
+        this.quantBase = QuantizedLinearInt4(baseWeight, outDim, inDim, groupSize)
+        this.loraA = eng.randnTensor([inDim, rank], sqrt(1.0 / float(inDim)), true)
+        this.loraB = eng.zeros([rank, outDim], true)
+    }
+
+    ## Run frozen INT4 base matvec plus differentiable low-rank LoRA branch on x [batch, inDim].
+    ## @param eng AutogradEngine.
+    ## @param x Input activation tensor [batch, inDim].
+    ## @return Output tensor [batch, outDim].
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        batch = x.shape[0]
+        baseData = listFill(batch * this.outDim, 0.0)
+        for b in range(batch) {
+            xv = listFill(this.inDim, 0.0)
+            for i in range(this.inDim) { xv[i] = x.data[b * this.inDim + i] }
+            yv = this.quantBase.matvec(xv)
+            for j in range(this.outDim) { baseData[b * this.outDim + j] = yv[j] }
+        }
+        baseT = eng.makeTensor([batch, this.outDim], baseData, false)
+        delta = eng.matmul(eng.matmul(x, this.loraA), this.loraB)
+        return eng.add(baseT, eng.scale(delta, this.alpha / float(this.rank)))
+    }
+
+    ## Return the trainable QLoRA adapter tensors [loraA, loraB].
+    ## @return List containing loraA and loraB.
+    func trainableParams() -> List<Tensor> {
+        return [this.loraA, this.loraB]
+    }
+
+    ## Return the compression ratio of the frozen 4-bit base weight storage relative to FP32.
+    ## @return Compression ratio multiplier.
+    func baseCompressionRatio() -> float {
+        return this.quantBase.compressionRatio()
+    }
+}
+
+## Compute Supervised Fine-Tuning (SFT) cross-entropy loss with prompt-token masking (ignoreIndex, typically -100).
+## @param eng AutogradEngine.
+## @param logits Model logits tensor of shape [seqLen, vocabSize].
+## @param targetIds Target token IDs of length seqLen (positions equal to ignoreIndex are masked out).
+## @param ignoreIndex Sentinel label ID excluded from loss (defaults to -100).
+## @return Scalar mean cross-entropy loss over unmasked assistant response tokens.
+func sftMaskedCrossEntropy(eng: AutogradEngine, logits: Tensor, targetIds: List<int>, ignoreIndex: int = -100) -> Tensor {
+    seqLen = logits.shape[0]
+    vocab = logits.shape[1]
+    keepRows = List<int>()
+    keepTargets = List<int>()
+    for t in range(min(seqLen, len(targetIds))) {
+        if targetIds[t] != ignoreIndex && targetIds[t] >= 0 && targetIds[t] < vocab {
+            keepRows.push(t)
+            keepTargets.push(targetIds[t])
+        }
+    }
+    if len(keepRows) == 0 {
+        return eng.makeTensor([1], [0.0], false)
+    }
+    # Build gather selector matrix [M, seqLen] so gradients flow cleanly back into logits!
+    m = len(keepRows)
+    selData = listFill(m * seqLen, 0.0)
+    for i in range(m) { selData[i * seqLen + keepRows[i]] = 1.0 }
+    sel = eng.makeTensor([m, seqLen], selData, false)
+    maskedLogits = eng.matmul(sel, logits)
+    return eng.crossEntropyLoss(maskedLogits, keepTargets)
+}
+
+## Numerically stable softplus log(1 + exp(x)).
+## @param x Scalar input.
+## @return Softplus value.
+func alignSoftplus(x: float) -> float {
+    if x > 20.0 { return x }
+    if x < -20.0 { return math.exp(x) }
+    return math.log(1.0 + math.exp(x))
+}
+
+## Numerically stable logistic sigmoid 1 / (1 + exp(-x)).
+## @param x Scalar input.
+## @return Sigmoid value in (0, 1).
+func alignSigmoid(x: float) -> float {
+    return 1.0 / (1.0 + math.exp(-mlClamp(x, -20.0, 20.0)))
+}
+
+## Pairwise Bradley-Terry preference loss for RLHF Reward Model training: -log(sigmoid(rChosen - rRejected - margin)).
+## @param rChosen Predicted scalar reward for the preferred completion.
+## @param rRejected Predicted scalar reward for the dispreferred completion.
+## @param margin Optional additive preference margin (defaults to 0.0).
+## @return Non-negative scalar Bradley-Terry loss.
+func bradleyTerryRewardLoss(rChosen: float, rRejected: float, margin: float = 0.0) -> float {
+    return alignSoftplus(-(rChosen - rRejected - margin))
+}
+
+## Scalar Reward Model projection head mapping final transformer hidden states to a preference reward score.
+class RewardModelHead {
+    weight: Tensor
+    bias: Tensor
+
+    ## Construct a RewardModelHead projecting hiddenDim features to a scalar reward.
+    ## @param eng AutogradEngine.
+    ## @param hiddenDim Backbone hidden dimension.
+    func init(eng: AutogradEngine, hiddenDim: int) {
+        this.weight = eng.randnTensor([hiddenDim, 1], sqrt(1.0 / float(hiddenDim)), true)
+        this.bias = eng.zeros([1], true)
+    }
+
+    ## Score a batch of pooled hidden representations [batch, hiddenDim] into rewards [batch, 1].
+    ## @param eng AutogradEngine.
+    ## @param hidden Pooled hidden state tensor [batch, hiddenDim].
+    ## @return Scalar reward tensor [batch, 1].
+    func score(eng: AutogradEngine, hidden: Tensor) -> Tensor {
+        return eng.addBias(eng.matmul(hidden, this.weight), this.bias)
+    }
+
+    ## Return trainable reward head parameters [weight, bias].
+    ## @return List containing weight and bias tensors.
+    func params() -> List<Tensor> {
+        return [this.weight, this.bias]
+    }
+}
+
+## Compute the scalar Direct Preference Optimization (DPO) loss for a chosen/rejected log-probability pair.
 ## @param piChosenLogp Policy log-probability on the preferred response.
 ## @param piRejectedLogp Policy log-probability on the rejected response.
 ## @param refChosenLogp Reference model log-probability on the preferred response.
@@ -77,9 +286,170 @@ class LoRALinear {
 ##     print("loss=" + formatFloat(loss, 4))
 ## }
 func dpoLossScalar(piChosenLogp: float, piRejectedLogp: float, refChosenLogp: float, refRejectedLogp: float, beta: float) -> float {
-    # Direct Preference Optimization (Rafailov et al.): -log(sigmoid(beta * ((pi_w - ref_w) - (pi_l - ref_l))))
     margin = beta * ((piChosenLogp - refChosenLogp) - (piRejectedLogp - refRejectedLogp))
-    if margin > 20.0 { return math.exp(-margin) }
-    if margin < -20.0 { return -margin }
-    return math.log(1.0 + math.exp(-margin))
+    return alignSoftplus(-margin)
+}
+
+## Compute batch DPO / conservative cDPO loss with optional label smoothing over multiple preference pairs.
+## @param piChosen Policy log-probabilities on chosen completions.
+## @param piRejected Policy log-probabilities on rejected completions.
+## @param refChosen Reference log-probabilities on chosen completions.
+## @param refRejected Reference log-probabilities on rejected completions.
+## @param beta KL penalty temperature coefficient.
+## @param labelSmoothing Label smoothing epsilon in [0, 0.5) (0.0 = standard DPO, >0 = conservative cDPO).
+## @return Mean batch DPO/cDPO loss.
+func dpoBatchLoss(piChosen: List<float>, piRejected: List<float>, refChosen: List<float>, refRejected: List<float>, beta: float, labelSmoothing: float = 0.0) -> float {
+    n = len(piChosen)
+    if n == 0 { return 0.0 }
+    eps = mlClamp(labelSmoothing, 0.0, 0.49)
+    acc = 0.0
+    for i in range(n) {
+        margin = beta * ((piChosen[i] - refChosen[i]) - (piRejected[i] - refRejected[i]))
+        acc += (1.0 - eps) * alignSoftplus(-margin) + eps * alignSoftplus(margin)
+    }
+    return acc / float(n)
+}
+
+## Compute Identity Preference Optimization (IPO, Azar et al.) squared margin loss resistant to DPO overfitting.
+## @param piChosenLogp Policy log-probability on chosen response.
+## @param piRejectedLogp Policy log-probability on rejected response.
+## @param refChosenLogp Reference log-probability on chosen response.
+## @param refRejectedLogp Reference log-probability on rejected response.
+## @param beta Regularization temperature (target margin is 1 / (2 * beta)).
+## @return Non-negative scalar IPO loss.
+func ipoLossScalar(piChosenLogp: float, piRejectedLogp: float, refChosenLogp: float, refRejectedLogp: float, beta: float) -> float {
+    diff = (piChosenLogp - refChosenLogp) - (piRejectedLogp - refRejectedLogp)
+    target = 1.0 / max(1e-6, 2.0 * beta)
+    err = diff - target
+    return err * err
+}
+
+## Compute Kahneman-Tversky Optimization (KTO, Ethayarajh et al.) loss from unpaired binary thumbs-up/down feedback.
+## @param piLogp Policy log-probability on the completion.
+## @param refLogp Reference log-probability on the completion.
+## @param klEstimate Running estimate of KL(pi || ref) across the batch (non-negative).
+## @param isDesirable True for positive (thumbs-up) feedback, false for undesirable (thumbs-down) feedback.
+## @param beta Inverse temperature controlling risk aversion.
+## @param lambdaD Desirable loss weight (defaults to 1.0).
+## @param lambdaU Undesirable loss weight (defaults to 1.0).
+## @return Non-negative scalar KTO loss.
+func ktoLossScalar(piLogp: float, refLogp: float, klEstimate: float, isDesirable: bool, beta: float = 0.1, lambdaD: float = 1.0, lambdaU: float = 1.0) -> float {
+    z0 = max(0.0, klEstimate)
+    r = beta * (piLogp - refLogp)
+    if isDesirable {
+        return lambdaD * (1.0 - alignSigmoid(r - z0))
+    }
+    return lambdaU * (1.0 - alignSigmoid(z0 - r))
+}
+
+## Compute Odds Ratio Preference Optimization (ORPO, Hong et al.) monolithic reference-free SFT + preference loss.
+## @param sftNll Supervised negative log-likelihood on the chosen response.
+## @param chosenAvgLogp Length-normalized average log-probability of the chosen response (negative).
+## @param rejectedAvgLogp Length-normalized average log-probability of the rejected response (negative).
+## @param lambdaOr Weight on the log-odds-ratio preference term (defaults to 0.1).
+## @return Combined scalar ORPO loss.
+func orpoLossScalar(sftNll: float, chosenAvgLogp: float, rejectedAvgLogp: float, lambdaOr: float = 0.1) -> float {
+    # log_odds(y) = log(p / (1 - p)) = logp - log(1 - exp(logp))
+    pC = mlClamp(math.exp(mlClamp(chosenAvgLogp, -20.0, -1e-6)), 1e-9, 1.0 - 1e-6)
+    pR = mlClamp(math.exp(mlClamp(rejectedAvgLogp, -20.0, -1e-6)), 1e-9, 1.0 - 1e-6)
+    logOddsC = math.log(pC / (1.0 - pC))
+    logOddsR = math.log(pR / (1.0 - pR))
+    oddsLoss = alignSoftplus(-(logOddsC - logOddsR))
+    return sftNll + lambdaOr * oddsLoss
+}
+
+## Compute Simple Preference Optimization (SimPO, Meng et al.) reference-free length-normalized preference loss.
+## @param chosenAvgLogp Length-normalized average log-prob of the chosen response.
+## @param rejectedAvgLogp Length-normalized average log-prob of the rejected response.
+## @param beta Reward scaling temperature (typically 2.0 to 2.5).
+## @param gamma Target reward margin (typically 0.5 to 1.5).
+## @return Non-negative scalar SimPO loss.
+func simpoLossScalar(chosenAvgLogp: float, rejectedAvgLogp: float, beta: float = 2.0, gamma: float = 0.5) -> float {
+    margin = beta * (chosenAvgLogp - rejectedAvgLogp) - gamma
+    return alignSoftplus(-margin)
+}
+
+## Compute Contrastive Preference Optimization (CPO) reference-free preference loss plus NLL regularizer.
+## @param piChosenLogp Policy log-probability of the chosen completion.
+## @param piRejectedLogp Policy log-probability of the rejected completion.
+## @param sftNll Negative log-likelihood on the chosen completion.
+## @param beta Preference temperature (defaults to 0.1).
+## @param sftWeight Weight on the NLL behavior cloning term (defaults to 1.0).
+## @return Combined scalar CPO loss.
+func cpoLossScalar(piChosenLogp: float, piRejectedLogp: float, sftNll: float, beta: float = 0.1, sftWeight: float = 1.0) -> float {
+    pref = alignSoftplus(-beta * (piChosenLogp - piRejectedLogp))
+    return pref + sftWeight * sftNll
+}
+
+## Compute RLHF PPO KL-penalized reward: r_total = rawReward - klCoef * (piLogp - refLogp).
+## @param rawReward Scalar score from the reward model or verifier.
+## @param piLogp Policy log-probability of the completion.
+## @param refLogp Frozen reference policy log-probability.
+## @param klCoef KL divergence penalty weight.
+## @return KL-regularized scalar reward.
+func rlhfPpoReward(rawReward: float, piLogp: float, refLogp: float, klCoef: float) -> float {
+    return rawReward - klCoef * (piLogp - refLogp)
+}
+
+## Adaptive KL penalty controller adjusting beta dynamically to track a target KL divergence during RLHF.
+class AdaptiveKlController {
+    value: float
+    targetKl: float
+    horizon: float
+
+    ## Initialize an AdaptiveKlController.
+    ## @param initKlCoef Initial KL penalty coefficient beta.
+    ## @param targetKl Desired per-step KL divergence target (for example, 0.05).
+    ## @param horizon Adaptation horizon controlling adjustment damping (defaults to 1000.0).
+    func init(initKlCoef: float = 0.05, targetKl: float = 0.05, horizon: float = 1000.0) {
+        this.value = max(1e-6, initKlCoef)
+        this.targetKl = max(1e-6, targetKl)
+        this.horizon = max(1.0, horizon)
+    }
+
+    ## Update the KL coefficient given the observed batch KL divergence and batch step size.
+    ## @param currentKl Observed mean KL divergence.
+    ## @param nSteps Number of samples in the update step.
+    ## @return Updated KL coefficient.
+    func update(currentKl: float, nSteps: int = 1) -> float {
+        propErr = mlClamp((currentKl - this.targetKl) / this.targetKl, -0.2, 0.2)
+        mult = 1.0 + propErr * (float(max(1, nSteps)) / this.horizon)
+        this.value = max(1e-6, this.value * mult)
+        return this.value
+    }
+}
+
+## Compute DAPO (Decoupled Clip and Dynamic Sampling Policy Optimization) asymmetric clip-higher surrogate loss.
+## @param newLogps Current policy log-probabilities.
+## @param oldLogps Behavior policy log-probabilities.
+## @param advantages Group-normalized advantage estimates.
+## @param clipLow Lower ratio clipping margin epsilon_low (for example, 0.2).
+## @param clipHigh Higher ratio clipping margin epsilon_high (for example, 0.28 to preserve exploration entropy).
+## @return Mean DAPO clipped surrogate loss.
+func dapoClipHigherLoss(newLogps: List<float>, oldLogps: List<float>, advantages: List<float>, clipLow: float = 0.2, clipHigh: float = 0.28) -> float {
+    n = len(newLogps)
+    if n == 0 { return 0.0 }
+    acc = 0.0
+    for i in range(n) {
+        ratio = math.exp(mlClamp(newLogps[i] - oldLogps[i], -10.0, 10.0))
+        adv = advantages[i]
+        surr1 = ratio * adv
+        clipped = mlClamp(ratio, 1.0 - clipLow, 1.0 + clipHigh) * adv
+        acc -= min(surr1, clipped)
+    }
+    return acc / float(n)
+}
+
+## Perform Best-of-N (rejection sampling) test-time alignment by selecting the candidate with highest reward score.
+## @param candidates Candidate response strings.
+## @param rewards Corresponding scalar reward model or verifier scores.
+## @return Index of the highest-scoring candidate (or -1 if empty).
+func bestOfNSelect(candidates: List<str>, rewards: List<float>) -> int {
+    n = min(len(candidates), len(rewards))
+    if n == 0 { return -1 }
+    best = 0
+    for i in range(1, n) {
+        if rewards[i] > rewards[best] { best = i }
+    }
+    return best
 }

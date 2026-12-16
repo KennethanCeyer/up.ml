@@ -1,0 +1,4 @@
+rl_ppo=-6.4815 rl_td3=11.1269 rl_sac=15.7686
+align_sft=2.4150 dpo=0.6349 ipo=1.6900 kto=0.5025
+align_orpo=0.9135 simpo=0.1394 cpo=1.5072 dapo=-0.4003
+qlora_ratio=5.33x best_of_n_idx=1

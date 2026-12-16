@@ -175,8 +175,8 @@ for (const rel of mdFiles) {
   });
 }
 
-// 5. All categorized examples/0*/main.up
-for (const d of fs.readdirSync(path.join(ROOT, "examples")).filter((x) => /^0\d_/.test(x)).sort()) {
+// 5. All categorized examples/0* and examples/1* main.up
+for (const d of fs.readdirSync(path.join(ROOT, "examples")).filter((x) => /^\d{2}_/.test(x)).sort()) {
   const mf = path.join(ROOT, "examples", d, "main.up");
   if (fs.existsSync(mf)) {
     snippets.push({
@@ -192,7 +192,11 @@ let failed = 0;
 
 for (let i = 0; i < snippets.length; i++) {
   const s = snippets[i];
-  const rewritten = s.code.replace(/^import\s+up\.ml\b/gm, "import src.mod");
+  const rewritten = s.code
+    .replace(/^import\s+up\.ml\.hub\.huggingface\b/gm, "import src.hub.huggingface")
+    .replace(/^import\s+up\.ml\.hub\.kaggle\b/gm, "import src.hub.kaggle")
+    .replace(/^import\s+up\.ml\.hub\b/gm, "import src.hub.mod")
+    .replace(/^import\s+up\.ml\b/gm, "import src.mod");
   const tmpFile = path.join(TMP_DIR, `snip_${i}.up`);
   fs.writeFileSync(tmpFile, rewritten + "\n");
 
@@ -202,6 +206,7 @@ for (let i = 0; i < snippets.length; i++) {
 
   const r = spawnSync("up", args, {
     cwd: ROOT,
+    env: { ...process.env, UP_ML_OFFLINE_DEMO: "1" },
     encoding: "utf8",
     timeout: 30000,
   });

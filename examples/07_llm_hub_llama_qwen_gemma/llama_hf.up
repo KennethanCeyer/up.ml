@@ -1,0 +1,40 @@
+# External HuggingFace Hub Open-Weight Llama Loader (zero weights committed to git)
+# Run: up run -O3 examples/07_llm_hub_llama_qwen_gemma/llama_hf.up
+# Optional env: UP_ML_LLAMA_REPO="meta-llama/Llama-3.2-1B-Instruct" HF_TOKEN="hf_..."
+
+import os
+import time
+import up.ml
+import up.ml.hub.huggingface
+
+func main() {
+    repoId = os.env("UP_ML_LLAMA_REPO").trim()
+    if repoId == "" { repoId = "HuggingFaceTB/SmolLM2-135M-Instruct" }
+    prompt = os.env("UP_ML_PROMPT").trim()
+    if prompt == "" { prompt = "The capital of France is" }
+    maxTokens = 10
+    mtEnv = os.env("UP_ML_MAX_TOKENS").trim()
+    if mtEnv != "" { maxTokens = max(1, int(mtEnv)) }
+
+    spec = HfRepoSpec(repoId)
+    print("hub=huggingface family=llama repo=" + repoId)
+    print("cache_dir=" + spec.snapshotDir())
+    print("config_url=" + spec.fileUrl("config.json"))
+
+    t0 = time.nowMs()
+    dir = hfDownloadLlm(repoId)
+    tk = loadHfTokenizer(dir + "/tokenizer.json")
+    model = loadCompactLlm(dir, deviceAuto())
+    loadMs = time.nowMs() - t0
+    print("loaded_ms=" + str(loadMs) + " arch=" + model.cfg.arch + " layers=" + str(model.cfg.numLayers) + " vocab=" + str(model.cfg.vocabSize))
+
+    ids = [model.cfg.bosTokenId]
+    ids.extend(tk.encode(prompt))
+    t1 = time.nowMs()
+    outIds = compactGenerateGreedy(model, ids, maxTokens)
+    genMs = max(1, time.nowMs() - t1)
+    tps = float(len(outIds)) * 1000.0 / float(genMs)
+    print("prompt=" + prompt)
+    print("output=" + prompt + tk.decode(outIds))
+    print("tokens=" + str(len(outIds)) + " gen_ms=" + str(genMs) + " tok_s=" + formatFloat(tps, 2))
+}

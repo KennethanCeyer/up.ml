@@ -1,0 +1,10 @@
+# up.ml.hub: Unified model hub entry point re-exporting HuggingFace Hub and Kaggle Models loaders
+
+import hub.huggingface
+import hub.kaggle
+
+## Return the list of supported external model hub provider identifiers.
+## @return Provider names supported by up.ml.hub ("huggingface" and "kaggle").
+func supportedHubProviders() -> List<str> {
+    return ["huggingface", "kaggle"]
+}

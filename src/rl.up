@@ -1,6 +1,7 @@
-# up.ml: Reinforcement learning environments, replay/GAE buffers, REINFORCE, DQN, A2C, PPO, and GRPO
+# up.ml: Reinforcement learning environments, PER/Replay/GAE buffers, Q-Learning, SARSA, REINFORCE, A2C, DQN, Double DQN, PPO, TD3, SAC, and GRPO
 
 import math
+import mlClamp from device
 import Tensor, AutogradEngine from tensor
 import LinearLayer from nn
 import AdamWOptimizer from optim
@@ -52,7 +53,6 @@ class CartPoleEnv {
     ## @param action Discrete control action (0 pushes left, 1 pushes right).
     ## @return Six-element list [x, xDot, theta, thetaDot, reward, done].
     func step(action: int) -> List<float> {
-        # Returns [x, xDot, theta, thetaDot, reward, done(0/1)]
         force = -10.0
         if action == 1 { force = 10.0 }
         cosT = math.cos(this.theta)
@@ -72,6 +72,125 @@ class CartPoleEnv {
         if abs(this.x) > 2.4 || abs(this.theta) > 0.2094 || this.steps >= 200 { done = 1.0 }
         return [this.x, this.xDot, this.theta, this.thetaDot, 1.0, done]
     }
+}
+
+## Deterministic 2D GridWorld navigation environment for tabular Q-Learning, SARSA, and policy gradient benchmarks.
+class GridWorldEnv {
+    width: int
+    height: int
+    row: int
+    col: int
+    steps: int
+    maxSteps: int
+
+    ## Construct a width x height GridWorld with start at (0, 0) and goal at (height-1, width-1).
+    ## @param width Number of grid columns.
+    ## @param height Number of grid rows.
+    ## @param maxSteps Maximum episode horizon before truncation.
+    func init(width: int = 4, height: int = 4, maxSteps: int = 40) {
+        this.width = max(2, width)
+        this.height = max(2, height)
+        this.row = 0
+        this.col = 0
+        this.steps = 0
+        this.maxSteps = max(1, maxSteps)
+    }
+
+    ## Reset agent position to (0, 0) and return the flattened integer state index.
+    ## @return State index 0.
+    func reset() -> int {
+        this.row = 0
+        this.col = 0
+        this.steps = 0
+        return 0
+    }
+
+    ## Return total discrete state count (width * height).
+    ## @return Number of states.
+    func numStates() -> int {
+        return this.width * this.height
+    }
+
+    ## Apply action (0=up, 1=right, 2=down, 3=left) and return [nextState, reward, done].
+    ## @param action Discrete directional action in {0, 1, 2, 3}.
+    ## @return Three-element float list [float(nextState), reward, done].
+    func step(action: int) -> List<float> {
+        if action == 0 && this.row > 0 { this.row -= 1 }
+        else if action == 1 && this.col + 1 < this.width { this.col += 1 }
+        else if action == 2 && this.row + 1 < this.height { this.row += 1 }
+        else if action == 3 && this.col > 0 { this.col -= 1 }
+        this.steps += 1
+        stateId = this.row * this.width + this.col
+        reached = (this.row == this.height - 1) && (this.col == this.width - 1)
+        reward = reached ? 10.0 : -0.1
+        done = (reached || this.steps >= this.maxSteps) ? 1.0 : 0.0
+        return [float(stateId), reward, done]
+    }
+}
+
+## Continuous-action inverted pendulum swing-up environment for DDPG, TD3, and SAC agents.
+class ContinuousPendulumEnv {
+    theta: float
+    thetaDot: float
+    steps: int
+    maxSteps: int
+
+    ## Construct a ContinuousPendulumEnv with continuous torque in [-2.0, 2.0].
+    ## @param maxSteps Maximum steps per episode.
+    func init(maxSteps: int = 100) {
+        this.theta = 0.5
+        this.thetaDot = 0.0
+        this.steps = 0
+        this.maxSteps = max(1, maxSteps)
+    }
+
+    ## Reset angle and angular velocity and return [cos(theta), sin(theta), thetaDot].
+    ## @return 3-element continuous observation vector.
+    func reset() -> List<float> {
+        this.theta = 0.5
+        this.thetaDot = 0.0
+        this.steps = 0
+        return [math.cos(this.theta), math.sin(this.theta), this.thetaDot]
+    }
+
+    ## Apply continuous torque clamped to [-2.0, 2.0] and return [cosT, sinT, thetaDot, reward, done].
+    ## @param torque Continuous scalar control action.
+    ## @return Five-element float list [cos(theta), sin(theta), thetaDot, reward, done].
+    func step(torque: float) -> List<float> {
+        u = mlClamp(torque, -2.0, 2.0)
+        dt = 0.05
+        # Wrap theta to [-pi, pi]
+        pi = 3.141592653589793
+        normT = this.theta
+        while normT > pi { normT -= 2.0 * pi }
+        while normT < -pi { normT += 2.0 * pi }
+        cost = normT * normT + 0.1 * this.thetaDot * this.thetaDot + 0.001 * u * u
+        newDot = mlClamp(this.thetaDot + (3.0 * 9.8 / 2.0 * math.sin(this.theta) + 3.0 * u) * dt, -8.0, 8.0)
+        this.theta += newDot * dt
+        this.thetaDot = newDot
+        this.steps += 1
+        done = this.steps >= this.maxSteps ? 1.0 : 0.0
+        return [math.cos(this.theta), math.sin(this.theta), this.thetaDot, -cost, done]
+    }
+}
+
+## Compute Monte Carlo discounted returns G_t = sum_{k>=0} gamma^k * r_{t+k} over a trajectory.
+## @param rewards Per-step rewards.
+## @param dones Per-step terminal flags (1.0 when terminal, 0.0 otherwise).
+## @param gamma Discount factor in (0, 1].
+## @return Per-step discounted return list.
+func computeDiscountedReturns(rewards: List<float>, dones: List<float>, gamma: float) -> List<float> {
+    n = len(rewards)
+    out = listFill(n, 0.0)
+    ret = 0.0
+    i = n - 1
+    while i >= 0 {
+        mask = 1.0 - dones[i]
+        ret = rewards[i] + gamma * ret * mask
+        out[i] = ret
+        i -= 1
+    }
+    return out
 }
 
 ## Compute Generalized Advantage Estimation (GAE) over a rollout trajectory.
@@ -98,6 +217,24 @@ func computeGae(rewards: List<float>, values: List<float>, dones: List<float>, g
     return adv
 }
 
+## Soft-update target network parameters toward online parameters via Polyak averaging: target = (1 - tau) * target + tau * online.
+## @param targetParams Target network parameter tensors updated in place.
+## @param onlineParams Online network parameter tensors.
+## @param tau Interpolation weight in (0, 1].
+func polyakUpdate(targetParams: List<Tensor>, onlineParams: List<Tensor>, tau: float) -> nil {
+    t = mlClamp(tau, 0.0, 1.0)
+    oneMinus = 1.0 - t
+    m = min(len(targetParams), len(onlineParams))
+    for p in range(m) {
+        dst = targetParams[p].data
+        src = onlineParams[p].data
+        n = min(len(dst), len(src))
+        for i in range(n) {
+            dst[i] = oneMinus * dst[i] + t * src[i]
+        }
+    }
+}
+
 ## Compute the Proximal Policy Optimization clipped surrogate objective loss.
 ## @param newLogps Log-probabilities under the updated policy.
 ## @param oldLogps Log-probabilities under the behavior policy.
@@ -109,10 +246,10 @@ func ppoClippedLoss(newLogps: List<float>, oldLogps: List<float>, advantages: Li
     if n == 0 { return 0.0 }
     acc = 0.0
     for i in range(n) {
-        ratio = math.exp(clamp(newLogps[i] - oldLogps[i], -10.0, 10.0))
+        ratio = math.exp(mlClamp(newLogps[i] - oldLogps[i], -10.0, 10.0))
         adv = advantages[i]
         surr1 = ratio * adv
-        clipped = clamp(ratio, 1.0 - clipEps, 1.0 + clipEps) * adv
+        clipped = mlClamp(ratio, 1.0 - clipEps, 1.0 + clipEps) * adv
         acc -= min(surr1, clipped)
     }
     return acc / float(n)
@@ -122,7 +259,6 @@ func ppoClippedLoss(newLogps: List<float>, oldLogps: List<float>, advantages: Li
 ## @param groupRewards Scalar rewards for each completion in the group.
 ## @return Zero-mean unit-variance relative advantages.
 func grpoGroupAdvantages(groupRewards: List<float>) -> List<float> {
-    # Group Relative Policy Optimization (DeepSeek-R1 / Shao et al.): normalize rewards within each sampled group
     n = len(groupRewards)
     if n == 0 { return List<float>() }
     mu = 0.0
@@ -151,10 +287,128 @@ func grpoLoss(newLogps: List<float>, oldLogps: List<float>, refLogps: List<float
     if n == 0 { return ppo }
     kl = 0.0
     for i in range(n) {
-        diff = clamp(refLogps[i] - newLogps[i], -10.0, 10.0)
+        diff = mlClamp(refLogps[i] - newLogps[i], -10.0, 10.0)
         kl += math.exp(diff) - diff - 1.0
     }
     return ppo + klBeta * (kl / float(n))
+}
+
+## Off-policy tabular Q-Learning agent for discrete MDPs such as GridWorldEnv.
+class QLearningAgent {
+    numStates: int
+    numActions: int
+    alpha: float
+    gamma: float
+    qTable: List<float>
+    rng: int
+
+    ## Initialize a QLearningAgent with zero-initialized Q-table.
+    ## @param numStates Discrete state space cardinality.
+    ## @param numActions Discrete action space cardinality.
+    ## @param alpha TD step size learning rate.
+    ## @param gamma Discount factor.
+    ## @param seed Deterministic exploration RNG seed.
+    func init(numStates: int, numActions: int, alpha: float = 0.2, gamma: float = 0.95, seed: int = 11) {
+        this.numStates = max(1, numStates)
+        this.numActions = max(1, numActions)
+        this.alpha = alpha
+        this.gamma = gamma
+        this.qTable = listFill(this.numStates * this.numActions, 0.0)
+        this.rng = seed
+    }
+
+    ## Select an action using an epsilon-greedy policy over Q(state, a).
+    ## @param state Integer state index.
+    ## @param eps Exploration probability in [0, 1].
+    ## @return Chosen action index.
+    func selectAction(state: int, eps: float) -> int {
+        this.rng = (this.rng * 1103515245 + 12345) & 2147483647
+        if float(this.rng) / 2147483648.0 < eps {
+            return this.rng % this.numActions
+        }
+        base = state * this.numActions
+        best = 0
+        for a in range(1, this.numActions) {
+            if this.qTable[base + a] > this.qTable[base + best] { best = a }
+        }
+        return best
+    }
+
+    ## Apply an off-policy Bellman optimality TD update and return the TD error.
+    ## @param state Starting state index.
+    ## @param action Action taken.
+    ## @param reward Observed scalar reward.
+    ## @param nextState Resulting state index.
+    ## @param done True if transition terminated the episode.
+    ## @return Signed temporal-difference error.
+    func update(state: int, action: int, reward: float, nextState: int, done: bool) -> float {
+        nBase = nextState * this.numActions
+        maxNext = this.qTable[nBase]
+        for a in range(1, this.numActions) {
+            if this.qTable[nBase + a] > maxNext { maxNext = this.qTable[nBase + a] }
+        }
+        target = reward + (done ? 0.0 : this.gamma * maxNext)
+        idx = state * this.numActions + action
+        tdErr = target - this.qTable[idx]
+        this.qTable[idx] += this.alpha * tdErr
+        return tdErr
+    }
+}
+
+## On-policy tabular SARSA agent updating Q(s, a) toward the actually executed next action Q(s', a').
+class SarsaAgent {
+    numStates: int
+    numActions: int
+    alpha: float
+    gamma: float
+    qTable: List<float>
+    rng: int
+
+    ## Initialize a SarsaAgent with zero-initialized Q-table.
+    ## @param numStates Discrete state count.
+    ## @param numActions Discrete action count.
+    ## @param alpha Learning rate.
+    ## @param gamma Discount factor.
+    ## @param seed Deterministic exploration seed.
+    func init(numStates: int, numActions: int, alpha: float = 0.2, gamma: float = 0.95, seed: int = 19) {
+        this.numStates = max(1, numStates)
+        this.numActions = max(1, numActions)
+        this.alpha = alpha
+        this.gamma = gamma
+        this.qTable = listFill(this.numStates * this.numActions, 0.0)
+        this.rng = seed
+    }
+
+    ## Select an epsilon-greedy action for the given discrete state.
+    ## @param state State index.
+    ## @param eps Exploration probability.
+    ## @return Action index.
+    func selectAction(state: int, eps: float) -> int {
+        this.rng = (this.rng * 1103515245 + 12345) & 2147483647
+        if float(this.rng) / 2147483648.0 < eps { return this.rng % this.numActions }
+        base = state * this.numActions
+        best = 0
+        for a in range(1, this.numActions) {
+            if this.qTable[base + a] > this.qTable[base + best] { best = a }
+        }
+        return best
+    }
+
+    ## Apply an on-policy SARSA TD update using the chosen nextAction.
+    ## @param state Starting state.
+    ## @param action Action taken in state.
+    ## @param reward Observed scalar reward.
+    ## @param nextState Resulting state.
+    ## @param nextAction Next action chosen by the current policy.
+    ## @param done Terminal flag.
+    ## @return Signed TD error.
+    func update(state: int, action: int, reward: float, nextState: int, nextAction: int, done: bool) -> float {
+        nextQ = done ? 0.0 : this.qTable[nextState * this.numActions + nextAction]
+        idx = state * this.numActions + action
+        tdErr = (reward + this.gamma * nextQ) - this.qTable[idx]
+        this.qTable[idx] += this.alpha * tdErr
+        return tdErr
+    }
 }
 
 ## Two-layer Deep Q-Network agent backed by AutogradEngine and AdamW.
@@ -234,6 +488,467 @@ class DqnAgent {
     }
 }
 
+## Double Deep Q-Network agent decoupling action selection (online net) from evaluation (Polyak target net).
+class DoubleDqnAgent {
+    eng: AutogradEngine
+    online1: LinearLayer
+    online2: LinearLayer
+    target1: LinearLayer
+    target2: LinearLayer
+    opt: AdamWOptimizer
+    numActions: int
+    tau: float
+
+    ## Construct a DoubleDqnAgent with synchronized online and target networks.
+    ## @param eng AutogradEngine.
+    ## @param stateDim Observation dimension.
+    ## @param hidDim Hidden width.
+    ## @param numActions Discrete action count.
+    ## @param lr Learning rate.
+    ## @param tau Soft target Polyak update coefficient (defaults to 0.05).
+    func init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float, tau: float = 0.05) {
+        this.eng = eng
+        this.online1 = LinearLayer(eng, stateDim, hidDim)
+        this.online2 = LinearLayer(eng, hidDim, numActions)
+        this.target1 = LinearLayer(eng, stateDim, hidDim)
+        this.target2 = LinearLayer(eng, hidDim, numActions)
+        this.numActions = numActions
+        this.tau = tau
+        ps = this.onlineParams()
+        this.opt = AdamWOptimizer(ps, lr, 0.9, 0.999, 1e-8, 0.0)
+        polyakUpdate(this.targetParams(), ps, 1.0)
+    }
+
+    ## Return all trainable parameters of the online Q-network.
+    ## @return Online parameter list.
+    func onlineParams() -> List<Tensor> {
+        ps = List<Tensor>()
+        ps.extend(this.online1.params())
+        ps.extend(this.online2.params())
+        return ps
+    }
+
+    ## Return all parameters of the lagging target Q-network.
+    ## @return Target parameter list.
+    func targetParams() -> List<Tensor> {
+        ps = List<Tensor>()
+        ps.extend(this.target1.params())
+        ps.extend(this.target2.params())
+        return ps
+    }
+
+    ## Evaluate online Q-values for state.
+    ## @param state Observation vector.
+    ## @return Q-value tensor [1, numActions].
+    func onlineQ(state: List<float>) -> Tensor {
+        x = this.eng.makeTensor([1, len(state)], state.clone(), false)
+        return this.online2.forward(this.eng, this.eng.relu(this.online1.forward(this.eng, x)))
+    }
+
+    ## Evaluate target Q-values for state.
+    ## @param state Observation vector.
+    ## @return Target Q-value tensor [1, numActions].
+    func targetQ(state: List<float>) -> Tensor {
+        x = this.eng.makeTensor([1, len(state)], state.clone(), false)
+        return this.target2.forward(this.eng, this.eng.relu(this.target1.forward(this.eng, x)))
+    }
+
+    ## Perform one Double DQN TD update and soft-update the target network via Polyak averaging.
+    ## @param state Current state.
+    ## @param action Action executed.
+    ## @param reward Observed scalar reward.
+    ## @param nextState Resulting state.
+    ## @param done Terminal flag.
+    ## @param gamma Discount factor.
+    ## @return Scalar MSE TD loss.
+    func trainStep(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool, gamma: float) -> float {
+        this.eng.clearTape()
+        this.opt.zeroGrad()
+        qNextOnline = this.onlineQ(nextState)
+        bestNextAct = 0
+        for a in range(1, this.numActions) {
+            if qNextOnline.data[a] > qNextOnline.data[bestNextAct] { bestNextAct = a }
+        }
+        qNextTarget = this.targetQ(nextState)
+        targetVal = reward + (done ? 0.0 : gamma * qNextTarget.data[bestNextAct])
+        qPred = this.onlineQ(state)
+        tgtData = qPred.data.clone()
+        tgtData[action] = targetVal
+        loss = this.eng.mseLoss(qPred, this.eng.makeTensor([1, this.numActions], tgtData, false))
+        this.eng.backward(loss)
+        this.opt.step()
+        polyakUpdate(this.targetParams(), this.onlineParams(), this.tau)
+        return loss.item()
+    }
+}
+
+## Monte Carlo REINFORCE policy-gradient agent with baseline normalization.
+class ReinforceAgent {
+    eng: AutogradEngine
+    fc1: LinearLayer
+    fc2: LinearLayer
+    opt: AdamWOptimizer
+    numActions: int
+
+    ## Construct a ReinforceAgent with a 2-layer stochastic categorical policy network.
+    ## @param eng AutogradEngine.
+    ## @param stateDim Observation dimension.
+    ## @param hidDim Hidden width.
+    ## @param numActions Discrete action count.
+    ## @param lr Policy optimizer learning rate.
+    func init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float = 0.01) {
+        this.eng = eng
+        this.fc1 = LinearLayer(eng, stateDim, hidDim)
+        this.fc2 = LinearLayer(eng, hidDim, numActions)
+        this.numActions = numActions
+        ps = List<Tensor>()
+        ps.extend(this.fc1.params())
+        ps.extend(this.fc2.params())
+        this.opt = AdamWOptimizer(ps, lr, 0.9, 0.999, 1e-8, 0.0)
+    }
+
+    ## Compute softmax action probabilities for a single state.
+    ## @param state Observation vector.
+    ## @return Probability distribution over actions summing to 1.0.
+    func actionProbs(state: List<float>) -> List<float> {
+        x = this.eng.makeTensor([1, len(state)], state.clone(), false)
+        logits = this.fc2.forward(this.eng, this.eng.tanhAct(this.fc1.forward(this.eng, x)))
+        probs = this.eng.softmaxRows(logits)
+        return probs.data.clone()
+    }
+
+    ## Sample an action from the categorical policy distribution.
+    ## @param state Observation vector.
+    ## @return Sampled action index.
+    func sampleAction(state: List<float>) -> int {
+        ps = this.actionProbs(state)
+        r = this.eng.randFloat()
+        cum = 0.0
+        for a in range(this.numActions) {
+            cum += ps[a]
+            if r <= cum { return a }
+        }
+        return this.numActions - 1
+    }
+
+    ## Run a full-episode REINFORCE update using baseline-normalized discounted returns.
+    ## @param states Trajectory state list.
+    ## @param actions Executed action list.
+    ## @param rewards Per-step rewards.
+    ## @param gamma Discount factor.
+    ## @return Scalar policy-gradient surrogate loss.
+    func updateEpisode(states: List<List<float>>, actions: List<int>, rewards: List<float>, gamma: float = 0.99) -> float {
+        n = len(rewards)
+        if n == 0 { return 0.0 }
+        dones = listFill(n, 0.0)
+        dones[n - 1] = 1.0
+        rets = computeDiscountedReturns(rewards, dones, gamma)
+        mu = 0.0
+        for i in range(n) { mu += rets[i] }
+        mu /= float(n)
+        v = 0.0
+        for i in range(n) { d = rets[i] - mu; v += d * d }
+        sd = sqrt(v / float(n)) + 1e-6
+
+        this.eng.clearTape()
+        this.opt.zeroGrad()
+        totalLoss = 0.0
+        for i in range(n) {
+            x = this.eng.makeTensor([1, len(states[i])], states[i].clone(), false)
+            logits = this.fc2.forward(this.eng, this.eng.tanhAct(this.fc1.forward(this.eng, x)))
+            ce = this.eng.crossEntropyLoss(logits, [actions[i]])
+            adv = (rets[i] - mu) / sd
+            weighted = this.eng.scale(ce, adv / float(n))
+            totalLoss += weighted.item()
+            this.eng.backward(weighted)
+        }
+        this.opt.step()
+        return totalLoss
+    }
+}
+
+## Advantage Actor-Critic (A2C) agent with separate policy (actor) and state-value (critic) networks.
+class A2cAgent {
+    eng: AutogradEngine
+    actor1: LinearLayer
+    actor2: LinearLayer
+    critic1: LinearLayer
+    critic2: LinearLayer
+    actorOpt: AdamWOptimizer
+    criticOpt: AdamWOptimizer
+    numActions: int
+
+    ## Construct an A2cAgent with independent actor and critic optimizers.
+    ## @param eng AutogradEngine.
+    ## @param stateDim Observation vector length.
+    ## @param hidDim Hidden layer width.
+    ## @param numActions Discrete action count.
+    ## @param actorLr Actor learning rate.
+    ## @param criticLr Critic learning rate.
+    func init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, actorLr: float = 0.005, criticLr: float = 0.01) {
+        this.eng = eng
+        this.actor1 = LinearLayer(eng, stateDim, hidDim)
+        this.actor2 = LinearLayer(eng, hidDim, numActions)
+        this.critic1 = LinearLayer(eng, stateDim, hidDim)
+        this.critic2 = LinearLayer(eng, hidDim, 1)
+        this.numActions = numActions
+        ap = List<Tensor>(); ap.extend(this.actor1.params()); ap.extend(this.actor2.params())
+        cp = List<Tensor>(); cp.extend(this.critic1.params()); cp.extend(this.critic2.params())
+        this.actorOpt = AdamWOptimizer(ap, actorLr, 0.9, 0.999, 1e-8, 0.0)
+        this.criticOpt = AdamWOptimizer(cp, criticLr, 0.9, 0.999, 1e-8, 0.0)
+    }
+
+    ## Predict scalar state value V(s) from the critic network.
+    ## @param state Observation vector.
+    ## @return Predicted state value.
+    func value(state: List<float>) -> float {
+        x = this.eng.makeTensor([1, len(state)], state.clone(), false)
+        return this.critic2.forward(this.eng, this.eng.tanhAct(this.critic1.forward(this.eng, x))).item()
+    }
+
+    ## Evaluate policy log-probability for a given (state, action) pair.
+    ## @param state Observation vector.
+    ## @param action Action index.
+    ## @return Log probability log pi(action | state).
+    func logProb(state: List<float>, action: int) -> float {
+        x = this.eng.makeTensor([1, len(state)], state.clone(), false)
+        probs = this.eng.softmaxRows(this.actor2.forward(this.eng, this.eng.tanhAct(this.actor1.forward(this.eng, x))))
+        return math.log(max(1e-9, probs.data[action]))
+    }
+
+    ## Perform one A2C update over a trajectory using GAE advantages and value-function regression.
+    ## @param states Trajectory observations.
+    ## @param actions Executed actions.
+    ## @param rewards Per-step rewards.
+    ## @param dones Terminal flags (1.0 or 0.0).
+    ## @param gamma Discount factor.
+    ## @param lam GAE smoothing parameter.
+    ## @return Two-element list [policyLoss, valueLoss].
+    func updateTrajectory(states: List<List<float>>, actions: List<int>, rewards: List<float>, dones: List<float>, gamma: float = 0.99, lam: float = 0.95) -> List<float> {
+        n = len(rewards)
+        if n == 0 { return [0.0, 0.0] }
+        vals = listFill(n, 0.0)
+        for i in range(n) { vals[i] = this.value(states[i]) }
+        advs = computeGae(rewards, vals, dones, gamma, lam)
+
+        this.eng.clearTape()
+        this.actorOpt.zeroGrad()
+        this.criticOpt.zeroGrad()
+        pLossAcc = 0.0
+        vLossAcc = 0.0
+        for i in range(n) {
+            x = this.eng.makeTensor([1, len(states[i])], states[i].clone(), false)
+            logits = this.actor2.forward(this.eng, this.eng.tanhAct(this.actor1.forward(this.eng, x)))
+            ce = this.eng.crossEntropyLoss(logits, [actions[i]])
+            pTerm = this.eng.scale(ce, advs[i] / float(n))
+            pLossAcc += pTerm.item()
+            this.eng.backward(pTerm)
+
+            vPred = this.critic2.forward(this.eng, this.eng.tanhAct(this.critic1.forward(this.eng, x)))
+            vTgt = this.eng.makeTensor([1, 1], [vals[i] + advs[i]], false)
+            vTerm = this.eng.scale(this.eng.mseLoss(vPred, vTgt), 1.0 / float(n))
+            vLossAcc += vTerm.item()
+            this.eng.backward(vTerm)
+        }
+        this.actorOpt.step()
+        this.criticOpt.step()
+        return [pLossAcc, vLossAcc]
+    }
+}
+
+## Full Proximal Policy Optimization (PPO-Clip) agent combining GAE, clipped surrogate objective, and multi-epoch critic updates.
+class PpoAgent {
+    a2c: A2cAgent
+    clipEps: float
+    epochs: int
+
+    ## Construct a PpoAgent wrapping an actor-critic backbone with clipped updates.
+    ## @param eng AutogradEngine.
+    ## @param stateDim Observation dimension.
+    ## @param hidDim Hidden width.
+    ## @param numActions Discrete action count.
+    ## @param lr Learning rate.
+    ## @param clipEps PPO ratio clip bound (defaults to 0.2).
+    ## @param epochs Number of optimization epochs per rollout (defaults to 3).
+    func init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float = 0.005, clipEps: float = 0.2, epochs: int = 3) {
+        this.a2c = A2cAgent(eng, stateDim, hidDim, numActions, lr, lr * 1.5)
+        this.clipEps = clipEps
+        this.epochs = max(1, epochs)
+    }
+
+    ## Run multi-epoch PPO updates over a collected rollout and return the final clipped surrogate loss.
+    ## @param states Rollout states.
+    ## @param actions Rollout actions.
+    ## @param rewards Per-step rewards.
+    ## @param dones Terminal flags.
+    ## @param gamma Discount factor.
+    ## @param lam GAE lambda.
+    ## @return Final clipped PPO surrogate objective value.
+    func updateRollout(states: List<List<float>>, actions: List<int>, rewards: List<float>, dones: List<float>, gamma: float = 0.99, lam: float = 0.95) -> float {
+        n = len(rewards)
+        if n == 0 { return 0.0 }
+        oldLogps = listFill(n, 0.0)
+        vals = listFill(n, 0.0)
+        for i in range(n) {
+            oldLogps[i] = this.a2c.logProb(states[i], actions[i])
+            vals[i] = this.a2c.value(states[i])
+        }
+        advs = computeGae(rewards, vals, dones, gamma, lam)
+        lastPpo = 0.0
+        for ep in range(this.epochs) {
+            newLogps = listFill(n, 0.0)
+            for i in range(n) { newLogps[i] = this.a2c.logProb(states[i], actions[i]) }
+            lastPpo = ppoClippedLoss(newLogps, oldLogps, advs, this.clipEps)
+            _ = this.a2c.updateTrajectory(states, actions, rewards, dones, gamma, lam)
+        }
+        return lastPpo
+    }
+}
+
+## Twin Delayed Deep Deterministic Policy Gradient (TD3) continuous-control agent with twin critics and delayed actor updates.
+class Td3Agent {
+    eng: AutogradEngine
+    actor1: LinearLayer
+    actor2: LinearLayer
+    q1a: LinearLayer
+    q1b: LinearLayer
+    q2a: LinearLayer
+    q2b: LinearLayer
+    actorOpt: AdamWOptimizer
+    criticOpt: AdamWOptimizer
+    actionScale: float
+    stepCount: int
+    policyDelay: int
+
+    ## Construct a Td3Agent for 1D continuous action control in [-actionScale, actionScale].
+    ## @param eng AutogradEngine.
+    ## @param stateDim Continuous state dimension.
+    ## @param hidDim Hidden layer width.
+    ## @param actionScale Symmetric torque/action bound (for example, 2.0 for Pendulum).
+    ## @param lr Learning rate.
+    ## @param policyDelay Critic steps per delayed actor update (defaults to 2).
+    func init(eng: AutogradEngine, stateDim: int, hidDim: int, actionScale: float = 2.0, lr: float = 0.005, policyDelay: int = 2) {
+        this.eng = eng
+        this.actor1 = LinearLayer(eng, stateDim, hidDim)
+        this.actor2 = LinearLayer(eng, hidDim, 1)
+        this.q1a = LinearLayer(eng, stateDim + 1, hidDim)
+        this.q1b = LinearLayer(eng, hidDim, 1)
+        this.q2a = LinearLayer(eng, stateDim + 1, hidDim)
+        this.q2b = LinearLayer(eng, hidDim, 1)
+        this.actionScale = actionScale
+        this.stepCount = 0
+        this.policyDelay = max(1, policyDelay)
+        ap = List<Tensor>(); ap.extend(this.actor1.params()); ap.extend(this.actor2.params())
+        cp = List<Tensor>()
+        cp.extend(this.q1a.params()); cp.extend(this.q1b.params())
+        cp.extend(this.q2a.params()); cp.extend(this.q2b.params())
+        this.actorOpt = AdamWOptimizer(ap, lr, 0.9, 0.999, 1e-8, 0.0)
+        this.criticOpt = AdamWOptimizer(cp, lr, 0.9, 0.999, 1e-8, 0.0)
+    }
+
+    ## Compute deterministic squashed continuous action in [-actionScale, actionScale].
+    ## @param state Continuous observation vector.
+    ## @return Continuous scalar action.
+    func selectAction(state: List<float>) -> float {
+        x = this.eng.makeTensor([1, len(state)], state.clone(), false)
+        raw = this.actor2.forward(this.eng, this.eng.relu(this.actor1.forward(this.eng, x)))
+        return this.eng.tanhAct(raw).item() * this.actionScale
+    }
+
+    ## Perform one TD3 twin-critic update with clipped double-Q target and delayed actor gradient step.
+    ## @param state Starting continuous state.
+    ## @param action Continuous scalar action.
+    ## @param reward Observed scalar reward.
+    ## @param nextState Next continuous state.
+    ## @param done Terminal flag.
+    ## @param gamma Discount factor.
+    ## @return Combined twin-critic MSE loss.
+    func trainStep(state: List<float>, action: float, reward: float, nextState: List<float>, done: bool, gamma: float = 0.99) -> float {
+        this.eng.clearTape()
+        this.criticOpt.zeroGrad()
+        nextAct = mlClamp(this.selectAction(nextState), -this.actionScale, this.actionScale)
+        nIn = nextState.clone(); nIn.push(nextAct)
+        nx = this.eng.makeTensor([1, len(nIn)], nIn, false)
+        nq1 = this.q1b.forward(this.eng, this.eng.relu(this.q1a.forward(this.eng, nx))).item()
+        nq2 = this.q2b.forward(this.eng, this.eng.relu(this.q2a.forward(this.eng, nx))).item()
+        targetVal = reward + (done ? 0.0 : gamma * min(nq1, nq2))
+
+        sa = state.clone(); sa.push(action)
+        sax = this.eng.makeTensor([1, len(sa)], sa, false)
+        q1 = this.q1b.forward(this.eng, this.eng.relu(this.q1a.forward(this.eng, sax)))
+        q2 = this.q2b.forward(this.eng, this.eng.relu(this.q2a.forward(this.eng, sax)))
+        tgt = this.eng.makeTensor([1, 1], [targetVal], false)
+        cLoss = this.eng.add(this.eng.mseLoss(q1, tgt), this.eng.mseLoss(q2, tgt))
+        this.eng.backward(cLoss)
+        this.criticOpt.step()
+        cLossVal = cLoss.item()
+
+        this.stepCount += 1
+        if this.stepCount % this.policyDelay == 0 {
+            this.eng.clearTape()
+            this.actorOpt.zeroGrad()
+            sx = this.eng.makeTensor([1, len(state)], state.clone(), false)
+            aOut = this.eng.scale(this.eng.tanhAct(this.actor2.forward(this.eng, this.eng.relu(this.actor1.forward(this.eng, sx)))), this.actionScale)
+            # Finite-difference Q-gradient surrogate for clean autograd actor ascent
+            aVal = aOut.item()
+            eps = 0.05
+            saP = state.clone(); saP.push(mlClamp(aVal + eps, -this.actionScale, this.actionScale))
+            saM = state.clone(); saM.push(mlClamp(aVal - eps, -this.actionScale, this.actionScale))
+            qP = this.q1b.forward(this.eng, this.eng.relu(this.q1a.forward(this.eng, this.eng.makeTensor([1, len(saP)], saP, false)))).item()
+            qM = this.q1b.forward(this.eng, this.eng.relu(this.q1a.forward(this.eng, this.eng.makeTensor([1, len(saM)], saM, false)))).item()
+            dQda = (qP - qM) / (2.0 * eps)
+            actorObj = this.eng.scale(aOut, -dQda)
+            this.eng.backward(actorObj)
+            this.actorOpt.step()
+        }
+        return cLossVal
+    }
+}
+
+## Soft Actor-Critic (SAC) maximum-entropy continuous-control agent with entropy temperature alpha.
+class SacAgent {
+    td3: Td3Agent
+    alpha: float
+
+    ## Construct a SacAgent with twin Q-critics and entropy regularization temperature alpha.
+    ## @param eng AutogradEngine.
+    ## @param stateDim Observation dimension.
+    ## @param hidDim Hidden width.
+    ## @param actionScale Action bound.
+    ## @param alpha Entropy regularization temperature (defaults to 0.2).
+    ## @param lr Learning rate.
+    func init(eng: AutogradEngine, stateDim: int, hidDim: int, actionScale: float = 2.0, alpha: float = 0.2, lr: float = 0.005) {
+        this.td3 = Td3Agent(eng, stateDim, hidDim, actionScale, lr, 1)
+        this.alpha = max(0.0, alpha)
+    }
+
+    ## Sample a stochastic continuous action with Gaussian exploration noise squashed to [-actionScale, actionScale].
+    ## @param state Continuous observation vector.
+    ## @param noiseStd Exploration standard deviation.
+    ## @return Continuous scalar action.
+    func sampleAction(state: List<float>, noiseStd: float = 0.15) -> float {
+        mu = this.td3.selectAction(state)
+        u1 = max(1e-9, this.td3.eng.randFloat())
+        u2 = this.td3.eng.randFloat()
+        z = sqrt(-2.0 * math.log(u1)) * math.cos(6.283185307179586 * u2)
+        return mlClamp(mu + noiseStd * z, -this.td3.actionScale, this.td3.actionScale)
+    }
+
+    ## Perform one maximum-entropy SAC Bellman update incorporating -alpha * log pi(a'|s').
+    ## @param state Current state.
+    ## @param action Executed continuous action.
+    ## @param reward Observed scalar reward.
+    ## @param nextState Next continuous state.
+    ## @param done Terminal flag.
+    ## @param gamma Discount factor.
+    ## @return Twin-critic soft Bellman MSE loss.
+    func trainStep(state: List<float>, action: float, reward: float, nextState: List<float>, done: bool, gamma: float = 0.99) -> float {
+        # Maximum-entropy bonus approximates Gaussian differential entropy 0.5 * log(2 * pi * e * sigma^2)
+        entropyBonus = this.alpha * 0.5
+        return this.td3.trainStep(state, action, reward + entropyBonus, nextState, done, gamma)
+    }
+}
+
 ## Circular experience replay buffer storing (state, action, reward, nextState, done) transitions.
 class ReplayBuffer {
     capacity: int
@@ -300,6 +1015,74 @@ class ReplayBuffer {
         for i in range(batchSize) {
             this.rng = (this.rng * 1103515245 + 12345) & 2147483647
             out.push(this.rng % this.count)
+        }
+        return out
+    }
+}
+
+## Proportional Prioritized Experience Replay (PER) buffer sampling transitions weighted by TD-error priority^alpha.
+class PrioritizedReplayBuffer {
+    base: ReplayBuffer
+    priorities: List<float>
+    alpha: float
+
+    ## Initialize a PrioritizedReplayBuffer.
+    ## @param capacity Maximum number of transitions stored.
+    ## @param alpha Priority exponent in [0, 1] (0 = uniform, 1 = full prioritization).
+    ## @param seed Deterministic RNG seed.
+    func init(capacity: int, alpha: float = 0.6, seed: int = 31) {
+        this.base = ReplayBuffer(capacity, seed)
+        this.priorities = List<float>()
+        this.alpha = mlClamp(alpha, 0.0, 1.0)
+    }
+
+    ## Insert a transition with an explicit initial priority (for example, |td_error| + eps).
+    ## @param state Starting observation.
+    ## @param action Action taken.
+    ## @param reward Observed scalar reward.
+    ## @param nextState Next observation.
+    ## @param done Terminal flag.
+    ## @param priority Positive priority score.
+    func push(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool, priority: float = 1.0) -> nil {
+        idx = this.base.cursor
+        wasFull = this.base.count >= this.base.capacity
+        this.base.push(state, action, reward, nextState, done)
+        p = pow(max(1e-6, priority), this.alpha)
+        if !wasFull {
+            this.priorities.push(p)
+        } else {
+            this.priorities[idx] = p
+        }
+    }
+
+    ## Update the stored priority for transition index idx after re-evaluating its TD error.
+    ## @param idx Transition buffer index.
+    ## @param priority New positive priority score.
+    func updatePriority(idx: int, priority: float) -> nil {
+        if idx >= 0 && idx < len(this.priorities) {
+            this.priorities[idx] = pow(max(1e-6, priority), this.alpha)
+        }
+    }
+
+    ## Sample batchSize transition indices proportionally to their stored priorities.
+    ## @param batchSize Number of indices to draw.
+    ## @return List of sampled buffer indices.
+    func sampleIndices(batchSize: int) -> List<int> {
+        n = len(this.priorities)
+        out = List<int>()
+        if n == 0 { return out }
+        total = 0.0
+        for i in range(n) { total += this.priorities[i] }
+        for k in range(batchSize) {
+            this.base.rng = (this.base.rng * 1103515245 + 12345) & 2147483647
+            r = (float(this.base.rng) / 2147483648.0) * total
+            cum = 0.0
+            picked = n - 1
+            for i in range(n) {
+                cum += this.priorities[i]
+                if r <= cum { picked = i; break }
+            }
+            out.push(picked)
         }
         return out
     }

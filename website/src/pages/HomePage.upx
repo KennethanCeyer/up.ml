@@ -10,23 +10,23 @@ import { referenceStats } from '../data/reference.upx'
 const CAPABILITIES = [
     {
         icon: "ri-flow-chart",
-        title: "Reverse-Mode Autograd",
-        desc: "Tape engine with Linear, Conv1d/2d, RNN, LSTM, GRU, Multi-Head Attention, SwiGLU, AdamW, and schedulers."
+        title: "Autograd, HPO & Live Progress",
+        desc: "Reverse-mode tape, CNN/RNN/Transformer layers, TPE/GP/Hyperband/PBT HPO, live for-loop ProgressBar, and up.num NdArrayView interop."
     },
     {
         icon: "ri-cpu-line",
-        title: "Llama, Qwen, and Gemma",
-        desc: "HuggingFace safetensors and GGUF loaders with GQA, RoPE, KV-Cache, and Top-K/Top-P nucleus sampling."
+        title: "Open-Weight Hub (Llama / Qwen / Gemma)",
+        desc: "External up.ml.hub.huggingface and up.ml.hub.kaggle loaders with safetensors/GGUF, GQA, RoPE, KV-Cache, and Top-K/Top-P sampling."
     },
     {
         icon: "ri-compass-3-line",
-        title: "Fine-Tuning and RL",
-        desc: "LoRALinear adapters with mergeIntoBase, DPO alignment, DQN, GAE, PPO clipped loss, and GRPO."
+        title: "PEFT, Alignment & RL Suite",
+        desc: "LoRA/DoRA/QLoRA, SFT, RM, DPO/IPO/KTO/ORPO/SimPO/CPO/DAPO/GRPO, plus Q-Learning, SARSA, Double DQN, PPO, TD3, and SAC."
     },
     {
         icon: "ri-server-line",
-        title: "Edge Serving and Backends",
-        desc: "INT8/INT4 quantization, OpenAI SSE streaming, batch telemetry, DDP/ZeRO collectives, and MPS/TPU/CUDA contexts."
+        title: "3D Parallelism & Edge Serving",
+        desc: "DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, 3D DeviceMesh, INT8/INT4 quantization, and OpenAI SSE."
     }
 ]
 
@@ -110,8 +110,8 @@ export func HomePage({ navigate, theme }) {
             projects={SHOWCASE_EXAMPLES}
             theme={theme}
             eyebrow="Showcase Gallery"
-            title="Six end-to-end ML and LLM workflows with real outputs."
-            lead="Inspect loss curves, LLM KV-Cache throughput, LoRA and RL rollouts, PCA clusters, and INT4 compression ratios under examples/."
+            title="Eleven end-to-end ML, LLM Hub, RL, HPO, and Distributed workflows."
+            lead="Inspect live termrec recordings, loss curves, HF/Kaggle open-weight LLMs, RL & Alignment, 3D parallelism memory, and HPO convergence under examples/."
             hint="Drag or pause to inspect each workflow"
         />
 
@@ -123,7 +123,7 @@ export func HomePage({ navigate, theme }) {
                         <h2 className="eco-h2">Inspect real metrics and runnable source code.</h2>
                     </div>
                     <a href="/examples" onClick={go("/examples")} className="eco-btn-secondary">
-                        <span>All 6 Examples</span>
+                        <span>All 11 Examples</span>
                         <i className="ri-arrow-right-line" aria-hidden="true" />
                     </a>
                 </div>

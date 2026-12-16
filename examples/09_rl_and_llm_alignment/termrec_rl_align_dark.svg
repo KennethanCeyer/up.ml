@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 769 323" width="769" height="323" role="img" aria-label="up.ml — RL (PPO/TD3/SAC) &amp; Alignment (DPO/IPO/KTO/ORPO/SimPO)">
+<style>
+text { font-family: Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; white-space: pre; }
+.b { font-weight: 600; } .d { opacity: 0.58; } .i { font-style: italic; } .u { text-decoration: underline; }
+.fr { opacity: 0; }
+@keyframes k0 { 0%, 4.080% { opacity: 1; } 4.081%, 100% { opacity: 0; } }
+#f0 { animation: k0 4.411s linear infinite; }
+@keyframes k1 { 0%, 4.080% { opacity: 0; } 4.081%, 6.052% { opacity: 1; } 6.053%, 100% { opacity: 0; } }
+#f1 { animation: k1 4.411s linear infinite; }
+@keyframes k2 { 0%, 6.052% { opacity: 0; } 6.053%, 8.024% { opacity: 1; } 8.025%, 100% { opacity: 0; } }
+#f2 { animation: k2 4.411s linear infinite; }
+@keyframes k3 { 0%, 8.024% { opacity: 0; } 8.025%, 9.997% { opacity: 1; } 9.998%, 100% { opacity: 0; } }
+#f3 { animation: k3 4.411s linear infinite; }
+@keyframes k4 { 0%, 9.997% { opacity: 0; } 9.998%, 11.969% { opacity: 1; } 11.970%, 100% { opacity: 0; } }
+#f4 { animation: k4 4.411s linear infinite; }
+@keyframes k5 { 0%, 11.969% { opacity: 0; } 11.970%, 13.941% { opacity: 1; } 13.942%, 100% { opacity: 0; } }
+#f5 { animation: k5 4.411s linear infinite; }
+@keyframes k6 { 0%, 13.941% { opacity: 0; } 13.942%, 15.914% { opacity: 1; } 15.915%, 100% { opacity: 0; } }
+#f6 { animation: k6 4.411s linear infinite; }
+@keyframes k7 { 0%, 15.914% { opacity: 0; } 15.915%, 17.886% { opacity: 1; } 17.887%, 100% { opacity: 0; } }
+#f7 { animation: k7 4.411s linear infinite; }
+@keyframes k8 { 0%, 17.886% { opacity: 0; } 17.887%, 19.858% { opacity: 1; } 19.859%, 100% { opacity: 0; } }
+#f8 { animation: k8 4.411s linear infinite; }
+@keyframes k9 { 0%, 19.858% { opacity: 0; } 19.859%, 21.831% { opacity: 1; } 21.832%, 100% { opacity: 0; } }
+#f9 { animation: k9 4.411s linear infinite; }
+@keyframes k10 { 0%, 21.831% { opacity: 0; } 21.832%, 23.803% { opacity: 1; } 23.804%, 100% { opacity: 0; } }
+#f10 { animation: k10 4.411s linear infinite; }
+@keyframes k11 { 0%, 23.803% { opacity: 0; } 23.804%, 25.775% { opacity: 1; } 25.776%, 100% { opacity: 0; } }
+#f11 { animation: k11 4.411s linear infinite; }
+@keyframes k12 { 0%, 25.775% { opacity: 0; } 25.776%, 27.748% { opacity: 1; } 27.749%, 100% { opacity: 0; } }
+#f12 { animation: k12 4.411s linear infinite; }
+@keyframes k13 { 0%, 27.748% { opacity: 0; } 27.749%, 29.720% { opacity: 1; } 29.721%, 100% { opacity: 0; } }
+#f13 { animation: k13 4.411s linear infinite; }
+@keyframes k14 { 0%, 29.720% { opacity: 0; } 29.721%, 31.692% { opacity: 1; } 31.693%, 100% { opacity: 0; } }
+#f14 { animation: k14 4.411s linear infinite; }
+@keyframes k15 { 0%, 31.692% { opacity: 0; } 31.693%, 33.665% { opacity: 1; } 33.666%, 100% { opacity: 0; } }
+#f15 { animation: k15 4.411s linear infinite; }
+@keyframes k16 { 0%, 33.665% { opacity: 0; } 33.666%, 35.637% { opacity: 1; } 35.638%, 100% { opacity: 0; } }
+#f16 { animation: k16 4.411s linear infinite; }
+@keyframes k17 { 0%, 35.637% { opacity: 0; } 35.638%, 37.610% { opacity: 1; } 37.611%, 100% { opacity: 0; } }
+#f17 { animation: k17 4.411s linear infinite; }
+@keyframes k18 { 0%, 37.610% { opacity: 0; } 37.611%, 40.783% { opacity: 1; } 40.784%, 100% { opacity: 0; } }
+#f18 { animation: k18 4.411s linear infinite; }
+@keyframes k19 { 0%, 40.783% { opacity: 0; } 40.784%, 42.688% { opacity: 1; } 42.689%, 100% { opacity: 0; } }
+#f19 { animation: k19 4.411s linear infinite; }
+@keyframes k20 { 0%, 42.688% { opacity: 0; } 42.689%, 59.192% { opacity: 1; } 59.193%, 100% { opacity: 0; } }
+#f20 { animation: k20 4.411s linear infinite; }
+@keyframes k21 { 0%, 59.192% { opacity: 0; } 59.193%, 100% { opacity: 1; } }
+#f21 { animation: k21 4.411s linear infinite; }
+</style>
+<rect x="0.5" y="0.5" width="768" height="322" rx="10" fill="#000000" stroke="#262626" stroke-width="1"/>
+<path d="M 1 10.5 Q 1 1 10.5 1 L 758 1 Q 768 1 768 10.5 L 768 38 L 1 38 Z" fill="#111111"/>
+<line x1="1" y1="38" x2="768" y2="38" stroke="#262626" stroke-width="1"/>
+<circle cx="20" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<circle cx="35" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<circle cx="50" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<text x="384" y="23" text-anchor="middle" fill="#ffffff" opacity="0.62" font-size="12">up.ml — RL (PPO/TD3/SAC) &amp; Alignment (DPO/IPO/KTO/ORPO/SimPO)</text>
+<g id="f0" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text>
+<rect x="38.9" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f1" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text>
+<rect x="64.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f2" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text>
+<rect x="89.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f3" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O</text>
+<rect x="114.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f4" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> e</text>
+<rect x="140.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f5" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> exam</text>
+<rect x="165.3" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f6" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> example</text>
+<rect x="190.6" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f7" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/0</text>
+<rect x="215.8" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f8" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_r</text>
+<rect x="241.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f9" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_a</text>
+<rect x="266.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f10" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_</text>
+<rect x="291.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f11" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm</text>
+<rect x="317.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f12" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm_al</text>
+<rect x="342.3" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f13" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm_align</text>
+<rect x="367.5" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f14" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm_alignmen</text>
+<rect x="392.8" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f15" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm_alignment/m</text>
+<rect x="418.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f16" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm_alignment/main</text>
+<rect x="443.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f17" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm_alignment/main.up</text>
+<rect x="468.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f18" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm_alignment/main.up</text>
+<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f19" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm_alignment/main.up</text>
+<text x="22.0" y="90.7" fill="#ffffff">rl_ppo=-6.4815 rl_td3=11.1269 rl_sac=15.7686</text>
+<text x="22.0" y="111.4" fill="#ffffff">align_sft=2.4150 dpo=0.6349 ipo=1.6900 kto=0.5025</text>
+<text x="22.0" y="132.2" fill="#ffffff">align_orpo=0.9135 simpo=0.1394 cpo=1.5072 dapo=-0.4003</text>
+<rect x="22.0" y="140.9" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f20" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm_alignment/main.up</text>
+<text x="22.0" y="90.7" fill="#ffffff">rl_ppo=-6.4815 rl_td3=11.1269 rl_sac=15.7686</text>
+<text x="22.0" y="111.4" fill="#ffffff">align_sft=2.4150 dpo=0.6349 ipo=1.6900 kto=0.5025</text>
+<text x="22.0" y="132.2" fill="#ffffff">align_orpo=0.9135 simpo=0.1394 cpo=1.5072 dapo=-0.4003</text>
+<text x="22.0" y="152.9" fill="#ffffff">qlora_ratio=5.33x best_of_n_idx=1</text>
+<rect x="22.0" y="161.6" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f21" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/09_rl_and_llm_alignment/main.up</text>
+<text x="22.0" y="90.7" fill="#ffffff">rl_ppo=-6.4815 rl_td3=11.1269 rl_sac=15.7686</text>
+<text x="22.0" y="111.4" fill="#ffffff">align_sft=2.4150 dpo=0.6349 ipo=1.6900 kto=0.5025</text>
+<text x="22.0" y="132.2" fill="#ffffff">align_orpo=0.9135 simpo=0.1394 cpo=1.5072 dapo=-0.4003</text>
+<text x="22.0" y="152.9" fill="#ffffff">qlora_ratio=5.33x best_of_n_idx=1</text>
+<text x="22.0" y="173.6" fill="#22d3ee" class="b">$</text>
+<rect x="38.9" y="161.6" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+</svg>

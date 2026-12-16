@@ -1,6 +1,7 @@
 # up.ml: Neural network layers (Linear, Conv2d, RNN, LSTM, GRU, MultiHeadAttention, Transformer)
 
 import math
+import mlClamp from device
 import Tensor, AutogradEngine from tensor
 
 ## Dense affine projection layer computing x * W + b with Xavier initialization.
@@ -518,7 +519,7 @@ class DropoutLayer {
     ## Initialize a DropoutLayer with drop probability prob in [0, 1).
     ## @param prob Fraction of activations zeroed during training.
     func init(prob: float) {
-        this.prob = clamp(prob, 0.0, 0.95)
+        this.prob = mlClamp(prob, 0.0, 0.95)
         this.training = true
     }
 

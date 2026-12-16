@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 769 323" width="769" height="323" role="img" aria-label="up.ml — DDP, ZeRO/FSDP, Megatron TP, PP 1F1B, Ring CP, MoE EP">
+<style>
+text { font-family: Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; white-space: pre; }
+.b { font-weight: 600; } .d { opacity: 0.58; } .i { font-style: italic; } .u { text-decoration: underline; }
+.fr { opacity: 0; }
+@keyframes k0 { 0%, 4.001% { opacity: 1; } 4.002%, 100% { opacity: 0; } }
+#f0 { animation: k0 4.498s linear infinite; }
+@keyframes k1 { 0%, 4.001% { opacity: 0; } 4.002%, 5.935% { opacity: 1; } 5.936%, 100% { opacity: 0; } }
+#f1 { animation: k1 4.498s linear infinite; }
+@keyframes k2 { 0%, 5.935% { opacity: 0; } 5.936%, 7.869% { opacity: 1; } 7.870%, 100% { opacity: 0; } }
+#f2 { animation: k2 4.498s linear infinite; }
+@keyframes k3 { 0%, 7.869% { opacity: 0; } 7.870%, 9.803% { opacity: 1; } 9.804%, 100% { opacity: 0; } }
+#f3 { animation: k3 4.498s linear infinite; }
+@keyframes k4 { 0%, 9.803% { opacity: 0; } 9.804%, 11.738% { opacity: 1; } 11.739%, 100% { opacity: 0; } }
+#f4 { animation: k4 4.498s linear infinite; }
+@keyframes k5 { 0%, 11.738% { opacity: 0; } 11.739%, 13.672% { opacity: 1; } 13.673%, 100% { opacity: 0; } }
+#f5 { animation: k5 4.498s linear infinite; }
+@keyframes k6 { 0%, 13.672% { opacity: 0; } 13.673%, 15.606% { opacity: 1; } 15.607%, 100% { opacity: 0; } }
+#f6 { animation: k6 4.498s linear infinite; }
+@keyframes k7 { 0%, 15.606% { opacity: 0; } 15.607%, 17.540% { opacity: 1; } 17.541%, 100% { opacity: 0; } }
+#f7 { animation: k7 4.498s linear infinite; }
+@keyframes k8 { 0%, 17.540% { opacity: 0; } 17.541%, 19.474% { opacity: 1; } 19.475%, 100% { opacity: 0; } }
+#f8 { animation: k8 4.498s linear infinite; }
+@keyframes k9 { 0%, 19.474% { opacity: 0; } 19.475%, 21.409% { opacity: 1; } 21.410%, 100% { opacity: 0; } }
+#f9 { animation: k9 4.498s linear infinite; }
+@keyframes k10 { 0%, 21.409% { opacity: 0; } 21.410%, 23.343% { opacity: 1; } 23.344%, 100% { opacity: 0; } }
+#f10 { animation: k10 4.498s linear infinite; }
+@keyframes k11 { 0%, 23.343% { opacity: 0; } 23.344%, 25.277% { opacity: 1; } 25.278%, 100% { opacity: 0; } }
+#f11 { animation: k11 4.498s linear infinite; }
+@keyframes k12 { 0%, 25.277% { opacity: 0; } 25.278%, 27.211% { opacity: 1; } 27.212%, 100% { opacity: 0; } }
+#f12 { animation: k12 4.498s linear infinite; }
+@keyframes k13 { 0%, 27.211% { opacity: 0; } 27.212%, 29.145% { opacity: 1; } 29.146%, 100% { opacity: 0; } }
+#f13 { animation: k13 4.498s linear infinite; }
+@keyframes k14 { 0%, 29.145% { opacity: 0; } 29.146%, 31.079% { opacity: 1; } 31.080%, 100% { opacity: 0; } }
+#f14 { animation: k14 4.498s linear infinite; }
+@keyframes k15 { 0%, 31.079% { opacity: 0; } 31.080%, 33.014% { opacity: 1; } 33.015%, 100% { opacity: 0; } }
+#f15 { animation: k15 4.498s linear infinite; }
+@keyframes k16 { 0%, 33.014% { opacity: 0; } 33.015%, 34.948% { opacity: 1; } 34.949%, 100% { opacity: 0; } }
+#f16 { animation: k16 4.498s linear infinite; }
+@keyframes k17 { 0%, 34.948% { opacity: 0; } 34.949%, 36.882% { opacity: 1; } 36.883%, 100% { opacity: 0; } }
+#f17 { animation: k17 4.498s linear infinite; }
+@keyframes k18 { 0%, 36.882% { opacity: 0; } 36.883%, 38.816% { opacity: 1; } 38.817%, 100% { opacity: 0; } }
+#f18 { animation: k18 4.498s linear infinite; }
+@keyframes k19 { 0%, 38.816% { opacity: 0; } 38.817%, 41.929% { opacity: 1; } 41.930%, 100% { opacity: 0; } }
+#f19 { animation: k19 4.498s linear infinite; }
+@keyframes k20 { 0%, 41.929% { opacity: 0; } 41.930%, 43.796% { opacity: 1; } 43.797%, 100% { opacity: 0; } }
+#f20 { animation: k20 4.498s linear infinite; }
+@keyframes k21 { 0%, 43.796% { opacity: 0; } 43.797%, 59.981% { opacity: 1; } 59.982%, 100% { opacity: 0; } }
+#f21 { animation: k21 4.498s linear infinite; }
+@keyframes k22 { 0%, 59.981% { opacity: 0; } 59.982%, 100% { opacity: 1; } }
+#f22 { animation: k22 4.498s linear infinite; }
+</style>
+<rect x="0.5" y="0.5" width="768" height="322" rx="10" fill="#000000" stroke="#262626" stroke-width="1"/>
+<path d="M 1 10.5 Q 1 1 10.5 1 L 758 1 Q 768 1 768 10.5 L 768 38 L 1 38 Z" fill="#111111"/>
+<line x1="1" y1="38" x2="768" y2="38" stroke="#262626" stroke-width="1"/>
+<circle cx="20" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<circle cx="35" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<circle cx="50" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<text x="384" y="23" text-anchor="middle" fill="#ffffff" opacity="0.62" font-size="12">up.ml — DDP, ZeRO/FSDP, Megatron TP, PP 1F1B, Ring CP, MoE EP</text>
+<g id="f0" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text>
+<rect x="38.9" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f1" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text>
+<rect x="64.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f2" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text>
+<rect x="89.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f3" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O</text>
+<rect x="114.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f4" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> e</text>
+<rect x="140.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f5" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> exam</text>
+<rect x="165.3" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f6" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> example</text>
+<rect x="190.6" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f7" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/1</text>
+<rect x="215.8" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f8" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_d</text>
+<rect x="241.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f9" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_dist</text>
+<rect x="266.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f10" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distrib</text>
+<rect x="291.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f11" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distribute</text>
+<rect x="317.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f12" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_p</text>
+<rect x="342.3" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f13" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_para</text>
+<rect x="367.5" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f14" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_paralle</text>
+<rect x="392.8" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f15" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_parallelis</text>
+<rect x="418.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f16" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_parallelism/m</text>
+<rect x="443.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f17" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_parallelism/main</text>
+<rect x="468.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f18" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_parallelism/main.up</text>
+<rect x="494.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f19" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_parallelism/main.up</text>
+<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f20" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_parallelism/main.up</text>
+<text x="22.0" y="90.7" fill="#ffffff">tp_max_diff=0.000000000 zero3_w0=0.9899</text>
+<text x="22.0" y="111.4" fill="#ffffff">pp_bubble_4x16=0.158 1f1b_steps=16 ring_attn0=2.538</text>
+<text x="22.0" y="132.2" fill="#ffffff">moe_balance_loss=2.083 mesh_world=32</text>
+<rect x="22.0" y="140.9" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f21" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_parallelism/main.up</text>
+<text x="22.0" y="90.7" fill="#ffffff">tp_max_diff=0.000000000 zero3_w0=0.9899</text>
+<text x="22.0" y="111.4" fill="#ffffff">pp_bubble_4x16=0.158 1f1b_steps=16 ring_attn0=2.538</text>
+<text x="22.0" y="132.2" fill="#ffffff">moe_balance_loss=2.083 mesh_world=32</text>
+<text x="22.0" y="152.9" fill="#ffffff">mem_7b_gb ddp=104.3 zero1=35.9 zero2=24.4 fsdp=13.0</text>
+<rect x="22.0" y="161.6" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f22" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/10_distributed_parallelism/main.up</text>
+<text x="22.0" y="90.7" fill="#ffffff">tp_max_diff=0.000000000 zero3_w0=0.9899</text>
+<text x="22.0" y="111.4" fill="#ffffff">pp_bubble_4x16=0.158 1f1b_steps=16 ring_attn0=2.538</text>
+<text x="22.0" y="132.2" fill="#ffffff">moe_balance_loss=2.083 mesh_world=32</text>
+<text x="22.0" y="152.9" fill="#ffffff">mem_7b_gb ddp=104.3 zero1=35.9 zero2=24.4 fsdp=13.0</text>
+<text x="22.0" y="173.6" fill="#22d3ee" class="b">$</text>
+<rect x="38.9" y="161.6" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+</svg>

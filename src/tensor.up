@@ -1,7 +1,7 @@
 # up.ml: Tape-based reverse-mode autograd engine and N-dimensional Tensor
 
 import math
-import Device, deviceCpu from device
+import Device, deviceCpu , mlClamp from device
 
 ## Operation tag recorded on the reverse-mode autograd tape.
 enum OpKind {
@@ -41,18 +41,41 @@ func mlComputeSize(shape: List<int>) -> int {
     return sz
 }
 
-## N-dimensional floating-point tensor carrying shape, data, gradient buffer, and device placement.
+## Compute contiguous row-major strides for a given tensor shape.
+## @param shape Dimension sizes along each axis.
+## @return Stride list matching the rank of shape.
+func mlComputeStrides(shape: List<int>) -> List<int> {
+    n = len(shape)
+    strides = listFill(n, 1)
+    if n <= 1 { return strides }
+    acc = 1
+    i = n - 1
+    while i >= 0 {
+        strides[i] = acc
+        acc *= shape[i]
+        i -= 1
+    }
+    return strides
+}
+
+## N-dimensional floating-point tensor carrying shape, strides, data, gradient buffer, dynamic autograd DAG links, dtype, and device placement.
 class Tensor {
     id: int
     shape: List<int>
+    strides: List<int>
     size: int
     data: List<float>
     grad: List<float>
     requiresGrad: bool
     device: Device
+    dtype: str
+    opTag: int
+    parents: List<Tensor>
+    auxInts: List<int>
+    auxFloats: List<float>
 
     ## Construct a Tensor with an explicit tape ID, shape, backing buffer, and device.
-    ## @param id AutogradEngine tensor identifier.
+    ## @param id AutogradEngine tensor identifier (-1 for standalone dynamic-graph tensors).
     ## @param shape Tensor dimensions.
     ## @param data Flat row-major element values.
     ## @param requiresGrad Whether gradients should be accumulated during backward.
@@ -60,6 +83,7 @@ class Tensor {
     func init(id: int, shape: List<int>, data: List<float>, requiresGrad: bool, dev: Device) {
         this.id = id
         this.shape = shape.clone()
+        this.strides = mlComputeStrides(this.shape)
         this.size = mlComputeSize(this.shape)
         this.data = data
         if requiresGrad {
@@ -69,6 +93,11 @@ class Tensor {
         }
         this.requiresGrad = requiresGrad
         this.device = dev
+        this.dtype = "fp32"
+        this.opTag = 0
+        this.parents = List<Tensor>()
+        this.auxInts = List<int>()
+        this.auxFloats = List<float>()
     }
 
     ## Reset every element of the gradient buffer to 0.0.
@@ -76,6 +105,25 @@ class Tensor {
         g = this.grad
         n = len(g)
         for i in range(n) { g[i] = 0.0 }
+    }
+
+    ## Ensure the gradient buffer is allocated with length matching size.
+    func ensureGrad() -> nil {
+        if len(this.grad) != this.size {
+            this.grad = listFill(this.size, 0.0)
+        }
+    }
+
+    ## Return the number of dimensions (rank) of the tensor.
+    ## @return Tensor rank.
+    func ndim() -> int {
+        return len(this.shape)
+    }
+
+    ## Return the total number of scalar elements in the tensor.
+    ## @return Element count.
+    func numel() -> int {
+        return this.size
     }
 
     ## Return the first scalar element of the tensor (or 0.0 if empty).
@@ -91,13 +139,16 @@ class Tensor {
     func to(dev: Device) -> Tensor {
         t = Tensor(this.id, this.shape, this.data.clone(), this.requiresGrad, dev)
         t.grad = this.grad.clone()
+        t.dtype = this.dtype
         return t
     }
 
     ## Return a cloned Tensor detached from the autograd graph with requiresGrad set to false.
     ## @return Detached Tensor copy.
     func detach() -> Tensor {
-        return Tensor(-1, this.shape, this.data.clone(), false, this.device)
+        t = Tensor(-1, this.shape, this.data.clone(), false, this.device)
+        t.dtype = this.dtype
+        return t
     }
 
     ## Return the size of dimension 0 (or 0 for empty shapes).
@@ -510,7 +561,7 @@ class AutogradEngine {
         for i in range(a.size) {
             x = a.data[i]
             u = c * (x + 0.044715 * x * x * x)
-            e2 = math.exp(2.0 * clamp(u, -15.0, 15.0))
+            e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0))
             th = (e2 - 1.0) / (e2 + 1.0)
             out[i] = 0.5 * x * (1.0 + th)
         }
@@ -526,7 +577,7 @@ class AutogradEngine {
         out = listFill(a.size, 0.0)
         for i in range(a.size) {
             x = a.data[i]
-            sig = 1.0 / (1.0 + math.exp(-clamp(x, -20.0, 20.0)))
+            sig = 1.0 / (1.0 + math.exp(-mlClamp(x, -20.0, 20.0)))
             out[i] = x * sig
         }
         t = this.makeTensor(a.shape, out, a.requiresGrad)
@@ -540,7 +591,7 @@ class AutogradEngine {
     func sigmoid(a: Tensor) -> Tensor {
         out = listFill(a.size, 0.0)
         for i in range(a.size) {
-            out[i] = 1.0 / (1.0 + math.exp(-clamp(a.data[i], -20.0, 20.0)))
+            out[i] = 1.0 / (1.0 + math.exp(-mlClamp(a.data[i], -20.0, 20.0)))
         }
         t = this.makeTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.Sigmoid, a.id, -1, t, 0.0, List<int>(), List<float>())
@@ -553,7 +604,7 @@ class AutogradEngine {
     func tanhAct(a: Tensor) -> Tensor {
         out = listFill(a.size, 0.0)
         for i in range(a.size) {
-            e2 = math.exp(2.0 * clamp(a.data[i], -15.0, 15.0))
+            e2 = math.exp(2.0 * mlClamp(a.data[i], -15.0, 15.0))
             out[i] = (e2 - 1.0) / (e2 + 1.0)
         }
         t = this.makeTensor(a.shape, out, a.requiresGrad)
@@ -1025,7 +1076,7 @@ class AutogradEngine {
                     for i in range(out.size) {
                         x = a.data[i]
                         u = c0 * (x + 0.044715 * x * x * x)
-                        e2 = math.exp(2.0 * clamp(u, -15.0, 15.0))
+                        e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0))
                         th = (e2 - 1.0) / (e2 + 1.0)
                         sech2 = 1.0 - th * th
                         du = c0 * (1.0 + 3.0 * 0.044715 * x * x)
@@ -1036,7 +1087,7 @@ class AutogradEngine {
                 if a.requiresGrad {
                     for i in range(out.size) {
                         x = a.data[i]
-                        s = 1.0 / (1.0 + math.exp(-clamp(x, -20.0, 20.0)))
+                        s = 1.0 / (1.0 + math.exp(-mlClamp(x, -20.0, 20.0)))
                         a.grad[i] += out.grad[i] * (s + x * s * (1.0 - s))
                     }
                 }

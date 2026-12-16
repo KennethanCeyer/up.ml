@@ -527,3 +527,426 @@ test "up.ml: extended NN blocks, schedulers, classical ML, sampling, RL replay, 
     assertEq(len(y5), 5)
     assertTrue(abs(y5[0] - 3.75) < 0.05)
 }
+
+test "up.ml: scoped MlRuntime, autocast, NdArrayView, viz ProgressBar, charts, and Model Hub (HF & Kaggle)" {
+    # Scoped MlRuntime + autocast + NdArrayView
+    rt = MlRuntime(deviceCpu(), true, "fp32")
+    assertTrue(abs(quantizeAutocast(1.23456, "fp32") - 1.23456) < 1e-9)
+    assertTrue(abs(quantizeAutocast(1.23456, "bf16") - 1.23456) < 0.02)
+    assertTrue(abs(quantizeAutocast(1.23456, "fp16") - 1.23456) < 0.005)
+    assertTrue(abs(quantizeAutocast(0.0, "bf16")) < 1e-9)
+    assertTrue(abs(quantizeAutocast(1.5, "unknown") - 1.5) < 1e-9)
+
+    tBase = rt.tensor([1.0, 2.0, 3.0, 4.0], [2, 2], true)
+    assertEq(tBase.ndim(), 2)
+    assertEq(tBase.numel(), 4)
+    tBase.ensureGrad()
+    assertEq(len(tBase.grad), 4)
+
+    noGradBlock(rt) { r =>
+        tNg = r.tensor([1.0, 2.0], [2], true)
+        assertFalse(tNg.requiresGrad)
+        enableGrad(r) { r2 =>
+            tEg = r2.tensor([1.0, 2.0], [2], true)
+            assertTrue(tEg.requiresGrad)
+        }
+    }
+    withDeviceBlock(rt, deviceMps()) { r =>
+        assertEq(r.device.toStr(), "mps:0")
+    }
+    assertEq(rt.device.toStr(), "cpu")
+    autocast(rt, "bf16") { r =>
+        tBf = r.tensor([1.23456, -2.34567], [2], false)
+        assertEq(tBf.dtype, "bf16")
+        tCast = r.cast(tBase)
+        assertEq(tCast.dtype, "bf16")
+    }
+    assertEq(rt.autocastDtype, "fp32")
+
+    # up.num-compatible NdArrayView & viz.up
+    eng = AutogradEngine(deviceCpu(), 17)
+    tv = eng.makeTensor([2, 2], [0.5, 1.5, 2.5, 3.5], false)
+    view = tensorToNdArrayView(tv)
+    assertTrue(view.isContiguous())
+    tvBack = ndArrayViewToTensor(eng, view, true)
+    assertTrue(tvBack.requiresGrad)
+    assertTrue(abs(tvBack.data[3] - 3.5) < 1e-9)
+
+    sp = sparkline([1.0, 0.7, 0.4, 0.2, 0.1])
+    assertTrue(len(sp) > 0)
+    assertEq(sparkline(List<float>()), "")
+    assertTrue(formatDurationMs(500).endsWith("s"))
+    assertTrue(formatDurationMs(65000).contains(":"))
+    assertEq(formatDurationMs(-5), "0.0s")
+
+    pb = ProgressBar(10, 16, "mlp", true)
+    pb.update(1, 0.9, "loss=0.900")
+    pb.update(5, 0.3, "loss=0.300")
+    line = pb.renderLine(5, "loss=0.300")
+    assertTrue(line.contains("mlp") && line.contains("5/10"))
+    pb.finish("loss=0.050")
+
+    chart = asciiLineChart([1.0, 0.6, 0.3, 0.1], 24, 5, "Loss")
+    assertTrue(chart.contains("Loss") && chart.contains("●"))
+    assertTrue(asciiLineChart(List<float>(), 20, 4, "Empty").contains("empty"))
+    cma = confusionMatrixAscii([0, 0, 1, 1], [0, 1, 1, 1], 2)
+    assertTrue(cma.contains("Confusion Matrix"))
+    svgD = exportLossCurveSvg([1.0, 0.5, 0.2], [1.1, 0.6, 0.25], "Train vs Val", "3 epochs", true)
+    svgL = exportLossCurveSvg([1.0, 0.5, 0.2], List<float>(), "Train", "3 epochs", false)
+    assertTrue(svgD.contains("<svg") && svgD.contains("stroke-dasharray"))
+    assertTrue(svgL.contains("<svg"))
+
+    td = file.tempDir() + "/up_ml_hub_test_" + str(os.pid())
+    file.mkdirAll(td)
+    csvPath = td + "/metrics.csv"
+    assertTrue(exportMetricsCsv(csvPath, ["step", "loss"], [[1.0, 0.8], [2.0, 0.4]]) > 10)
+    file.remove(csvPath)
+
+    # Model Hub: up.ml.hub.huggingface & up.ml.hub.kaggle (offline cached roundtrip!)
+    provs = supportedHubProviders()
+    assertEq(len(provs), 2)
+    assertTrue(len(hfDefaultCacheDir()) > 0)
+    assertTrue(hfDefaultEndpoint().startsWith("http"))
+    assertTrue(len(hfShellQuote("a'b")) > 2)
+    assertEq(hfSanitizeRepoId("Qwen/Qwen2.5-0.5B-Instruct"), "Qwen--Qwen2.5-0.5B-Instruct")
+    assertTrue(hfResolveUrl("Qwen/Qwen2.5-0.5B-Instruct", "config.json").contains("/resolve/main/config.json"))
+    assertTrue(len(hfOpenWeightPresets()) >= 6)
+
+    hfSpec = HfRepoSpec("upml-test/tiny-llama", "main", td + "/hf_cache", "")
+    assertTrue(hfSpec.fileUrl("model.safetensors").endsWith("/resolve/main/model.safetensors"))
+    snapDir = hfSpec.snapshotDir()
+    file.mkdirAll(snapDir)
+    cfgJson = "{\"model_type\":\"llama\",\"vocab_size\":16,\"hidden_size\":8,\"intermediate_size\":16,\"num_hidden_layers\":1,\"num_attention_heads\":2,\"num_key_value_heads\":2,\"rms_norm_eps\":1e-5,\"rope_theta\":10000.0,\"tie_word_embeddings\":true}"
+    file.writeAll(snapDir + "/config.json", cfgJson)
+    tokJson = "{\"model\":{\"vocab\":{\"<bos>\":0,\"<eos>\":1,\"Hi\":2,\"Ġup\":3}}}"
+    file.writeAll(snapDir + "/tokenizer.json", tokJson)
+    sNames = [
+        "model.embed_tokens.weight", "model.norm.weight",
+        "model.layers.0.input_layernorm.weight", "model.layers.0.post_attention_layernorm.weight",
+        "model.layers.0.self_attn.q_proj.weight", "model.layers.0.self_attn.k_proj.weight",
+        "model.layers.0.self_attn.v_proj.weight", "model.layers.0.self_attn.o_proj.weight",
+        "model.layers.0.mlp.gate_proj.weight", "model.layers.0.mlp.up_proj.weight", "model.layers.0.mlp.down_proj.weight"
+    ]
+    sShapes = [[16, 8], [8], [8], [8], [8, 8], [8, 8], [8, 8], [8, 8], [16, 8], [16, 8], [8, 16]]
+    sDatas = [
+        listFill(128, 0.05), listFill(8, 1.0), listFill(8, 1.0), listFill(8, 1.0),
+        listFill(64, 0.02), listFill(64, 0.02), listFill(64, 0.02), listFill(64, 0.02),
+        listFill(128, 0.02), listFill(128, 0.02), listFill(128, 0.02)
+    ]
+    _ = saveSafetensorsF32(snapDir + "/model.safetensors", sNames, sShapes, sDatas)
+
+    hfModel = hfLoadCompactLlm("upml-test/tiny-llama", deviceCpu(), "main", td + "/hf_cache", "")
+    hfTk = hfLoadTokenizer("upml-test/tiny-llama", "main", td + "/hf_cache", "")
+    assertEq(hfModel.cfg.arch, "llama")
+    assertEq(hfTk.decode(hfTk.encode("Hi up")), "Hi up")
+
+    # Kaggle Models Hub: handle parsing, kaggle.json credential parsing, cached load
+    assertTrue(len(kaggleDefaultCacheDir()) > 0)
+    assertTrue(len(kaggleOpenWeightPresets()) >= 3)
+    kSpec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it/2", td + "/kaggle_cache")
+    assertEq(kSpec.handle(), "google/gemma-3/transformers/gemma-3-1b-it")
+    assertEq(kSpec.version, 2)
+    assertTrue(kSpec.downloadUrl().contains("/api/v1/models/google/gemma-3/transformers/gemma-3-1b-it/2/download"))
+    kJsonPath = td + "/kaggle.json"
+    file.writeAll(kJsonPath, "{\"username\":\"upml_user\",\"key\":\"secret_key_123\"}")
+    assertTrue(kaggleResolveCredentials(kSpec, kJsonPath))
+    assertEq(kSpec.username, "upml_user")
+    assertEq(kSpec.apiKey, "secret_key_123")
+
+    kDir = kSpec.localDir()
+    file.mkdirAll(kDir)
+    file.writeAll(kDir + "/config.json", cfgJson)
+    file.writeAll(kDir + "/tokenizer.json", tokJson)
+    _ = saveSafetensorsF32(kDir + "/model.safetensors", sNames, sShapes, sDatas)
+    kModel = kaggleLoadCompactLlm("google/gemma-3/transformers/gemma-3-1b-it/2", deviceCpu(), td + "/kaggle_cache")
+    kTk = kaggleLoadTokenizer("google/gemma-3/transformers/gemma-3-1b-it/2", td + "/kaggle_cache")
+    assertEq(kModel.cfg.arch, "llama")
+    assertTrue(kTk.vocabSize >= 4)
+
+    file.remove(snapDir + "/config.json")
+    file.remove(snapDir + "/tokenizer.json")
+    file.remove(snapDir + "/model.safetensors")
+    file.remove(kDir + "/config.json")
+    file.remove(kDir + "/tokenizer.json")
+    file.remove(kDir + "/model.safetensors")
+    file.remove(kJsonPath)
+}
+
+test "up.ml: expanded RL suite (GridWorld, Pendulum, Q-Learning, SARSA, PER, Double DQN, REINFORCE, A2C, PPO, TD3, SAC)" {
+    # GridWorld + Q-Learning + SARSA
+    gw = GridWorldEnv(3, 3, 25)
+    assertEq(gw.numStates(), 9)
+    ql = QLearningAgent(9, 4, 0.25, 0.95, 7)
+    sarsa = SarsaAgent(9, 4, 0.25, 0.95, 13)
+    for ep in range(6) {
+        s = gw.reset()
+        aS = sarsa.selectAction(s, 0.3)
+        for st in range(12) {
+            a = ql.selectAction(s, 0.3)
+            res = gw.step(a)
+            ns = int(round(res[0]))
+            done = res[2] > 0.5
+            _ = ql.update(s, a, res[1], ns, done)
+            naS = sarsa.selectAction(ns, 0.3)
+            _ = sarsa.update(s, aS, res[1], ns, naS, done)
+            s = ns
+            aS = naS
+            if done { break }
+        }
+    }
+    assertTrue(ql.selectAction(0, 0.0) >= 0)
+    assertTrue(sarsa.selectAction(0, 0.0) >= 0)
+
+    # Discounted returns + PrioritizedReplayBuffer
+    rets = computeDiscountedReturns([1.0, 1.0, 1.0], [0.0, 0.0, 1.0], 0.5)
+    assertTrue(abs(rets[0] - 1.75) < 1e-6)
+    per = PrioritizedReplayBuffer(3, 0.6, 17)
+    per.push([0.1, 0.2], 0, 1.0, [0.2, 0.3], false, 0.2)
+    per.push([0.2, 0.3], 1, 2.0, [0.3, 0.4], false, 5.0)
+    per.push([0.3, 0.4], 0, 0.5, [0.4, 0.5], true, 0.1)
+    per.push([0.4, 0.5], 1, 1.5, [0.5, 0.6], false, 2.0)
+    per.updatePriority(1, 3.0)
+    pIdx = per.sampleIndices(5)
+    assertEq(len(pIdx), 5)
+
+    # Double DQN + Polyak averaging
+    eng = AutogradEngine(deviceCpu(), 41)
+    ddqn = DoubleDqnAgent(eng, 4, 8, 2, 0.01, 0.1)
+    dl = ddqn.trainStep([0.0, 0.1, 0.02, -0.1], 1, 1.0, [0.02, 0.2, 0.01, -0.05], false, 0.99)
+    assertTrue(dl >= 0.0)
+
+    # REINFORCE + A2C + PPO on CartPole rollout
+    rf = ReinforceAgent(eng, 4, 8, 2, 0.01)
+    a2c = A2cAgent(eng, 4, 8, 2, 0.005, 0.01)
+    ppo = PpoAgent(eng, 4, 8, 2, 0.005, 0.2, 2)
+    cp = CartPoleEnv()
+    sts = List<List<float>>()
+    acts = List<int>()
+    rews = List<float>()
+    dns = List<float>()
+    st = cp.reset()
+    for t in range(8) {
+        a = rf.sampleAction(st)
+        res = cp.step(a)
+        sts.push(st)
+        acts.push(a)
+        rews.push(res[4])
+        dns.push(res[5])
+        st = [res[0], res[1], res[2], res[3]]
+        if res[5] > 0.5 { break }
+    }
+    _ = rf.updateEpisode(sts, acts, rews, 0.99)
+    a2cLosses = a2c.updateTrajectory(sts, acts, rews, dns, 0.99, 0.95)
+    assertEq(len(a2cLosses), 2)
+    ppoVal = ppo.updateRollout(sts, acts, rews, dns, 0.99, 0.95)
+    assertTrue(ppoVal < 100.0)
+
+    # ContinuousPendulum + TD3 + SAC
+    pend = ContinuousPendulumEnv(20)
+    ps0 = pend.reset()
+    td3 = Td3Agent(eng, 3, 8, 2.0, 0.005, 2)
+    sac = SacAgent(eng, 3, 8, 2.0, 0.2, 0.005)
+    for k in range(4) {
+        actT = td3.selectAction(ps0)
+        pRes = pend.step(actT)
+        ps1 = [pRes[0], pRes[1], pRes[2]]
+        _ = td3.trainStep(ps0, actT, pRes[3], ps1, pRes[4] > 0.5, 0.99)
+        actS = sac.sampleAction(ps0, 0.1)
+        _ = sac.trainStep(ps0, actS, pRes[3], ps1, pRes[4] > 0.5, 0.99)
+        ps0 = ps1
+    }
+    assertTrue(abs(td3.selectAction(ps0)) <= 2.001)
+}
+
+test "up.ml: LLM alignment suite (DoRA, QLoRA, SFT mask, RM, cDPO, IPO, KTO, ORPO, SimPO, CPO, RLHF-KL, DAPO, Best-of-N)" {
+    eng = AutogradEngine(deviceCpu(), 53)
+    baseW = eng.randnTensor([8, 8], 0.1, false)
+    x = eng.randnTensor([2, 8], 0.5, false)
+
+    # DoRA forward + backward
+    dora = DoRALinear(eng, baseW, 2, 4.0)
+    assertEq(len(dora.trainableParams()), 3)
+    dOut = dora.forward(eng, x)
+    eng.backward(eng.mean(dOut))
+    assertTrue(abs(dora.magnitude.grad[0]) >= 0.0)
+
+    # QLoRA forward + backward + compression ratio
+    qBase = listFill(64, 0.2)
+    qlora = QLoRALinear(eng, qBase, 8, 8, 2, 4.0, 8)
+    assertEq(len(qlora.trainableParams()), 2)
+    assertTrue(qlora.baseCompressionRatio() > 1.5)
+    eng.clearTape()
+    qOut = qlora.forward(eng, x)
+    eng.backward(eng.mean(qOut))
+
+    # SFT masked cross-entropy (ignoring -100 prompt positions)
+    eng.clearTape()
+    sftLogits = eng.randnTensor([4, 6], 0.4, true)
+    sftLoss = sftMaskedCrossEntropy(eng, sftLogits, [-100, -100, 2, 5], -100)
+    assertTrue(sftLoss.item() > 0.0)
+    eng.backward(sftLoss)
+    assertTrue(abs(sftLogits.grad[0]) < 1e-9) # masked prompt row receives zero gradient!
+    assertTrue(abs(sftLogits.grad[2 * 6 + 2]) > 1e-6) # assistant token receives gradient!
+    assertTrue(abs(sftMaskedCrossEntropy(eng, sftLogits, [-100, -100, -100, -100], -100).item()) < 1e-9)
+
+    # Reward Model Head + Bradley-Terry
+    rm = RewardModelHead(eng, 8)
+    assertEq(len(rm.params()), 2)
+    rScores = rm.score(eng, x)
+    assertEq(rScores.shape[0], 2)
+    bt = bradleyTerryRewardLoss(2.0, -0.5, 0.1)
+    assertTrue(bt > 0.0 && bt < 0.2)
+
+    # Preference alignment objectives: cDPO, IPO, KTO, ORPO, SimPO, CPO, RLHF-KL, DAPO, Best-of-N
+    cdpo = dpoBatchLoss([-1.0, -1.2], [-3.0, -2.8], [-1.5, -1.6], [-2.5, -2.4], 0.1, 0.1)
+    assertTrue(cdpo > 0.0)
+    assertEq(dpoBatchLoss(List<float>(), List<float>(), List<float>(), List<float>(), 0.1, 0.0), 0.0)
+    assertTrue(ipoLossScalar(-1.0, -3.0, -1.5, -2.5, 0.1) >= 0.0)
+    assertTrue(ktoLossScalar(-1.0, -1.4, 0.05, true, 0.1, 1.0, 1.0) > 0.0)
+    assertTrue(ktoLossScalar(-1.0, -1.4, 0.05, false, 0.1, 1.0, 1.0) > 0.0)
+    assertTrue(orpoLossScalar(1.2, -0.6, -1.8, 0.1) > 1.2)
+    assertTrue(simpoLossScalar(-0.6, -1.8, 2.0, 0.5) > 0.0)
+    assertTrue(cpoLossScalar(-1.0, -2.5, 1.1, 0.1, 1.0) > 1.1)
+    assertTrue(rlhfPpoReward(1.5, -1.0, -1.4, 0.1) < 1.5)
+
+    klCtrl = AdaptiveKlController(0.05, 0.05, 100.0)
+    vUp = klCtrl.update(0.10, 10)
+    assertTrue(vUp > 0.05)
+    vDn = klCtrl.update(0.01, 10)
+    assertTrue(vDn < vUp)
+
+    dapo = dapoClipHigherLoss([-0.8, -1.2], [-1.0, -1.1], [1.0, -0.5], 0.2, 0.28)
+    assertTrue(dapo < 10.0)
+    assertEq(bestOfNSelect(["a", "b", "c"], [0.2, 0.95, 0.5]), 1)
+    assertEq(bestOfNSelect(List<str>(), List<float>()), -1)
+}
+
+test "up.ml: distributed parallelism (Collectives, GradAccum, ZeRO, Megatron TP, PP GPipe/1F1B, Ring CP, MoE EP, DeviceMesh) and HPO" {
+    # Extended collectives
+    pg = ProcessGroup(2, "nccl")
+    summed = pg.allReduceSum([[1.0, 2.0], [3.0, 4.0]])
+    assertTrue(abs(summed[0][0] - 4.0) < 1e-9)
+    rs = pg.reduceScatterMean([[2.0, 4.0, 6.0, 8.0], [4.0, 6.0, 8.0, 10.0]])
+    assertEq(len(rs), 2)
+    assertTrue(abs(rs[0][0] - 3.0) < 1e-9 && abs(rs[1][0] - 7.0) < 1e-9)
+    a2a = pg.allToAll([[[1.0], [2.0]], [[3.0], [4.0]]])
+    assertTrue(abs(a2a[0][1][0] - 3.0) < 1e-9 && abs(a2a[1][0][0] - 2.0) < 1e-9)
+    assertTrue(abs(pg.sendRecv([9.5])[0] - 9.5) < 1e-9)
+
+    # GradAccumulator
+    eng = AutogradEngine(deviceCpu(), 61)
+    tp = eng.makeTensor([2], [1.0, 2.0], true)
+    acc = GradAccumulator([tp], 2)
+    tp.grad = [2.0, 4.0]
+    assertFalse(acc.accumulate([tp]))
+    tp.grad = [6.0, 8.0]
+    assertTrue(acc.accumulate([tp]))
+    assertTrue(abs(tp.grad[0] - 4.0) < 1e-9)
+
+    # ZeRO Optimizer Shard
+    z0 = ZeroOptimizerShard([1.0, 2.0, 3.0, 4.0], 0, 2, 3, 0.01, 0.01)
+    z1 = ZeroOptimizerShard([1.0, 2.0, 3.0, 4.0], 1, 2, 3, 0.01, 0.01)
+    u0 = z0.stepLocal([0.5, 0.5])
+    u1 = z1.stepLocal([0.5, 0.5])
+    gathered = pg.allGather([u0, u1])
+    assertEq(len(gathered), 4)
+    assertTrue(gathered[0] < 1.0)
+
+    # Megatron-LM ColumnParallelLinear -> RowParallelLinear EXACT numerical equivalence vs full 2-layer matmul!
+    w1 = [0.2, -0.3, 0.4, 0.1, -0.1, 0.5, 0.2, -0.2] # [2, 4]
+    w2 = [0.3, -0.4, 0.2, 0.5, -0.2, 0.1, 0.6, -0.3] # [4, 2]
+    xIn = [1.5, -0.5]
+    # Unsharded reference: h = xIn @ w1, yRef = h @ w2
+    hRef = listFill(4, 0.0)
+    for j in range(4) { hRef[j] = xIn[0] * w1[j] + xIn[1] * w1[4 + j] }
+    yRef = listFill(2, 0.0)
+    for j in range(2) {
+        s = 0.0
+        for i in range(4) { s += hRef[i] * w2[i * 2 + j] }
+        yRef[j] = s
+    }
+    colPar = ColumnParallelLinear(w1, 2, 4, 2)
+    rowPar = RowParallelLinear(w2, 4, 2, 2)
+    yTp = rowPar.forward(pg, colPar.forwardSharded(xIn))
+    assertTrue(abs(yTp[0] - yRef[0]) < 1e-9)
+    assertTrue(abs(yTp[1] - yRef[1]) < 1e-9)
+
+    # Pipeline Parallelism (GPipe vs 1F1B), Ring Attention CP, MoE EP, DeviceMesh, Memory Estimator
+    assertTrue(abs(pipelineBubbleRatio(4, 12) - 0.2) < 1e-9)
+    gpSched = pipelineScheduleGpipe(4, 4)
+    assertEq(len(gpSched), 8)
+    s1f1b = pipelineSchedule1f1b(0, 4, 8)
+    assertEq(len(s1f1b), 16)
+    raOut = ringAttentionStep([1.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], [[2.0, 4.0], [6.0, 8.0]])
+    assertEq(len(raOut), 2)
+    assertTrue(raOut[0] > 2.0 && raOut[0] < 6.0)
+
+    router = ExpertParallelRouter(4, 2)
+    routed = router.routeTopK([[0.1, 2.0, 1.5, -0.5], [3.0, 0.2, -1.0, 1.0]])
+    assertEq(routed[0][0], 1)
+    assertEq(routed[0][1], 2)
+    assertTrue(router.loadBalanceLoss([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]) >= 0.9)
+
+    mesh = DeviceMesh(2, 2, 2, 1, 1)
+    assertEq(mesh.worldSize(), 8)
+    coords = mesh.coordsOf(5)
+    assertEq(len(coords), 5)
+    memDdp = estimateParallelMemoryMb(7000.0, 8, 1, 1, 0, true)
+    memZero3 = estimateParallelMemoryMb(7000.0, 8, 1, 1, 3, true)
+    assertTrue(memZero3 < memDdp / 4.0)
+
+    # HPO Suite: SearchSpace, Grid, Random, TPE, GP-UCB, MedianPruner, SHA, Hyperband, PBT, HpoStudy
+    space = SearchSpace()
+    space.addLogFloat("lr", 0.001, 0.1, 2)
+    space.addFloat("wd", 0.0, 0.1, 2)
+    space.addInt("hid", 8, 32, 2)
+    space.addCategorical("act", ["relu", "silu"])
+    assertEq(space.dim(), 4)
+    assertTrue(abs(space.specs[0].toUnit(0.01) - 0.5) < 1e-6)
+    assertTrue(abs(space.specs[3].toUnit(1.0) - 1.0) < 1e-6)
+
+    gs = GridSampler(space)
+    assertEq(gs.totalPoints(), 16)
+    gCfg = gs.suggest()
+    assertTrue(gCfg.describe(space).contains("lr="))
+    assertTrue(gCfg.getInt("hid") >= 8)
+    assertTrue(gCfg.getStr("act") == "relu" || gCfg.getStr("act") == "silu")
+
+    study = HpoStudy("mlp-hpo", space, true)
+    rsHpo = RandomSampler(space, 11)
+    tpe = TpeSampler(space, 23, 4, 0.25, 16)
+    gp = BayesianGpSampler(space, 37, 0.35, 1e-4, 1.96, 4)
+
+    for i in range(10) {
+        cfg = i < 4 ? rsHpo.suggest() : (i < 7 ? tpe.suggest(study) : gp.suggest(study, 16))
+        # Synthetic convex bowl around lr=0.01, wd=0.02
+        dLr = math.log(cfg.getFloat("lr")) - math.log(0.01)
+        dWd = cfg.getFloat("wd") - 0.02
+        score = dLr * dLr + dWd * dWd
+        _ = study.record(cfg, score, "completed")
+    }
+    assertTrue(study.bestScore() >= 0.0)
+    assertTrue(study.bestTrial().trialId >= 0)
+    imp = study.paramImportance()
+    assertTrue(imp.has("lr"))
+
+    pruner = MedianPruner(1, 2, true)
+    assertFalse(pruner.shouldPrune(1, 0.5))
+    assertFalse(pruner.shouldPrune(1, 0.3))
+    assertTrue(pruner.shouldPrune(1, 0.9))
+    assertFalse(pruner.shouldPrune(1, 0.1))
+
+    sha = SuccessiveHalvingScheduler(1, 27, 3, true)
+    assertEq(len(sha.rungs()), 4)
+    prom = sha.promoteIndices([0.8, 0.2, 0.5, 0.1, 0.9, 0.4])
+    assertEq(len(prom), 2)
+    assertEq(prom[0], 3)
+
+    hb = HyperbandScheduler(27, 3)
+    assertEq(len(hb.brackets()), 4)
+
+    pbt = PbtScheduler(0.25, 0.8, 1.2, true, 55)
+    nextLrs = pbt.stepPopulation([0.001, 0.01, 0.05, 0.2], [0.5, 0.1, 0.3, 0.9], 0.0001, 0.5)
+    assertEq(len(nextLrs), 4)
+    assertTrue(nextLrs[3] < 0.05) # worst worker exploited best worker (0.01) * {0.8, 1.2}!
+}

@@ -1,0 +1,516 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 836 530" width="836" height="530" role="img" aria-label="up.ml — live for-loop ProgressBar &amp; ASCII chart">
+<style>
+text { font-family: Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; white-space: pre; }
+.b { font-weight: 600; } .d { opacity: 0.58; } .i { font-style: italic; } .u { text-decoration: underline; }
+.fr { opacity: 0; }
+@keyframes k0 { 0%, 3.273% { opacity: 1; } 3.274%, 100% { opacity: 0; } }
+#f0 { animation: k0 5.498s linear infinite; }
+@keyframes k1 { 0%, 3.273% { opacity: 0; } 3.274%, 4.328% { opacity: 1; } 4.329%, 100% { opacity: 0; } }
+#f1 { animation: k1 5.498s linear infinite; }
+@keyframes k2 { 0%, 4.328% { opacity: 0; } 4.329%, 5.383% { opacity: 1; } 5.384%, 100% { opacity: 0; } }
+#f2 { animation: k2 5.498s linear infinite; }
+@keyframes k3 { 0%, 5.383% { opacity: 0; } 5.384%, 6.438% { opacity: 1; } 6.439%, 100% { opacity: 0; } }
+#f3 { animation: k3 5.498s linear infinite; }
+@keyframes k4 { 0%, 6.438% { opacity: 0; } 6.439%, 7.493% { opacity: 1; } 7.494%, 100% { opacity: 0; } }
+#f4 { animation: k4 5.498s linear infinite; }
+@keyframes k5 { 0%, 7.493% { opacity: 0; } 7.494%, 8.548% { opacity: 1; } 8.549%, 100% { opacity: 0; } }
+#f5 { animation: k5 5.498s linear infinite; }
+@keyframes k6 { 0%, 8.548% { opacity: 0; } 8.549%, 9.602% { opacity: 1; } 9.603%, 100% { opacity: 0; } }
+#f6 { animation: k6 5.498s linear infinite; }
+@keyframes k7 { 0%, 9.602% { opacity: 0; } 9.603%, 10.657% { opacity: 1; } 10.658%, 100% { opacity: 0; } }
+#f7 { animation: k7 5.498s linear infinite; }
+@keyframes k8 { 0%, 10.657% { opacity: 0; } 10.658%, 11.712% { opacity: 1; } 11.713%, 100% { opacity: 0; } }
+#f8 { animation: k8 5.498s linear infinite; }
+@keyframes k9 { 0%, 11.712% { opacity: 0; } 11.713%, 12.767% { opacity: 1; } 12.768%, 100% { opacity: 0; } }
+#f9 { animation: k9 5.498s linear infinite; }
+@keyframes k10 { 0%, 12.767% { opacity: 0; } 12.768%, 13.822% { opacity: 1; } 13.823%, 100% { opacity: 0; } }
+#f10 { animation: k10 5.498s linear infinite; }
+@keyframes k11 { 0%, 13.822% { opacity: 0; } 13.823%, 14.877% { opacity: 1; } 14.878%, 100% { opacity: 0; } }
+#f11 { animation: k11 5.498s linear infinite; }
+@keyframes k12 { 0%, 14.877% { opacity: 0; } 14.878%, 15.932% { opacity: 1; } 15.933%, 100% { opacity: 0; } }
+#f12 { animation: k12 5.498s linear infinite; }
+@keyframes k13 { 0%, 15.932% { opacity: 0; } 15.933%, 16.987% { opacity: 1; } 16.988%, 100% { opacity: 0; } }
+#f13 { animation: k13 5.498s linear infinite; }
+@keyframes k14 { 0%, 16.987% { opacity: 0; } 16.988%, 18.042% { opacity: 1; } 18.043%, 100% { opacity: 0; } }
+#f14 { animation: k14 5.498s linear infinite; }
+@keyframes k15 { 0%, 18.042% { opacity: 0; } 18.043%, 19.097% { opacity: 1; } 19.098%, 100% { opacity: 0; } }
+#f15 { animation: k15 5.498s linear infinite; }
+@keyframes k16 { 0%, 19.097% { opacity: 0; } 19.098%, 20.152% { opacity: 1; } 20.153%, 100% { opacity: 0; } }
+#f16 { animation: k16 5.498s linear infinite; }
+@keyframes k17 { 0%, 20.152% { opacity: 0; } 20.153%, 21.207% { opacity: 1; } 21.208%, 100% { opacity: 0; } }
+#f17 { animation: k17 5.498s linear infinite; }
+@keyframes k18 { 0%, 21.207% { opacity: 0; } 21.208%, 22.262% { opacity: 1; } 22.263%, 100% { opacity: 0; } }
+#f18 { animation: k18 5.498s linear infinite; }
+@keyframes k19 { 0%, 22.262% { opacity: 0; } 22.263%, 23.317% { opacity: 1; } 23.318%, 100% { opacity: 0; } }
+#f19 { animation: k19 5.498s linear infinite; }
+@keyframes k20 { 0%, 23.317% { opacity: 0; } 23.318%, 24.371% { opacity: 1; } 24.372%, 100% { opacity: 0; } }
+#f20 { animation: k20 5.498s linear infinite; }
+@keyframes k21 { 0%, 24.371% { opacity: 0; } 24.372%, 25.426% { opacity: 1; } 25.427%, 100% { opacity: 0; } }
+#f21 { animation: k21 5.498s linear infinite; }
+@keyframes k22 { 0%, 25.426% { opacity: 0; } 25.427%, 26.481% { opacity: 1; } 26.482%, 100% { opacity: 0; } }
+#f22 { animation: k22 5.498s linear infinite; }
+@keyframes k23 { 0%, 26.481% { opacity: 0; } 26.482%, 27.536% { opacity: 1; } 27.537%, 100% { opacity: 0; } }
+#f23 { animation: k23 5.498s linear infinite; }
+@keyframes k24 { 0%, 27.536% { opacity: 0; } 27.537%, 28.591% { opacity: 1; } 28.592%, 100% { opacity: 0; } }
+#f24 { animation: k24 5.498s linear infinite; }
+@keyframes k25 { 0%, 28.591% { opacity: 0; } 28.592%, 29.646% { opacity: 1; } 29.647%, 100% { opacity: 0; } }
+#f25 { animation: k25 5.498s linear infinite; }
+@keyframes k26 { 0%, 29.646% { opacity: 0; } 29.647%, 30.701% { opacity: 1; } 30.702%, 100% { opacity: 0; } }
+#f26 { animation: k26 5.498s linear infinite; }
+@keyframes k27 { 0%, 30.701% { opacity: 0; } 30.702%, 31.756% { opacity: 1; } 31.757%, 100% { opacity: 0; } }
+#f27 { animation: k27 5.498s linear infinite; }
+@keyframes k28 { 0%, 31.756% { opacity: 0; } 31.757%, 32.811% { opacity: 1; } 32.812%, 100% { opacity: 0; } }
+#f28 { animation: k28 5.498s linear infinite; }
+@keyframes k29 { 0%, 32.811% { opacity: 0; } 32.812%, 33.866% { opacity: 1; } 33.867%, 100% { opacity: 0; } }
+#f29 { animation: k29 5.498s linear infinite; }
+@keyframes k30 { 0%, 33.866% { opacity: 0; } 33.867%, 34.921% { opacity: 1; } 34.922%, 100% { opacity: 0; } }
+#f30 { animation: k30 5.498s linear infinite; }
+@keyframes k31 { 0%, 34.921% { opacity: 0; } 34.922%, 35.976% { opacity: 1; } 35.977%, 100% { opacity: 0; } }
+#f31 { animation: k31 5.498s linear infinite; }
+@keyframes k32 { 0%, 35.976% { opacity: 0; } 35.977%, 37.031% { opacity: 1; } 37.032%, 100% { opacity: 0; } }
+#f32 { animation: k32 5.498s linear infinite; }
+@keyframes k33 { 0%, 37.031% { opacity: 0; } 37.032%, 38.086% { opacity: 1; } 38.087%, 100% { opacity: 0; } }
+#f33 { animation: k33 5.498s linear infinite; }
+@keyframes k34 { 0%, 38.086% { opacity: 0; } 38.087%, 39.141% { opacity: 1; } 39.142%, 100% { opacity: 0; } }
+#f34 { animation: k34 5.498s linear infinite; }
+@keyframes k35 { 0%, 39.141% { opacity: 0; } 39.142%, 40.195% { opacity: 1; } 40.196%, 100% { opacity: 0; } }
+#f35 { animation: k35 5.498s linear infinite; }
+@keyframes k36 { 0%, 40.195% { opacity: 0; } 40.196%, 41.250% { opacity: 1; } 41.251%, 100% { opacity: 0; } }
+#f36 { animation: k36 5.498s linear infinite; }
+@keyframes k37 { 0%, 41.250% { opacity: 0; } 41.251%, 42.305% { opacity: 1; } 42.306%, 100% { opacity: 0; } }
+#f37 { animation: k37 5.498s linear infinite; }
+@keyframes k38 { 0%, 42.305% { opacity: 0; } 42.306%, 44.852% { opacity: 1; } 44.853%, 100% { opacity: 0; } }
+#f38 { animation: k38 5.498s linear infinite; }
+@keyframes k39 { 0%, 44.852% { opacity: 0; } 44.853%, 45.870% { opacity: 1; } 45.871%, 100% { opacity: 0; } }
+#f39 { animation: k39 5.498s linear infinite; }
+@keyframes k40 { 0%, 45.870% { opacity: 0; } 45.871%, 46.889% { opacity: 1; } 46.890%, 100% { opacity: 0; } }
+#f40 { animation: k40 5.498s linear infinite; }
+@keyframes k41 { 0%, 46.889% { opacity: 0; } 46.890%, 47.907% { opacity: 1; } 47.908%, 100% { opacity: 0; } }
+#f41 { animation: k41 5.498s linear infinite; }
+@keyframes k42 { 0%, 47.907% { opacity: 0; } 47.908%, 48.926% { opacity: 1; } 48.927%, 100% { opacity: 0; } }
+#f42 { animation: k42 5.498s linear infinite; }
+@keyframes k43 { 0%, 48.926% { opacity: 0; } 48.927%, 49.944% { opacity: 1; } 49.945%, 100% { opacity: 0; } }
+#f43 { animation: k43 5.498s linear infinite; }
+@keyframes k44 { 0%, 49.944% { opacity: 0; } 49.945%, 50.963% { opacity: 1; } 50.964%, 100% { opacity: 0; } }
+#f44 { animation: k44 5.498s linear infinite; }
+@keyframes k45 { 0%, 50.963% { opacity: 0; } 50.964%, 51.982% { opacity: 1; } 51.983%, 100% { opacity: 0; } }
+#f45 { animation: k45 5.498s linear infinite; }
+@keyframes k46 { 0%, 51.982% { opacity: 0; } 51.983%, 53.000% { opacity: 1; } 53.001%, 100% { opacity: 0; } }
+#f46 { animation: k46 5.498s linear infinite; }
+@keyframes k47 { 0%, 53.000% { opacity: 0; } 53.001%, 54.019% { opacity: 1; } 54.020%, 100% { opacity: 0; } }
+#f47 { animation: k47 5.498s linear infinite; }
+@keyframes k48 { 0%, 54.019% { opacity: 0; } 54.020%, 67.260% { opacity: 1; } 67.261%, 100% { opacity: 0; } }
+#f48 { animation: k48 5.498s linear infinite; }
+@keyframes k49 { 0%, 67.260% { opacity: 0; } 67.261%, 100% { opacity: 1; } }
+#f49 { animation: k49 5.498s linear infinite; }
+</style>
+<rect x="0.5" y="0.5" width="835" height="529" rx="10" fill="#ffffff" stroke="#eaeaea" stroke-width="1"/>
+<path d="M 1 10.5 Q 1 1 10.5 1 L 825 1 Q 835 1 835 10.5 L 835 38 L 1 38 Z" fill="#fafafa"/>
+<line x1="1" y1="38" x2="835" y2="38" stroke="#eaeaea" stroke-width="1"/>
+<circle cx="20" cy="19" r="4.5" fill="#101216" opacity="0.22"/>
+<circle cx="35" cy="19" r="4.5" fill="#101216" opacity="0.22"/>
+<circle cx="50" cy="19" r="4.5" fill="#101216" opacity="0.22"/>
+<text x="418" y="23" text-anchor="middle" fill="#101216" opacity="0.62" font-size="12">up.ml — live for-loop ProgressBar &amp; ASCII chart</text>
+<g id="f0" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text>
+<rect x="38.9" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f1" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP</text>
+<rect x="55.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f2" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_M</text>
+<rect x="72.6" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f3" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_</text>
+<rect x="89.4" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f4" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DE</text>
+<rect x="106.3" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f5" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO</text>
+<rect x="123.1" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f6" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_A</text>
+<rect x="140.0" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f7" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANI</text>
+<rect x="156.8" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f8" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=</text>
+<rect x="173.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f9" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text>
+<rect x="190.6" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f10" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text>
+<rect x="207.4" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f11" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> r</text>
+<rect x="224.3" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f12" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run</text>
+<rect x="241.1" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f13" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-</text>
+<rect x="258.0" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f14" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text>
+<rect x="274.8" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f15" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> e</text>
+<rect x="291.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f16" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> exa</text>
+<rect x="308.6" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f17" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examp</text>
+<rect x="325.4" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f18" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> example</text>
+<rect x="342.3" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f19" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/</text>
+<rect x="359.1" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f20" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08</text>
+<rect x="376.0" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f21" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_t</text>
+<rect x="392.8" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f22" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_tra</text>
+<rect x="409.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f23" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_train</text>
+<rect x="426.5" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f24" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_trainin</text>
+<rect x="443.4" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f25" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_</text>
+<rect x="460.3" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f26" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_vi</text>
+<rect x="477.1" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f27" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_</text>
+<rect x="494.0" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f28" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_an</text>
+<rect x="510.8" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f29" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_and_</text>
+<rect x="527.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f30" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_and_pr</text>
+<rect x="544.5" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f31" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_and_prog</text>
+<rect x="561.4" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f32" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_and_progre</text>
+<rect x="578.2" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f33" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_and_progress</text>
+<rect x="595.1" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f34" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_and_progress/m</text>
+<rect x="612.0" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f35" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_and_progress/mai</text>
+<rect x="628.8" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f36" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_and_progress/main.</text>
+<rect x="645.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f37" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_and_progress/main.up</text>
+<rect x="662.5" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f38" class="fr">
+<text x="22.0" y="70.0" fill="#0891b2" class="b">$</text><text x="30.4" y="70.0" fill="#101216"> </text><text x="38.9" y="70.0" fill="#101216" class="b">UP_ML_DEMO_ANIM=1</text><text x="182.1" y="70.0" fill="#101216"> </text><text x="190.6" y="70.0" fill="#0891b2">up</text><text x="207.4" y="70.0" fill="#101216"> run </text><text x="249.6" y="70.0" fill="#ca8a04">-O3</text><text x="274.8" y="70.0" fill="#101216"> examples/08_training_viz_and_progress/main.up</text>
+<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f39" class="fr">
+<text x="22.0" y="70.0" fill="#101216">⠸ mlp-train [█████████████▓░░░░░░░░░░] 23/40 (57.5%) 22.7 it/s eta 0.7s █▅▃▂▂▂▃▃▂▂▁▁ | loss=0.</text>
+<text x="22.0" y="90.7" fill="#101216">⠼ mlp-train [██████████████▓░░░░░░░░░] 24/40 (60.0%) 22.7 it/s eta 0.7s █▅▄▄▄▄▄▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="111.4" fill="#101216">⠴ mlp-train [███████████████▓░░░░░░░░] 25/40 (62.5%) 22.6 it/s eta 0.7s █▆▆▇▇▇▆▅▄▂▁▁ | loss=0.</text>
+<text x="22.0" y="132.2" fill="#101216">⠦ mlp-train [███████████████▓░░░░░░░░] 26/40 (65.0%) 22.5 it/s eta 0.6s █████▇▆▅▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="152.9" fill="#101216">⠧ mlp-train [████████████████▓░░░░░░░] 27/40 (67.5%) 22.5 it/s eta 0.6s ████▇▆▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="173.6" fill="#101216">⠇ mlp-train [████████████████▓░░░░░░░] 28/40 (70.0%) 22.5 it/s eta 0.5s ████▆▅▄▃▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="194.3" fill="#101216">⠏ mlp-train [█████████████████▓░░░░░░] 29/40 (72.5%) 22.5 it/s eta 0.5s ███▆▅▄▃▂▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="215.0" fill="#101216">⠋ mlp-train [██████████████████▓░░░░░] 30/40 (75.0%) 22.4 it/s eta 0.4s ██▇▅▄▃▂▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="235.8" fill="#101216">⠙ mlp-train [██████████████████▓░░░░░] 31/40 (77.5%) 22.4 it/s eta 0.4s █▇▆▄▃▂▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="256.5" fill="#101216">⠹ mlp-train [███████████████████▓░░░░] 32/40 (80.0%) 22.3 it/s eta 0.4s █▇▅▄▃▂▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="277.2" fill="#101216">⠸ mlp-train [███████████████████▓░░░░] 33/40 (82.5%) 22.3 it/s eta 0.3s █▆▅▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="297.9" fill="#101216">⠼ mlp-train [████████████████████▓░░░] 34/40 (85.0%) 22.3 it/s eta 0.3s █▆▄▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="318.6" fill="#101216">⠴ mlp-train [█████████████████████▓░░] 35/40 (87.5%) 22.3 it/s eta 0.2s █▆▄▂▁▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="339.4" fill="#101216">⠦ mlp-train [█████████████████████▓░░] 36/40 (90.0%) 22.3 it/s eta 0.2s █▅▃▂▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="360.1" fill="#101216">⠧ mlp-train [██████████████████████▓░] 37/40 (92.5%) 22.2 it/s eta 0.1s █▅▄▃▂▂▂▂▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="380.8" fill="#101216">⠇ mlp-train [██████████████████████▓░] 38/40 (95.0%) 22.2 it/s eta 0.1s █▆▄▄▄▃▃▃▂▂▁▁ | loss=0.</text>
+<text x="22.0" y="401.5" fill="#101216">⠏ mlp-train [███████████████████████▓] 39/40 (97.5%) 22.2 it/s eta 0.0s █▇▆▆▅▅▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="422.2" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="443.0" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="463.7" fill="#101216">.0052 val=0.0269</text>
+<rect x="22.0" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f40" class="fr">
+<text x="22.0" y="70.0" fill="#101216">⠴ mlp-train [███████████████▓░░░░░░░░] 25/40 (62.5%) 22.6 it/s eta 0.7s █▆▆▇▇▇▆▅▄▂▁▁ | loss=0.</text>
+<text x="22.0" y="90.7" fill="#101216">⠦ mlp-train [███████████████▓░░░░░░░░] 26/40 (65.0%) 22.5 it/s eta 0.6s █████▇▆▅▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="111.4" fill="#101216">⠧ mlp-train [████████████████▓░░░░░░░] 27/40 (67.5%) 22.5 it/s eta 0.6s ████▇▆▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="132.2" fill="#101216">⠇ mlp-train [████████████████▓░░░░░░░] 28/40 (70.0%) 22.5 it/s eta 0.5s ████▆▅▄▃▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="152.9" fill="#101216">⠏ mlp-train [█████████████████▓░░░░░░] 29/40 (72.5%) 22.5 it/s eta 0.5s ███▆▅▄▃▂▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="173.6" fill="#101216">⠋ mlp-train [██████████████████▓░░░░░] 30/40 (75.0%) 22.4 it/s eta 0.4s ██▇▅▄▃▂▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="194.3" fill="#101216">⠙ mlp-train [██████████████████▓░░░░░] 31/40 (77.5%) 22.4 it/s eta 0.4s █▇▆▄▃▂▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="215.0" fill="#101216">⠹ mlp-train [███████████████████▓░░░░] 32/40 (80.0%) 22.3 it/s eta 0.4s █▇▅▄▃▂▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="235.8" fill="#101216">⠸ mlp-train [███████████████████▓░░░░] 33/40 (82.5%) 22.3 it/s eta 0.3s █▆▅▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="256.5" fill="#101216">⠼ mlp-train [████████████████████▓░░░] 34/40 (85.0%) 22.3 it/s eta 0.3s █▆▄▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="277.2" fill="#101216">⠴ mlp-train [█████████████████████▓░░] 35/40 (87.5%) 22.3 it/s eta 0.2s █▆▄▂▁▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="297.9" fill="#101216">⠦ mlp-train [█████████████████████▓░░] 36/40 (90.0%) 22.3 it/s eta 0.2s █▅▃▂▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="318.6" fill="#101216">⠧ mlp-train [██████████████████████▓░] 37/40 (92.5%) 22.2 it/s eta 0.1s █▅▄▃▂▂▂▂▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="339.4" fill="#101216">⠇ mlp-train [██████████████████████▓░] 38/40 (95.0%) 22.2 it/s eta 0.1s █▆▄▄▄▃▃▃▂▂▁▁ | loss=0.</text>
+<text x="22.0" y="360.1" fill="#101216">⠏ mlp-train [███████████████████████▓] 39/40 (97.5%) 22.2 it/s eta 0.0s █▇▆▆▅▅▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="380.8" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="401.5" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="422.2" fill="#101216">.0052 val=0.0269</text>
+<text x="22.0" y="463.7" fill="#101216">Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]</text>
+<text x="22.0" y="484.4" fill="#101216">   0.429 ┤●●</text>
+<rect x="22.0" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f41" class="fr">
+<text x="22.0" y="70.0" fill="#101216">⠧ mlp-train [████████████████▓░░░░░░░] 27/40 (67.5%) 22.5 it/s eta 0.6s ████▇▆▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="90.7" fill="#101216">⠇ mlp-train [████████████████▓░░░░░░░] 28/40 (70.0%) 22.5 it/s eta 0.5s ████▆▅▄▃▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="111.4" fill="#101216">⠏ mlp-train [█████████████████▓░░░░░░] 29/40 (72.5%) 22.5 it/s eta 0.5s ███▆▅▄▃▂▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="132.2" fill="#101216">⠋ mlp-train [██████████████████▓░░░░░] 30/40 (75.0%) 22.4 it/s eta 0.4s ██▇▅▄▃▂▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="152.9" fill="#101216">⠙ mlp-train [██████████████████▓░░░░░] 31/40 (77.5%) 22.4 it/s eta 0.4s █▇▆▄▃▂▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="173.6" fill="#101216">⠹ mlp-train [███████████████████▓░░░░] 32/40 (80.0%) 22.3 it/s eta 0.4s █▇▅▄▃▂▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="194.3" fill="#101216">⠸ mlp-train [███████████████████▓░░░░] 33/40 (82.5%) 22.3 it/s eta 0.3s █▆▅▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="215.0" fill="#101216">⠼ mlp-train [████████████████████▓░░░] 34/40 (85.0%) 22.3 it/s eta 0.3s █▆▄▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="235.8" fill="#101216">⠴ mlp-train [█████████████████████▓░░] 35/40 (87.5%) 22.3 it/s eta 0.2s █▆▄▂▁▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="256.5" fill="#101216">⠦ mlp-train [█████████████████████▓░░] 36/40 (90.0%) 22.3 it/s eta 0.2s █▅▃▂▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="277.2" fill="#101216">⠧ mlp-train [██████████████████████▓░] 37/40 (92.5%) 22.2 it/s eta 0.1s █▅▄▃▂▂▂▂▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="297.9" fill="#101216">⠇ mlp-train [██████████████████████▓░] 38/40 (95.0%) 22.2 it/s eta 0.1s █▆▄▄▄▃▃▃▂▂▁▁ | loss=0.</text>
+<text x="22.0" y="318.6" fill="#101216">⠏ mlp-train [███████████████████████▓] 39/40 (97.5%) 22.2 it/s eta 0.0s █▇▆▆▅▅▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="339.4" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="360.1" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="380.8" fill="#101216">.0052 val=0.0269</text>
+<text x="22.0" y="422.2" fill="#101216">Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]</text>
+<text x="22.0" y="443.0" fill="#101216">   0.429 ┤●●</text>
+<text x="22.0" y="463.7" fill="#101216">   0.358 ┤││●</text>
+<text x="22.0" y="484.4" fill="#101216">   0.287 ┤│││●●</text>
+<rect x="22.0" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f42" class="fr">
+<text x="22.0" y="70.0" fill="#101216">⠏ mlp-train [█████████████████▓░░░░░░] 29/40 (72.5%) 22.5 it/s eta 0.5s ███▆▅▄▃▂▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="90.7" fill="#101216">⠋ mlp-train [██████████████████▓░░░░░] 30/40 (75.0%) 22.4 it/s eta 0.4s ██▇▅▄▃▂▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="111.4" fill="#101216">⠙ mlp-train [██████████████████▓░░░░░] 31/40 (77.5%) 22.4 it/s eta 0.4s █▇▆▄▃▂▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="132.2" fill="#101216">⠹ mlp-train [███████████████████▓░░░░] 32/40 (80.0%) 22.3 it/s eta 0.4s █▇▅▄▃▂▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="152.9" fill="#101216">⠸ mlp-train [███████████████████▓░░░░] 33/40 (82.5%) 22.3 it/s eta 0.3s █▆▅▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="173.6" fill="#101216">⠼ mlp-train [████████████████████▓░░░] 34/40 (85.0%) 22.3 it/s eta 0.3s █▆▄▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="194.3" fill="#101216">⠴ mlp-train [█████████████████████▓░░] 35/40 (87.5%) 22.3 it/s eta 0.2s █▆▄▂▁▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="215.0" fill="#101216">⠦ mlp-train [█████████████████████▓░░] 36/40 (90.0%) 22.3 it/s eta 0.2s █▅▃▂▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="235.8" fill="#101216">⠧ mlp-train [██████████████████████▓░] 37/40 (92.5%) 22.2 it/s eta 0.1s █▅▄▃▂▂▂▂▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="256.5" fill="#101216">⠇ mlp-train [██████████████████████▓░] 38/40 (95.0%) 22.2 it/s eta 0.1s █▆▄▄▄▃▃▃▂▂▁▁ | loss=0.</text>
+<text x="22.0" y="277.2" fill="#101216">⠏ mlp-train [███████████████████████▓] 39/40 (97.5%) 22.2 it/s eta 0.0s █▇▆▆▅▅▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="297.9" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="318.6" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="339.4" fill="#101216">.0052 val=0.0269</text>
+<text x="22.0" y="380.8" fill="#101216">Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]</text>
+<text x="22.0" y="401.5" fill="#101216">   0.429 ┤●●</text>
+<text x="22.0" y="422.2" fill="#101216">   0.358 ┤││●</text>
+<text x="22.0" y="443.0" fill="#101216">   0.287 ┤│││●●</text>
+<text x="22.0" y="463.7" fill="#101216">   0.217 ┤│││││●</text>
+<text x="22.0" y="484.4" fill="#101216">   0.146 ┤││││││● ●●●●●●</text>
+<rect x="22.0" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f43" class="fr">
+<text x="22.0" y="70.0" fill="#101216">⠙ mlp-train [██████████████████▓░░░░░] 31/40 (77.5%) 22.4 it/s eta 0.4s █▇▆▄▃▂▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="90.7" fill="#101216">⠹ mlp-train [███████████████████▓░░░░] 32/40 (80.0%) 22.3 it/s eta 0.4s █▇▅▄▃▂▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="111.4" fill="#101216">⠸ mlp-train [███████████████████▓░░░░] 33/40 (82.5%) 22.3 it/s eta 0.3s █▆▅▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="132.2" fill="#101216">⠼ mlp-train [████████████████████▓░░░] 34/40 (85.0%) 22.3 it/s eta 0.3s █▆▄▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="152.9" fill="#101216">⠴ mlp-train [█████████████████████▓░░] 35/40 (87.5%) 22.3 it/s eta 0.2s █▆▄▂▁▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="173.6" fill="#101216">⠦ mlp-train [█████████████████████▓░░] 36/40 (90.0%) 22.3 it/s eta 0.2s █▅▃▂▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="194.3" fill="#101216">⠧ mlp-train [██████████████████████▓░] 37/40 (92.5%) 22.2 it/s eta 0.1s █▅▄▃▂▂▂▂▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="215.0" fill="#101216">⠇ mlp-train [██████████████████████▓░] 38/40 (95.0%) 22.2 it/s eta 0.1s █▆▄▄▄▃▃▃▂▂▁▁ | loss=0.</text>
+<text x="22.0" y="235.8" fill="#101216">⠏ mlp-train [███████████████████████▓] 39/40 (97.5%) 22.2 it/s eta 0.0s █▇▆▆▅▅▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="256.5" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="277.2" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="297.9" fill="#101216">.0052 val=0.0269</text>
+<text x="22.0" y="339.4" fill="#101216">Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]</text>
+<text x="22.0" y="360.1" fill="#101216">   0.429 ┤●●</text>
+<text x="22.0" y="380.8" fill="#101216">   0.358 ┤││●</text>
+<text x="22.0" y="401.5" fill="#101216">   0.287 ┤│││●●</text>
+<text x="22.0" y="422.2" fill="#101216">   0.217 ┤│││││●</text>
+<text x="22.0" y="443.0" fill="#101216">   0.146 ┤││││││● ●●●●●●</text>
+<text x="22.0" y="463.7" fill="#101216">   0.076 ┤│││││││●││││││●●●●●●●●●</text>
+<text x="22.0" y="484.4" fill="#101216">   0.005 ┤│││││││││││││││││││││││●●●●●●●●●●●●●●●●●●●●●●●</text>
+<rect x="22.0" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f44" class="fr">
+<text x="22.0" y="70.0" fill="#101216">⠸ mlp-train [███████████████████▓░░░░] 33/40 (82.5%) 22.3 it/s eta 0.3s █▆▅▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="90.7" fill="#101216">⠼ mlp-train [████████████████████▓░░░] 34/40 (85.0%) 22.3 it/s eta 0.3s █▆▄▃▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="111.4" fill="#101216">⠴ mlp-train [█████████████████████▓░░] 35/40 (87.5%) 22.3 it/s eta 0.2s █▆▄▂▁▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="132.2" fill="#101216">⠦ mlp-train [█████████████████████▓░░] 36/40 (90.0%) 22.3 it/s eta 0.2s █▅▃▂▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="152.9" fill="#101216">⠧ mlp-train [██████████████████████▓░] 37/40 (92.5%) 22.2 it/s eta 0.1s █▅▄▃▂▂▂▂▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="173.6" fill="#101216">⠇ mlp-train [██████████████████████▓░] 38/40 (95.0%) 22.2 it/s eta 0.1s █▆▄▄▄▃▃▃▂▂▁▁ | loss=0.</text>
+<text x="22.0" y="194.3" fill="#101216">⠏ mlp-train [███████████████████████▓] 39/40 (97.5%) 22.2 it/s eta 0.0s █▇▆▆▅▅▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="215.0" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="235.8" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="256.5" fill="#101216">.0052 val=0.0269</text>
+<text x="22.0" y="297.9" fill="#101216">Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]</text>
+<text x="22.0" y="318.6" fill="#101216">   0.429 ┤●●</text>
+<text x="22.0" y="339.4" fill="#101216">   0.358 ┤││●</text>
+<text x="22.0" y="360.1" fill="#101216">   0.287 ┤│││●●</text>
+<text x="22.0" y="380.8" fill="#101216">   0.217 ┤│││││●</text>
+<text x="22.0" y="401.5" fill="#101216">   0.146 ┤││││││● ●●●●●●</text>
+<text x="22.0" y="422.2" fill="#101216">   0.076 ┤│││││││●││││││●●●●●●●●●</text>
+<text x="22.0" y="443.0" fill="#101216">   0.005 ┤│││││││││││││││││││││││●●●●●●●●●●●●●●●●●●●●●●●</text>
+<text x="22.0" y="463.7" fill="#101216">         └──────────────────────────────────────────────</text>
+<rect x="22.0" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f45" class="fr">
+<text x="22.0" y="70.0" fill="#101216">⠴ mlp-train [█████████████████████▓░░] 35/40 (87.5%) 22.3 it/s eta 0.2s █▆▄▂▁▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="90.7" fill="#101216">⠦ mlp-train [█████████████████████▓░░] 36/40 (90.0%) 22.3 it/s eta 0.2s █▅▃▂▂▁▁▁▁▁▁▁ | loss=0.</text>
+<text x="22.0" y="111.4" fill="#101216">⠧ mlp-train [██████████████████████▓░] 37/40 (92.5%) 22.2 it/s eta 0.1s █▅▄▃▂▂▂▂▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="132.2" fill="#101216">⠇ mlp-train [██████████████████████▓░] 38/40 (95.0%) 22.2 it/s eta 0.1s █▆▄▄▄▃▃▃▂▂▁▁ | loss=0.</text>
+<text x="22.0" y="152.9" fill="#101216">⠏ mlp-train [███████████████████████▓] 39/40 (97.5%) 22.2 it/s eta 0.0s █▇▆▆▅▅▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="173.6" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="194.3" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="215.0" fill="#101216">.0052 val=0.0269</text>
+<text x="22.0" y="256.5" fill="#101216">Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]</text>
+<text x="22.0" y="277.2" fill="#101216">   0.429 ┤●●</text>
+<text x="22.0" y="297.9" fill="#101216">   0.358 ┤││●</text>
+<text x="22.0" y="318.6" fill="#101216">   0.287 ┤│││●●</text>
+<text x="22.0" y="339.4" fill="#101216">   0.217 ┤│││││●</text>
+<text x="22.0" y="360.1" fill="#101216">   0.146 ┤││││││● ●●●●●●</text>
+<text x="22.0" y="380.8" fill="#101216">   0.076 ┤│││││││●││││││●●●●●●●●●</text>
+<text x="22.0" y="401.5" fill="#101216">   0.005 ┤│││││││││││││││││││││││●●●●●●●●●●●●●●●●●●●●●●●</text>
+<text x="22.0" y="422.2" fill="#101216">         └──────────────────────────────────────────────</text>
+<text x="22.0" y="463.7" fill="#101216">up.num NdArrayView: shape=[4,16] contiguous=true</text>
+<text x="22.0" y="484.4" fill="#101216">loss_sparkline=██▇▆▄▃▂▃▃▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁</text>
+<rect x="22.0" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f46" class="fr">
+<text x="22.0" y="70.0" fill="#101216">⠧ mlp-train [██████████████████████▓░] 37/40 (92.5%) 22.2 it/s eta 0.1s █▅▄▃▂▂▂▂▂▁▁▁ | loss=0.</text>
+<text x="22.0" y="90.7" fill="#101216">⠇ mlp-train [██████████████████████▓░] 38/40 (95.0%) 22.2 it/s eta 0.1s █▆▄▄▄▃▃▃▂▂▁▁ | loss=0.</text>
+<text x="22.0" y="111.4" fill="#101216">⠏ mlp-train [███████████████████████▓] 39/40 (97.5%) 22.2 it/s eta 0.0s █▇▆▆▅▅▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="132.2" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="152.9" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="173.6" fill="#101216">.0052 val=0.0269</text>
+<text x="22.0" y="215.0" fill="#101216">Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]</text>
+<text x="22.0" y="235.8" fill="#101216">   0.429 ┤●●</text>
+<text x="22.0" y="256.5" fill="#101216">   0.358 ┤││●</text>
+<text x="22.0" y="277.2" fill="#101216">   0.287 ┤│││●●</text>
+<text x="22.0" y="297.9" fill="#101216">   0.217 ┤│││││●</text>
+<text x="22.0" y="318.6" fill="#101216">   0.146 ┤││││││● ●●●●●●</text>
+<text x="22.0" y="339.4" fill="#101216">   0.076 ┤│││││││●││││││●●●●●●●●●</text>
+<text x="22.0" y="360.1" fill="#101216">   0.005 ┤│││││││││││││││││││││││●●●●●●●●●●●●●●●●●●●●●●●</text>
+<text x="22.0" y="380.8" fill="#101216">         └──────────────────────────────────────────────</text>
+<text x="22.0" y="422.2" fill="#101216">up.num NdArrayView: shape=[4,16] contiguous=true</text>
+<text x="22.0" y="443.0" fill="#101216">loss_sparkline=██▇▆▄▃▂▃▃▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁</text>
+<text x="22.0" y="463.7" fill="#101216">Confusion Matrix (rows=true, cols=pred)</text>
+<text x="22.0" y="484.4" fill="#101216">        c0    c1</text>
+<rect x="22.0" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f47" class="fr">
+<text x="22.0" y="70.0" fill="#101216">⠏ mlp-train [███████████████████████▓] 39/40 (97.5%) 22.2 it/s eta 0.0s █▇▆▆▅▅▅▄▃▂▁▁ | loss=0.</text>
+<text x="22.0" y="90.7" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="111.4" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="132.2" fill="#101216">.0052 val=0.0269</text>
+<text x="22.0" y="173.6" fill="#101216">Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]</text>
+<text x="22.0" y="194.3" fill="#101216">   0.429 ┤●●</text>
+<text x="22.0" y="215.0" fill="#101216">   0.358 ┤││●</text>
+<text x="22.0" y="235.8" fill="#101216">   0.287 ┤│││●●</text>
+<text x="22.0" y="256.5" fill="#101216">   0.217 ┤│││││●</text>
+<text x="22.0" y="277.2" fill="#101216">   0.146 ┤││││││● ●●●●●●</text>
+<text x="22.0" y="297.9" fill="#101216">   0.076 ┤│││││││●││││││●●●●●●●●●</text>
+<text x="22.0" y="318.6" fill="#101216">   0.005 ┤│││││││││││││││││││││││●●●●●●●●●●●●●●●●●●●●●●●</text>
+<text x="22.0" y="339.4" fill="#101216">         └──────────────────────────────────────────────</text>
+<text x="22.0" y="380.8" fill="#101216">up.num NdArrayView: shape=[4,16] contiguous=true</text>
+<text x="22.0" y="401.5" fill="#101216">loss_sparkline=██▇▆▄▃▂▃▃▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁</text>
+<text x="22.0" y="422.2" fill="#101216">Confusion Matrix (rows=true, cols=pred)</text>
+<text x="22.0" y="443.0" fill="#101216">        c0    c1</text>
+<text x="22.0" y="463.7" fill="#101216">  c0 |    3     0</text>
+<text x="22.0" y="484.4" fill="#101216">  c1 |    1     2</text>
+<rect x="22.0" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f48" class="fr">
+<text x="22.0" y="70.0" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="90.7" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="111.4" fill="#101216">.0052 val=0.0269</text>
+<text x="22.0" y="152.9" fill="#101216">Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]</text>
+<text x="22.0" y="173.6" fill="#101216">   0.429 ┤●●</text>
+<text x="22.0" y="194.3" fill="#101216">   0.358 ┤││●</text>
+<text x="22.0" y="215.0" fill="#101216">   0.287 ┤│││●●</text>
+<text x="22.0" y="235.8" fill="#101216">   0.217 ┤│││││●</text>
+<text x="22.0" y="256.5" fill="#101216">   0.146 ┤││││││● ●●●●●●</text>
+<text x="22.0" y="277.2" fill="#101216">   0.076 ┤│││││││●││││││●●●●●●●●●</text>
+<text x="22.0" y="297.9" fill="#101216">   0.005 ┤│││││││││││││││││││││││●●●●●●●●●●●●●●●●●●●●●●●</text>
+<text x="22.0" y="318.6" fill="#101216">         └──────────────────────────────────────────────</text>
+<text x="22.0" y="360.1" fill="#101216">up.num NdArrayView: shape=[4,16] contiguous=true</text>
+<text x="22.0" y="380.8" fill="#101216">loss_sparkline=██▇▆▄▃▂▃▃▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁</text>
+<text x="22.0" y="401.5" fill="#101216">Confusion Matrix (rows=true, cols=pred)</text>
+<text x="22.0" y="422.2" fill="#101216">        c0    c1</text>
+<text x="22.0" y="443.0" fill="#101216">  c0 |    3     0</text>
+<text x="22.0" y="463.7" fill="#101216">  c1 |    1     2</text>
+<rect x="22.0" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f49" class="fr">
+<text x="22.0" y="70.0" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 22.2 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="90.7" fill="#101216">✓ mlp-train [████████████████████████] 40/40 (100.0%) 21.7 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0</text>
+<text x="22.0" y="111.4" fill="#101216">.0052 val=0.0269</text>
+<text x="22.0" y="152.9" fill="#101216">Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]</text>
+<text x="22.0" y="173.6" fill="#101216">   0.429 ┤●●</text>
+<text x="22.0" y="194.3" fill="#101216">   0.358 ┤││●</text>
+<text x="22.0" y="215.0" fill="#101216">   0.287 ┤│││●●</text>
+<text x="22.0" y="235.8" fill="#101216">   0.217 ┤│││││●</text>
+<text x="22.0" y="256.5" fill="#101216">   0.146 ┤││││││● ●●●●●●</text>
+<text x="22.0" y="277.2" fill="#101216">   0.076 ┤│││││││●││││││●●●●●●●●●</text>
+<text x="22.0" y="297.9" fill="#101216">   0.005 ┤│││││││││││││││││││││││●●●●●●●●●●●●●●●●●●●●●●●</text>
+<text x="22.0" y="318.6" fill="#101216">         └──────────────────────────────────────────────</text>
+<text x="22.0" y="360.1" fill="#101216">up.num NdArrayView: shape=[4,16] contiguous=true</text>
+<text x="22.0" y="380.8" fill="#101216">loss_sparkline=██▇▆▄▃▂▃▃▄▃▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁</text>
+<text x="22.0" y="401.5" fill="#101216">Confusion Matrix (rows=true, cols=pred)</text>
+<text x="22.0" y="422.2" fill="#101216">        c0    c1</text>
+<text x="22.0" y="443.0" fill="#101216">  c0 |    3     0</text>
+<text x="22.0" y="463.7" fill="#101216">  c1 |    1     2</text>
+<text x="22.0" y="505.1" fill="#0891b2" class="b">$</text>
+<rect x="38.9" y="493.1" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+</svg>

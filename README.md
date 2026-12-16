@@ -21,7 +21,7 @@
   <img src="./docs/assets/demo_light.svg#gh-light-mode-only" width="680" alt="up.ml demo" />
 </p>
 
-`up.ml` compiles directly to native machine code through LLVM 18 (`-O3`) with reverse-mode autograd, CNN/RNN/Transformer layers, HuggingFace safetensors and GGUF loaders, LoRA fine-tuning, RL, distributed collectives, INT8/INT4 edge serving, and scoped MPS, TPU, CUDA, ROCm, Vulkan, and XPU device contexts — with zero Python runtime overhead. Browse docs and interactive demos at [ml.uplang.dev](https://ml.uplang.dev).
+`up.ml` compiles directly to native machine code through LLVM 18 (`-O3`) with reverse-mode autograd, CNN/RNN/Transformer layers, **external HuggingFace & Kaggle Model Hub loaders** (`up.ml.hub.huggingface`, `up.ml.hub.kaggle`) for **Llama, Qwen, and Gemma** safetensors/GGUF inference, **PEFT & LLM Alignment** (LoRA, DoRA, QLoRA, SFT, RM, RLHF, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, DAPO, Best-of-N), **Reinforcement Learning** (Q-Learning, SARSA, DQN, Double DQN, PER, REINFORCE, A2C, PPO, TD3, SAC), **Hyperparameter Optimization** (Grid, Random, TPE, GP-UCB, MedianPruner, Hyperband, PBT), **Distributed Parallelism** (DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, 3D DeviceMesh), **live `for`-loop progress animations & `up.num` visualization**, and INT8/INT4 edge serving — with zero Python runtime overhead. Browse docs and interactive demos at [ml.uplang.dev](https://ml.uplang.dev).
 
 ## Installation
 
@@ -109,7 +109,61 @@ Every demo lives in its own runnable folder under [examples/](./examples/README.
 | :---: | :---: |
 | <img src="./examples/04_lora_and_rl/lora_rl_dark.svg#gh-dark-mode-only" width="420" alt="LoRA convergence and RL" /><img src="./examples/04_lora_and_rl/lora_rl_light.svg#gh-light-mode-only" width="420" alt="LoRA convergence and RL" /> | <img src="./examples/06_edge_serving/quant_compression_dark.svg#gh-dark-mode-only" width="420" alt="INT8 and INT4 compression ratios" /><img src="./examples/06_edge_serving/quant_compression_light.svg#gh-light-mode-only" width="420" alt="INT8 and INT4 compression ratios" /> |
 
-Additional folders: [CNN, LSTM, GRU, and Transformer](./examples/02_cnn_and_rnn/) and [Classical ML (PCA, KMeans, KNN)](./examples/05_classical_ml/). Explore all interactive case studies at [ml.uplang.dev/examples](https://ml.uplang.dev/examples).
+Additional folders: [CNN, LSTM, GRU, and Transformer](./examples/02_cnn_and_rnn/), [Classical ML (PCA, KMeans, KNN)](./examples/05_classical_ml/), [Open-Weight LLM Hub (Llama/Qwen/Gemma)](./examples/07_llm_hub_llama_qwen_gemma/), [Live Progress Bar & Visualization](./examples/08_training_viz_and_progress/), [Expanded RL & LLM Alignment](./examples/09_rl_and_llm_alignment/), [Distributed Parallelism](./examples/10_distributed_parallelism/), and [Hyperparameter Optimization (HPO)](./examples/11_hpo_tuning/). Explore all 11 interactive case studies at [ml.uplang.dev/examples](https://ml.uplang.dev/examples).
+
+## Open-Weight LLM Hub Examples (`termrec`)
+
+Weights are fetched externally on demand into `~/.cache/up.ml/{huggingface,kaggle}` via `up.ml.hub.huggingface` and `up.ml.hub.kaggle` so zero `.safetensors` files bloat the repository.
+
+<details>
+<summary>Llama (<code>HuggingFaceTB/SmolLM2-135M-Instruct</code> via <code>up.ml.hub.huggingface</code>)</summary>
+
+```bash
+up run -O3 examples/07_llm_hub_llama_qwen_gemma/llama_hf.up
+```
+
+<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_llama_dark.svg#gh-dark-mode-only" width="680" alt="Llama HF Hub termrec recording" />
+<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_llama_light.svg#gh-light-mode-only" width="680" alt="Llama HF Hub termrec recording" />
+
+</details>
+
+<details>
+<summary>Qwen 2.5 (<code>Qwen/Qwen2.5-0.5B-Instruct</code> via <code>up.ml.hub.huggingface</code>)</summary>
+
+```bash
+up run -O3 examples/07_llm_hub_llama_qwen_gemma/qwen_hf.up
+```
+
+<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_qwen_dark.svg#gh-dark-mode-only" width="680" alt="Qwen HF Hub termrec recording" />
+<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_qwen_light.svg#gh-light-mode-only" width="680" alt="Qwen HF Hub termrec recording" />
+
+</details>
+
+<details>
+<summary>Gemma 3 (<code>unsloth/gemma-3-270m-it</code> via <code>up.ml.hub.huggingface</code> / <code>up.ml.hub.kaggle</code>)</summary>
+
+```bash
+up run -O3 examples/07_llm_hub_llama_qwen_gemma/gemma_hf.up
+# Or from Kaggle Models:
+KAGGLE_USERNAME=... KAGGLE_KEY=... up run -O3 examples/07_llm_hub_llama_qwen_gemma/gemma_kaggle.up
+```
+
+<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_gemma_dark.svg#gh-dark-mode-only" width="680" alt="Gemma 3 HF Hub termrec recording" />
+<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_gemma_light.svg#gh-light-mode-only" width="680" alt="Gemma 3 HF Hub termrec recording" />
+
+</details>
+
+<details>
+<summary>Live <code>for</code>-Loop Progress Bar Animation, ASCII Loss Chart &amp; <code>up.num</code> Interop</summary>
+
+```bash
+UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
+```
+
+<img src="./examples/08_training_viz_and_progress/termrec_progress_dark.svg#gh-dark-mode-only" width="680" alt="Live for-loop ProgressBar and ASCII chart recording" />
+<img src="./examples/08_training_viz_and_progress/termrec_progress_light.svg#gh-light-mode-only" width="680" alt="Live for-loop ProgressBar and ASCII chart recording" />
+
+</details>
 
 ## Benchmarks
 
@@ -138,14 +192,17 @@ Additional folders: [CNN, LSTM, GRU, and Transformer](./examples/02_cnn_and_rnn/
 
 | Guide | What it covers |
 | --- | --- |
-| [User Guide](./docs/GUIDE.md) | Reverse-mode tape lifecycle, neural layers, optimizers, HuggingFace/GGUF LLM inference, LoRA/DPO, RL, and edge serving |
-| [Training & Fine-Tuning](./docs/guides/training_and_finetuning.md) | Gradient clipping, cosine annealing, LoRA rank/alpha selection, and weight merging |
-| [LLM Architectures](./docs/guides/llm_architectures.md) | Llama 3, Qwen 2.5/3, and Gemma 2/3 GQA, RoPE, QK-Norm, SwiGLU/GeGLU, and KV-Cache decoding |
-| [Reinforcement Learning](./docs/guides/reinforcement_learning.md) | DQN replay buffers, GAE, PPO clipping, and GRPO group-relative advantages |
+| [User Guide](./docs/GUIDE.md) | Reverse-mode tape lifecycle, neural layers, optimizers, external Hub LLMs, PEFT/Alignment, RL, HPO, distributed parallelism, and visualization |
+| [Model Hub (HuggingFace & Kaggle)](./docs/guides/model_hub.md) | `up.ml.hub.huggingface` & `up.ml.hub.kaggle` external weight fetching, caching, `HF_TOKEN`, and `kaggle.json` |
+| [LLM Architectures](./docs/guides/llm_architectures.md) | Llama 3, Qwen 2.5/3, and Gemma 2/3 GQA, RoPE, QK-Norm, SwiGLU/GeGLU, KV-Cache decoding, and verified open-weight runs |
+| [Training, PEFT & LLM Alignment](./docs/guides/training_and_finetuning.md) | LoRA, DoRA, QLoRA, SFT masking, Reward Models, RLHF/PPO KL control, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, DAPO, and Best-of-N |
+| [Reinforcement Learning](./docs/guides/reinforcement_learning.md) | GridWorld/CartPole/Pendulum, Q-Learning, SARSA, Double DQN + PER, REINFORCE, A2C, PPO, TD3, SAC, and GRPO |
+| [Hyperparameter Optimization (HPO)](./docs/guides/hpo.md) | `SearchSpace`, Grid, Random, TPE Bayesian, GP-UCB, `MedianPruner`, Successive Halving/ASHA, Hyperband, and PBT |
+| [Distributed & Parallel Training](./docs/guides/distributed_training.md) | Collectives, DDP, ZeRO-1/2/3 FSDP, Megatron TP (Column/Row), PP (GPipe/1F1B), Ring CP, MoE EP, 3D `DeviceMesh`, and memory planner |
+| [Visualization & Live Progress](./docs/guides/visualization_and_progress.md) | Live `for`-loop `ProgressBar` animation, sparklines, ASCII charts, confusion matrices, SVG/CSV export, and `up.num` `NdArrayView` interop |
 | [Hardware Backends](./docs/guides/hardware_backends.md) | Scoped `DeviceContext` placement across CPU, CUDA, MPS, TPU, ROCm, Vulkan, and XPU |
-| [Distributed Training](./docs/guides/distributed_training.md) | `ProcessGroup` collectives (`allReduceMean`, `broadcast`, `allGather`), DDP, and `ZeroShard` |
 | [Edge Serving](./docs/guides/edge_serving.md) | INT8 per-channel & INT4 group-32 quantization, dynamic batching, and OpenAI SSE streaming |
-| [API Reference](./docs/REFERENCE.md) | Complete module, class, method, and function signatures across `up.ml` |
+| [API Reference](./docs/REFERENCE.md) | Complete module, class, method, and function signatures across `up.ml` (100% docstring coverage) |
 | [Interactive Website](https://ml.uplang.dev) | Browser demos, benchmarks, and searchable API docs at [ml.uplang.dev](https://ml.uplang.dev) |
 
 ## License

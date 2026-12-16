@@ -1,21 +1,27 @@
 # up.ml API Reference
 
-Complete API reference across all 12 modules in `up.ml`.
+Complete API reference across all 18 modules in `up.ml`.
 
 ## Modules
 
 - [Entry Point (`src/mod.up`)](#mod): Unified module re-exports and package version query.
 - [Devices & Backends (`src/device.up`)](#device): Hardware backend probing (CPU, CUDA, MPS, TPU, ROCm, Vulkan, XPU) and lexical device scopes.
 - [Autograd & Tensors (`src/tensor.up`)](#tensor): N-dimensional Tensor, reverse-mode tape AutogradEngine, activations, norms, convolutions, and losses.
-- [Neural Networks (`src/nn.up`)](#nn): Linear, LayerNorm, RMSNorm, Embedding, Conv2d, CNN, RNN, LSTM, GRU, SelfAttention, and TransformerBlock.
+- [Scoped Runtime & NdArray Interop (`src/context.up`)](#context): MlRuntime scoped noGradBlock/enableGrad/autocast contexts and up.num-compatible NdArrayView.
+- [Neural Networks (`src/nn.up`)](#nn): Linear, LayerNorm, RMSNorm, Embedding, Conv1d/2d, CNN, RNN, LSTM, GRU, MultiHeadAttention, SwiGLU, and TransformerBlock.
 - [Optimizers & Schedules (`src/optim.up`)](#optim): SGD with momentum, AdamW with decoupled weight decay, gradient norm clipping, and cosine warmup.
 - [LLM Inference (`src/llm.up`)](#llm): Llama, Qwen2/2.5/3, and Gemma2/3 decoder architectures with RoPE, GQA, SwiGLU/GeGLU, KV-Cache, and BF16 runner.
 - [Weights & Tokenizers (`src/weights.up`)](#weights): HuggingFace safetensors (F32/F16/BF16), GGUF v2/v3 headers, and linear-time tokenizer.json BPE/SentencePiece engine.
-- [Fine-Tuning & Alignment (`src/finetune.up`)](#finetune): Low-Rank Adaptation (LoRA) linear wrappers, weight merging, and Direct Preference Optimization (DPO) loss.
-- [Classical ML (`src/regression.up`)](#regression): StandardScaler, Ridge/Lasso LinearRegression, LogisticRegression, KMeans, and R2/RMSE/MAE/accuracy metrics.
-- [Reinforcement Learning (`src/rl.up`)](#rl): Bandit and CartPole environments, GAE, PPO clipped surrogate, GRPO group advantages, and DQN agent.
-- [Distributed Training (`src/distributed.up`)](#distributed): ProcessGroup collectives (AllReduce, Broadcast, AllGather), ZeRO parameter sharding, and DDP gradient sync.
-- [Edge Serving & Quantization (`src/serving.up`)](#serving): INT8/INT4 post-training linear quantization and OpenAI-compatible JSON and SSE response formatting.
+- [Model Hub (`src/hub/mod.up`)](#hub): Unified external model hub entry point supporting HuggingFace Hub and Kaggle Models.
+- [HuggingFace Hub (`src/hub/huggingface.up`)](#hub-huggingface): External HuggingFace Hub URL resolution, local snapshot caching, HF_TOKEN auth, and open-weight LLM loaders.
+- [Kaggle Models Hub (`src/hub/kaggle.up`)](#hub-kaggle): External Kaggle Models handle parser, kaggle.json/env credential loader, archive extractor, and LLM loaders.
+- [Fine-Tuning & LLM Alignment (`src/finetune.up`)](#finetune): LoRA, DoRA, QLoRA, SFT masking, Reward Models, RLHF/PPO KL control, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, DAPO, and Best-of-N.
+- [Classical ML (`src/regression.up`)](#regression): StandardScaler, PCA, KNN, Ridge/Lasso LinearRegression, LogisticRegression, KMeans, DataLoader, and metrics.
+- [Reinforcement Learning (`src/rl.up`)](#rl): Bandit, CartPole, GridWorld, Pendulum, PER/Replay, Q-Learning, SARSA, REINFORCE, A2C, DQN, Double DQN, PPO, TD3, SAC, and GRPO.
+- [Distributed & Parallel Training (`src/distributed.up`)](#distributed): ProcessGroup collectives (AllReduce, ReduceScatter, AllGather, AllToAll, P2P), DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, and 3D DeviceMesh.
+- [Hyperparameter Optimization (HPO) (`src/hpo.up`)](#hpo): SearchSpace, Grid, Random, TPE Bayesian, GP-UCB/EI, MedianPruner, Successive Halving/ASHA, Hyperband, and PBT.
+- [Visualization & Live Progress (`src/viz.up`)](#viz): In-place animated for-loop ProgressBar, Unicode sparklines, terminal ASCII line charts, confusion matrices, SVG/CSV exporters, and up.num interop.
+- [Edge Serving & Quantization (`src/serving.up`)](#serving): INT8/INT4 post-training linear quantization, dynamic batching, latency telemetry, and OpenAI JSON/SSE serving.
 
 ## Entry Point {#mod}
 
@@ -229,6 +235,18 @@ Parameters:
 
 Exit the scope and restore the previous active device on ctx.
 
+### `func mlClamp(x: float, lo: float, hi: float) -> float`
+
+Clamp a floating-point value to the inclusive interval [lo, hi].
+
+Parameters:
+
+- `x`: Input scalar value.
+- `lo`: Lower bound.
+- `hi`: Upper bound.
+
+Returns: Value clamped to [lo, hi].
+
 ### `func withDevice(ctx: DeviceContext, dev: Device) -> DeviceScope`
 
 Create a lexical DeviceScope for use with scoped device placement.
@@ -270,9 +288,19 @@ Parameters:
 
 Returns: Product of all dimension sizes.
 
+### `func mlComputeStrides(shape: List<int>) -> List<int>`
+
+Compute contiguous row-major strides for a given tensor shape.
+
+Parameters:
+
+- `shape`: Dimension sizes along each axis.
+
+Returns: Stride list matching the rank of shape.
+
 ### `class Tensor`
 
-N-dimensional floating-point tensor carrying shape, data, gradient buffer, and device placement.
+N-dimensional floating-point tensor carrying shape, strides, data, gradient buffer, dynamic autograd DAG links, dtype, and device placement.
 
 #### `Tensor.init(id: int, shape: List<int>, data: List<float>, requiresGrad: bool, dev: Device)`
 
@@ -280,7 +308,7 @@ Construct a Tensor with an explicit tape ID, shape, backing buffer, and device.
 
 Parameters:
 
-- `id`: AutogradEngine tensor identifier.
+- `id`: AutogradEngine tensor identifier (-1 for standalone dynamic-graph tensors).
 - `shape`: Tensor dimensions.
 - `data`: Flat row-major element values.
 - `requiresGrad`: Whether gradients should be accumulated during backward.
@@ -289,6 +317,22 @@ Parameters:
 #### `Tensor.zeroGrad() -> nil`
 
 Reset every element of the gradient buffer to 0.0.
+
+#### `Tensor.ensureGrad() -> nil`
+
+Ensure the gradient buffer is allocated with length matching size.
+
+#### `Tensor.ndim() -> int`
+
+Return the number of dimensions (rank) of the tensor.
+
+Returns: Tensor rank.
+
+#### `Tensor.numel() -> int`
+
+Return the total number of scalar elements in the tensor.
+
+Returns: Element count.
 
 #### `Tensor.item() -> float`
 
@@ -739,9 +783,135 @@ Parameters:
 
 Returns: NoGradGuard whose close method restores gradient tracking.
 
+## Scoped Runtime & NdArray Interop {#context}
+
+Source: `src/context.up`. MlRuntime scoped noGradBlock/enableGrad/autocast contexts and up.num-compatible NdArrayView.
+
+### `func quantizeAutocast(x: float, dtype: str = "fp32") -> float`
+
+Quantize a scalar float to simulate reduced-precision autocast dtypes ("bf16", "fp16", or "fp32").
+
+Parameters:
+
+- `x`: Input float value.
+- `dtype`: Target precision string ("fp32", "bf16", or "fp16").
+
+Returns: Precision-rounded scalar value.
+
+### `class MlRuntime`
+
+Scoped ML execution context managing gradient tracking, active device, and autocast precision.
+
+#### `MlRuntime.init(dev: Device = deviceCpu(), gradEnabled: bool = true, dtype: str = "fp32")`
+
+Initialize an MlRuntime with gradients enabled, CPU device, and FP32 precision.
+
+Parameters:
+
+- `dev`: Initial compute device (defaults to CPU).
+- `gradEnabled`: Whether autograd graph construction is active.
+- `dtype`: Initial autocast dtype ("fp32", "bf16", or "fp16").
+
+#### `MlRuntime.tensor(data: List<float>, shape: List<int>, requiresGrad: bool = false) -> Tensor`
+
+Create a new Tensor respecting the runtime's active device, gradEnabled flag, and autocast dtype.
+
+Parameters:
+
+- `data`: Flat row-major element buffer.
+- `shape`: Target tensor shape.
+- `requiresGrad`: Requested gradient tracking flag (overridden to false when gradEnabled is false).
+
+Returns: Newly constructed Tensor.
+
+#### `MlRuntime.cast(x: Tensor) -> Tensor`
+
+Cast an existing Tensor into the runtime's active autocast dtype and device.
+
+Parameters:
+
+- `x`: Input tensor.
+
+Returns: Casted tensor on the runtime device.
+
+### `func noGradBlock(rt: MlRuntime, body: func(MlRuntime) -> nil) -> nil`
+
+Execute a trailing block with gradient tracking temporarily disabled on the given MlRuntime.
+
+Parameters:
+
+- `rt`: Active MlRuntime instance.
+- `body`: Trailing block invoked with gradient tracking disabled.
+
+```up
+import up.ml
+func main() {
+    rt = MlRuntime()
+    noGradBlock(rt) { r =>
+        t = r.tensor([1.0, 2.0], [2], requiresGrad = true)
+        print(t.requiresGrad)
+    }
+}
+```
+
+### `func enableGrad(rt: MlRuntime, body: func(MlRuntime) -> nil) -> nil`
+
+Execute a trailing block with gradient tracking explicitly enabled on the given MlRuntime.
+
+Parameters:
+
+- `rt`: Active MlRuntime instance.
+- `body`: Trailing block invoked with gradient tracking enabled.
+
+### `func withDeviceBlock(rt: MlRuntime, dev: Device, body: func(MlRuntime) -> nil) -> nil`
+
+Execute a trailing block with a temporary active compute Device on the given MlRuntime.
+
+Parameters:
+
+- `rt`: Active MlRuntime instance.
+- `dev`: Device to activate inside the block.
+- `body`: Trailing block invoked while dev is active.
+
+### `func autocast(rt: MlRuntime, dtype: str = "bf16", body: func(MlRuntime) -> nil) -> nil`
+
+Execute a trailing block with mixed-precision autocast enabled ("bf16" or "fp16").
+
+Parameters:
+
+- `rt`: Active MlRuntime instance.
+- `dtype`: Precision mode ("bf16", "fp16", or "fp32").
+- `body`: Trailing block invoked while autocast is active.
+
+### `class NdArrayView`
+
+Lightweight up.num NdArray-compatible strided buffer descriptor for zero-copy Tensor interop.
+
+#### `NdArrayView.init(data: List<float>, shape: List<int>, offset: int = 0)`
+
+Construct an NdArrayView wrapping a flat data buffer with explicit shape and optional strides.
+
+Parameters:
+
+- `data`: Backing floating-point buffer.
+- `shape`: Dimension sizes.
+- `offset`: Starting offset into data.
+
+#### `NdArrayView.isContiguous() -> bool`
+
+Return true when this view starts at offset 0 and spans a contiguous C-order buffer.
+
+Returns: Contiguity flag.
+
+#### `NdArrayView.toFlatList() -> List<float>`
+
+Materialize a contiguous flat copy of the view elements.
+
+Returns: Contiguous List<float>.
+
 ## Neural Networks {#nn}
 
-Source: `src/nn.up`. Linear, LayerNorm, RMSNorm, Embedding, Conv2d, CNN, RNN, LSTM, GRU, SelfAttention, and TransformerBlock.
+Source: `src/nn.up`. Linear, LayerNorm, RMSNorm, Embedding, Conv1d/2d, CNN, RNN, LSTM, GRU, MultiHeadAttention, SwiGLU, and TransformerBlock.
 
 ### `class LinearLayer`
 
@@ -1964,9 +2134,335 @@ Parameters:
 
 Returns: Populated HfTokenizer with auto-detected BPE or SentencePiece space prefix.
 
-## Fine-Tuning & Alignment {#finetune}
+## Model Hub {#hub}
 
-Source: `src/finetune.up`. Low-Rank Adaptation (LoRA) linear wrappers, weight merging, and Direct Preference Optimization (DPO) loss.
+Source: `src/hub/mod.up`. Unified external model hub entry point supporting HuggingFace Hub and Kaggle Models.
+
+### `func supportedHubProviders() -> List<str>`
+
+Return the list of supported external model hub provider identifiers.
+
+Returns: Provider names supported by up.ml.hub ("huggingface" and "kaggle").
+
+## HuggingFace Hub {#hub-huggingface}
+
+Source: `src/hub/huggingface.up`. External HuggingFace Hub URL resolution, local snapshot caching, HF_TOKEN auth, and open-weight LLM loaders.
+
+### `func hfShellQuote(s: str) -> str`
+
+Shell-quote a string safely for POSIX or Windows curl invocations.
+
+Parameters:
+
+- `s`: Raw string argument.
+
+Returns: Escaped shell-quoted argument.
+
+### `func hfDefaultCacheDir() -> str`
+
+Resolve the default local cache root for HuggingFace Hub snapshots.
+
+Returns: Absolute or user-relative directory path for cached HF models.
+
+### `func hfDefaultEndpoint() -> str`
+
+Resolve the HuggingFace Hub endpoint URL, honoring the HF_ENDPOINT environment variable.
+
+Returns: Base endpoint URL without trailing slash.
+
+### `func hfSanitizeRepoId(repoId: str) -> str`
+
+Sanitize a HuggingFace repository ID into a filesystem-safe directory segment.
+
+Parameters:
+
+- `repoId`: Repository identifier such as "Qwen/Qwen2.5-0.5B-Instruct".
+
+Returns: Directory-safe slug such as "Qwen--Qwen2.5-0.5B-Instruct".
+
+### `func hfResolveUrl(repoId: str, filename: str, revision: str = "main", endpoint: str = "") -> str`
+
+Build the direct HuggingFace Hub file download URL for a repository file.
+
+Parameters:
+
+- `repoId`: Repository identifier (for example, "HuggingFaceTB/SmolLM2-135M-Instruct").
+- `filename`: Relative file path inside the repository (for example, "model.safetensors").
+- `revision`: Git branch, tag, or commit SHA (defaults to "main").
+- `endpoint`: Hub base URL (defaults to hfDefaultEndpoint()).
+
+Returns: Direct HTTPS resolve URL.
+
+```up
+import up.ml.hub.huggingface
+func main() {
+    url = hfResolveUrl("Qwen/Qwen2.5-0.5B-Instruct", "config.json")
+    print(url)
+}
+```
+
+### `class HfRepoSpec`
+
+Configuration descriptor for fetching and caching a HuggingFace Hub repository.
+
+#### `HfRepoSpec.init(repoId: str, revision: str = "main", cacheDir: str = "", token: str = "", endpoint: str = "")`
+
+Construct an HfRepoSpec with optional revision, cache root, endpoint, and auth token.
+
+Parameters:
+
+- `repoId`: HuggingFace model repository ID (owner/model).
+- `revision`: Git revision such as "main" or a commit SHA.
+- `cacheDir`: Local cache root directory (empty uses hfDefaultCacheDir()).
+- `token`: Optional Bearer token (empty reads HF_TOKEN environment variable).
+- `endpoint`: Optional Hub endpoint URL (empty uses hfDefaultEndpoint()).
+
+#### `HfRepoSpec.snapshotDir() -> str`
+
+Return the local snapshot directory for this repository and revision.
+
+Returns: Local directory path where downloaded files are stored.
+
+#### `HfRepoSpec.localFilePath(filename: str) -> str`
+
+Return the local cached path for a single file inside this repository.
+
+Parameters:
+
+- `filename`: File path relative to the repository root.
+
+Returns: Local filesystem path.
+
+#### `HfRepoSpec.fileUrl(filename: str) -> str`
+
+Build the direct download URL for a file in this repository.
+
+Parameters:
+
+- `filename`: File path relative to the repository root.
+
+Returns: HTTPS URL.
+
+### `class HfModelPreset`
+
+Curated open-weight LLM preset descriptor pointing to an external HuggingFace repository.
+
+#### `HfModelPreset.init(family: str, repoId: str, paramsLabel: str, notes: str)`
+
+Construct a curated HuggingFace open-weight model preset.
+
+Parameters:
+
+- `family`: Architecture family ("llama", "qwen", or "gemma").
+- `repoId`: HuggingFace repository ID.
+- `paramsLabel`: Parameter scale label (for example, "135M", "0.5B", "270M").
+- `notes`: Architectural notes.
+
+### `func hfOpenWeightPresets() -> List<HfModelPreset>`
+
+Return curated open-weight Llama, Qwen, and Gemma presets hosted on HuggingFace Hub.
+
+Returns: List of HfModelPreset descriptors ready for external download.
+
+### `func hfDownloadFile(spec: HfRepoSpec, filename: str, forceDownload: bool = false) -> str`
+
+Download a single file from HuggingFace Hub into the local cache (or reuse cached copy if present).
+
+Parameters:
+
+- `spec`: Configured HfRepoSpec.
+- `filename`: Relative file name in the repository.
+- `forceDownload`: When true, re-downloads even if the cached file already exists.
+
+Returns: Local cached file path.
+
+### `func hfSnapshotDownload(spec: HfRepoSpec, filenames: List<str>, forceDownload: bool = false) -> str`
+
+Download a snapshot of repository files into the local cache directory and return the directory path.
+
+Parameters:
+
+- `spec`: Configured HfRepoSpec.
+- `filenames`: List of relative repository files to ensure exist locally.
+- `forceDownload`: When true, re-downloads even if cached files already exist.
+
+Returns: Local snapshot directory containing all requested files.
+
+### `func hfDownloadLlm(repoId: str, revision: str = "main", cacheDir: str = "", token: str = "") -> str`
+
+Download config.json, tokenizer.json, and model.safetensors for a HuggingFace LLM repository.
+
+Parameters:
+
+- `repoId`: HuggingFace model repository ID.
+- `revision`: Git revision (defaults to "main").
+- `cacheDir`: Optional local cache directory override.
+- `token`: Optional HuggingFace access token.
+
+Returns: Local directory path ready for loadCompactLlm and loadHfTokenizer.
+
+### `func hfLoadCompactLlm(repoId: str, dev: Device, revision: str = "main", cacheDir: str = "", token: str = "") -> CompactLlmModel`
+
+Download (or reuse cache for) a HuggingFace LLM and load it directly as a CompactLlmModel.
+
+Parameters:
+
+- `repoId`: HuggingFace model repository ID.
+- `dev`: Target compute device.
+- `revision`: Git revision (defaults to "main").
+- `cacheDir`: Optional local cache directory override.
+- `token`: Optional HuggingFace access token.
+
+Returns: Loaded CompactLlmModel ready for compactGenerateGreedy.
+
+### `func hfLoadTokenizer(repoId: str, revision: str = "main", cacheDir: str = "", token: str = "") -> HfTokenizer`
+
+Download (or reuse cache for) a HuggingFace tokenizer.json and parse it into an HfTokenizer.
+
+Parameters:
+
+- `repoId`: HuggingFace model repository ID.
+- `revision`: Git revision (defaults to "main").
+- `cacheDir`: Optional local cache directory override.
+- `token`: Optional HuggingFace access token.
+
+Returns: Loaded HfTokenizer.
+
+## Kaggle Models Hub {#hub-kaggle}
+
+Source: `src/hub/kaggle.up`. External Kaggle Models handle parser, kaggle.json/env credential loader, archive extractor, and LLM loaders.
+
+### `func kaggleDefaultCacheDir() -> str`
+
+Resolve the default local cache directory for Kaggle Models downloads.
+
+Returns: Directory path for cached Kaggle model variations.
+
+### `class KaggleModelSpec`
+
+Descriptor for a Kaggle Models handle (owner/modelSlug/framework/variation[/version]).
+
+#### `KaggleModelSpec.init(owner: str, modelSlug: str, framework: str, variation: str, version: int = 1, cacheDir: str = "", username: str = "", apiKey: str = "")`
+
+Construct a KaggleModelSpec with optional version, cache directory, and credentials.
+
+Parameters:
+
+- `owner`: Kaggle organization or username (for example, "google").
+- `modelSlug`: Model slug (for example, "gemma-3").
+- `framework`: Framework slug (for example, "transformers").
+- `variation`: Variation slug (for example, "gemma-3-1b-it").
+- `version`: Positive integer variation version (defaults to 1).
+- `cacheDir`: Local cache root directory (empty uses kaggleDefaultCacheDir()).
+- `username`: Optional Kaggle username (empty loads from KAGGLE_USERNAME or ~/.kaggle/kaggle.json).
+- `apiKey`: Optional Kaggle API key (empty loads from KAGGLE_KEY or ~/.kaggle/kaggle.json).
+
+#### `KaggleModelSpec.handle() -> str`
+
+Return the canonical Kaggle handle string ("owner/model/framework/variation").
+
+Returns: Canonical Kaggle model handle.
+
+#### `KaggleModelSpec.localDir() -> str`
+
+Return the local cache directory for this Kaggle model variation and version.
+
+Returns: Local directory path.
+
+#### `KaggleModelSpec.downloadUrl() -> str`
+
+Build the Kaggle Models REST API archive download URL.
+
+Returns: HTTPS endpoint URL for downloading this model archive.
+
+### `func parseKaggleHandle(handle: str, cacheDir: str = "") -> KaggleModelSpec`
+
+Parse a Kaggle Models handle string into a KaggleModelSpec.
+
+Parameters:
+
+- `handle`: Handle of the form "owner/model/framework/variation" or "owner/model/framework/variation/version".
+- `cacheDir`: Optional local cache root override.
+
+Returns: Parsed KaggleModelSpec.
+
+```up
+import up.ml.hub.kaggle
+func main() {
+    spec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it")
+    print(spec.downloadUrl())
+}
+```
+
+### `func kaggleResolveCredentials(spec: KaggleModelSpec, credentialsPath: str = "") -> bool`
+
+Populate missing username and apiKey on a KaggleModelSpec from env vars or a kaggle.json file.
+
+Parameters:
+
+- `spec`: Target KaggleModelSpec to populate in place.
+- `credentialsPath`: Optional path to kaggle.json (defaults to ~/.kaggle/kaggle.json).
+
+Returns: True when both username and apiKey are available.
+
+### `class KaggleModelPreset`
+
+Curated Kaggle Models open-weight LLM handle descriptor.
+
+#### `KaggleModelPreset.init(family: str, handle: str, paramsLabel: str, notes: str)`
+
+Construct a KaggleModelPreset.
+
+Parameters:
+
+- `family`: Architecture family ("gemma", "qwen", or "llama").
+- `handle`: Kaggle Models handle.
+- `paramsLabel`: Parameter scale label.
+- `notes`: Usage notes.
+
+### `func kaggleOpenWeightPresets() -> List<KaggleModelPreset>`
+
+Return curated open-weight Gemma, Qwen, and Llama model handles hosted on Kaggle Models.
+
+Returns: List of KaggleModelPreset entries.
+
+### `func kaggleDownloadModel(spec: KaggleModelSpec, forceDownload: bool = false) -> str`
+
+Download and extract a Kaggle model archive into the local cache directory (reusing cached files if present).
+
+Parameters:
+
+- `spec`: Configured KaggleModelSpec.
+- `forceDownload`: When true, re-downloads even when config.json already exists locally.
+
+Returns: Local directory path containing the extracted model files.
+
+### `func kaggleLoadCompactLlm(handle: str, dev: Device, cacheDir: str = "") -> CompactLlmModel`
+
+Download (or reuse cache for) a Kaggle LLM handle and load it directly as a CompactLlmModel.
+
+Parameters:
+
+- `handle`: Kaggle Models handle ("owner/model/framework/variation[/version]").
+- `dev`: Target compute device.
+- `cacheDir`: Optional local cache root override.
+
+Returns: Loaded CompactLlmModel.
+
+### `func kaggleLoadTokenizer(handle: str, cacheDir: str = "") -> HfTokenizer`
+
+Download (or reuse cache for) a Kaggle LLM handle and load its HuggingFace tokenizer.json.
+
+Parameters:
+
+- `handle`: Kaggle Models handle.
+- `cacheDir`: Optional local cache root override.
+
+Returns: Loaded HfTokenizer.
+
+## Fine-Tuning & LLM Alignment {#finetune}
+
+Source: `src/finetune.up`. LoRA, DoRA, QLoRA, SFT masking, Reward Models, RLHF/PPO KL control, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, DAPO, and Best-of-N.
 
 ### `class LoRALinear`
 
@@ -2006,9 +2502,157 @@ Fold the scaled low-rank delta into the base weight matrix for zero-overhead inf
 
 Returns: Merged weight tensor with requiresGrad set to false.
 
+### `class DoRALinear`
+
+Weight-Decomposed Low-Rank Adaptation (DoRA) decoupling column magnitude vector m from low-rank directional updates.
+
+#### `DoRALinear.init(eng: AutogradEngine, baseWeight: Tensor, rank: int, alpha: float)`
+
+Construct a DoRALinear wrapper initialized from the column norms of baseWeight.
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `baseWeight`: Frozen 2D base weight tensor [inDim, outDim].
+- `rank`: Low-rank dimension r.
+- `alpha`: Scaling numerator.
+
+#### `DoRALinear.forward(eng: AutogradEngine, x: Tensor) -> Tensor`
+
+Forward pass applying DoRA directional column normalization followed by learned per-channel magnitude scaling.
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `x`: Input activation tensor [batch, inDim].
+
+Returns: Output tensor [batch, outDim].
+
+#### `DoRALinear.trainableParams() -> List<Tensor>`
+
+Return trainable DoRA parameters [loraA, loraB, magnitude].
+
+Returns: List of trainable adapter tensors.
+
+### `class QLoRALinear`
+
+QLoRA linear layer keeping frozen base weights packed in 4-bit quantized storage with FP32 trainable LoRA adapters.
+
+#### `QLoRALinear.init(eng: AutogradEngine, baseWeight: List<float>, inDim: int, outDim: int, rank: int, alpha: float, groupSize: int = 32)`
+
+Quantize baseWeight to group-packed INT4 and attach trainable low-rank adapters A and B.
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `baseWeight`: Row-major float weights of length outDim * inDim.
+- `inDim`: Input feature dimension.
+- `outDim`: Output feature dimension.
+- `rank`: Low-rank dimension r.
+- `alpha`: Adapter scaling factor.
+- `groupSize`: INT4 quantization group size (defaults to 32).
+
+#### `QLoRALinear.forward(eng: AutogradEngine, x: Tensor) -> Tensor`
+
+Run frozen INT4 base matvec plus differentiable low-rank LoRA branch on x [batch, inDim].
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `x`: Input activation tensor [batch, inDim].
+
+Returns: Output tensor [batch, outDim].
+
+#### `QLoRALinear.trainableParams() -> List<Tensor>`
+
+Return the trainable QLoRA adapter tensors [loraA, loraB].
+
+Returns: List containing loraA and loraB.
+
+#### `QLoRALinear.baseCompressionRatio() -> float`
+
+Return the compression ratio of the frozen 4-bit base weight storage relative to FP32.
+
+Returns: Compression ratio multiplier.
+
+### `func sftMaskedCrossEntropy(eng: AutogradEngine, logits: Tensor, targetIds: List<int>, ignoreIndex: int = -100) -> Tensor`
+
+Compute Supervised Fine-Tuning (SFT) cross-entropy loss with prompt-token masking (ignoreIndex, typically -100).
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `logits`: Model logits tensor of shape [seqLen, vocabSize].
+- `targetIds`: Target token IDs of length seqLen (positions equal to ignoreIndex are masked out).
+- `ignoreIndex`: Sentinel label ID excluded from loss (defaults to -100).
+
+Returns: Scalar mean cross-entropy loss over unmasked assistant response tokens.
+
+### `func alignSoftplus(x: float) -> float`
+
+Numerically stable softplus log(1 + exp(x)).
+
+Parameters:
+
+- `x`: Scalar input.
+
+Returns: Softplus value.
+
+### `func alignSigmoid(x: float) -> float`
+
+Numerically stable logistic sigmoid 1 / (1 + exp(-x)).
+
+Parameters:
+
+- `x`: Scalar input.
+
+Returns: Sigmoid value in (0, 1).
+
+### `func bradleyTerryRewardLoss(rChosen: float, rRejected: float, margin: float = 0.0) -> float`
+
+Pairwise Bradley-Terry preference loss for RLHF Reward Model training: -log(sigmoid(rChosen - rRejected - margin)).
+
+Parameters:
+
+- `rChosen`: Predicted scalar reward for the preferred completion.
+- `rRejected`: Predicted scalar reward for the dispreferred completion.
+- `margin`: Optional additive preference margin (defaults to 0.0).
+
+Returns: Non-negative scalar Bradley-Terry loss.
+
+### `class RewardModelHead`
+
+Scalar Reward Model projection head mapping final transformer hidden states to a preference reward score.
+
+#### `RewardModelHead.init(eng: AutogradEngine, hiddenDim: int)`
+
+Construct a RewardModelHead projecting hiddenDim features to a scalar reward.
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `hiddenDim`: Backbone hidden dimension.
+
+#### `RewardModelHead.score(eng: AutogradEngine, hidden: Tensor) -> Tensor`
+
+Score a batch of pooled hidden representations [batch, hiddenDim] into rewards [batch, 1].
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `hidden`: Pooled hidden state tensor [batch, hiddenDim].
+
+Returns: Scalar reward tensor [batch, 1].
+
+#### `RewardModelHead.params() -> List<Tensor>`
+
+Return trainable reward head parameters [weight, bias].
+
+Returns: List containing weight and bias tensors.
+
 ### `func dpoLossScalar(piChosenLogp: float, piRejectedLogp: float, refChosenLogp: float, refRejectedLogp: float, beta: float) -> float`
 
-Compute the scalar Direct Preference Optimization loss for a chosen/rejected log-probability pair.
+Compute the scalar Direct Preference Optimization (DPO) loss for a chosen/rejected log-probability pair.
 
 Parameters:
 
@@ -2028,9 +2672,157 @@ func main() {
 }
 ```
 
+### `func dpoBatchLoss(piChosen: List<float>, piRejected: List<float>, refChosen: List<float>, refRejected: List<float>, beta: float, labelSmoothing: float = 0.0) -> float`
+
+Compute batch DPO / conservative cDPO loss with optional label smoothing over multiple preference pairs.
+
+Parameters:
+
+- `piChosen`: Policy log-probabilities on chosen completions.
+- `piRejected`: Policy log-probabilities on rejected completions.
+- `refChosen`: Reference log-probabilities on chosen completions.
+- `refRejected`: Reference log-probabilities on rejected completions.
+- `beta`: KL penalty temperature coefficient.
+- `labelSmoothing`: Label smoothing epsilon in [0, 0.5) (0.0 = standard DPO, >0 = conservative cDPO).
+
+Returns: Mean batch DPO/cDPO loss.
+
+### `func ipoLossScalar(piChosenLogp: float, piRejectedLogp: float, refChosenLogp: float, refRejectedLogp: float, beta: float) -> float`
+
+Compute Identity Preference Optimization (IPO, Azar et al.) squared margin loss resistant to DPO overfitting.
+
+Parameters:
+
+- `piChosenLogp`: Policy log-probability on chosen response.
+- `piRejectedLogp`: Policy log-probability on rejected response.
+- `refChosenLogp`: Reference log-probability on chosen response.
+- `refRejectedLogp`: Reference log-probability on rejected response.
+- `beta`: Regularization temperature (target margin is 1 / (2 * beta)).
+
+Returns: Non-negative scalar IPO loss.
+
+### `func ktoLossScalar(piLogp: float, refLogp: float, klEstimate: float, isDesirable: bool, beta: float = 0.1, lambdaD: float = 1.0, lambdaU: float = 1.0) -> float`
+
+Compute Kahneman-Tversky Optimization (KTO, Ethayarajh et al.) loss from unpaired binary thumbs-up/down feedback.
+
+Parameters:
+
+- `piLogp`: Policy log-probability on the completion.
+- `refLogp`: Reference log-probability on the completion.
+- `klEstimate`: Running estimate of KL(pi || ref) across the batch (non-negative).
+- `isDesirable`: True for positive (thumbs-up) feedback, false for undesirable (thumbs-down) feedback.
+- `beta`: Inverse temperature controlling risk aversion.
+- `lambdaD`: Desirable loss weight (defaults to 1.0).
+- `lambdaU`: Undesirable loss weight (defaults to 1.0).
+
+Returns: Non-negative scalar KTO loss.
+
+### `func orpoLossScalar(sftNll: float, chosenAvgLogp: float, rejectedAvgLogp: float, lambdaOr: float = 0.1) -> float`
+
+Compute Odds Ratio Preference Optimization (ORPO, Hong et al.) monolithic reference-free SFT + preference loss.
+
+Parameters:
+
+- `sftNll`: Supervised negative log-likelihood on the chosen response.
+- `chosenAvgLogp`: Length-normalized average log-probability of the chosen response (negative).
+- `rejectedAvgLogp`: Length-normalized average log-probability of the rejected response (negative).
+- `lambdaOr`: Weight on the log-odds-ratio preference term (defaults to 0.1).
+
+Returns: Combined scalar ORPO loss.
+
+### `func simpoLossScalar(chosenAvgLogp: float, rejectedAvgLogp: float, beta: float = 2.0, gamma: float = 0.5) -> float`
+
+Compute Simple Preference Optimization (SimPO, Meng et al.) reference-free length-normalized preference loss.
+
+Parameters:
+
+- `chosenAvgLogp`: Length-normalized average log-prob of the chosen response.
+- `rejectedAvgLogp`: Length-normalized average log-prob of the rejected response.
+- `beta`: Reward scaling temperature (typically 2.0 to 2.5).
+- `gamma`: Target reward margin (typically 0.5 to 1.5).
+
+Returns: Non-negative scalar SimPO loss.
+
+### `func cpoLossScalar(piChosenLogp: float, piRejectedLogp: float, sftNll: float, beta: float = 0.1, sftWeight: float = 1.0) -> float`
+
+Compute Contrastive Preference Optimization (CPO) reference-free preference loss plus NLL regularizer.
+
+Parameters:
+
+- `piChosenLogp`: Policy log-probability of the chosen completion.
+- `piRejectedLogp`: Policy log-probability of the rejected completion.
+- `sftNll`: Negative log-likelihood on the chosen completion.
+- `beta`: Preference temperature (defaults to 0.1).
+- `sftWeight`: Weight on the NLL behavior cloning term (defaults to 1.0).
+
+Returns: Combined scalar CPO loss.
+
+### `func rlhfPpoReward(rawReward: float, piLogp: float, refLogp: float, klCoef: float) -> float`
+
+Compute RLHF PPO KL-penalized reward: r_total = rawReward - klCoef * (piLogp - refLogp).
+
+Parameters:
+
+- `rawReward`: Scalar score from the reward model or verifier.
+- `piLogp`: Policy log-probability of the completion.
+- `refLogp`: Frozen reference policy log-probability.
+- `klCoef`: KL divergence penalty weight.
+
+Returns: KL-regularized scalar reward.
+
+### `class AdaptiveKlController`
+
+Adaptive KL penalty controller adjusting beta dynamically to track a target KL divergence during RLHF.
+
+#### `AdaptiveKlController.init(initKlCoef: float = 0.05, targetKl: float = 0.05, horizon: float = 1000.0)`
+
+Initialize an AdaptiveKlController.
+
+Parameters:
+
+- `initKlCoef`: Initial KL penalty coefficient beta.
+- `targetKl`: Desired per-step KL divergence target (for example, 0.05).
+- `horizon`: Adaptation horizon controlling adjustment damping (defaults to 1000.0).
+
+#### `AdaptiveKlController.update(currentKl: float, nSteps: int = 1) -> float`
+
+Update the KL coefficient given the observed batch KL divergence and batch step size.
+
+Parameters:
+
+- `currentKl`: Observed mean KL divergence.
+- `nSteps`: Number of samples in the update step.
+
+Returns: Updated KL coefficient.
+
+### `func dapoClipHigherLoss(newLogps: List<float>, oldLogps: List<float>, advantages: List<float>, clipLow: float = 0.2, clipHigh: float = 0.28) -> float`
+
+Compute DAPO (Decoupled Clip and Dynamic Sampling Policy Optimization) asymmetric clip-higher surrogate loss.
+
+Parameters:
+
+- `newLogps`: Current policy log-probabilities.
+- `oldLogps`: Behavior policy log-probabilities.
+- `advantages`: Group-normalized advantage estimates.
+- `clipLow`: Lower ratio clipping margin epsilon_low (for example, 0.2).
+- `clipHigh`: Higher ratio clipping margin epsilon_high (for example, 0.28 to preserve exploration entropy).
+
+Returns: Mean DAPO clipped surrogate loss.
+
+### `func bestOfNSelect(candidates: List<str>, rewards: List<float>) -> int`
+
+Perform Best-of-N (rejection sampling) test-time alignment by selecting the candidate with highest reward score.
+
+Parameters:
+
+- `candidates`: Candidate response strings.
+- `rewards`: Corresponding scalar reward model or verifier scores.
+
+Returns: Index of the highest-scoring candidate (or -1 if empty).
+
 ## Classical ML {#regression}
 
-Source: `src/regression.up`. StandardScaler, Ridge/Lasso LinearRegression, LogisticRegression, KMeans, and R2/RMSE/MAE/accuracy metrics.
+Source: `src/regression.up`. StandardScaler, PCA, KNN, Ridge/Lasso LinearRegression, LogisticRegression, KMeans, DataLoader, and metrics.
 
 ### `func r2Score(yTrue: List<float>, yPred: List<float>) -> float`
 
@@ -2372,7 +3164,7 @@ Returns: Predicted integer class labels.
 
 ## Reinforcement Learning {#rl}
 
-Source: `src/rl.up`. Bandit and CartPole environments, GAE, PPO clipped surrogate, GRPO group advantages, and DQN agent.
+Source: `src/rl.up`. Bandit, CartPole, GridWorld, Pendulum, PER/Replay, Q-Learning, SARSA, REINFORCE, A2C, DQN, Double DQN, PPO, TD3, SAC, and GRPO.
 
 ### `class BanditEnv`
 
@@ -2421,6 +3213,82 @@ Parameters:
 
 Returns: Six-element list [x, xDot, theta, thetaDot, reward, done].
 
+### `class GridWorldEnv`
+
+Deterministic 2D GridWorld navigation environment for tabular Q-Learning, SARSA, and policy gradient benchmarks.
+
+#### `GridWorldEnv.init(width: int = 4, height: int = 4, maxSteps: int = 40)`
+
+Construct a width x height GridWorld with start at (0, 0) and goal at (height-1, width-1).
+
+Parameters:
+
+- `width`: Number of grid columns.
+- `height`: Number of grid rows.
+- `maxSteps`: Maximum episode horizon before truncation.
+
+#### `GridWorldEnv.reset() -> int`
+
+Reset agent position to (0, 0) and return the flattened integer state index.
+
+Returns: State index 0.
+
+#### `GridWorldEnv.numStates() -> int`
+
+Return total discrete state count (width * height).
+
+Returns: Number of states.
+
+#### `GridWorldEnv.step(action: int) -> List<float>`
+
+Apply action (0=up, 1=right, 2=down, 3=left) and return [nextState, reward, done].
+
+Parameters:
+
+- `action`: Discrete directional action in {0, 1, 2, 3}.
+
+Returns: Three-element float list [float(nextState), reward, done].
+
+### `class ContinuousPendulumEnv`
+
+Continuous-action inverted pendulum swing-up environment for DDPG, TD3, and SAC agents.
+
+#### `ContinuousPendulumEnv.init(maxSteps: int = 100)`
+
+Construct a ContinuousPendulumEnv with continuous torque in [-2.0, 2.0].
+
+Parameters:
+
+- `maxSteps`: Maximum steps per episode.
+
+#### `ContinuousPendulumEnv.reset() -> List<float>`
+
+Reset angle and angular velocity and return [cos(theta), sin(theta), thetaDot].
+
+Returns: 3-element continuous observation vector.
+
+#### `ContinuousPendulumEnv.step(torque: float) -> List<float>`
+
+Apply continuous torque clamped to [-2.0, 2.0] and return [cosT, sinT, thetaDot, reward, done].
+
+Parameters:
+
+- `torque`: Continuous scalar control action.
+
+Returns: Five-element float list [cos(theta), sin(theta), thetaDot, reward, done].
+
+### `func computeDiscountedReturns(rewards: List<float>, dones: List<float>, gamma: float) -> List<float>`
+
+Compute Monte Carlo discounted returns G_t = sum_{k>=0} gamma^k * r_{t+k} over a trajectory.
+
+Parameters:
+
+- `rewards`: Per-step rewards.
+- `dones`: Per-step terminal flags (1.0 when terminal, 0.0 otherwise).
+- `gamma`: Discount factor in (0, 1].
+
+Returns: Per-step discounted return list.
+
 ### `func computeGae(rewards: List<float>, values: List<float>, dones: List<float>, gamma: float, lam: float) -> List<float>`
 
 Compute Generalized Advantage Estimation (GAE) over a rollout trajectory.
@@ -2434,6 +3302,16 @@ Parameters:
 - `lam`: GAE lambda smoothing factor in [0, 1].
 
 Returns: Per-step advantage estimates.
+
+### `func polyakUpdate(targetParams: List<Tensor>, onlineParams: List<Tensor>, tau: float) -> nil`
+
+Soft-update target network parameters toward online parameters via Polyak averaging: target = (1 - tau) * target + tau * online.
+
+Parameters:
+
+- `targetParams`: Target network parameter tensors updated in place.
+- `onlineParams`: Online network parameter tensors.
+- `tau`: Interpolation weight in (0, 1].
 
 ### `func ppoClippedLoss(newLogps: List<float>, oldLogps: List<float>, advantages: List<float>, clipEps: float) -> float`
 
@@ -2472,6 +3350,89 @@ Parameters:
 - `klBeta`: Weight on the reference KL divergence penalty.
 
 Returns: Combined scalar GRPO loss.
+
+### `class QLearningAgent`
+
+Off-policy tabular Q-Learning agent for discrete MDPs such as GridWorldEnv.
+
+#### `QLearningAgent.init(numStates: int, numActions: int, alpha: float = 0.2, gamma: float = 0.95, seed: int = 11)`
+
+Initialize a QLearningAgent with zero-initialized Q-table.
+
+Parameters:
+
+- `numStates`: Discrete state space cardinality.
+- `numActions`: Discrete action space cardinality.
+- `alpha`: TD step size learning rate.
+- `gamma`: Discount factor.
+- `seed`: Deterministic exploration RNG seed.
+
+#### `QLearningAgent.selectAction(state: int, eps: float) -> int`
+
+Select an action using an epsilon-greedy policy over Q(state, a).
+
+Parameters:
+
+- `state`: Integer state index.
+- `eps`: Exploration probability in [0, 1].
+
+Returns: Chosen action index.
+
+#### `QLearningAgent.update(state: int, action: int, reward: float, nextState: int, done: bool) -> float`
+
+Apply an off-policy Bellman optimality TD update and return the TD error.
+
+Parameters:
+
+- `state`: Starting state index.
+- `action`: Action taken.
+- `reward`: Observed scalar reward.
+- `nextState`: Resulting state index.
+- `done`: True if transition terminated the episode.
+
+Returns: Signed temporal-difference error.
+
+### `class SarsaAgent`
+
+On-policy tabular SARSA agent updating Q(s, a) toward the actually executed next action Q(s', a').
+
+#### `SarsaAgent.init(numStates: int, numActions: int, alpha: float = 0.2, gamma: float = 0.95, seed: int = 19)`
+
+Initialize a SarsaAgent with zero-initialized Q-table.
+
+Parameters:
+
+- `numStates`: Discrete state count.
+- `numActions`: Discrete action count.
+- `alpha`: Learning rate.
+- `gamma`: Discount factor.
+- `seed`: Deterministic exploration seed.
+
+#### `SarsaAgent.selectAction(state: int, eps: float) -> int`
+
+Select an epsilon-greedy action for the given discrete state.
+
+Parameters:
+
+- `state`: State index.
+- `eps`: Exploration probability.
+
+Returns: Action index.
+
+#### `SarsaAgent.update(state: int, action: int, reward: float, nextState: int, nextAction: int, done: bool) -> float`
+
+Apply an on-policy SARSA TD update using the chosen nextAction.
+
+Parameters:
+
+- `state`: Starting state.
+- `action`: Action taken in state.
+- `reward`: Observed scalar reward.
+- `nextState`: Resulting state.
+- `nextAction`: Next action chosen by the current policy.
+- `done`: Terminal flag.
+
+Returns: Signed TD error.
 
 ### `class DqnAgent`
 
@@ -2525,6 +3486,290 @@ Parameters:
 
 Returns: Scalar MSE loss for the TD update.
 
+### `class DoubleDqnAgent`
+
+Double Deep Q-Network agent decoupling action selection (online net) from evaluation (Polyak target net).
+
+#### `DoubleDqnAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float, tau: float = 0.05)`
+
+Construct a DoubleDqnAgent with synchronized online and target networks.
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `stateDim`: Observation dimension.
+- `hidDim`: Hidden width.
+- `numActions`: Discrete action count.
+- `lr`: Learning rate.
+- `tau`: Soft target Polyak update coefficient (defaults to 0.05).
+
+#### `DoubleDqnAgent.onlineParams() -> List<Tensor>`
+
+Return all trainable parameters of the online Q-network.
+
+Returns: Online parameter list.
+
+#### `DoubleDqnAgent.targetParams() -> List<Tensor>`
+
+Return all parameters of the lagging target Q-network.
+
+Returns: Target parameter list.
+
+#### `DoubleDqnAgent.onlineQ(state: List<float>) -> Tensor`
+
+Evaluate online Q-values for state.
+
+Parameters:
+
+- `state`: Observation vector.
+
+Returns: Q-value tensor [1, numActions].
+
+#### `DoubleDqnAgent.targetQ(state: List<float>) -> Tensor`
+
+Evaluate target Q-values for state.
+
+Parameters:
+
+- `state`: Observation vector.
+
+Returns: Target Q-value tensor [1, numActions].
+
+#### `DoubleDqnAgent.trainStep(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool, gamma: float) -> float`
+
+Perform one Double DQN TD update and soft-update the target network via Polyak averaging.
+
+Parameters:
+
+- `state`: Current state.
+- `action`: Action executed.
+- `reward`: Observed scalar reward.
+- `nextState`: Resulting state.
+- `done`: Terminal flag.
+- `gamma`: Discount factor.
+
+Returns: Scalar MSE TD loss.
+
+### `class ReinforceAgent`
+
+Monte Carlo REINFORCE policy-gradient agent with baseline normalization.
+
+#### `ReinforceAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float = 0.01)`
+
+Construct a ReinforceAgent with a 2-layer stochastic categorical policy network.
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `stateDim`: Observation dimension.
+- `hidDim`: Hidden width.
+- `numActions`: Discrete action count.
+- `lr`: Policy optimizer learning rate.
+
+#### `ReinforceAgent.actionProbs(state: List<float>) -> List<float>`
+
+Compute softmax action probabilities for a single state.
+
+Parameters:
+
+- `state`: Observation vector.
+
+Returns: Probability distribution over actions summing to 1.0.
+
+#### `ReinforceAgent.sampleAction(state: List<float>) -> int`
+
+Sample an action from the categorical policy distribution.
+
+Parameters:
+
+- `state`: Observation vector.
+
+Returns: Sampled action index.
+
+#### `ReinforceAgent.updateEpisode(states: List<List<float>>, actions: List<int>, rewards: List<float>, gamma: float = 0.99) -> float`
+
+Run a full-episode REINFORCE update using baseline-normalized discounted returns.
+
+Parameters:
+
+- `states`: Trajectory state list.
+- `actions`: Executed action list.
+- `rewards`: Per-step rewards.
+- `gamma`: Discount factor.
+
+Returns: Scalar policy-gradient surrogate loss.
+
+### `class A2cAgent`
+
+Advantage Actor-Critic (A2C) agent with separate policy (actor) and state-value (critic) networks.
+
+#### `A2cAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, actorLr: float = 0.005, criticLr: float = 0.01)`
+
+Construct an A2cAgent with independent actor and critic optimizers.
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `stateDim`: Observation vector length.
+- `hidDim`: Hidden layer width.
+- `numActions`: Discrete action count.
+- `actorLr`: Actor learning rate.
+- `criticLr`: Critic learning rate.
+
+#### `A2cAgent.value(state: List<float>) -> float`
+
+Predict scalar state value V(s) from the critic network.
+
+Parameters:
+
+- `state`: Observation vector.
+
+Returns: Predicted state value.
+
+#### `A2cAgent.logProb(state: List<float>, action: int) -> float`
+
+Evaluate policy log-probability for a given (state, action) pair.
+
+Parameters:
+
+- `state`: Observation vector.
+- `action`: Action index.
+
+Returns: Log probability log pi(action | state).
+
+#### `A2cAgent.updateTrajectory(states: List<List<float>>, actions: List<int>, rewards: List<float>, dones: List<float>, gamma: float = 0.99, lam: float = 0.95) -> List<float>`
+
+Perform one A2C update over a trajectory using GAE advantages and value-function regression.
+
+Parameters:
+
+- `states`: Trajectory observations.
+- `actions`: Executed actions.
+- `rewards`: Per-step rewards.
+- `dones`: Terminal flags (1.0 or 0.0).
+- `gamma`: Discount factor.
+- `lam`: GAE smoothing parameter.
+
+Returns: Two-element list [policyLoss, valueLoss].
+
+### `class PpoAgent`
+
+Full Proximal Policy Optimization (PPO-Clip) agent combining GAE, clipped surrogate objective, and multi-epoch critic updates.
+
+#### `PpoAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float = 0.005, clipEps: float = 0.2, epochs: int = 3)`
+
+Construct a PpoAgent wrapping an actor-critic backbone with clipped updates.
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `stateDim`: Observation dimension.
+- `hidDim`: Hidden width.
+- `numActions`: Discrete action count.
+- `lr`: Learning rate.
+- `clipEps`: PPO ratio clip bound (defaults to 0.2).
+- `epochs`: Number of optimization epochs per rollout (defaults to 3).
+
+#### `PpoAgent.updateRollout(states: List<List<float>>, actions: List<int>, rewards: List<float>, dones: List<float>, gamma: float = 0.99, lam: float = 0.95) -> float`
+
+Run multi-epoch PPO updates over a collected rollout and return the final clipped surrogate loss.
+
+Parameters:
+
+- `states`: Rollout states.
+- `actions`: Rollout actions.
+- `rewards`: Per-step rewards.
+- `dones`: Terminal flags.
+- `gamma`: Discount factor.
+- `lam`: GAE lambda.
+
+Returns: Final clipped PPO surrogate objective value.
+
+### `class Td3Agent`
+
+Twin Delayed Deep Deterministic Policy Gradient (TD3) continuous-control agent with twin critics and delayed actor updates.
+
+#### `Td3Agent.init(eng: AutogradEngine, stateDim: int, hidDim: int, actionScale: float = 2.0, lr: float = 0.005, policyDelay: int = 2)`
+
+Construct a Td3Agent for 1D continuous action control in [-actionScale, actionScale].
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `stateDim`: Continuous state dimension.
+- `hidDim`: Hidden layer width.
+- `actionScale`: Symmetric torque/action bound (for example, 2.0 for Pendulum).
+- `lr`: Learning rate.
+- `policyDelay`: Critic steps per delayed actor update (defaults to 2).
+
+#### `Td3Agent.selectAction(state: List<float>) -> float`
+
+Compute deterministic squashed continuous action in [-actionScale, actionScale].
+
+Parameters:
+
+- `state`: Continuous observation vector.
+
+Returns: Continuous scalar action.
+
+#### `Td3Agent.trainStep(state: List<float>, action: float, reward: float, nextState: List<float>, done: bool, gamma: float = 0.99) -> float`
+
+Perform one TD3 twin-critic update with clipped double-Q target and delayed actor gradient step.
+
+Parameters:
+
+- `state`: Starting continuous state.
+- `action`: Continuous scalar action.
+- `reward`: Observed scalar reward.
+- `nextState`: Next continuous state.
+- `done`: Terminal flag.
+- `gamma`: Discount factor.
+
+Returns: Combined twin-critic MSE loss.
+
+### `class SacAgent`
+
+Soft Actor-Critic (SAC) maximum-entropy continuous-control agent with entropy temperature alpha.
+
+#### `SacAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, actionScale: float = 2.0, alpha: float = 0.2, lr: float = 0.005)`
+
+Construct a SacAgent with twin Q-critics and entropy regularization temperature alpha.
+
+Parameters:
+
+- `eng`: AutogradEngine.
+- `stateDim`: Observation dimension.
+- `hidDim`: Hidden width.
+- `actionScale`: Action bound.
+- `alpha`: Entropy regularization temperature (defaults to 0.2).
+- `lr`: Learning rate.
+
+#### `SacAgent.sampleAction(state: List<float>, noiseStd: float = 0.15) -> float`
+
+Sample a stochastic continuous action with Gaussian exploration noise squashed to [-actionScale, actionScale].
+
+Parameters:
+
+- `state`: Continuous observation vector.
+- `noiseStd`: Exploration standard deviation.
+
+Returns: Continuous scalar action.
+
+#### `SacAgent.trainStep(state: List<float>, action: float, reward: float, nextState: List<float>, done: bool, gamma: float = 0.99) -> float`
+
+Perform one maximum-entropy SAC Bellman update incorporating -alpha * log pi(a'|s').
+
+Parameters:
+
+- `state`: Current state.
+- `action`: Executed continuous action.
+- `reward`: Observed scalar reward.
+- `nextState`: Next continuous state.
+- `done`: Terminal flag.
+- `gamma`: Discount factor.
+
+Returns: Twin-critic soft Bellman MSE loss.
+
 ### `class ReplayBuffer`
 
 Circular experience replay buffer storing (state, action, reward, nextState, done) transitions.
@@ -2566,6 +3811,52 @@ Parameters:
 
 Returns: List of buffer indices in [0, size()).
 
+### `class PrioritizedReplayBuffer`
+
+Proportional Prioritized Experience Replay (PER) buffer sampling transitions weighted by TD-error priority^alpha.
+
+#### `PrioritizedReplayBuffer.init(capacity: int, alpha: float = 0.6, seed: int = 31)`
+
+Initialize a PrioritizedReplayBuffer.
+
+Parameters:
+
+- `capacity`: Maximum number of transitions stored.
+- `alpha`: Priority exponent in [0, 1] (0 = uniform, 1 = full prioritization).
+- `seed`: Deterministic RNG seed.
+
+#### `PrioritizedReplayBuffer.push(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool, priority: float = 1.0) -> nil`
+
+Insert a transition with an explicit initial priority (for example, |td_error| + eps).
+
+Parameters:
+
+- `state`: Starting observation.
+- `action`: Action taken.
+- `reward`: Observed scalar reward.
+- `nextState`: Next observation.
+- `done`: Terminal flag.
+- `priority`: Positive priority score.
+
+#### `PrioritizedReplayBuffer.updatePriority(idx: int, priority: float) -> nil`
+
+Update the stored priority for transition index idx after re-evaluating its TD error.
+
+Parameters:
+
+- `idx`: Transition buffer index.
+- `priority`: New positive priority score.
+
+#### `PrioritizedReplayBuffer.sampleIndices(batchSize: int) -> List<int>`
+
+Sample batchSize transition indices proportionally to their stored priorities.
+
+Parameters:
+
+- `batchSize`: Number of indices to draw.
+
+Returns: List of sampled buffer indices.
+
 ### `class EpsilonGreedySchedule`
 
 Linear epsilon-greedy exploration decay schedule for value-based RL agents.
@@ -2590,13 +3881,13 @@ Parameters:
 
 Returns: Exploration probability clamped to [endEps, startEps].
 
-## Distributed Training {#distributed}
+## Distributed & Parallel Training {#distributed}
 
-Source: `src/distributed.up`. ProcessGroup collectives (AllReduce, Broadcast, AllGather), ZeRO parameter sharding, and DDP gradient sync.
+Source: `src/distributed.up`. ProcessGroup collectives (AllReduce, ReduceScatter, AllGather, AllToAll, P2P), DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, and 3D DeviceMesh.
 
 ### `class ProcessGroup`
 
-Collective communication group for multi-rank data and model parallel training.
+Collective communication group for multi-rank data, tensor, pipeline, context, and expert parallel training.
 
 #### `ProcessGroup.init(worldSize: int, backend: str)`
 
@@ -2605,17 +3896,37 @@ Initialize a ProcessGroup with the given world size and transport backend.
 Parameters:
 
 - `worldSize`: Total number of participating ranks (clamped to at least 1).
-- `backend`: Backend identifier such as "nccl", "gloo", or "ring".
+- `backend`: Backend identifier such as "nccl", "gloo", "xla", or "ring".
+
+#### `ProcessGroup.allReduceSum(buffersByRank: List<List<float>>) -> List<List<float>>`
+
+Sum buffers across all ranks and return identical reduced copies to every rank (used by RowParallelLinear).
+
+Parameters:
+
+- `buffersByRank`: Per-rank float buffers of equal length.
+
+Returns: Summed buffers replicated across all ranks.
 
 #### `ProcessGroup.allReduceMean(gradsByRank: List<List<float>>) -> List<List<float>>`
 
-Average gradient buffers across all ranks and return synchronized copies per rank.
+Average gradient buffers across all ranks and return synchronized copies per rank (core DDP collective).
 
 Parameters:
 
 - `gradsByRank`: Gradient vectors indexed by rank.
 
 Returns: Synchronized mean gradient vectors for every rank.
+
+#### `ProcessGroup.reduceScatterMean(gradsByRank: List<List<float>>) -> List<List<float>>`
+
+Reduce-scatter mean gradients across ranks so each rank receives only its disjoint shard (core ZeRO-2/FSDP collective).
+
+Parameters:
+
+- `gradsByRank`: Full gradient vectors indexed by rank.
+
+Returns: List of disjoint reduced gradient shards, one per rank.
 
 #### `ProcessGroup.broadcast(srcData: List<float>) -> List<List<float>>`
 
@@ -2629,13 +3940,56 @@ Returns: List of cloned buffers, one per rank.
 
 #### `ProcessGroup.allGather(shards: List<List<float>>) -> List<float>`
 
-Concatenate parameter or activation shards from all ranks into a flat buffer.
+Concatenate parameter or activation shards from all ranks into a flat buffer (core ZeRO-3/FSDP & ColumnParallel collective).
 
 Parameters:
 
 - `shards`: Per-rank shard buffers.
 
 Returns: Concatenated full buffer.
+
+#### `ProcessGroup.allToAll(sendChunks: List<List<List<float>>>) -> List<List<List<float>>>`
+
+Transpose an R x R grid of payload chunks across ranks so rank j receives chunk j from every rank i (core MoE EP & Ulysses CP collective).
+
+Parameters:
+
+- `sendChunks`: 2D list where sendChunks[srcRank][dstRank] is the payload sent from srcRank to dstRank.
+
+Returns: 2D list where recv[dstRank][srcRank] holds the received payloads.
+
+#### `ProcessGroup.sendRecv(payload: List<float>) -> List<float>`
+
+Point-to-point activation or gradient transfer between adjacent pipeline stages.
+
+Parameters:
+
+- `payload`: Activation or gradient buffer sent from srcRank to dstRank.
+
+Returns: Cloned payload received by dstRank.
+
+### `class GradAccumulator`
+
+Micro-batch gradient accumulator enabling large effective batch sizes with constant activation memory.
+
+#### `GradAccumulator.init(params: List<Tensor>, accumSteps: int)`
+
+Initialize a GradAccumulator for a parameter list and micro-batch accumulation count.
+
+Parameters:
+
+- `params`: Model parameter tensors.
+- `accumSteps`: Number of micro-batches accumulated before each optimizer step.
+
+#### `GradAccumulator.accumulate(params: List<Tensor>) -> bool`
+
+Accumulate current parameter gradients scaled by 1/accumSteps and return true when ready to step.
+
+Parameters:
+
+- `params`: Parameter tensors whose .grad buffers hold the latest micro-batch gradients.
+
+Returns: True on the final micro-batch when averaged gradients have been written back to params.
 
 ### `class ZeroShard`
 
@@ -2656,6 +4010,210 @@ Parameters:
 Return the number of scalar parameters stored in this local shard.
 
 Returns: Local shard element count.
+
+### `class ZeroOptimizerShard`
+
+ZeRO Stage 1/2/3 (FSDP) sharded AdamW optimizer keeping first/second moments partitioned across data-parallel ranks.
+
+#### `ZeroOptimizerShard.init(fullParam: List<float>, rank: int, worldSize: int, stage: int = 3, lr: float = 0.001, weightDecay: float = 0.01)`
+
+Initialize a ZeRO sharded AdamW optimizer partition for a single rank.
+
+Parameters:
+
+- `fullParam`: Full flat parameter vector replicated or sharded across ranks.
+- `rank`: Zero-based rank index.
+- `worldSize`: Number of data-parallel ranks.
+- `stage`: ZeRO optimization stage (1 = optimizer states, 2 = +grads, 3 = +parameters/FSDP).
+- `lr`: Learning rate.
+- `weightDecay`: Decoupled weight decay coefficient.
+
+#### `ZeroOptimizerShard.stepLocal(localGrad: List<float>) -> List<float>`
+
+Apply one sharded AdamW update on this rank's local parameter slice using its reduced gradient shard.
+
+Parameters:
+
+- `localGrad`: Reduced gradient slice matching this rank's localSize().
+
+Returns: Updated local parameter shard ready for pg.allGather.
+
+### `class ColumnParallelLinear`
+
+Megatron-LM Column-Parallel Linear layer splitting output columns across tpSize tensor-parallel ranks.
+
+#### `ColumnParallelLinear.init(fullWeight: List<float>, inDim: int, outDim: int, tpSize: int)`
+
+Partition a full weight matrix W [inDim, outDim] column-wise across tpSize ranks.
+
+Parameters:
+
+- `fullWeight`: Flat row-major weight matrix of shape [inDim, outDim].
+- `inDim`: Input feature dimension.
+- `outDim`: Total output feature dimension (must be divisible by tpSize).
+- `tpSize`: Tensor parallel group size.
+
+#### `ColumnParallelLinear.forwardSharded(x: List<float>) -> List<List<float>>`
+
+Execute local column-sharded projections Y_r = X @ W_r on every tensor-parallel rank without communication.
+
+Parameters:
+
+- `x`: Flat input vector of length inDim.
+
+Returns: Per-rank output shards of length outDim / tpSize.
+
+### `class RowParallelLinear`
+
+Megatron-LM Row-Parallel Linear layer splitting input rows across tpSize ranks followed by AllReduceSum.
+
+#### `RowParallelLinear.init(fullWeight: List<float>, inDim: int, outDim: int, tpSize: int)`
+
+Partition a full weight matrix W [inDim, outDim] row-wise across tpSize ranks.
+
+Parameters:
+
+- `fullWeight`: Flat row-major weight matrix of shape [inDim, outDim].
+- `inDim`: Total input feature dimension (must be divisible by tpSize).
+- `outDim`: Output feature dimension.
+- `tpSize`: Tensor parallel group size.
+
+#### `RowParallelLinear.forward(pg: ProcessGroup, xShards: List<List<float>>) -> List<float>`
+
+Execute local partial matmuls Y_r = X_r @ W_r and synchronize with a single ProcessGroup.allReduceSum.
+
+Parameters:
+
+- `pg`: Tensor-parallel ProcessGroup.
+- `xShards`: Per-rank input shards of length inDim / tpSize (for example, directly from ColumnParallelLinear).
+
+Returns: Replicated full output vector of length outDim matching unsharded X @ W.
+
+### `func pipelineBubbleRatio(numStages: int, numMicroBatches: int) -> float`
+
+Compute the analytical pipeline bubble overhead fraction (P - 1) / (M + P - 1) for GPipe / 1F1B schedules.
+
+Parameters:
+
+- `numStages`: Number of pipeline stages P.
+- `numMicroBatches`: Number of micro-batches M per global step.
+
+Returns: Pipeline idle bubble fraction in [0, 1).
+
+### `func pipelineScheduleGpipe(numStages: int, numMicroBatches: int) -> List<str>`
+
+Generate a GPipe execution schedule for stage 0 (all M forwards followed by all M backwards; O(M) activation memory).
+
+Parameters:
+
+- `numStages`: Number of pipeline stages P.
+- `numMicroBatches`: Number of micro-batches M.
+
+Returns: Ordered step labels such as ["F0", "F1", ..., "B1", "B0"].
+
+### `func pipelineSchedule1f1b(stageId: int, numStages: int, numMicroBatches: int) -> List<str>`
+
+Generate a 1F1B (One-Forward-One-Backward) schedule for a given stage bounding in-flight activations to O(P).
+
+Parameters:
+
+- `stageId`: Zero-based pipeline stage index in [0, numStages).
+- `numStages`: Total number of pipeline stages P.
+- `numMicroBatches`: Total micro-batches M.
+
+Returns: Ordered step labels ("F<id>" and "B<id>") for the stage.
+
+### `func ringAttentionStep(qVec: List<float>, kShards: List<List<float>>, vShards: List<List<float>>) -> List<float>`
+
+Execute one Context Parallelism Ring Attention pass over sequence-sharded K/V blocks using online softmax accumulation.
+
+Parameters:
+
+- `qVec`: Local query vector of length headDim.
+- `kShards`: List of key vectors sharded across context-parallel ranks (each of length headDim).
+- `vShards`: List of value vectors sharded across context-parallel ranks (each of length headDim).
+
+Returns: Exact attention output vector of length headDim matching unsharded attention.
+
+### `class ExpertParallelRouter`
+
+Mixture-of-Experts (MoE) Expert Parallelism router computing Top-K assignments and Switch Transformer load-balancing auxiliary loss.
+
+#### `ExpertParallelRouter.init(numExperts: int, topK: int = 2)`
+
+Initialize an ExpertParallelRouter.
+
+Parameters:
+
+- `numExperts`: Total number of experts distributed across EP ranks.
+- `topK`: Number of active experts routed per token (typically 1 or 2).
+
+#### `ExpertParallelRouter.routeTopK(gateLogits: List<List<float>>) -> List<List<int>>`
+
+Route a batch of gate logits [numTokens][numExperts] to top-K expert indices per token.
+
+Parameters:
+
+- `gateLogits`: Per-token router logits over all experts.
+
+Returns: Per-token list of selected top-K expert IDs.
+
+#### `ExpertParallelRouter.loadBalanceLoss(gateLogits: List<List<float>>) -> float`
+
+Compute the Switch Transformer load-balancing auxiliary loss E * sum_i (f_i * P_i) (1.0 when perfectly balanced).
+
+Parameters:
+
+- `gateLogits`: Per-token router logits over all experts.
+
+Returns: Scalar load-balancing auxiliary loss (>= 1.0 ideally near 1.0).
+
+### `class DeviceMesh`
+
+Multi-dimensional 3D/4D/5D Hybrid Parallelism DeviceMesh mapping global rank IDs to (DP, TP, PP, CP, EP) coordinates.
+
+#### `DeviceMesh.init(dpSize: int, tpSize: int = 1, ppSize: int = 1, cpSize: int = 1, epSize: int = 1)`
+
+Construct a DeviceMesh specifying Data, Tensor, Pipeline, Context, and Expert parallelism degrees.
+
+Parameters:
+
+- `dpSize`: Data parallel replicas (DDP / FSDP).
+- `tpSize`: Tensor parallel degree (intra-node NVLink).
+- `ppSize`: Pipeline parallel stages (inter-node).
+- `cpSize`: Context / sequence parallel degree (Ring / Ulysses).
+- `epSize`: Expert parallel degree for MoE models.
+
+#### `DeviceMesh.worldSize() -> int`
+
+Return total number of accelerators required by the mesh.
+
+Returns: Product dpSize * tpSize * ppSize * cpSize * epSize.
+
+#### `DeviceMesh.coordsOf(globalRank: int) -> List<int>`
+
+Decode a global rank into [dpRank, tpRank, ppRank, cpRank, epRank] coordinates.
+
+Parameters:
+
+- `globalRank`: Zero-based rank in [0, worldSize()).
+
+Returns: Five-element integer coordinate list [dp, tp, pp, cp, ep].
+
+### `func estimateParallelMemoryMb(numParamsMillions: float, dpSize: int = 1, tpSize: int = 1, ppSize: int = 1, zeroStage: int = 0, mixedPrecision: bool = true) -> float`
+
+Analytical per-GPU training memory estimator (MB) across DDP, ZeRO-1/2/3 (FSDP), Tensor Parallel, and Pipeline Parallel.
+
+Parameters:
+
+- `numParamsMillions`: Model parameter count in millions (for example, 7000.0 for a 7B LLM).
+- `dpSize`: Data parallel degree.
+- `tpSize`: Tensor parallel degree.
+- `ppSize`: Pipeline parallel degree.
+- `zeroStage`: ZeRO sharding stage (0 = DDP, 1 = optimizer states, 2 = +grads, 3 = +weights/FSDP).
+- `mixedPrecision`: True for BF16/FP16 weights+grads with FP32 AdamW master states (16 bytes/param total), false for pure FP32.
+
+Returns: Estimated per-device static model+grad+optimizer memory in megabytes.
 
 ### `func ddpSyncGrads(pg: ProcessGroup, rankParams: List<List<Tensor>>) -> nil`
 
@@ -2680,9 +4238,680 @@ func main() {
 }
 ```
 
+## Hyperparameter Optimization (HPO) {#hpo}
+
+Source: `src/hpo.up`. SearchSpace, Grid, Random, TPE Bayesian, GP-UCB/EI, MedianPruner, Successive Halving/ASHA, Hyperband, and PBT.
+
+### `class HpoRng`
+
+Deterministic LCG pseudo-random helper used by HPO samplers and schedulers.
+
+#### `HpoRng.init(seed: int)`
+
+Initialize an HpoRng with a positive seed.
+
+Parameters:
+
+- `seed`: Initial RNG seed.
+
+#### `HpoRng.nextFloat() -> float`
+
+Draw a uniform float in [0.0, 1.0).
+
+Returns: Uniform pseudo-random float.
+
+#### `HpoRng.nextInt(lo: int, hi: int) -> int`
+
+Draw a uniform integer in [lo, hi] inclusive.
+
+Parameters:
+
+- `lo`: Lower inclusive integer bound.
+- `hi`: Upper inclusive integer bound.
+
+Returns: Sampled integer.
+
+#### `HpoRng.nextGaussian() -> float`
+
+Draw an approximate standard normal N(0, 1) variate via Box-Muller transform.
+
+Returns: Sampled Gaussian scalar.
+
+### `class ParamSpec`
+
+Definition of a single hyperparameter dimension in a SearchSpace.
+
+#### `ParamSpec.init(name: str, kind: str, low: float, high: float, choices: List<str>, gridSteps: int = 3)`
+
+Construct a ParamSpec describing a continuous, log-continuous, integer, or categorical parameter.
+
+Parameters:
+
+- `name`: Unique parameter name.
+- `kind`: One of "float", "log_float", "int", or "categorical".
+- `low`: Lower bound (ignored for categorical).
+- `high`: Upper bound (ignored for categorical).
+- `choices`: Categorical string choices (empty for numeric parameters).
+- `gridSteps`: Number of grid points used by GridSampler for numeric parameters.
+
+#### `ParamSpec.fromUnit(u: float) -> float`
+
+Map a normalized coordinate u in [0, 1] into this parameter's numeric representation.
+
+Parameters:
+
+- `u`: Normalized value in [0, 1].
+
+Returns: Decoded numeric value (index for categorical).
+
+#### `ParamSpec.toUnit(val: float) -> float`
+
+Map a parameter's numeric value back into the normalized unit interval [0, 1].
+
+Parameters:
+
+- `val`: Parameter value (or category index for categorical).
+
+Returns: Normalized coordinate in [0, 1].
+
+### `class SearchSpace`
+
+Collection of hyperparameter dimensions defining an HPO search space.
+
+#### `SearchSpace.init()`
+
+Initialize an empty SearchSpace.
+
+#### `SearchSpace.addFloat(name: str, low: float, high: float, gridSteps: int = 3) -> nil`
+
+Register a uniform continuous float hyperparameter.
+
+Parameters:
+
+- `name`: Parameter name.
+- `low`: Lower bound.
+- `high`: Upper bound.
+- `gridSteps`: Discretization count for GridSampler.
+
+#### `SearchSpace.addLogFloat(name: str, low: float, high: float, gridSteps: int = 3) -> nil`
+
+Register a log-uniform continuous float hyperparameter (ideal for learning rates and weight decay).
+
+Parameters:
+
+- `name`: Parameter name.
+- `low`: Positive lower bound.
+- `high`: Positive upper bound.
+- `gridSteps`: Discretization count for GridSampler.
+
+#### `SearchSpace.addInt(name: str, low: int, high: int, gridSteps: int = 3) -> nil`
+
+Register an integer hyperparameter in [low, high].
+
+Parameters:
+
+- `name`: Parameter name.
+- `low`: Lower integer bound.
+- `high`: Upper integer bound.
+- `gridSteps`: Discretization count for GridSampler.
+
+#### `SearchSpace.addCategorical(name: str, choices: List<str>) -> nil`
+
+Register a categorical string hyperparameter.
+
+Parameters:
+
+- `name`: Parameter name.
+- `choices`: Non-empty list of allowed string labels.
+
+#### `SearchSpace.dim() -> int`
+
+Return the number of dimensions in the search space.
+
+Returns: Parameter count.
+
+### `class TrialConfig`
+
+Concrete sampled hyperparameter assignment for a single HPO trial.
+
+#### `TrialConfig.init()`
+
+Initialize an empty TrialConfig.
+
+#### `TrialConfig.getFloat(name: str) -> float`
+
+Read a floating-point hyperparameter by name.
+
+Parameters:
+
+- `name`: Parameter name.
+
+Returns: Float value (or 0.0 if absent).
+
+#### `TrialConfig.getInt(name: str) -> int`
+
+Read an integer hyperparameter by name.
+
+Parameters:
+
+- `name`: Parameter name.
+
+Returns: Rounded integer value.
+
+#### `TrialConfig.getStr(name: str) -> str`
+
+Read a categorical string hyperparameter by name.
+
+Parameters:
+
+- `name`: Parameter name.
+
+Returns: Categorical choice string (or empty string if absent).
+
+#### `TrialConfig.describe(space: SearchSpace) -> str`
+
+Format this configuration into a concise human-readable key=value string.
+
+Parameters:
+
+- `space`: SearchSpace defining parameter order and types.
+
+Returns: Formatted summary string.
+
+### `func decodeUnitConfig(space: SearchSpace, unitVec: List<float>) -> TrialConfig`
+
+Build a TrialConfig by decoding a normalized unit-cube vector against a SearchSpace.
+
+Parameters:
+
+- `space`: SearchSpace definition.
+- `unitVec`: Normalized coordinates in [0, 1] of length space.dim().
+
+Returns: Decoded TrialConfig.
+
+### `class TrialResult`
+
+Recorded outcome of one evaluated or pruned HPO trial.
+
+#### `TrialResult.init(trialId: int, config: TrialConfig, score: float, status: str = "completed")`
+
+Construct a TrialResult.
+
+Parameters:
+
+- `trialId`: Zero-based sequential trial index.
+- `config`: Evaluated hyperparameter configuration.
+- `score`: Objective metric value.
+- `status`: Outcome tag ("completed" or "pruned").
+
+### `class HpoStudy`
+
+Experiment tracker storing HPO trials, finding the best configuration, and computing parameter importance.
+
+#### `HpoStudy.init(name: str, space: SearchSpace, minimize: bool = true)`
+
+Initialize an HpoStudy for minimization or maximization over a SearchSpace.
+
+Parameters:
+
+- `name`: Study identifier.
+- `space`: Hyperparameter search space.
+- `minimize`: True to minimize the objective (for example, loss); false to maximize (for example, accuracy).
+
+#### `HpoStudy.record(config: TrialConfig, score: float, status: str = "completed") -> TrialResult`
+
+Record a completed or pruned trial result into the study history.
+
+Parameters:
+
+- `config`: Evaluated TrialConfig.
+- `score`: Final objective value.
+- `status`: Outcome tag ("completed" or "pruned").
+
+Returns: Newly created TrialResult.
+
+#### `HpoStudy.isBetter(a: float, b: float) -> bool`
+
+Return true when score a is strictly better than score b under this study's direction.
+
+Parameters:
+
+- `a`: First objective value.
+- `b`: Second objective value.
+
+Returns: True if a improves on b.
+
+#### `HpoStudy.bestIndex() -> int`
+
+Return the index of the best completed trial in trials, or -1 if none exist.
+
+Returns: Best trial index or -1.
+
+#### `HpoStudy.bestScore() -> float`
+
+Return the best recorded objective value (or 0.0 when no completed trials exist).
+
+Returns: Best objective score.
+
+#### `HpoStudy.bestTrial() -> TrialResult`
+
+Return the best completed TrialResult (throws if no completed trials exist).
+
+Returns: Best TrialResult.
+
+#### `HpoStudy.paramImportance() -> Map<str, float>`
+
+Estimate normalized hyperparameter importance scores via absolute correlation with objective score.
+
+Returns: Map from parameter name to normalized importance weight summing to 1.0.
+
+### `class GridSampler`
+
+Exhaustive Cartesian-product grid search sampler over a discretized SearchSpace.
+
+#### `GridSampler.init(space: SearchSpace)`
+
+Construct a GridSampler enumerating all grid combinations in space.
+
+Parameters:
+
+- `space`: SearchSpace whose specs define gridSteps or choices.
+
+#### `GridSampler.totalPoints() -> int`
+
+Return the total number of grid points.
+
+Returns: Grid cardinality.
+
+#### `GridSampler.suggest() -> TrialConfig`
+
+Return the next grid TrialConfig (wrapping around after a full sweep).
+
+Returns: Next TrialConfig.
+
+### `class RandomSampler`
+
+Uniform / log-uniform Random Search sampler (Bergstra & Bengio).
+
+#### `RandomSampler.init(space: SearchSpace, seed: int = 42)`
+
+Construct a RandomSampler with a deterministic seed.
+
+Parameters:
+
+- `space`: Target SearchSpace.
+- `seed`: PRNG seed.
+
+#### `RandomSampler.suggest() -> TrialConfig`
+
+Sample a single random TrialConfig from the search space.
+
+Returns: Sampled TrialConfig.
+
+### `class TpeSampler`
+
+Tree-structured Parzen Estimator (TPE) Bayesian hyperparameter sampler (Optuna algorithm).
+
+#### `TpeSampler.init(space: SearchSpace, seed: int = 42, startupTrials: int = 6, gamma: float = 0.25, numCandidates: int = 24)`
+
+Construct a TpeSampler with configurable startup exploration and quantile split gamma.
+
+Parameters:
+
+- `space`: SearchSpace to optimize.
+- `seed`: PRNG seed.
+- `startupTrials`: Number of initial random trials before KDE modeling starts.
+- `gamma`: Quantile fraction of best trials forming the good density l(x) (defaults to 0.25).
+- `numCandidates`: Number of candidate draws scored by l(x)/g(x) per suggestion.
+
+#### `TpeSampler.kde1d(x: float, samples: List<float>, bandwidth: float) -> float`
+
+Evaluate a 1D Gaussian Parzen window density plus uniform prior at coordinate x.
+
+Parameters:
+
+- `x`: Query coordinate in [0, 1].
+- `samples`: Observed coordinates in [0, 1].
+- `bandwidth`: Kernel standard deviation.
+
+Returns: Positive density estimate.
+
+#### `TpeSampler.suggest(study: HpoStudy) -> TrialConfig`
+
+Suggest the next TrialConfig maximizing the TPE Expected Improvement proxy l(x) / g(x).
+
+Parameters:
+
+- `study`: HpoStudy containing past trial observations.
+
+Returns: Suggested TrialConfig.
+
+### `func hpoSolveLinear(a: List<List<float>>, b: List<float>) -> List<float>`
+
+Solve a small dense linear system A * x = b via Gaussian elimination with partial pivoting.
+
+Parameters:
+
+- `a`: Matrix A as n x n list of lists (cloned internally).
+- `b`: Right-hand-side vector of length n.
+
+Returns: Solution vector x of length n.
+
+### `class BayesianGpSampler`
+
+Gaussian Process Bayesian Optimization sampler using an RBF kernel with UCB / EI acquisition.
+
+#### `BayesianGpSampler.init(space: SearchSpace, seed: int = 101, lengthScale: float = 0.35, noiseVar: float = 1e-4, kappa: float = 1.96, startupTrials: int = 4)`
+
+Construct a BayesianGpSampler with RBF kernel length scale, observation noise, and exploration weight kappa.
+
+Parameters:
+
+- `space`: SearchSpace to optimize.
+- `seed`: PRNG seed.
+- `lengthScale`: RBF kernel length scale in unit coordinates (defaults to 0.35).
+- `noiseVar`: Observation noise variance for numerical stability (defaults to 1e-4).
+- `kappa`: Upper/Lower Confidence Bound exploration multiplier (defaults to 1.96).
+- `startupTrials`: Initial random warmup trials before GP fitting.
+
+#### `BayesianGpSampler.rbf(a: List<float>, b: List<float>) -> float`
+
+Evaluate the squared-exponential RBF kernel between two unit-cube points.
+
+Parameters:
+
+- `a`: First unit vector.
+- `b`: Second unit vector.
+
+Returns: Kernel similarity in (0, 1].
+
+#### `BayesianGpSampler.suggest(study: HpoStudy, numCandidates: int = 48) -> TrialConfig`
+
+Suggest the next TrialConfig maximizing the GP acquisition score (UCB for maximize, LCB for minimize).
+
+Parameters:
+
+- `study`: HpoStudy containing past evaluations.
+- `numCandidates`: Random candidate pool evaluated against the GP posterior.
+
+Returns: Next TrialConfig.
+
+### `class MedianPruner`
+
+Early-stopping Median Pruner that stops unpromising trials whose intermediate score trails the median.
+
+#### `MedianPruner.init(warmupSteps: int = 2, minTrials: int = 3, minimize: bool = true)`
+
+Initialize a MedianPruner.
+
+Parameters:
+
+- `warmupSteps`: Minimum intermediate step before pruning can trigger.
+- `minTrials`: Minimum prior observations at a step before pruning is enabled.
+- `minimize`: True when lower intermediate metrics are better.
+
+#### `MedianPruner.shouldPrune(step: int, value: float) -> bool`
+
+Report an intermediate metric at a given step and check whether the trial should be pruned.
+
+Parameters:
+
+- `step`: Zero-based intermediate epoch or step index.
+- `value`: Observed intermediate metric value.
+
+Returns: True if the trial should be pruned early.
+
+### `class SuccessiveHalvingScheduler`
+
+Multi-fidelity Successive Halving / ASHA resource scheduler promoting top 1/eta configurations per rung.
+
+#### `SuccessiveHalvingScheduler.init(minResource: int = 1, maxResource: int = 27, eta: int = 3, minimize: bool = true)`
+
+Initialize a SuccessiveHalvingScheduler.
+
+Parameters:
+
+- `minResource`: Starting resource budget per trial (for example, 1 epoch).
+- `maxResource`: Maximum resource budget (for example, 27 epochs).
+- `eta`: Reduction factor per rung (typically 2 or 3).
+- `minimize`: True when lower scores are better.
+
+#### `SuccessiveHalvingScheduler.rungs() -> List<int>`
+
+Compute the list of resource rungs [minResource, minResource*eta, ..., maxResource].
+
+Returns: Ordered integer resource levels.
+
+#### `SuccessiveHalvingScheduler.promoteIndices(scores: List<float>) -> List<int>`
+
+Select the indices of the top 1/eta performing candidates to promote to the next rung.
+
+Parameters:
+
+- `scores`: Objective scores for the current rung's active candidates.
+
+Returns: Sorted list of promoted candidate indices.
+
+### `class HyperbandBracket`
+
+Hyperband bracket specification pairing initial configuration count with starting resource.
+
+#### `HyperbandBracket.init(bracketId: int, numConfigs: int, initResource: int)`
+
+Construct a HyperbandBracket.
+
+Parameters:
+
+- `bracketId`: Bracket index s from sMax down to 0.
+- `numConfigs`: Initial number of configurations allocated to this bracket.
+- `initResource`: Starting resource budget per configuration in this bracket.
+
+### `class HyperbandScheduler`
+
+Hyperband multi-bracket scheduler balancing exploration (many short trials) and exploitation (fewer long trials).
+
+#### `HyperbandScheduler.init(maxResource: int = 81, eta: int = 3)`
+
+Initialize a HyperbandScheduler.
+
+Parameters:
+
+- `maxResource`: Maximum resource per configuration (for example, 81 epochs).
+- `eta`: Reduction factor (typically 3).
+
+#### `HyperbandScheduler.brackets() -> List<HyperbandBracket>`
+
+Generate all Hyperband brackets from sMax (most aggressive pruning) down to 0 (full budget).
+
+Returns: Ordered list of HyperbandBracket plans.
+
+### `class PbtScheduler`
+
+Population-Based Training (PBT) scheduler that periodically exploits top workers and perturbs hyperparameters.
+
+#### `PbtScheduler.init(exploitFraction: float = 0.25, perturbLow: float = 0.8, perturbHigh: float = 1.2, minimize: bool = true, seed: int = 77)`
+
+Initialize a PbtScheduler.
+
+Parameters:
+
+- `exploitFraction`: Fraction of top/bottom workers eligible for exploit-and-explore (defaults to 0.25).
+- `perturbLow`: Multiplicative shrink factor (defaults to 0.8).
+- `perturbHigh`: Multiplicative growth factor (defaults to 1.2).
+- `minimize`: True when lower scores are better.
+- `seed`: Deterministic RNG seed.
+
+#### `PbtScheduler.stepPopulation(hyperparams: List<float>, scores: List<float>, low: float, high: float) -> List<float>`
+
+Perform one PBT exploit-and-explore generation on a population of hyperparameter scalars.
+
+Parameters:
+
+- `hyperparams`: Current hyperparameter value per worker (for example, learning rates).
+- `scores`: Current validation score per worker.
+- `low`: Minimum allowed hyperparameter value.
+- `high`: Maximum allowed hyperparameter value.
+
+Returns: Updated hyperparameter vector for the next training epoch.
+
+## Visualization & Live Progress {#viz}
+
+Source: `src/viz.up`. In-place animated for-loop ProgressBar, Unicode sparklines, terminal ASCII line charts, confusion matrices, SVG/CSV exporters, and up.num interop.
+
+### `func sparkline(values: List<float>) -> str`
+
+Render a list of scalar metrics into a compact single-line Unicode sparkline.
+
+Parameters:
+
+- `values`: Sequence of scalar measurements (for example, per-step training loss).
+
+Returns: Unicode block sparkline string (using ▁▂▃▄▅▆▇█).
+
+```up
+import up.ml
+func main() {
+    print(sparkline([0.9, 0.7, 0.5, 0.35, 0.2, 0.12, 0.08]))
+}
+```
+
+### `func formatDurationMs(ms: int) -> str`
+
+Format a duration in milliseconds into a human-readable compact ETA string.
+
+Parameters:
+
+- `ms`: Duration in milliseconds.
+
+Returns: Formatted string such as "00:12" or "1.4s".
+
+### `class ProgressBar`
+
+Live in-place animated progress bar for training and evaluation for-loops.
+
+#### `ProgressBar.init(total: int, width: int = 24, title: str = "train", quiet: bool = false)`
+
+Initialize a ProgressBar for a fixed-length training or evaluation loop.
+
+Parameters:
+
+- `total`: Total number of iterations in the loop (clamped to >= 1).
+- `width`: Visual bar width in characters (defaults to 24).
+- `title`: Short label displayed before the bar (defaults to "train").
+- `quiet`: When true, suppresses stdout writes (useful for silent tests or batch logs).
+
+#### `ProgressBar.renderLine(step: int, metricsText: str = "") -> str`
+
+Render a single progress line string with spinner, bar, percentage, rate, ETA, sparkline, and metrics.
+
+Parameters:
+
+- `step`: One-based completed step count in [0, total].
+- `metricsText`: Formatted metrics text such as "loss=0.142 lr=0.003".
+
+Returns: Formatted single-line progress string without trailing newline.
+
+#### `ProgressBar.update(step: int, metricVal: float, metricsText: str = "") -> nil`
+
+Advance the progress bar in-place using ANSI carriage return and flush stdout.
+
+Parameters:
+
+- `step`: One-based completed step index.
+- `metricVal`: Primary scalar metric (for example, loss) appended to the inline sparkline.
+- `metricsText`: Human-readable metrics suffix.
+
+#### `ProgressBar.finish(summaryText: str = "") -> nil`
+
+Finalize the progress bar at 100 percent and emit a trailing newline.
+
+Parameters:
+
+- `summaryText`: Optional final summary metrics suffix.
+
+### `func asciiLineChart(values: List<float>, width: int = 44, height: int = 8, title: str = "Metric Curve") -> str`
+
+Render a multi-line terminal ASCII/Unicode line chart for loss or reward trajectories.
+
+Parameters:
+
+- `values`: Ordered scalar values to plot.
+- `width`: Plot canvas width in columns (clamped to >= 16).
+- `height`: Plot canvas height in rows (clamped to >= 4).
+- `title`: Chart header title.
+
+Returns: Multi-line formatted terminal chart string.
+
+```up
+import up.ml
+func main() {
+    print(asciiLineChart([1.0, 0.72, 0.45, 0.28, 0.15, 0.08], 32, 6, "Training Loss"))
+}
+```
+
+### `func confusionMatrixAscii(yTrue: List<int>, yPred: List<int>, numClasses: int) -> str`
+
+Render a formatted terminal confusion matrix table for multi-class classification outputs.
+
+Parameters:
+
+- `yTrue`: Ground-truth integer class labels.
+- `yPred`: Predicted integer class labels.
+- `numClasses`: Total number of classes.
+
+Returns: Formatted multi-line confusion matrix table.
+
+### `func exportLossCurveSvg(trainVals: List<float>, valVals: List<float>, title: str, subtitle: str, dark: bool = true) -> str`
+
+Export a clean dual-series (train + optional validation) SVG training curve.
+
+Parameters:
+
+- `trainVals`: Training metric series (for example, loss per step).
+- `valVals`: Optional validation metric series (may be empty).
+- `title`: Chart title.
+- `subtitle`: Subtitle metadata.
+- `dark`: When true, emits a dark-mode monochrome palette; otherwise light-mode.
+
+Returns: Self-contained SVG markup string.
+
+### `func exportMetricsCsv(path: str, headers: List<str>, rows: List<List<float>>) -> int`
+
+Export training metrics to a CSV file consumable by up.num, up.plot, or external analysis tools.
+
+Parameters:
+
+- `path`: Destination CSV file path.
+- `headers`: Column names (for example, ["step", "train_loss", "val_loss", "lr"]).
+- `rows`: 2D row-major numeric values matching headers.
+
+Returns: Number of bytes written.
+
+### `func tensorToNdArrayView(t: Tensor) -> NdArrayView`
+
+Wrap a Tensor's backing buffer as an up.num-compatible strided NdArrayView without copying.
+
+Parameters:
+
+- `t`: Source up.ml Tensor.
+
+Returns: Zero-copy NdArrayView sharing shape and backing float list.
+
+### `func ndArrayViewToTensor(eng: AutogradEngine, view: NdArrayView, requiresGrad: bool = false) -> Tensor`
+
+Materialize an up.num-compatible NdArrayView into an AutogradEngine Tensor.
+
+Parameters:
+
+- `eng`: Target AutogradEngine.
+- `view`: Source NdArrayView.
+- `requiresGrad`: Whether gradients should be tracked on the created Tensor.
+
+Returns: Newly registered Tensor on eng.
+
 ## Edge Serving & Quantization {#serving}
 
-Source: `src/serving.up`. INT8/INT4 post-training linear quantization and OpenAI-compatible JSON and SSE response formatting.
+Source: `src/serving.up`. INT8/INT4 post-training linear quantization, dynamic batching, latency telemetry, and OpenAI JSON/SSE serving.
 
 ### `class QuantizedLinearInt8`
 

@@ -1,0 +1,216 @@
+# up.ml.hub.kaggle: External Kaggle Models Hub resolver, credential loader, archive extractor, and LLM loader
+
+import file
+import os
+import json
+import process
+import Device from device
+import CompactLlmModel, loadCompactLlm from llm
+import HfTokenizer, loadHfTokenizer from weights
+import hfShellQuote from hub.huggingface
+
+## Resolve the default local cache directory for Kaggle Models downloads.
+## @return Directory path for cached Kaggle model variations.
+func kaggleDefaultCacheDir() -> str {
+    envCache = os.env("UP_ML_KAGGLE_CACHE").trim()
+    if envCache != "" { return envCache }
+    kCache = os.env("KAGGLEHUB_CACHE").trim()
+    if kCache != "" { return kCache + "/up_ml" }
+    home = os.env("HOME").trim()
+    if home == "" { home = os.env("USERPROFILE").trim().replace("\\", "/") }
+    if home != "" { return home + "/.cache/up.ml/kaggle" }
+    return file.tempDir().replace("\\", "/") + "/up_ml_kaggle_cache"
+}
+
+## Descriptor for a Kaggle Models handle (owner/modelSlug/framework/variation[/version]).
+class KaggleModelSpec {
+    owner: str
+    modelSlug: str
+    framework: str
+    variation: str
+    version: int
+    cacheDir: str
+    username: str
+    apiKey: str
+
+    ## Construct a KaggleModelSpec with optional version, cache directory, and credentials.
+    ## @param owner Kaggle organization or username (for example, "google").
+    ## @param modelSlug Model slug (for example, "gemma-3").
+    ## @param framework Framework slug (for example, "transformers").
+    ## @param variation Variation slug (for example, "gemma-3-1b-it").
+    ## @param version Positive integer variation version (defaults to 1).
+    ## @param cacheDir Local cache root directory (empty uses kaggleDefaultCacheDir()).
+    ## @param username Optional Kaggle username (empty loads from KAGGLE_USERNAME or ~/.kaggle/kaggle.json).
+    ## @param apiKey Optional Kaggle API key (empty loads from KAGGLE_KEY or ~/.kaggle/kaggle.json).
+    func init(owner: str, modelSlug: str, framework: str, variation: str, version: int = 1, cacheDir: str = "", username: str = "", apiKey: str = "") {
+        this.owner = owner.trim()
+        this.modelSlug = modelSlug.trim()
+        this.framework = framework.trim()
+        this.variation = variation.trim()
+        this.version = max(1, version)
+        this.cacheDir = cacheDir == "" ? kaggleDefaultCacheDir() : cacheDir
+        this.username = username.trim()
+        this.apiKey = apiKey.trim()
+    }
+
+    ## Return the canonical Kaggle handle string ("owner/model/framework/variation").
+    ## @return Canonical Kaggle model handle.
+    func handle() -> str {
+        return this.owner + "/" + this.modelSlug + "/" + this.framework + "/" + this.variation
+    }
+
+    ## Return the local cache directory for this Kaggle model variation and version.
+    ## @return Local directory path.
+    func localDir() -> str {
+        return this.cacheDir + "/" + this.owner + "--" + this.modelSlug + "/" + this.framework + "/" + this.variation + "/v" + str(this.version)
+    }
+
+    ## Build the Kaggle Models REST API archive download URL.
+    ## @return HTTPS endpoint URL for downloading this model archive.
+    func downloadUrl() -> str {
+        return "https://www.kaggle.com/api/v1/models/" + this.owner + "/" + this.modelSlug + "/" + this.framework + "/" + this.variation + "/" + str(this.version) + "/download"
+    }
+}
+
+## Parse a Kaggle Models handle string into a KaggleModelSpec.
+## @param handle Handle of the form "owner/model/framework/variation" or "owner/model/framework/variation/version".
+## @param cacheDir Optional local cache root override.
+## @return Parsed KaggleModelSpec.
+## @example
+## import up.ml.hub.kaggle
+## func main() {
+##     spec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it")
+##     print(spec.downloadUrl())
+## }
+func parseKaggleHandle(handle: str, cacheDir: str = "") -> KaggleModelSpec {
+    parts = handle.trim().split("/")
+    if len(parts) < 4 {
+        throw Error("parseKaggleHandle: expected 'owner/model/framework/variation[/version]', got '" + handle + "'")
+    }
+    ver = 1
+    if len(parts) >= 5 && parts[4].trim() != "" {
+        ver = int(parts[4].trim())
+        if ver < 1 { ver = 1 }
+    }
+    return KaggleModelSpec(parts[0], parts[1], parts[2], parts[3], ver, cacheDir)
+}
+
+## Populate missing username and apiKey on a KaggleModelSpec from env vars or a kaggle.json file.
+## @param spec Target KaggleModelSpec to populate in place.
+## @param credentialsPath Optional path to kaggle.json (defaults to ~/.kaggle/kaggle.json).
+## @return True when both username and apiKey are available.
+func kaggleResolveCredentials(spec: KaggleModelSpec, credentialsPath: str = "") -> bool {
+    if spec.username == "" { spec.username = os.env("KAGGLE_USERNAME").trim() }
+    if spec.apiKey == "" { spec.apiKey = os.env("KAGGLE_KEY").trim() }
+    if spec.username != "" && spec.apiKey != "" { return true }
+
+    cfgPath = credentialsPath.trim()
+    if cfgPath == "" {
+        kDir = os.env("KAGGLE_CONFIG_DIR").trim()
+        if kDir != "" {
+            cfgPath = kDir + "/kaggle.json"
+        } else {
+            home = os.env("HOME").trim()
+            if home == "" { home = os.env("USERPROFILE").trim().replace("\\", "/") }
+            if home != "" { cfgPath = home + "/.kaggle/kaggle.json" }
+        }
+    }
+    if cfgPath != "" && file.exists(cfgPath) {
+        doc = json.parse(file.readAll(cfgPath))
+        if doc.isValid() && doc.kind() == "object" {
+            if spec.username == "" && doc.has("username") {
+                spec.username = doc.get("username").asStr().trim()
+            }
+            if spec.apiKey == "" && doc.has("key") {
+                spec.apiKey = doc.get("key").asStr().trim()
+            }
+        }
+    }
+    return spec.username != "" && spec.apiKey != ""
+}
+
+## Curated Kaggle Models open-weight LLM handle descriptor.
+class KaggleModelPreset {
+    family: str
+    handle: str
+    paramsLabel: str
+    notes: str
+
+    ## Construct a KaggleModelPreset.
+    ## @param family Architecture family ("gemma", "qwen", or "llama").
+    ## @param handle Kaggle Models handle.
+    ## @param paramsLabel Parameter scale label.
+    ## @param notes Usage notes.
+    func init(family: str, handle: str, paramsLabel: str, notes: str) {
+        this.family = family
+        this.handle = handle
+        this.paramsLabel = paramsLabel
+        this.notes = notes
+    }
+}
+
+## Return curated open-weight Gemma, Qwen, and Llama model handles hosted on Kaggle Models.
+## @return List of KaggleModelPreset entries.
+func kaggleOpenWeightPresets() -> List<KaggleModelPreset> {
+    return [
+        KaggleModelPreset("gemma", "google/gemma-3/transformers/gemma-3-1b-it", "1B", "Official Google Gemma 3 1B Transformers safetensors on Kaggle"),
+        KaggleModelPreset("qwen", "qwen-lm/qwen-3/transformers/0.6b", "0.6B", "Qwen 3 0.6B Transformers safetensors on Kaggle"),
+        KaggleModelPreset("llama", "metaresearch/llama-3.2/transformers/1b-instruct", "1B", "Meta Llama 3.2 1B Instruct Transformers safetensors on Kaggle")
+    ]
+}
+
+## Download and extract a Kaggle model archive into the local cache directory (reusing cached files if present).
+## @param spec Configured KaggleModelSpec.
+## @param forceDownload When true, re-downloads even when config.json already exists locally.
+## @return Local directory path containing the extracted model files.
+func kaggleDownloadModel(spec: KaggleModelSpec, forceDownload: bool = false) -> str {
+    dstDir = spec.localDir()
+    if !forceDownload && file.exists(dstDir + "/config.json") {
+        return dstDir
+    }
+    file.mkdirAll(dstDir)
+    hasAuth = kaggleResolveCredentials(spec)
+    authFlag = ""
+    if hasAuth {
+        authFlag = " -u " + hfShellQuote(spec.username + ":" + spec.apiKey)
+    }
+    archive = dstDir + "/archive.tar.gz"
+    url = spec.downloadUrl()
+    cmd = "curl -fsSL --retry 3 --connect-timeout 20" + authFlag + " -o " + hfShellQuote(archive) + " " + hfShellQuote(url)
+    rc = process.exec(cmd)
+    if rc != 0 || !file.exists(archive) {
+        if file.exists(archive) { file.remove(archive) }
+        throw Error("kaggleDownloadModel: failed to download " + url + " (exit " + str(rc) + "). Configure KAGGLE_USERNAME/KAGGLE_KEY or ~/.kaggle/kaggle.json.")
+    }
+    # Extract tar.gz (Kaggle Models API returns .tar.gz archives)
+    extRc = process.exec("tar -xzf " + hfShellQuote(archive) + " -C " + hfShellQuote(dstDir))
+    if extRc != 0 {
+        extRc = process.exec("unzip -oq " + hfShellQuote(archive) + " -d " + hfShellQuote(dstDir))
+    }
+    file.remove(archive)
+    if extRc != 0 {
+        throw Error("kaggleDownloadModel: failed to extract Kaggle model archive into " + dstDir)
+    }
+    return dstDir
+}
+
+## Download (or reuse cache for) a Kaggle LLM handle and load it directly as a CompactLlmModel.
+## @param handle Kaggle Models handle ("owner/model/framework/variation[/version]").
+## @param dev Target compute device.
+## @param cacheDir Optional local cache root override.
+## @return Loaded CompactLlmModel.
+func kaggleLoadCompactLlm(handle: str, dev: Device, cacheDir: str = "") -> CompactLlmModel {
+    spec = parseKaggleHandle(handle, cacheDir)
+    dir = kaggleDownloadModel(spec, false)
+    return loadCompactLlm(dir, dev)
+}
+
+## Download (or reuse cache for) a Kaggle LLM handle and load its HuggingFace tokenizer.json.
+## @param handle Kaggle Models handle.
+## @param cacheDir Optional local cache root override.
+## @return Loaded HfTokenizer.
+func kaggleLoadTokenizer(handle: str, cacheDir: str = "") -> HfTokenizer {
+    spec = parseKaggleHandle(handle, cacheDir)
+    dir = kaggleDownloadModel(spec, false)
+    return loadHfTokenizer(dir + "/tokenizer.json")
+}

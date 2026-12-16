@@ -1,0 +1,355 @@
+# up.ml: Live for-loop progress bar animations, terminal sparklines/charts, SVG exporters, and up.num NdArrayView interop
+
+import bytes
+import file
+import io
+import math
+import time
+import mlClamp from device
+import Tensor, AutogradEngine from tensor
+import NdArrayView from context
+
+## Render a list of scalar metrics into a compact single-line Unicode sparkline.
+## @param values Sequence of scalar measurements (for example, per-step training loss).
+## @return Unicode block sparkline string (using ▁▂▃▄▅▆▇█).
+## @example
+## import up.ml
+## func main() {
+##     print(sparkline([0.9, 0.7, 0.5, 0.35, 0.2, 0.12, 0.08]))
+## }
+func sparkline(values: List<float>) -> str {
+    n = len(values)
+    if n == 0 { return "" }
+    blocks = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
+    lo = values[0]
+    hi = values[0]
+    for i in range(1, n) {
+        if values[i] < lo { lo = values[i] }
+        if values[i] > hi { hi = values[i] }
+    }
+    span = hi - lo
+    sb = StrBuf()
+    for i in range(n) {
+        idx = 3
+        if span > 1e-12 {
+            frac = (values[i] - lo) / span
+            idx = int(floor(mlClamp(frac, 0.0, 0.9999) * 8.0))
+        }
+        sb.append(blocks[idx])
+    }
+    return sb.str()
+}
+
+## Format a duration in milliseconds into a human-readable compact ETA string.
+## @param ms Duration in milliseconds.
+## @return Formatted string such as "00:12" or "1.4s".
+func formatDurationMs(ms: int) -> str {
+    if ms < 0 { ms = 0 }
+    if ms < 10000 {
+        return formatFloat(float(ms) / 1000.0, 1) + "s"
+    }
+    totalSec = ms / 1000
+    mins = totalSec / 60
+    secs = totalSec % 60
+    sMin = mins < 10 ? "0" + str(mins) : str(mins)
+    sSec = secs < 10 ? "0" + str(secs) : str(secs)
+    return sMin + ":" + sSec
+}
+
+## Live in-place animated progress bar for training and evaluation for-loops.
+class ProgressBar {
+    total: int
+    width: int
+    title: str
+    startMs: int
+    current: int
+    metricHistory: List<float>
+    spinnerIdx: int
+    quiet: bool
+
+    ## Initialize a ProgressBar for a fixed-length training or evaluation loop.
+    ## @param total Total number of iterations in the loop (clamped to >= 1).
+    ## @param width Visual bar width in characters (defaults to 24).
+    ## @param title Short label displayed before the bar (defaults to "train").
+    ## @param quiet When true, suppresses stdout writes (useful for silent tests or batch logs).
+    func init(total: int, width: int = 24, title: str = "train", quiet: bool = false) {
+        this.total = max(1, total)
+        this.width = max(8, width)
+        this.title = title
+        this.startMs = time.nowMs()
+        this.current = 0
+        this.metricHistory = List<float>()
+        this.spinnerIdx = 0
+        this.quiet = quiet
+    }
+
+    ## Render a single progress line string with spinner, bar, percentage, rate, ETA, sparkline, and metrics.
+    ## @param step One-based completed step count in [0, total].
+    ## @param metricsText Formatted metrics text such as "loss=0.142 lr=0.003".
+    ## @return Formatted single-line progress string without trailing newline.
+    func renderLine(step: int, metricsText: str = "") -> str {
+        done = step
+        if done < 0 { done = 0 }
+        if done > this.total { done = this.total }
+        frac = float(done) / float(this.total)
+        filled = int(floor(frac * float(this.width)))
+        if filled > this.width { filled = this.width }
+        spinners = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+        spin = done >= this.total ? "✓" : spinners[this.spinnerIdx % len(spinners)]
+
+        bar = StrBuf()
+        for i in range(this.width) {
+            if i < filled { bar.append("█") }
+            else if i == filled && done < this.total { bar.append("▓") }
+            else { bar.append("░") }
+        }
+
+        elapsed = max(1, time.nowMs() - this.startMs)
+        rate = done > 0 ? (float(done) * 1000.0 / float(elapsed)) : 0.0
+        etaMs = done > 0 && done < this.total ? int(float(this.total - done) * float(elapsed) / float(done)) : 0
+        pct = formatFloat(frac * 100.0, 1)
+
+        sb = StrBuf()
+        sb.append(spin + " " + this.title + " [" + bar.str() + "] ")
+        sb.append(str(done) + "/" + str(this.total) + " (" + pct + "%) ")
+        sb.append(formatFloat(rate, 1) + " it/s eta " + formatDurationMs(etaMs))
+        if len(this.metricHistory) >= 2 {
+            tailStart = max(0, len(this.metricHistory) - 12)
+            tail = List<float>()
+            for k in range(tailStart, len(this.metricHistory)) { tail.push(this.metricHistory[k]) }
+            sb.append(" " + sparkline(tail))
+        }
+        if metricsText != "" {
+            sb.append(" | " + metricsText)
+        }
+        return sb.str()
+    }
+
+    ## Advance the progress bar in-place using ANSI carriage return and flush stdout.
+    ## @param step One-based completed step index.
+    ## @param metricVal Primary scalar metric (for example, loss) appended to the inline sparkline.
+    ## @param metricsText Human-readable metrics suffix.
+    func update(step: int, metricVal: float, metricsText: str = "") -> nil {
+        this.current = step
+        this.spinnerIdx += 1
+        this.metricHistory.push(metricVal)
+        if !this.quiet {
+            line = this.renderLine(step, metricsText)
+            io.print("\r\x1b[K" + line)
+            io.flush()
+        }
+    }
+
+    ## Finalize the progress bar at 100 percent and emit a trailing newline.
+    ## @param summaryText Optional final summary metrics suffix.
+    func finish(summaryText: str = "") -> nil {
+        this.current = this.total
+        if !this.quiet {
+            line = this.renderLine(this.total, summaryText)
+            io.print("\r\x1b[K" + line + "\n")
+            io.flush()
+        }
+    }
+}
+
+## Render a multi-line terminal ASCII/Unicode line chart for loss or reward trajectories.
+## @param values Ordered scalar values to plot.
+## @param width Plot canvas width in columns (clamped to >= 16).
+## @param height Plot canvas height in rows (clamped to >= 4).
+## @param title Chart header title.
+## @return Multi-line formatted terminal chart string.
+## @example
+## import up.ml
+## func main() {
+##     print(asciiLineChart([1.0, 0.72, 0.45, 0.28, 0.15, 0.08], 32, 6, "Training Loss"))
+## }
+func asciiLineChart(values: List<float>, width: int = 44, height: int = 8, title: str = "Metric Curve") -> str {
+    n = len(values)
+    if n == 0 { return title + " (empty)\n" }
+    w = max(16, width)
+    h = max(4, height)
+    lo = values[0]
+    hi = values[0]
+    for i in range(1, n) {
+        if values[i] < lo { lo = values[i] }
+        if values[i] > hi { hi = values[i] }
+    }
+    span = hi - lo
+    if span < 1e-12 { span = 1.0 }
+
+    grid = List<List<str>>()
+    for r in range(h) {
+        row = List<str>()
+        for c in range(w) { row.push(" ") }
+        grid.push(row)
+    }
+
+    for c in range(w) {
+        idx = n == 1 ? 0 : int(round(float(c) * float(n - 1) / float(w - 1)))
+        if idx >= n { idx = n - 1 }
+        norm = (values[idx] - lo) / span
+        r = h - 1 - int(round(mlClamp(norm, 0.0, 1.0) * float(h - 1)))
+        if r < 0 { r = 0 }
+        if r >= h { r = h - 1 }
+        grid[r][c] = "●"
+        for f in range(r + 1, h) {
+            if grid[f][c] == " " { grid[f][c] = "│" }
+        }
+    }
+
+    sb = StrBuf()
+    sb.append(title + "  [min=" + formatFloat(lo, 4) + ", max=" + formatFloat(hi, 4) + ", n=" + str(n) + "]\n")
+    for r in range(h) {
+        yVal = hi - span * (float(r) / float(h - 1))
+        lbl = formatFloat(yVal, 3)
+        while len(lbl) < 8 { lbl = " " + lbl }
+        sb.append(lbl + " ┤")
+        for c in range(w) { sb.append(grid[r][c]) }
+        sb.append("\n")
+    }
+    sb.append("         └")
+    for c in range(w) { sb.append("─") }
+    sb.append("\n")
+    return sb.str()
+}
+
+## Render a formatted terminal confusion matrix table for multi-class classification outputs.
+## @param yTrue Ground-truth integer class labels.
+## @param yPred Predicted integer class labels.
+## @param numClasses Total number of classes.
+## @return Formatted multi-line confusion matrix table.
+func confusionMatrixAscii(yTrue: List<int>, yPred: List<int>, numClasses: int) -> str {
+    k = max(1, numClasses)
+    mat = List<List<int>>()
+    for r in range(k) { mat.push(listFill(k, 0)) }
+    n = min(len(yTrue), len(yPred))
+    for i in range(n) {
+        t = yTrue[i]
+        p = yPred[i]
+        if t >= 0 && t < k && p >= 0 && p < k {
+            mat[t][p] = mat[t][p] + 1
+        }
+    }
+    sb = StrBuf()
+    sb.append("Confusion Matrix (rows=true, cols=pred)\n")
+    sb.append("      ")
+    for c in range(k) { sb.append("  c" + str(c) + "  ") }
+    sb.append("\n")
+    for r in range(k) {
+        sb.append("  c" + str(r) + " |")
+        for c in range(k) {
+            cell = str(mat[r][c])
+            while len(cell) < 5 { cell = " " + cell }
+            sb.append(cell + " ")
+        }
+        sb.append("\n")
+    }
+    return sb.str()
+}
+
+## Export a clean dual-series (train + optional validation) SVG training curve.
+## @param trainVals Training metric series (for example, loss per step).
+## @param valVals Optional validation metric series (may be empty).
+## @param title Chart title.
+## @param subtitle Subtitle metadata.
+## @param dark When true, emits a dark-mode monochrome palette; otherwise light-mode.
+## @return Self-contained SVG markup string.
+func exportLossCurveSvg(trainVals: List<float>, valVals: List<float>, title: str, subtitle: str, dark: bool = true) -> str {
+    bg = dark ? "#000000" : "#ffffff"
+    panel = dark ? "#0a0a0a" : "#fafafa"
+    ink = dark ? "#ffffff" : "#101216"
+    muted = dark ? "#a1a1aa" : "#52525b"
+    border = dark ? "#262626" : "#eaeaea"
+    grid = dark ? "#1c1c20" : "#e4e4e7"
+    accent = dark ? "#71717a" : "#71717a"
+
+    n = len(trainVals)
+    maxV = 0.0001
+    for i in range(n) { if trainVals[i] > maxV { maxV = trainVals[i] } }
+    for i in range(len(valVals)) { if valVals[i] > maxV { maxV = valVals[i] } }
+
+    x0 = 52.0
+    y0 = 104.0
+    w = 540.0
+    h = 216.0
+
+    sb = StrBuf()
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-label=\"" + title + "\">\n")
+    sb.append("<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\n")
+    sb.append("<rect width=\"640\" height=\"400\" fill=\"" + bg + "\"/>\n")
+    sb.append("<rect x=\"20\" y=\"20\" width=\"600\" height=\"360\" rx=\"8\" fill=\"" + panel + "\" stroke=\"" + border + "\"/>\n")
+    sb.append("<text x=\"40\" y=\"54\" fill=\"" + ink + "\" font-size=\"15\" font-weight=\"700\">" + title + "</text>\n")
+    sb.append("<text x=\"40\" y=\"76\" fill=\"" + muted + "\" font-size=\"11\">" + subtitle + "</text>\n")
+    for g in range(5) {
+        gy = y0 + h * float(g) / 4.0
+        sb.append("<line x1=\"52\" y1=\"" + formatFloat(gy, 1) + "\" x2=\"592\" y2=\"" + formatFloat(gy, 1) + "\" stroke=\"" + grid + "\"/>\n")
+    }
+    if n >= 2 {
+        pts = StrBuf()
+        area = StrBuf()
+        area.append("M 52.0 " + formatFloat(y0 + h, 1))
+        for i in range(n) {
+            px = x0 + (float(i) / float(n - 1)) * w
+            py = y0 + h - (trainVals[i] / maxV) * (h - 12.0)
+            if i > 0 { pts.append(" ") }
+            pts.append(formatFloat(px, 1) + "," + formatFloat(py, 1))
+            area.append(" L " + formatFloat(px, 1) + " " + formatFloat(py, 1))
+        }
+        area.append(" L " + formatFloat(x0 + w, 1) + " " + formatFloat(y0 + h, 1) + " Z")
+        op = dark ? "0.14" : "0.10"
+        sb.append("<path d=\"" + area.str() + "\" fill=\"" + ink + "\" fill-opacity=\"" + op + "\"/>\n")
+        sb.append("<polyline fill=\"none\" stroke=\"" + ink + "\" stroke-width=\"2.2\" points=\"" + pts.str() + "\"/>\n")
+    }
+    if len(valVals) >= 2 {
+        vpts = StrBuf()
+        vn = len(valVals)
+        for i in range(vn) {
+            px = x0 + (float(i) / float(vn - 1)) * w
+            py = y0 + h - (valVals[i] / maxV) * (h - 12.0)
+            if i > 0 { vpts.append(" ") }
+            vpts.append(formatFloat(px, 1) + "," + formatFloat(py, 1))
+        }
+        sb.append("<polyline fill=\"none\" stroke=\"" + accent + "\" stroke-width=\"2.0\" stroke-dasharray=\"6,4\" points=\"" + vpts.str() + "\"/>\n")
+    }
+    sb.append("<text x=\"40\" y=\"364\" fill=\"" + muted + "\" font-size=\"10\">Generated natively by up.ml (src/viz.up — solid: train, dashed: val)</text>\n")
+    sb.append("</svg>\n")
+    return sb.str()
+}
+
+## Export training metrics to a CSV file consumable by up.num, up.plot, or external analysis tools.
+## @param path Destination CSV file path.
+## @param headers Column names (for example, ["step", "train_loss", "val_loss", "lr"]).
+## @param rows 2D row-major numeric values matching headers.
+## @return Number of bytes written.
+func exportMetricsCsv(path: str, headers: List<str>, rows: List<List<float>>) -> int {
+    sb = StrBuf()
+    for i in range(len(headers)) {
+        if i > 0 { sb.append(",") }
+        sb.append(headers[i])
+    }
+    sb.append("\n")
+    for r in range(len(rows)) {
+        for c in range(len(rows[r])) {
+            if c > 0 { sb.append(",") }
+            sb.append(formatFloat(rows[r][c], 6))
+        }
+        sb.append("\n")
+    }
+    return file.writeBytes(path, bytes.fromStr(sb.str()))
+}
+
+## Wrap a Tensor's backing buffer as an up.num-compatible strided NdArrayView without copying.
+## @param t Source up.ml Tensor.
+## @return Zero-copy NdArrayView sharing shape and backing float list.
+func tensorToNdArrayView(t: Tensor) -> NdArrayView {
+    return NdArrayView(t.data, t.shape, 0)
+}
+
+## Materialize an up.num-compatible NdArrayView into an AutogradEngine Tensor.
+## @param eng Target AutogradEngine.
+## @param view Source NdArrayView.
+## @param requiresGrad Whether gradients should be tracked on the created Tensor.
+## @return Newly registered Tensor on eng.
+func ndArrayViewToTensor(eng: AutogradEngine, view: NdArrayView, requiresGrad: bool = false) -> Tensor {
+    return eng.makeTensor(view.shape, view.toFlatList(), requiresGrad)
+}

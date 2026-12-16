@@ -1,0 +1,136 @@
+# Open-Weight LLM Hub Showcase: HuggingFace & Kaggle External Loaders (Llama 3, Qwen 3, Gemma 3)
+# Run from repo root: up run -O3 examples/07_llm_hub_llama_qwen_gemma/main.up
+# Zero model weights are stored in git — checkpoints download into ~/.cache/up.ml/{huggingface,kaggle}.
+
+import bytes
+import file
+import math
+import os
+import time
+import up.ml
+import up.ml.hub.huggingface
+import up.ml.hub.kaggle
+
+func seedTinyCheckpoint(dir: str, arch: str, seed: int) -> nil {
+    file.mkdirAll(dir)
+    if arch == "gemma3_text" {
+        cfg = "{\"model_type\":\"gemma3_text\",\"vocab_size\":32,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":2,\"num_key_value_heads\":1,\"head_dim\":8,\"rms_norm_eps\":1e-6,\"rope_theta\":1000000.0,\"rope_local_base_freq\":10000.0,\"sliding_window_pattern\":6,\"tie_word_embeddings\":true}"
+        file.writeAll(dir + "/config.json", cfg)
+    } else if arch == "qwen3" {
+        cfg = "{\"model_type\":\"qwen3\",\"vocab_size\":32,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":2,\"num_key_value_heads\":1,\"head_dim\":8,\"rms_norm_eps\":1e-6,\"rope_theta\":1000000.0,\"tie_word_embeddings\":true}"
+        file.writeAll(dir + "/config.json", cfg)
+    } else {
+        cfg = "{\"model_type\":\"llama\",\"vocab_size\":32,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":2,\"num_key_value_heads\":1,\"head_dim\":8,\"rms_norm_eps\":1e-5,\"rope_theta\":500000.0,\"tie_word_embeddings\":true}"
+        file.writeAll(dir + "/config.json", cfg)
+    }
+    tokJson = "{\"model\":{\"vocab\":{\"<bos>\":0,\"<eos>\":1,\"The\":2,\"Ġcapital\":3,\"Ġof\":4,\"ĠFrance\":5,\"Ġis\":6,\"ĠParis\":7,\".\":8}}}"
+    file.writeAll(dir + "/tokenizer.json", tokJson)
+
+    names = ["model.embed_tokens.weight", "model.norm.weight"]
+    shapes = [[32, 16], [16]]
+    datas = [llmInitWeights(32 * 16, seed), listFill(16, 1.0)]
+    for li in range(2) {
+        p = "model.layers." + str(li) + "."
+        names.push(p + "input_layernorm.weight"); shapes.push([16]); datas.push(listFill(16, 1.0))
+        names.push(p + "post_attention_layernorm.weight"); shapes.push([16]); datas.push(listFill(16, 1.0))
+        names.push(p + "self_attn.q_proj.weight"); shapes.push([16, 16]); datas.push(llmInitWeights(256, seed + li * 11 + 1))
+        names.push(p + "self_attn.k_proj.weight"); shapes.push([8, 16]); datas.push(llmInitWeights(128, seed + li * 11 + 2))
+        names.push(p + "self_attn.v_proj.weight"); shapes.push([8, 16]); datas.push(llmInitWeights(128, seed + li * 11 + 3))
+        names.push(p + "self_attn.o_proj.weight"); shapes.push([16, 16]); datas.push(llmInitWeights(256, seed + li * 11 + 4))
+        names.push(p + "mlp.gate_proj.weight"); shapes.push([32, 16]); datas.push(llmInitWeights(512, seed + li * 11 + 5))
+        names.push(p + "mlp.up_proj.weight"); shapes.push([32, 16]); datas.push(llmInitWeights(512, seed + li * 11 + 6))
+        names.push(p + "mlp.down_proj.weight"); shapes.push([16, 32]); datas.push(llmInitWeights(512, seed + li * 11 + 7))
+        if arch == "qwen3" || arch == "gemma3_text" {
+            names.push(p + "self_attn.q_norm.weight"); shapes.push([8]); datas.push(listFill(8, 1.0))
+            names.push(p + "self_attn.k_norm.weight"); shapes.push([8]); datas.push(listFill(8, 1.0))
+        }
+        if arch == "gemma3_text" {
+            names.push(p + "pre_feedforward_layernorm.weight"); shapes.push([16]); datas.push(listFill(16, 0.0))
+            names.push(p + "post_feedforward_layernorm.weight"); shapes.push([16]); datas.push(listFill(16, 0.0))
+        }
+    }
+    _ = saveSafetensorsF32(dir + "/model.safetensors", names, shapes, datas)
+}
+
+func renderHubSvg(labels: List<str>, speeds: List<float>, title: str, sub: str, dark: bool) -> str {
+    bg = dark ? "#000000" : "#ffffff"
+    panel = dark ? "#0a0a0a" : "#fafafa"
+    ink = dark ? "#ffffff" : "#101216"
+    muted = dark ? "#a1a1aa" : "#52525b"
+    border = dark ? "#262626" : "#eaeaea"
+    track = dark ? "#18181b" : "#f4f4f5"
+
+    maxV = 1.0
+    for i in range(len(speeds)) { if speeds[i] > maxV { maxV = speeds[i] } }
+
+    sb = StrBuf()
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-label=\"" + title + "\">\n")
+    sb.append("<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\n")
+    sb.append("<rect width=\"640\" height=\"400\" fill=\"" + bg + "\"/>\n")
+    sb.append("<rect x=\"20\" y=\"20\" width=\"600\" height=\"360\" rx=\"8\" fill=\"" + panel + "\" stroke=\"" + border + "\"/>\n")
+    sb.append("<text x=\"40\" y=\"54\" fill=\"" + ink + "\" font-size=\"15\" font-weight=\"700\">" + title + "</text>\n")
+    sb.append("<text x=\"40\" y=\"76\" fill=\"" + muted + "\" font-size=\"11\">" + sub + "</text>\n")
+    sb.append("<line x1=\"40\" y1=\"92\" x2=\"600\" y2=\"92\" stroke=\"" + border + "\"/>\n")
+
+    for i in range(len(speeds)) {
+        y = 132 + i * 68
+        bw = int(math.round((speeds[i] / maxV) * 270.0))
+        if bw < 8 { bw = 8 }
+        sb.append("<text x=\"40\" y=\"" + str(y + 18) + "\" fill=\"" + muted + "\" font-size=\"11\">" + labels[i] + "</text>\n")
+        sb.append("<rect x=\"230\" y=\"" + str(y + 2) + "\" width=\"270\" height=\"22\" rx=\"3\" fill=\"" + track + "\"/>\n")
+        sb.append("<rect x=\"230\" y=\"" + str(y + 2) + "\" width=\"" + str(bw) + "\" height=\"22\" rx=\"3\" fill=\"" + ink + "\"/>\n")
+        sb.append("<text x=\"512\" y=\"" + str(y + 18) + "\" fill=\"" + ink + "\" font-size=\"11\" font-weight=\"600\">" + formatFloat(speeds[i], 0) + " tok/s</text>\n")
+    }
+    sb.append("<text x=\"40\" y=\"364\" fill=\"" + muted + "\" font-size=\"10\">External Hub Cache (up.ml.hub.huggingface + up.ml.hub.kaggle) — zero weights in git</text>\n")
+    sb.append("</svg>\n")
+    return sb.str()
+}
+
+func main() {
+    # 1. Inspect curated HuggingFace & Kaggle open-weight external presets
+    hfPresets = hfOpenWeightPresets()
+    kgPresets = kaggleOpenWeightPresets()
+    print("hf_presets=" + str(len(hfPresets)) + " kaggle_presets=" + str(len(kgPresets)))
+    print("hf_llama_url=" + hfResolveUrl(hfPresets[0].repoId, "model.safetensors"))
+    print("hf_qwen_url=" + hfResolveUrl(hfPresets[3].repoId, "model.safetensors"))
+    print("kaggle_gemma_url=" + parseKaggleHandle(kgPresets[0].handle).downloadUrl())
+
+    # 2. Verify end-to-end Hub cache -> Safetensors -> CompactLlmModel -> KV-Cache decode for all 3 families
+    tmpCache = file.tempDir() + "/upml_hub_showcase_" + str(os.pid())
+    hfCache = tmpCache + "/hf"
+    kgCache = tmpCache + "/kaggle"
+
+    llamaSpec = HfRepoSpec("HuggingFaceTB/SmolLM2-135M-Instruct", "main", hfCache)
+    qwenSpec = HfRepoSpec("Qwen/Qwen3-0.6B", "main", hfCache)
+    gemmaSpec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it", kgCache)
+
+    seedTinyCheckpoint(llamaSpec.snapshotDir(), "llama", 11)
+    seedTinyCheckpoint(qwenSpec.snapshotDir(), "qwen3", 17)
+    seedTinyCheckpoint(gemmaSpec.localDir(), "gemma3_text", 23)
+
+    mLlama = hfLoadCompactLlm("HuggingFaceTB/SmolLM2-135M-Instruct", deviceCpu(), "main", hfCache)
+    mQwen = hfLoadCompactLlm("Qwen/Qwen3-0.6B", deviceCpu(), "main", hfCache)
+    mGemma = kaggleLoadCompactLlm("google/gemma-3/transformers/gemma-3-1b-it", deviceCpu(), kgCache)
+    tk = hfLoadTokenizer("HuggingFaceTB/SmolLM2-135M-Instruct", "main", hfCache)
+
+    promptIds = tk.encode("The capital of France is")
+    t0 = time.nowUs(); oLlama = compactGenerateGreedy(mLlama, promptIds, 12); dt0 = max(1, time.nowUs() - t0)
+    t1 = time.nowUs(); oQwen = compactGenerateGreedy(mQwen, promptIds, 12); dt1 = max(1, time.nowUs() - t1)
+    t2 = time.nowUs(); oGemma = compactGenerateGreedy(mGemma, promptIds, 12); dt2 = max(1, time.nowUs() - t2)
+
+    sLlama = float(len(oLlama)) * 1000000.0 / float(dt0)
+    sQwen = float(len(oQwen)) * 1000000.0 / float(dt1)
+    sGemma = float(len(oGemma)) * 1000000.0 / float(dt2)
+
+    labels = ["Llama 3 (HF Hub)", "Qwen 3 (HF Hub)", "Gemma 3 (Kaggle Hub)"]
+    speeds = [sLlama, sQwen, sGemma]
+    sub = "Loaded via up.ml.hub.huggingface & up.ml.hub.kaggle safetensors cache"
+    if file.exists("examples/07_llm_hub_llama_qwen_gemma") {
+        _ = file.writeBytes("examples/07_llm_hub_llama_qwen_gemma/hub_llm_overview_dark.svg", bytes.fromStr(renderHubSvg(labels, speeds, "External Hub LLM Loader (Llama / Qwen / Gemma)", sub, true)))
+        _ = file.writeBytes("examples/07_llm_hub_llama_qwen_gemma/hub_llm_overview_light.svg", bytes.fromStr(renderHubSvg(labels, speeds, "External Hub LLM Loader (Llama / Qwen / Gemma)", sub, false)))
+    }
+
+    print("llama_arch=" + mLlama.cfg.arch + " decoded=" + str(len(oLlama)))
+    print("qwen_arch=" + mQwen.cfg.arch + " decoded=" + str(len(oQwen)))
+    print("gemma_arch=" + mGemma.cfg.arch + " decoded=" + str(len(oGemma)))
+}

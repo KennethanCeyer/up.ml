@@ -1,0 +1,167 @@
+# up.ml: Scoped ML execution runtime (noGrad, enableGrad, withDevice, autocast) and NdArray interop
+
+import math
+import Device, deviceCpu, mlClamp from device
+import Tensor, mlComputeSize, mlComputeStrides from tensor
+
+## Quantize a scalar float to simulate reduced-precision autocast dtypes ("bf16", "fp16", or "fp32").
+## @param x Input float value.
+## @param dtype Target precision string ("fp32", "bf16", or "fp16").
+## @return Precision-rounded scalar value.
+func quantizeAutocast(x: float, dtype: str = "fp32") -> float {
+    if dtype == "fp32" || x == 0.0 { return x }
+    ax = abs(x)
+    if dtype == "bf16" {
+        # 7-bit mantissa precision (~1/128 relative step)
+        exp2 = floor(math.log(ax) / math.log(2.0))
+        step = math.pow(2.0, exp2 - 7.0)
+        if step <= 0.0 { return x }
+        return round(x / step) * step
+    }
+    if dtype == "fp16" {
+        # 10-bit mantissa precision, clamped to FP16 finite range
+        clamped = mlClamp(x, -65504.0, 65504.0)
+        exp2 = floor(math.log(abs(clamped)) / math.log(2.0))
+        step = math.pow(2.0, exp2 - 10.0)
+        if step <= 0.0 { return clamped }
+        return round(clamped / step) * step
+    }
+    return x
+}
+
+## Scoped ML execution context managing gradient tracking, active device, and autocast precision.
+class MlRuntime {
+    gradEnabled: bool
+    device: Device
+    autocastDtype: str
+
+    ## Initialize an MlRuntime with gradients enabled, CPU device, and FP32 precision.
+    ## @param dev Initial compute device (defaults to CPU).
+    ## @param gradEnabled Whether autograd graph construction is active.
+    ## @param dtype Initial autocast dtype ("fp32", "bf16", or "fp16").
+    func init(dev: Device = deviceCpu(), gradEnabled: bool = true, dtype: str = "fp32") {
+        this.device = dev
+        this.gradEnabled = gradEnabled
+        this.autocastDtype = dtype
+    }
+
+    ## Create a new Tensor respecting the runtime's active device, gradEnabled flag, and autocast dtype.
+    ## @param data Flat row-major element buffer.
+    ## @param shape Target tensor shape.
+    ## @param requiresGrad Requested gradient tracking flag (overridden to false when gradEnabled is false).
+    ## @return Newly constructed Tensor.
+    func tensor(data: List<float>, shape: List<int>, requiresGrad: bool = false) -> Tensor {
+        buf = data.clone()
+        if this.autocastDtype != "fp32" {
+            for i in range(len(buf)) {
+                buf[i] = quantizeAutocast(buf[i], this.autocastDtype)
+            }
+        }
+        t = Tensor(-1, shape, buf, requiresGrad && this.gradEnabled, this.device)
+        t.dtype = this.autocastDtype
+        return t
+    }
+
+    ## Cast an existing Tensor into the runtime's active autocast dtype and device.
+    ## @param x Input tensor.
+    ## @return Casted tensor on the runtime device.
+    func cast(x: Tensor) -> Tensor {
+        buf = x.data.clone()
+        if this.autocastDtype != "fp32" {
+            for i in range(len(buf)) {
+                buf[i] = quantizeAutocast(buf[i], this.autocastDtype)
+            }
+        }
+        t = Tensor(-1, x.shape, buf, x.requiresGrad && this.gradEnabled, this.device)
+        t.dtype = this.autocastDtype
+        return t
+    }
+}
+
+## Execute a trailing block with gradient tracking temporarily disabled on the given MlRuntime.
+## @param rt Active MlRuntime instance.
+## @param body Trailing block invoked with gradient tracking disabled.
+## @example
+## import up.ml
+## func main() {
+##     rt = MlRuntime()
+##     noGradBlock(rt) { r =>
+##         t = r.tensor([1.0, 2.0], [2], requiresGrad = true)
+##         print(t.requiresGrad)
+##     }
+## }
+func noGradBlock(rt: MlRuntime, body: func(MlRuntime) -> nil) -> nil {
+    prev = rt.gradEnabled
+    rt.gradEnabled = false
+    body(rt)
+    rt.gradEnabled = prev
+}
+
+## Execute a trailing block with gradient tracking explicitly enabled on the given MlRuntime.
+## @param rt Active MlRuntime instance.
+## @param body Trailing block invoked with gradient tracking enabled.
+func enableGrad(rt: MlRuntime, body: func(MlRuntime) -> nil) -> nil {
+    prev = rt.gradEnabled
+    rt.gradEnabled = true
+    body(rt)
+    rt.gradEnabled = prev
+}
+
+## Execute a trailing block with a temporary active compute Device on the given MlRuntime.
+## @param rt Active MlRuntime instance.
+## @param dev Device to activate inside the block.
+## @param body Trailing block invoked while dev is active.
+func withDeviceBlock(rt: MlRuntime, dev: Device, body: func(MlRuntime) -> nil) -> nil {
+    prev = rt.device
+    rt.device = dev
+    body(rt)
+    rt.device = prev
+}
+
+## Execute a trailing block with mixed-precision autocast enabled ("bf16" or "fp16").
+## @param rt Active MlRuntime instance.
+## @param dtype Precision mode ("bf16", "fp16", or "fp32").
+## @param body Trailing block invoked while autocast is active.
+func autocast(rt: MlRuntime, dtype: str = "bf16", body: func(MlRuntime) -> nil) -> nil {
+    prev = rt.autocastDtype
+    rt.autocastDtype = dtype
+    body(rt)
+    rt.autocastDtype = prev
+}
+
+## Lightweight up.num NdArray-compatible strided buffer descriptor for zero-copy Tensor interop.
+class NdArrayView {
+    shape: List<int>
+    strides: List<int>
+    offset: int
+    size: int
+    data: List<float>
+
+    ## Construct an NdArrayView wrapping a flat data buffer with explicit shape and optional strides.
+    ## @param data Backing floating-point buffer.
+    ## @param shape Dimension sizes.
+    ## @param offset Starting offset into data.
+    func init(data: List<float>, shape: List<int>, offset: int = 0) {
+        this.shape = shape.clone()
+        this.strides = mlComputeStrides(this.shape)
+        this.offset = offset
+        this.size = mlComputeSize(this.shape)
+        this.data = data
+    }
+
+    ## Return true when this view starts at offset 0 and spans a contiguous C-order buffer.
+    ## @return Contiguity flag.
+    func isContiguous() -> bool {
+        return this.offset == 0 && len(this.data) >= this.size
+    }
+
+    ## Materialize a contiguous flat copy of the view elements.
+    ## @return Contiguous List<float>.
+    func toFlatList() -> List<float> {
+        out = listFill(this.size, 0.0)
+        for i in range(this.size) {
+            out[i] = this.data[this.offset + i]
+        }
+        return out
+    }
+}

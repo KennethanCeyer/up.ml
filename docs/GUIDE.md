@@ -26,11 +26,11 @@ Always compile training and inference programs with `-O3` (`up run -O3` / `up bu
 
 | Layer | Modules | Core Capabilities |
 | --- | --- | --- |
-| **Core Tensor & Autograd** | `tensor.up`, `device.up` | N-dim `Tensor`, reverse-mode `AutogradEngine` tape, `noGrad`, scoped `DeviceContext` |
+| **Core Tensor & Scoped Runtime** | `tensor.up`, `device.up`, `context.up` | N-dim `Tensor`, reverse-mode `AutogradEngine` tape, `noGrad`, `MlRuntime` `autocast`, `NdArrayView`, scoped `DeviceContext` |
 | **Neural Modules & Optimizers** | `nn.up`, `optim.up` | `Linear`, `Conv1d`/`Conv2d`, `LSTM`/`GRU`, `MultiHeadAttention`, `SwiGLU`, `TransformerBlock`, `AdamW`, `CosineAnnealingScheduler` |
-| **LLM Inference & Checkpoints** | `llm.up`, `tokenizer.up`, `checkpoint.up` | Packed BF16 `CompactLlmModel` (Llama 3, Qwen 2.5/3, Gemma 2/3), BPE/Unigram `HfTokenizer`, safetensors & GGUF loaders |
-| **Fine-Tuning & Alignment** | `lora.up`, `rl.up` | `LoRALinear` (`mergeIntoBase`), DPO/GRPO losses, PPO clipped objective, DQN replay buffer |
-| **Distributed & Edge Serving** | `dist.up`, `serving.up` | `ProcessGroup` collectives, `ZeroShard`, INT8/INT4 quantization, `EdgeServingEngine`, OpenAI SSE |
+| **External Hub & LLM Inference** | `hub/huggingface.up`, `hub/kaggle.up`, `llm.up`, `weights.up` | External HF & Kaggle Hub download/cache, packed BF16 `CompactLlmModel` (Llama 3, Qwen 2.5/3, Gemma 2/3), `HfTokenizer`, safetensors & GGUF |
+| **PEFT, Alignment & RL** | `finetune.up`, `rl.up` | LoRA, DoRA, QLoRA, SFT mask, RM, RLHF-KL, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, DAPO, Best-of-N; Q-Learning, SARSA, Double DQN, PER, REINFORCE, A2C, PPO, TD3, SAC |
+| **HPO, Distributed & Visualization** | `hpo.up`, `distributed.up`, `viz.up`, `serving.up` | Grid/Random/TPE/GP-UCB/Hyperband/PBT HPO; DDP/ZeRO-3 FSDP/Megatron TP/GPipe+1F1B PP/Ring CP/MoE EP/`DeviceMesh`; live `ProgressBar` & SVG/ASCII charts; INT8/INT4 OpenAI SSE serving |
 
 ## Reverse-Mode Autograd and Tape Lifecycle
 
@@ -137,11 +137,19 @@ See [docs/guides/training_and_finetuning.md](./guides/training_and_finetuning.md
 
 ## Reinforcement Learning
 
-`rl.up` covers both value-based control (`BanditEnv`, `CartPoleEnv`, `ReplayBuffer`, `EpsilonGreedySchedule`, `DqnAgent`) and policy-gradient / LLM alignment primitives (`computeGae`, `ppoClippedLoss`, `grpoGroupAdvantages`, `grpoLoss`). See [docs/guides/reinforcement_learning.md](./guides/reinforcement_learning.md).
+`rl.up` covers tabular control (`GridWorldEnv`, `QLearningAgent`, `SarsaAgent`), value-based deep RL (`DqnAgent`, `DoubleDqnAgent`, `ReplayBuffer`, `PrioritizedReplayBuffer`, `EpsilonGreedySchedule`), on-policy policy gradient and actor-critic (`ReinforceAgent`, `A2cAgent`, `PpoAgent`, `computeGae`, `ppoClippedLoss`), continuous control (`ContinuousPendulumEnv`, `Td3Agent`, `SacAgent`), and LLM reasoning RL (`grpoGroupAdvantages`, `grpoLoss`). See [docs/guides/reinforcement_learning.md](./guides/reinforcement_learning.md).
 
-## Distributed Training and Hardware Backends
+## Hyperparameter Optimization (HPO)
 
-`deviceAuto()` probes CUDA, Apple MPS, Cloud TPU, ROCm, Intel XPU, and Vulkan before falling back to LLVM `-O3` CPU execution. Scope placement cleanly with `DeviceContext` and `withDevice`. For multi-rank synchronization, `ProcessGroup` provides `allReduceMean`, `broadcast`, and `allGather`, paired with `ddpSyncGrads` and `ZeroShard`. See [docs/guides/hardware_backends.md](./guides/hardware_backends.md) and [docs/guides/distributed_training.md](./guides/distributed_training.md).
+`hpo.up` provides `SearchSpace`, `GridSampler`, `RandomSampler`, `TpeSampler` (Tree-structured Parzen Estimator), `BayesianGpSampler` (RBF Gaussian Process + UCB), `MedianPruner`, `SuccessiveHalvingScheduler`, `HyperbandScheduler`, `PbtScheduler`, and `HpoStudy` (`paramImportance()`). See [docs/guides/hpo.md](./guides/hpo.md).
+
+## Visualization, `up.num` Interop, and Live Progress Bars
+
+`viz.up` offers an in-place animated `ProgressBar` for `for` loops, Unicode `sparkline`, terminal `asciiLineChart`, `confusionMatrixAscii`, dual-series `exportLossCurveSvg`, `exportMetricsCsv`, and zero-copy `tensorToNdArrayView` / `ndArrayViewToTensor` interop with `up.num`. See [docs/guides/visualization_and_progress.md](./guides/visualization_and_progress.md).
+
+## Distributed Parallelism and Hardware Backends
+
+`deviceAuto()` probes CUDA, Apple MPS, Cloud TPU, ROCm, Intel XPU, and Vulkan before falling back to LLVM `-O3` CPU execution. Scope placement cleanly with `DeviceContext` and `withDevice`. For multi-device scaling, `distributed.up` implements `ProcessGroup` collectives (`allReduceMean`, `allReduceSum`, `reduceScatterMean`, `broadcast`, `allGather`, `allToAll`, `sendRecv`), `GradAccumulator`, `ddpSyncGrads`, `ZeroShard` / `ZeroOptimizerShard` (ZeRO-1/2/3 FSDP), Megatron-LM `ColumnParallelLinear` / `RowParallelLinear` (TP), `pipelineScheduleGpipe` / `pipelineSchedule1f1b` (PP), `ringAttentionStep` (CP), `ExpertParallelRouter` (MoE EP), `DeviceMesh`, and `estimateParallelMemoryMb`. See [docs/guides/hardware_backends.md](./guides/hardware_backends.md) and [docs/guides/distributed_training.md](./guides/distributed_training.md).
 
 ## Edge Serving and Quantization
 

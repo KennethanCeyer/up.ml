@@ -1,0 +1,4 @@
+best_trial=#6 best_loss=0.00235 pruned=6
+best_config: lr=0.08000 wd=0.01895 hid=12 act=silu
+importance: lr=0.47 wd=0.08 hid=0.24 act=0.21
+hyperband_brackets=4 pbt_adapted_lr=0.0240

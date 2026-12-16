@@ -1,6 +1,7 @@
 # up.ml: Classical ML regression, classification, clustering, scaling, and evaluation metrics
 
 import math
+import mlClamp from device
 
 ## Compute the coefficient of determination (R2) between ground-truth and predicted values.
 ## @param yTrue Ground-truth target values.
@@ -146,7 +147,7 @@ func trainTestSplit(n: int, testRatio: float, seed: int) -> List<List<int>> {
         idx[j] = tmp
         i -= 1
     }
-    testCount = max(1, int(round(float(n) * clamp(testRatio, 0.01, 0.99))))
+    testCount = max(1, int(round(float(n) * mlClamp(testRatio, 0.01, 0.99))))
     if testCount >= n { testCount = max(0, n - 1) }
     trainCount = n - testCount
     trainIdx = List<int>()
@@ -360,7 +361,7 @@ class LogisticRegression {
             for i in range(n) {
                 z = this.bias
                 for j in range(d) { z += this.weights[j] * xs[i][j] }
-                p = 1.0 / (1.0 + math.exp(-clamp(z, -20.0, 20.0)))
+                p = 1.0 / (1.0 + math.exp(-mlClamp(z, -20.0, 20.0)))
                 err = p - float(ys[i])
                 gb += err
                 for j in range(d) { gw[j] += err * xs[i][j] }
@@ -380,7 +381,7 @@ class LogisticRegression {
         for i in range(len(xs)) {
             z = this.bias
             for j in range(len(this.weights)) { z += this.weights[j] * xs[i][j] }
-            out[i] = 1.0 / (1.0 + math.exp(-clamp(z, -20.0, 20.0)))
+            out[i] = 1.0 / (1.0 + math.exp(-mlClamp(z, -20.0, 20.0)))
         }
         return out
     }

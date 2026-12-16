@@ -1,16 +1,20 @@
-# up.ml: Unified entry point for multi-backend devices, autograd, NN, regression, optim, LoRA/DPO, RL, LLMs, distributed, and edge serving
+# up.ml: Unified entry point for devices, scoped runtime, autograd, NN, regression, optim, PEFT & LLM alignment, RL, HPO, Hub (HuggingFace/Kaggle), LLMs, distributed parallelism, visualization, and edge serving
 
 import device
 import tensor
+import context
 import nn
 import regression
 import optim
+import serving
 import finetune
 import rl
 import weights
 import llm
 import distributed
-import serving
+import hpo
+import viz
+import hub.mod
 
 ## Return the semantic version string of the up.ml package.
 ## @return Package version string (for example, "0.1.0").

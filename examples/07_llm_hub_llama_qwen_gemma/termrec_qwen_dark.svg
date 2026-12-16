@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 819 323" width="819" height="323" role="img" aria-label="up.ml — Qwen 2.5 (Qwen/Qwen2.5-0.5B-Instruct via HF Hub)">
+<style>
+text { font-family: Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; white-space: pre; }
+.b { font-weight: 600; } .d { opacity: 0.58; } .i { font-style: italic; } .u { text-decoration: underline; }
+.fr { opacity: 0; }
+@keyframes k0 { 0%, 24.999% { opacity: 1; } 25.000%, 100% { opacity: 0; } }
+#f0 { animation: k0 2.400s linear infinite; }
+@keyframes k1 { 0%, 24.999% { opacity: 0; } 25.000%, 100% { opacity: 1; } }
+#f1 { animation: k1 2.400s linear infinite; }
+</style>
+<rect x="0.5" y="0.5" width="818" height="322" rx="10" fill="#000000" stroke="#262626" stroke-width="1"/>
+<path d="M 1 10.5 Q 1 1 10.5 1 L 808 1 Q 818 1 818 10.5 L 818 38 L 1 38 Z" fill="#111111"/>
+<line x1="1" y1="38" x2="818" y2="38" stroke="#262626" stroke-width="1"/>
+<circle cx="20" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<circle cx="35" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<circle cx="50" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
+<text x="409" y="23" text-anchor="middle" fill="#ffffff" opacity="0.62" font-size="12">up.ml — Qwen 2.5 (Qwen/Qwen2.5-0.5B-Instruct via HF Hub)</text>
+<g id="f0" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> up run -O3 examples/07_llm_hub_llama_qwen_gemma/qwen_hf.up</text>
+<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+<g id="f1" class="fr">
+<text x="22.0" y="70.0" fill="#22d3ee" class="b">$</text><text x="30.4" y="70.0" fill="#ffffff"> up run -O3 examples/07_llm_hub_llama_qwen_gemma/qwen_hf.up</text>
+<text x="22.0" y="90.7" fill="#ffffff">hub=huggingface family=qwen repo=Qwen/Qwen2.5-0.5B-Instruct</text>
+<text x="22.0" y="111.4" fill="#ffffff">cache_dir=/tmp/upml_real_hf_cache/Qwen--Qwen2.5-0.5B-Instruct/main</text>
+<text x="22.0" y="132.2" fill="#ffffff">weights_url=https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/resolve/main/model.safetensors</text>
+<text x="22.0" y="152.9" fill="#ffffff">loaded_ms=1447 arch=qwen2 layers=24 vocab=151936</text>
+<text x="22.0" y="173.6" fill="#ffffff">prompt=The capital of France is</text>
+<text x="22.0" y="194.3" fill="#ffffff">output=The capital of France is Paris. It is the largest</text>
+<text x="22.0" y="215.0" fill="#ffffff">tokens=6 gen_ms=36967 tok_s=0.16</text>
+<rect x="22.0" y="223.8" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+</g>
+</svg>
