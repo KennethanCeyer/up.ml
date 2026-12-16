@@ -1,21 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="LLM KV-Cache Decode Throughput">
-<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>
-<rect width="640" height="400" fill="#ffffff"/>
-<rect x="20" y="20" width="600" height="360" rx="8" fill="#fafafa" stroke="#eaeaea"/>
-<text x="40" y="54" fill="#101216" font-size="15" font-weight="700">LLM KV-Cache Decode Throughput</text>
-<text x="40" y="76" fill="#52525b" font-size="11">4 layer, hidden 96, vocab 1024, GQA 4:2, 24 decoded tokens (Top-K 32, Top-P 0.90)</text>
-<line x1="40" y1="92" x2="600" y2="92" stroke="#eaeaea"/>
-<text x="40" y="150" fill="#52525b" font-size="12">Llama 3 (SwiGLU)</text>
-<rect x="190" y="134" width="310" height="22" rx="3" fill="#f4f4f5"/>
-<rect x="190" y="134" width="310" height="22" rx="3" fill="#101216"/>
-<text x="512" y="150" fill="#101216" font-size="12" font-weight="600">1158.7 tok/s</text>
-<text x="40" y="216" fill="#52525b" font-size="12">Qwen 3 (QK-Norm)</text>
-<rect x="190" y="200" width="310" height="22" rx="3" fill="#f4f4f5"/>
-<rect x="190" y="200" width="306" height="22" rx="3" fill="#101216"/>
-<text x="512" y="216" fill="#101216" font-size="12" font-weight="600">1142.9 tok/s</text>
-<text x="40" y="282" fill="#52525b" font-size="12">Gemma 3 (GeGLU)</text>
-<rect x="190" y="266" width="310" height="22" rx="3" fill="#f4f4f5"/>
-<rect x="190" y="266" width="298" height="22" rx="3" fill="#101216"/>
-<text x="512" y="282" fill="#101216" font-size="12" font-weight="600">1113.0 tok/s</text>
-<text x="40" y="364" fill="#52525b" font-size="10">Computed natively by up.ml (GQA + RoPE + KV-Cache + Top-K/Top-P) via examples/03_llm_architectures</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="250" viewBox="0 0 680 250" role="img" aria-label="LLM KV-Cache Decode Throughput">
+  <style>
+    .title { font: 700 17px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #101216; }
+    .sub { font: 400 11.5px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #52525b; }
+    .lbl { font: 500 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #52525b; }
+    .lbl-hi { font: 700 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #101216; }
+    .val { font: 500 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #52525b; font-variant-numeric: tabular-nums; }
+    .val-hi { font: 700 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #101216; font-variant-numeric: tabular-nums; }
+    .cap { font: 400 10px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #52525b; }
+  </style>
+  <rect width="680" height="250" rx="10" fill="#ffffff"/>
+  <text x="24" y="34" class="title">LLM KV-Cache Decode Throughput</text>
+  <text x="24" y="54" class="sub">4-layer, hidden 96, vocab 1,024, GQA 4:2  |  24 decoded tokens (Top-K 32, Top-P 0.90)</text>
+  <line x1="260.0" y1="86" x2="260.0" y2="186" stroke="#eaeaea" stroke-width="1"/>
+  <line x1="364.0" y1="86" x2="364.0" y2="186" stroke="#eaeaea" stroke-width="1"/>
+  <line x1="468.0" y1="86" x2="468.0" y2="186" stroke="#eaeaea" stroke-width="1"/>
+  <line x1="572.0" y1="86" x2="572.0" y2="186" stroke="#eaeaea" stroke-width="1"/>
+  <line x1="156" y1="86" x2="156" y2="186" stroke="#101216" stroke-width="1.5"/>
+  <text x="146" y="106.0" text-anchor="end" class="lbl-hi">Llama 3 (SwiGLU)</text>
+  <rect x="156" y="94" width="416.0" height="16" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
+  <text x="580.0" y="106.0" class="val-hi">249.1 tok/s</text>
+  <text x="146" y="138.0" text-anchor="end" class="lbl">Qwen 3 (QK-Norm)</text>
+  <rect x="156" y="126" width="415.7" height="16" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
+  <text x="579.7" y="138.0" class="val">248.9 tok/s</text>
+  <text x="146" y="170.0" text-anchor="end" class="lbl">Gemma 3 (GeGLU)</text>
+  <rect x="156" y="158" width="391.6" height="16" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
+  <text x="555.6" y="170.0" class="val">234.5 tok/s</text>
+  <text x="24" y="236" class="cap">Computed natively by up.ml (GQA + RoPE + KV-Cache + Top-K/Top-P) via examples/03_llm_architectures</text>
 </svg>

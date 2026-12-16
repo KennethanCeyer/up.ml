@@ -1,8 +1,8 @@
 # up.ml User Guide
 
-This guide walks through installing `up.ml`, building autograd training loops, loading Llama, Qwen, and Gemma checkpoints, adapting weights with LoRA, training reinforcement learning agents, and deploying quantized edge serving endpoints.
+This guide explains the execution architecture and developer workflows of `up.ml`: reverse-mode automatic differentiation, tape memory lifecycle, neural layers and optimizers, packed HuggingFace/GGUF LLM inference, LoRA/DPO alignment, reinforcement learning, distributed collectives, and quantized edge serving.
 
-## Installation and Autograd
+## Installation
 
 Add `up.ml` to your project with [upkg](https://upkg.uplang.dev):
 
@@ -17,7 +17,29 @@ Or declare it in `upkg.toml`:
 "up.ml" = "0.1.0"
 ```
 
-`AutogradEngine` tracks tensor operations onto a reverse-mode tape. Allocate parameters with `requiresGrad = true`, run a forward pass, call `backward` on the scalar loss tensor, and read gradients from each tensor's `grad` buffer.
+Always compile training and inference programs with `-O3` (`up run -O3` / `up build -O3`) for full LLVM 18 loop vectorization.
+
+## Architecture Overview
+
+![up.ml end-to-end architecture](./assets/ml_architecture_dark.svg#gh-dark-mode-only)
+![up.ml end-to-end architecture](./assets/ml_architecture_light.svg#gh-light-mode-only)
+
+| Layer | Modules | Core Capabilities |
+| --- | --- | --- |
+| **Core Tensor & Autograd** | `tensor.up`, `device.up` | N-dim `Tensor`, reverse-mode `AutogradEngine` tape, `noGrad`, scoped `DeviceContext` |
+| **Neural Modules & Optimizers** | `nn.up`, `optim.up` | `Linear`, `Conv1d`/`Conv2d`, `LSTM`/`GRU`, `MultiHeadAttention`, `SwiGLU`, `TransformerBlock`, `AdamW`, `CosineAnnealingScheduler` |
+| **LLM Inference & Checkpoints** | `llm.up`, `tokenizer.up`, `checkpoint.up` | Packed BF16 `CompactLlmModel` (Llama 3, Qwen 2.5/3, Gemma 2/3), BPE/Unigram `HfTokenizer`, safetensors & GGUF loaders |
+| **Fine-Tuning & Alignment** | `lora.up`, `rl.up` | `LoRALinear` (`mergeIntoBase`), DPO/GRPO losses, PPO clipped objective, DQN replay buffer |
+| **Distributed & Edge Serving** | `dist.up`, `serving.up` | `ProcessGroup` collectives, `ZeroShard`, INT8/INT4 quantization, `EdgeServingEngine`, OpenAI SSE |
+
+## Reverse-Mode Autograd and Tape Lifecycle
+
+`AutogradEngine` records differentiable tensor operations onto an append-only tape during the forward pass. Calling `eng.backward(loss)` walks the tape in reverse topological order and accumulates gradients into each leaf tensor's `grad` buffer.
+
+Because `up` uses deterministic scope-based memory management, always follow this three-step training loop discipline:
+1. **`eng.clearTape()`** at the start of every training iteration so intermediate activation nodes are released immediately instead of growing linearly across steps.
+2. **`opt.zeroGrad()`** before `backward(loss)` (unless intentionally accumulating gradients across micro-batches).
+3. **`noGrad(eng)`** during evaluation and token generation to skip tape node allocation completely (`guard = noGrad(eng); ...; guard.close()`).
 
 ```up
 import up.ml
@@ -33,11 +55,11 @@ func main() {
 }
 ```
 
-Disable tape recording during evaluation with `guard = noGrad(eng)` and call `guard.close()` when leaving the inference block.
+## Neural Networks, Regularization, and Optimizers
 
-## Neural Networks and Optimizers
+The `nn` module provides `LinearLayer`, `BatchNorm1dLayer`, `DropoutLayer`, `LayerNormLayer`, `RmsNormLayer`, `EmbeddingLayer`, `Conv1dLayer`, `Conv2dLayer`, `SimpleCnn`, `RnnLayer`, `LstmLayer`, `GruLayer`, `SelfAttentionLayer`, `MultiHeadAttentionLayer`, `SwiGluLayer`, and `TransformerBlock`.
 
-The `nn` module provides `LinearLayer`, `BatchNorm1dLayer`, `DropoutLayer`, `LayerNormLayer`, `RmsNormLayer`, `EmbeddingLayer`, `Conv1dLayer`, `Conv2dLayer`, `SimpleCnn`, `RnnLayer`, `LstmLayer`, `GruLayer`, `SelfAttentionLayer`, `MultiHeadAttentionLayer`, `SwiGluLayer`, and `TransformerBlock`. Each layer exposes `params()` for `SgdOptimizer` or `AdamWOptimizer`.
+Each module exposes `params()` returning its trainable leaf tensors. Combine `AdamWOptimizer` (decoupled weight decay) with `clipGradNorm(params, maxNorm)` and `cosineWarmupLr` for stable Transformer training:
 
 ```up
 import up.ml
@@ -61,9 +83,12 @@ func main() {
 }
 ```
 
-## LLM Inference and HuggingFace Weights
+## LLM Inference and HuggingFace Checkpoints
 
-Use `loadCompactLlm` and `loadHfTokenizer` to run Llama 3, Qwen2/2.5/3, and Gemma2/3 models from standard HuggingFace directories (`config.json`, `model.safetensors`, `tokenizer.json`). `CompactLlmModel` keeps BF16 weights packed in raw byte buffers and executes lookup-table matrix-vector products with RoPE, Grouped-Query Attention, and `KvCache`.
+`loadCompactLlm` and `loadHfTokenizer` load Llama 3, Qwen 2/2.5/3, and Gemma 2/3 models directly from standard HuggingFace directories (`config.json`, `model.safetensors`, `tokenizer.json`) or GGUF files.
+
+- **Packed BF16 execution**: `CompactLlmModel` stores weights in compact raw byte buffers and decodes BF16 via a precomputed 65,536-entry lookup table during matrix-vector products, keeping peak resident memory near 24 MB on small models (compared to >400 MB for a Python/PyTorch runtime).
+- **Architecture parity**: Supports Grouped-Query Attention (GQA), Rotary Position Embeddings (RoPE with configurable theta), Qwen3 QK-Norm, Gemma3 Pre+Post RMSNorm (`+1` offset), SwiGLU/GeGLU MLPs, and incremental `KvCache` decoding with greedy, Top-K, and Top-P sampling.
 
 ```up no-run
 import up.ml
@@ -78,9 +103,14 @@ func main() {
 }
 ```
 
-## LoRA Fine-Tuning and DPO Alignment
+See [docs/guides/llm_architectures.md](./guides/llm_architectures.md) for architecture-specific details.
 
-`LoRALinear` freezes a base weight matrix and attaches trainable low-rank matrices `loraA` and `loraB`. After training, call `mergeIntoBase()` to fold the scaled adapter delta into a single inference matrix with zero runtime overhead.
+## LoRA Fine-Tuning and Preference Alignment (DPO / GRPO)
+
+![LoRA and KV-Cache architecture](./assets/lora_kvcache_dark.svg#gh-dark-mode-only)
+![LoRA and KV-Cache architecture](./assets/lora_kvcache_light.svg#gh-light-mode-only)
+
+`LoRALinear` freezes the base weight matrix `W` and trains a rank-`r` decomposition `W' = W + (alpha / r) * (B @ A)`, where `A` is Kaiming-initialized and `B` is zero-initialized so the adapter starts as an exact identity perturbation. After training, `mergeIntoBase()` folds the low-rank update directly into `W` for zero inference latency penalty.
 
 ```up
 import up.ml
@@ -103,16 +133,18 @@ func main() {
 }
 ```
 
+See [docs/guides/training_and_finetuning.md](./guides/training_and_finetuning.md) for rank tuning and alignment schedules.
+
 ## Reinforcement Learning
 
-`rl.up` includes `BanditEnv`, `CartPoleEnv`, `ReplayBuffer`, `EpsilonGreedySchedule`, `DqnAgent`, `computeGae`, `ppoClippedLoss`, `grpoGroupAdvantages`, and `grpoLoss`. Use `DqnAgent` for discrete control or `grpoLoss` for group-normalized LLM policy alignment.
+`rl.up` covers both value-based control (`BanditEnv`, `CartPoleEnv`, `ReplayBuffer`, `EpsilonGreedySchedule`, `DqnAgent`) and policy-gradient / LLM alignment primitives (`computeGae`, `ppoClippedLoss`, `grpoGroupAdvantages`, `grpoLoss`). See [docs/guides/reinforcement_learning.md](./guides/reinforcement_learning.md).
 
 ## Distributed Training and Hardware Backends
 
-`deviceAuto()` probes CUDA, Apple MPS, Cloud TPU, ROCm, Intel XPU, and Vulkan before falling back to LLVM O3 CPU execution. Manage active placement with `DeviceContext` and `withDevice`. For multi-rank runs, `ProcessGroup` implements `allReduceMean`, `broadcast`, and `allGather`, paired with `ddpSyncGrads` and `ZeroShard`.
+`deviceAuto()` probes CUDA, Apple MPS, Cloud TPU, ROCm, Intel XPU, and Vulkan before falling back to LLVM `-O3` CPU execution. Scope placement cleanly with `DeviceContext` and `withDevice`. For multi-rank synchronization, `ProcessGroup` provides `allReduceMean`, `broadcast`, and `allGather`, paired with `ddpSyncGrads` and `ZeroShard`. See [docs/guides/hardware_backends.md](./guides/hardware_backends.md) and [docs/guides/distributed_training.md](./guides/distributed_training.md).
 
 ## Edge Serving and Quantization
 
-`QuantizedLinearInt8` and `QuantizedLinearInt4` compress FP32 weights for low-memory deployment, while `EdgeServingEngine`, `BatchInferenceQueue`, and `LatencyTelemetry` format OpenAI-compatible `chat.completion` JSON bodies and Server-Sent Events token chunks with p50, p95, and p99 tracking.
+`QuantizedLinearInt8` (per-channel symmetric int8, ~3.9x smaller than FP32) and `QuantizedLinearInt4` (group-32 packed int4, ~6.4x smaller than FP32) reduce weight memory bandwidth for edge inference. Combine them with `EdgeServingEngine`, `BatchInferenceQueue`, and `LatencyTelemetry` to emit OpenAI-compatible `chat.completion` JSON responses and Server-Sent Events (SSE) token streams with p50/p95/p99 latency tracking. See [docs/guides/edge_serving.md](./guides/edge_serving.md).
 
-For the full API reference, see [REFERENCE.md](./REFERENCE.md) or browse [ml.uplang.dev/reference](https://ml.uplang.dev/reference).
+For every exported type and signature, see [REFERENCE.md](./REFERENCE.md) or [ml.uplang.dev/reference](https://ml.uplang.dev/reference).

@@ -1,14 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="LoRA Fine-Tuning Convergence and RL">
-<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>
-<rect width="640" height="400" fill="#000000"/>
-<rect x="20" y="20" width="600" height="360" rx="8" fill="#0a0a0a" stroke="#262626"/>
-<text x="40" y="54" fill="#ffffff" font-size="15" font-weight="700">LoRA Fine-Tuning Convergence and RL</text>
-<text x="40" y="76" fill="#a1a1aa" font-size="11">LoRA r=2 30 steps (0.480 -> 0.070)  DPO=0.621  GRPO=-0.089</text>
-<line x1="48" y1="104.0" x2="592" y2="104.0" stroke="#1c1c20"/>
-<line x1="48" y1="158.0" x2="592" y2="158.0" stroke="#1c1c20"/>
-<line x1="48" y1="212.0" x2="592" y2="212.0" stroke="#1c1c20"/>
-<line x1="48" y1="266.0" x2="592" y2="266.0" stroke="#1c1c20"/>
-<line x1="48" y1="320.0" x2="592" y2="320.0" stroke="#1c1c20"/>
-<polyline fill="none" stroke="#ffffff" stroke-width="2.2" points="48.0,222.9 66.8,229.0 85.5,235.8 104.3,243.2 123.0,251.0 141.8,258.5 160.6,265.2 179.3,270.6 198.1,274.2 216.8,276.2 235.6,277.2 254.3,277.8 273.1,278.9 291.9,280.7 310.6,283.4 329.4,286.7 348.1,290.2 366.9,293.8 385.7,297.1 404.4,300.1 423.2,302.5 441.9,304.4 460.7,305.6 479.4,306.1 498.2,306.1 517.0,305.8 535.7,305.5 554.5,305.4 573.2,305.5 592.0,305.9"/>
-<text x="40" y="364" fill="#a1a1aa" font-size="10">Computed natively by up.ml (LoRALinear + dpoLossScalar + CartPoleEnv + DqnAgent)</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="412" viewBox="0 0 680 412" role="img" aria-label="LoRA Fine-Tuning Convergence and RL">
+  <style>
+    .title { font: 700 17px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #ffffff; }
+    .sub { font: 400 11.5px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #a1a1aa; }
+    .tick { font: 500 10px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #a1a1aa; font-variant-numeric: tabular-nums; }
+    .ann { font: 700 10px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #ffffff; font-variant-numeric: tabular-nums; }
+    .cap { font: 400 10px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #a1a1aa; }
+  </style>
+  <rect width="680" height="412" rx="10" fill="#000000"/>
+  <text x="24" y="34" class="title">LoRA Fine-Tuning Convergence and RL</text>
+  <text x="24" y="54" class="sub">LoRA rank r = 2 over 30 steps (0.480 -&gt; 0.070)  |  DPO = 0.621  |  GRPO = -0.089</text>
+  <line x1="68.0" y1="326.0" x2="648.0" y2="326.0" stroke="#262626" stroke-width="1"/>
+  <text x="58.0" y="329.5" text-anchor="end" class="tick">0.00</text>
+  <line x1="68.0" y1="265.5" x2="648.0" y2="265.5" stroke="#262626" stroke-width="1"/>
+  <text x="58.0" y="269.0" text-anchor="end" class="tick">0.25</text>
+  <line x1="68.0" y1="205.0" x2="648.0" y2="205.0" stroke="#262626" stroke-width="1"/>
+  <text x="58.0" y="208.5" text-anchor="end" class="tick">0.50</text>
+  <line x1="68.0" y1="144.5" x2="648.0" y2="144.5" stroke="#262626" stroke-width="1"/>
+  <text x="58.0" y="148.0" text-anchor="end" class="tick">0.75</text>
+  <line x1="68.0" y1="84.0" x2="648.0" y2="84.0" stroke="#262626" stroke-width="1"/>
+  <text x="58.0" y="87.5" text-anchor="end" class="tick">1.00</text>
+  <line x1="68.0" y1="84.0" x2="68.0" y2="326.0" stroke="#262626" stroke-width="1"/>
+  <text x="68.0" y="343.0" text-anchor="middle" class="tick">step 0</text>
+  <line x1="261.1" y1="84.0" x2="261.1" y2="326.0" stroke="#262626" stroke-width="1"/>
+  <text x="261.1" y="343.0" text-anchor="middle" class="tick">step 10</text>
+  <line x1="454.9" y1="84.0" x2="454.9" y2="326.0" stroke="#262626" stroke-width="1"/>
+  <text x="454.9" y="343.0" text-anchor="middle" class="tick">step 20</text>
+  <line x1="648.0" y1="84.0" x2="648.0" y2="326.0" stroke="#262626" stroke-width="1"/>
+  <text x="648.0" y="343.0" text-anchor="middle" class="tick">step 30</text>
+  <line x1="68.0" y1="84.0" x2="68.0" y2="326.0" stroke="#ffffff" stroke-width="1.5"/>
+  <line x1="68.0" y1="326.0" x2="648.0" y2="326.0" stroke="#ffffff" stroke-width="1.5"/>
+  <path d="M 89.3 326.0 L 89.3 210.8 L 110.6 218.4 L 132.0 227.1 L 153.3 236.4 L 174.6 246.1 L 195.9 255.5 L 217.4 263.9 L 238.6 270.8 L 259.9 275.2 L 281.2 277.7 L 302.6 278.9 L 323.9 279.7 L 345.2 281.2 L 366.5 283.4 L 387.9 286.8 L 409.2 290.9 L 430.5 295.3 L 451.8 299.8 L 473.1 303.9 L 494.5 307.7 L 515.8 310.8 L 537.1 313.1 L 558.4 314.7 L 579.7 315.2 L 601.1 315.2 L 622.4 314.9 L 643.7 314.6 L 665.1 314.3 L 686.4 314.6 L 707.7 315.0 L 707.7 326.0 Z" fill="#ffffff" fill-opacity="0.12"/>
+  <polyline fill="none" stroke="#ffffff" stroke-width="2.2" points="89.3,210.8 110.6,218.4 132.0,227.1 153.3,236.4 174.6,246.1 195.9,255.5 217.4,263.9 238.6,270.8 259.9,275.2 281.2,277.7 302.6,278.9 323.9,279.7 345.2,281.2 366.5,283.4 387.9,286.8 409.2,290.9 430.5,295.3 451.8,299.8 473.1,303.9 494.5,307.7 515.8,310.8 537.1,313.1 558.4,314.7 579.7,315.2 601.1,315.2 622.4,314.9 643.7,314.6 665.1,314.3 686.4,314.6 707.7,315.0"/>
+  <text x="82.9" y="205.0" text-anchor="start" class="ann">0.480</text>
+  <text x="639.5" y="298.0" text-anchor="end" class="ann">0.070</text>
+  <text x="24" y="398" class="cap">Computed natively by up.ml (LoRALinear + dpoLossScalar + CartPoleEnv + DqnAgent)</text>
 </svg>
