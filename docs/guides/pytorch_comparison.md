@@ -106,7 +106,7 @@ func main() {
     sd.set("fc1.bias", fc1.bias)
     sd.set("fc2.weight", fc2.weight)
     sd.set("fc2.bias", fc2.bias)
-    ckpt = "/tmp/up_ml_migration_demo.safetensors"
+    ckpt = file.tempDir() + "/up_ml_migration_demo.safetensors"
     nBytes = sd.saveSafetensors(ckpt)
     if file.exists(ckpt) { file.remove(ckpt) }
     ema.restore(params)

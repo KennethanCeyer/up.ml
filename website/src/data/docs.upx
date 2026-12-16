@@ -234,7 +234,7 @@ func main() {
         if stopper.observe(lastLoss) { break }
     }
     sd = StateDict(); sd.set("fc1.weight", fc1.weight); sd.set("fc2.weight", fc2.weight)
-    ckpt = "/tmp/up_ml_web_migration.safetensors"
+    ckpt = file.tempDir() + "/up_ml_web_migration.safetensors"
     nBytes = sd.saveSafetensors(ckpt)
     if file.exists(ckpt) { file.remove(ckpt) }
     print("bce=" + formatFloat(lastLoss, 4) + " ckpt_bytes=" + str(nBytes))

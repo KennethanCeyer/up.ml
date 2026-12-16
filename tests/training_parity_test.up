@@ -84,7 +84,7 @@ test "up.ml parity: nn.init, StateDict safetensors, EarlyStopping, ModelEma, Gra
     assertTrue(sd.has("fc.weight"))
     assertFalse(sd.has("missing"))
     assertEq(len(sd.keys()), 2)
-    ckptPath = "/tmp/up_ml_state_dict_test.safetensors"
+    ckptPath = file.tempDir() + "/up_ml_state_dict_test_" + str(os.pid()) + ".safetensors"
     written = sd.saveSafetensors(ckptPath)
     assertTrue(written > 64)
 
