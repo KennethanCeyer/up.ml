@@ -1,347 +1,209 @@
 import { useState } from 'react'
-import { CodeBlock, CopyButton, ImageLightbox, Tabs, TermrecPlayer } from 'wrapup'
 import { mountTermrecPlayer } from '@kennethanceyer/termrec-player'
-import { INSTALL_CMD, SPONSOR_URL } from '../data/site.upx'
+import { AsciiHeroCanvas, CodeBlock, CopyButton, ImageLightbox, ShowcaseMarquee, TermrecPlayer } from 'wrapup'
+import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { SponsorSection } from '../components/SponsorSection.upx'
 import { ML_DEMO_CAST } from '../data/demoCast.upx'
-import { benchmarkResults } from '../data/benchmarks.upx'
+import { SHOWCASE_EXAMPLES } from '../data/examples.upx'
 import { referenceStats } from '../data/reference.upx'
 
-const PARITY_ROWS = [
-  ["Reverse-mode autograd", "Built-in tape engine", "Built-in", "No", "Built-in", "Inference only"],
-  ["NN layers (MHA, SwiGLU, BN, Conv)", "Built-in (nn.up)", "Built-in", "MLP only", "Built-in", "Transformer only"],
-  ["Classical ML (PCA, KMeans, KNN)", "Built-in (regression.up)", "External", "Built-in", "External", "No"],
-  ["Llama / Qwen / Gemma KV-Cache", "Built-in (llm.up)", "External", "No", "Examples", "Built-in"],
-  ["LoRA, DPO, PPO, GRPO, DQN", "Built-in (finetune, rl)", "External", "No", "External", "LoRA apply only"],
-  ["INT8/INT4 + OpenAI SSE serving", "Built-in (serving.up)", "External", "No", "GGUF quant", "Built-in"],
-  ["Single native binary (no Python)", "Yes (LLVM O3)", "No", "No", "Yes", "Yes"],
-];
-
-const SHOWCASE_TABS = [
-  {
-    id: "autograd",
-    label: "Autograd & NN",
-    content: (
-      <div className="ml-grid-2">
-        <div className="ml-panel">
-          <h3 className="ml-h3">Reverse-Mode Tape Engine</h3>
-          <p className="ml-muted">
-            Compose Linear, Conv2d, RNN, LSTM, GRU, and pre-norm Transformer blocks with automatic differentiation, AdamW, gradient clipping, and cosine warmup schedules.
-          </p>
-        </div>
-        <CodeBlock
-          title="train_mlp.up"
-          lang="up"
-          code={`import up.ml
-
-func main() {
-    eng = AutogradEngine(deviceCpu(), 42)
-    fc1 = LinearLayer(eng, 4, 16)
-    fc2 = LinearLayer(eng, 16, 2)
-    params = List<Tensor>()
-    params.extend(fc1.params())
-    params.extend(fc2.params())
-    opt = AdamWOptimizer(params, 0.01, 0.9, 0.999, 1e-8, 0.01)
-
-    xs = eng.randnTensor([4, 4], 0.5, false)
-    ys = eng.randnTensor([4, 2], 0.5, false)
-    eng.clearTape()
-    opt.zeroGrad()
-    loss = eng.mseLoss(fc2.forward(eng, eng.relu(fc1.forward(eng, xs))), ys)
-    eng.backward(loss)
-    opt.step()
-    print("loss=" + formatFloat(loss.item(), 4))
-}`}
-        />
-      </div>
-    ),
-  },
-  {
-    id: "llm",
-    label: "Llama / Qwen / Gemma",
-    content: (
-      <div className="ml-grid-2">
-        <div className="ml-panel">
-          <h3 className="ml-h3">Native HuggingFace Safetensors Runner</h3>
-          <p className="ml-muted">
-            Load Llama 3, Qwen2/2.5/3, and Gemma2/3 checkpoints directly from config.json, model.safetensors, and tokenizer.json with BF16 lookup matvec, RoPE, GQA, and KV-Cache.
-          </p>
-        </div>
-        <CodeBlock
-          title="llm_infer.up"
-          lang="up"
-          code={`import up.ml
-
-func main() {
-    cfg = qwenConfig(256, 32, 96, 2, 4, 2, true)
-    model = LlmModel(cfg, deviceCpu(), 42)
-    out = llmGenerateSampled(model, [1, 7, 15], 8, 0.7, 32, 0.9, 42)
-    print("tokens=" + str(len(out)))
-}`}
-        />
-      </div>
-    ),
-  },
-  {
-    id: "lora-rl",
-    label: "LoRA & RL",
-    content: (
-      <div className="ml-grid-2">
-        <div className="ml-panel">
-          <h3 className="ml-h3">Fine-Tuning, DPO, PPO, and GRPO</h3>
-          <p className="ml-muted">
-            Adapt frozen matrices with LoRALinear and fold adapters back via mergeIntoBase. Train policies with DQN, GAE, PPO clipped surrogate, DPO, and GRPO group normalization.
-          </p>
-        </div>
-        <CodeBlock
-          title="lora_dpo.up"
-          lang="up"
-          code={`import up.ml
-
-func main() {
-    eng = AutogradEngine(deviceCpu(), 42)
-    baseW = eng.randnTensor([32, 32], 0.05, false)
-    lora = LoRALinear(eng, baseW, 4, 8.0)
-    opt = AdamWOptimizer(lora.trainableParams(), 0.001, 0.9, 0.999, 1e-8, 0.0)
-    x = eng.randnTensor([4, 32], 0.5, false)
-    y = eng.randnTensor([4, 32], 0.5, false)
-    eng.clearTape()
-    opt.zeroGrad()
-    loss = eng.mseLoss(lora.forward(eng, x), y)
-    eng.backward(loss)
-    opt.step()
-    merged = lora.mergeIntoBase()
-    dpo = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
-    print("merged=" + str(merged.rows()) + "x" + str(merged.cols()) + " dpo=" + formatFloat(dpo, 4))
-}`}
-        />
-      </div>
-    ),
-  },
-  {
-    id: "edge",
-    label: "Edge & Distributed",
-    content: (
-      <div className="ml-grid-2">
-        <div className="ml-panel">
-          <h3 className="ml-h3">INT8/INT4 Quantization and DDP</h3>
-          <p className="ml-muted">
-            Compress linear weights to INT8 or INT4, emit OpenAI-compatible JSON and SSE token streams, and scale training with ProcessGroup AllReduce and ZeroShard partitions.
-          </p>
-        </div>
-        <CodeBlock
-          title="edge_serve.up"
-          lang="up"
-          code={`import up.ml
-
-func main() {
-    weights = llmInitWeights(64 * 64, 33)
-    q8 = QuantizedLinearInt8(weights, 64, 64)
-    srv = EdgeServingEngine("llama-3.2-1b-int8", 8192)
-    delta = srv.formatSseDelta("cmpl-1", "Hello")
-    jsonResp = srv.formatCompletionResponse("cmpl-1", "Hello", 12, 1)
-    print("ratio=" + formatFloat(q8.compressionRatio(), 2) + "x sse_len=" + str(len(delta)) + " json_len=" + str(len(jsonResp)))
-}`}
-        />
-      </div>
-    ),
-  },
-];
+const CAPABILITIES = [
+    {
+        icon: "ri-flow-chart",
+        title: "Reverse-Mode Autograd",
+        desc: "Tape engine with Linear, Conv1d/2d, RNN, LSTM, GRU, Multi-Head Attention, SwiGLU, AdamW, and schedulers."
+    },
+    {
+        icon: "ri-cpu-line",
+        title: "Llama, Qwen, and Gemma",
+        desc: "HuggingFace safetensors and GGUF loaders with GQA, RoPE, KV-Cache, and Top-K/Top-P nucleus sampling."
+    },
+    {
+        icon: "ri-compass-3-line",
+        title: "Fine-Tuning and RL",
+        desc: "LoRALinear adapters with mergeIntoBase, DPO alignment, DQN, GAE, PPO clipped loss, and GRPO."
+    },
+    {
+        icon: "ri-server-line",
+        title: "Edge Serving and Backends",
+        desc: "INT8/INT4 quantization, OpenAI SSE streaming, batch telemetry, DDP/ZeRO collectives, and MPS/TPU/CUDA contexts."
+    }
+]
 
 export func HomePage({ navigate, theme }) {
-  const [showcaseTab, setShowcaseTab] = useState("autograd");
-  const [lightboxSrc, setLightboxSrc] = useState(null);
-  const workloads = benchmarkResults.workloads.filter((w) => w.speedup != null);
-  const maxSpeedup = Math.max(...workloads.map((w) => w.speedup));
-  const archDiagram = theme === "dark" ? "/diagrams/ml_architecture_dark.svg" : "/diagrams/ml_architecture_light.svg";
+    const [activeExId, setActiveExId] = useState(SHOWCASE_EXAMPLES[0].id)
+    const [zoomItem, setZoomItem] = useState(null)
 
-  const go = (e, href) => {
-    e.preventDefault();
-    navigate(href);
-  };
+    let activeEx = SHOWCASE_EXAMPLES[0]
+    for (let i = 0; i < SHOWCASE_EXAMPLES.length; i = i + 1) {
+        if SHOWCASE_EXAMPLES[i].id === activeExId {
+            activeEx = SHOWCASE_EXAMPLES[i]
+            break
+        }
+    }
+    const exImg = theme === "dark" ? activeEx.thumbDark : activeEx.thumbLight
 
-  return (
-    <div className="ml-page">
-      <section className="ml-hero">
-        <div className="ml-hero-left">
-          <p className="ml-eyebrow">Native Machine Learning for up</p>
-          <h1 className="ml-h1">Tensors, LLMs, and edge serving compiled to native code.</h1>
-          <p className="ml-lead">
-            up.ml provides reverse-mode autograd, neural networks, Llama, Qwen, and Gemma inference, LoRA fine-tuning, reinforcement learning, and INT8/INT4 edge serving in pure up compiled with LLVM O3.
-          </p>
+    const go = (path) => (e) => {
+        if navigate {
+            e.preventDefault()
+            navigate(path)
+        }
+    }
 
-          <div className="ml-install-bar">
-            <code className="ml-install-cmd">$ {INSTALL_CMD}</code>
-            <CopyButton text={INSTALL_CMD} label="Copy" copiedLabel="Copied" showText={true} />
-          </div>
-
-          <div className="ml-cta-row">
-            <a href="/docs/getting-started" className="ml-btn ml-btn-primary" onClick={(e) => go(e, "/docs/getting-started")}>
-              <i className="ri-book-open-line" aria-hidden="true" />
-              <span>Read Guides</span>
-            </a>
-            <a href="/playground" className="ml-btn ml-btn-secondary" onClick={(e) => go(e, "/playground")}>
-              <i className="ri-sliders-horizontal" aria-hidden="true" />
-              <span>Open Playground</span>
-            </a>
-            <a href="/reference" className="ml-btn ml-btn-secondary" onClick={(e) => go(e, "/reference")}>
-              <i className="ri-code-s-slash-line" aria-hidden="true" />
-              <span>API Reference</span>
-            </a>
-          </div>
-        </div>
-
-        <div className="ml-hero-right">
-          <TermrecPlayer
-            cast={ML_DEMO_CAST}
-            mountPlayer={mountTermrecPlayer}
-            title="up.ml test & -O3 benchmark"
-            autoplay={true}
-            loop={true}
-            themeOverride={theme}
-          />
-        </div>
-      </section>
-
-      <section className="ml-section-tight">
-        <div className="ml-kpi-strip">
-          <div className="ml-kpi">
-            <div className="ml-kpi-val tnum">{referenceStats.moduleCount}</div>
-            <div className="ml-kpi-label">Native ML Modules</div>
-          </div>
-          <div className="ml-kpi">
-            <div className="ml-kpi-val tnum">3 Families</div>
-            <div className="ml-kpi-label">Llama, Qwen, and Gemma</div>
-          </div>
-          <div className="ml-kpi">
-            <div className="ml-kpi-val tnum">{benchmarkResults.llmArchitectures[0].tokensPerSec} tok/s</div>
-            <div className="ml-kpi-label">Llama 3 Decode (4L, LLVM O3)</div>
-          </div>
-          <div className="ml-kpi">
-            <div className="ml-kpi-val tnum">{benchmarkResults.memory.upRssMb} MB</div>
-            <div className="ml-kpi-label">Measured Benchmark Peak RSS</div>
-          </div>
-        </div>
-      </section>
-
-      <section className="ml-section">
-        <p className="ml-eyebrow">Modules</p>
-        <h2 className="ml-h2">One package from autograd to edge inference</h2>
-        <Tabs tabs={SHOWCASE_TABS} activeId={showcaseTab} onChange={setShowcaseTab} ariaLabel="Package capabilities" />
-        <div style={{ marginTop: 20 }}>
-          {(SHOWCASE_TABS.find((t) => t.id === showcaseTab) || SHOWCASE_TABS[0]).content}
-        </div>
-      </section>
-
-      <section className="ml-section">
-        <div className="ml-grid-2">
-          <div>
-            <p className="ml-eyebrow">Measured Speedups</p>
-            <h2 className="ml-h2">Compiled with up build -O3</h2>
-            <p className="ml-lead">
-              Every benchmark runs on the same {benchmarkResults.environment.cpu} host comparing {benchmarkResults.environment.upVersion} against {benchmarkResults.environment.pythonBaseline}.
-            </p>
-            <a href="/benchmarks" className="ml-btn ml-btn-secondary" onClick={(e) => go(e, "/benchmarks")}>
-              <i className="ri-bar-chart-2-line" aria-hidden="true" />
-              <span>View Full Benchmarks</span>
-            </a>
-          </div>
-
-          <div className="ml-chart-wrap">
-            <div className="ml-bar-list">
-              {workloads.map((w) => {
-                const pct = Math.max(8, Math.round((w.speedup / maxSpeedup) * 100));
-                return (
-                  <div key={w.id} className="ml-bar-row">
-                    <div className="ml-bar-head">
-                      <span className="ml-bar-name">{w.name}</span>
-                      <span className="ml-bar-metric tnum">{w.speedup}x faster ({w.upUs != null ? `${w.upUs} us` : `${w.upMs} ms`})</span>
+    return <div>
+        <section className="eco-hero-wrap">
+            <AsciiHeroCanvas theme={theme} glyphs=".:=+*#%01" cellSize={26} className="eco-hero-canvas" />
+            <div className="eco-hero-inner">
+                <div className="eco-hero-copy">
+                    <span className="eco-kicker">up.ml v0.1.0 | Pure up + LLVM 18</span>
+                    <h1 className="eco-h1">Machine learning and LLM inference in native binaries.</h1>
+                    <p className="eco-lead">
+                        Reverse-mode autograd, CNN/RNN/Transformer layers, Llama, Qwen, and Gemma safetensors inference, LoRA, RL, and INT8/INT4 edge serving without a Python runtime.
+                    </p>
+                    <div className="eco-install-bar">
+                        <span className="eco-install-cmd">up pkg add up.ml</span>
+                        <CopyButton text="up pkg add up.ml" />
                     </div>
-                    <div className="ml-bar-track">
-                      <div className="ml-bar-fill" style={{ width: `${pct}%` }} />
+                    <div className="eco-hero-actions">
+                        <a href="/examples" onClick={go("/examples")} className="eco-btn-primary">
+                            <i className="ri-gallery-line" aria-hidden="true" />
+                            <span>Explore Examples</span>
+                        </a>
+                        <a href="/docs" onClick={go("/docs")} className="eco-btn-secondary">
+                            <i className="ri-book-open-line" aria-hidden="true" />
+                            <span>Read Docs</span>
+                        </a>
+                        <a href="/playground" onClick={go("/playground")} className="eco-btn-secondary">
+                            <i className="ri-sliders-line" aria-hidden="true" />
+                            <span>ML Studio</span>
+                        </a>
                     </div>
-                  </div>
-                );
-              })}
+                    <div className="eco-hero-stats">
+                        <div className="eco-stat">
+                            <span className="eco-stat-val">1.68x</span>
+                            <span className="eco-stat-lbl">MLP Step vs PyTorch CPU</span>
+                        </div>
+                        <div className="eco-stat">
+                            <span className="eco-stat-val">{String(referenceStats.totalSymbols)}</span>
+                            <span className="eco-stat-lbl">Documented APIs (100%)</span>
+                        </div>
+                        <div className="eco-stat">
+                            <span className="eco-stat-val">23.8 MB</span>
+                            <span className="eco-stat-lbl">Peak RSS (-94% vs Torch)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="eco-hero-media">
+                    <TermrecPlayer
+                        cast={ML_DEMO_CAST}
+                        theme={theme}
+                        title="up run -O3 examples/01_autograd_mlp/main.up"
+                        mountPlayer={mountTermrecPlayer}
+                    />
+                </div>
             </div>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="ml-section">
-        <p className="ml-eyebrow">Architecture</p>
-        <h2 className="ml-h2">From autograd tensors to quantized edge serving</h2>
-        <p className="ml-lead">
-          Every stage compiles into one native executable with zero Python runtime overhead. Click the diagram to inspect full resolution.
-        </p>
-        <div className="ml-diagram-wrap">
-          <button
-            type="button"
-            onClick={() => setLightboxSrc(archDiagram)}
-            style={{ background: "transparent", border: "none", padding: 0, width: "100%", cursor: "zoom-in" }}
-            aria-label="Inspect up.ml end-to-end architecture diagram"
-          >
-            <img src={archDiagram} alt="up.ml end-to-end architecture diagram" className="ml-diagram-img" />
-          </button>
-        </div>
-      </section>
+        <ShowcaseMarquee
+            id="showcase"
+            projects={SHOWCASE_EXAMPLES}
+            theme={theme}
+            eyebrow="Showcase Gallery"
+            title="Six end-to-end ML and LLM workflows with real outputs."
+            lead="Inspect loss curves, LLM KV-Cache throughput, LoRA and RL rollouts, PCA clusters, and INT4 compression ratios under examples/."
+            hint="Drag or pause to inspect each workflow"
+        />
 
-      <section className="ml-section">
-        <p className="ml-eyebrow">Ecosystem Comparison</p>
-        <h2 className="ml-h2">Feature parity against peer libraries</h2>
-        <div className="ml-table-wrap">
-          <table className="ml-table">
-            <thead>
-              <tr>
-                <th>Capability</th>
-                <th>up.ml</th>
-                <th>PyTorch</th>
-                <th>scikit-learn</th>
-                <th>Rust candle</th>
-                <th>llama.cpp</th>
-              </tr>
-            </thead>
-            <tbody>
-              {PARITY_ROWS.map((row, idx) => (
-                <tr key={idx}>
-                  <td><strong>{row[0]}</strong></td>
-                  <td>{row[1]}</td>
-                  <td>{row[2]}</td>
-                  <td>{row[3]}</td>
-                  <td>{row[4]}</td>
-                  <td>{row[5]}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+        <section className="eco-section">
+            <div className="eco-container">
+                <div className="eco-section-head">
+                    <div>
+                        <p className="eco-eyebrow">Interactive Case Studies</p>
+                        <h2 className="eco-h2">Inspect real metrics and runnable source code.</h2>
+                    </div>
+                    <a href="/examples" onClick={go("/examples")} className="eco-btn-secondary">
+                        <span>All 6 Examples</span>
+                        <i className="ri-arrow-right-line" aria-hidden="true" />
+                    </a>
+                </div>
 
-      <section className="ml-section-tight">
-        <div className="ml-sponsors">
-          <div>
-            <div className="ml-sponsors-brand">
-              <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                <path d="M4.25 2.5c-1.336 0-2.75 1.164-2.75 3 0 2.15 1.58 4.144 3.365 5.682A20.565 20.565 0 0 0 8 13.393a20.561 20.561 0 0 0 3.135-2.211C12.92 9.644 14.5 7.65 14.5 5.5c0-1.836-1.414-3-2.75-3-1.373 0-2.609.986-3.029 2.456a.749.749 0 0 1-1.442 0C6.859 3.486 5.623 2.5 4.25 2.5Z" />
-              </svg>
-              <span>Open Source and GitHub Sponsors</span>
+                <div className="eco-tab-strip" style={{ marginBottom: 20 }}>
+                    {SHOWCASE_EXAMPLES.map((ex) => <button
+                        key={ex.id}
+                        type="button"
+                        className={ex.id === activeEx.id ? "eco-tab-btn is-active" : "eco-tab-btn"}
+                        onClick={() => setActiveExId(ex.id)}
+                    >
+                        {ex.category}
+                    </button>)}
+                </div>
+
+                <div className="eco-split-2">
+                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                        <button
+                            type="button"
+                            className="eco-example-media"
+                            onClick={() => setZoomItem({ src: exImg, alt: activeEx.name, title: activeEx.name, caption: activeEx.summary })}
+                        >
+                            <img src={exImg} alt={activeEx.name + " computed chart"} loading="lazy" decoding="async" />
+                        </button>
+                        <pre className="eco-stdout">{activeEx.output}</pre>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                        <CodeBlock title={activeEx.repoPath} lang="up" code={activeEx.code} />
+                        <div className="eco-example-actions">
+                            <span className="eco-chart-unit">{activeEx.runCmd}</span>
+                            <a href={activeEx.githubUrl} target="_blank" rel="noopener noreferrer" className="eco-chart-link">
+                                <i className="ri-github-line" aria-hidden="true" />
+                                <span>Open Folder</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
             </div>
-            <p className="ml-muted">
-              up.ml is Apache-2.0 licensed and maintained alongside the up language ecosystem. Sponsorship funds CI runners, accelerator backend testing, and documentation maintenance.
-            </p>
-          </div>
-          <a href={SPONSOR_URL} target="_blank" rel="noopener noreferrer" className="ml-btn ml-btn-primary">
-            <i className="ri-heart-line" aria-hidden="true" />
-            <span>Sponsor on GitHub</span>
-          </a>
-        </div>
-      </section>
+        </section>
 
-      <ImageLightbox
-        open={Boolean(lightboxSrc)}
-        src={lightboxSrc || ""}
-        alt="up.ml architecture diagram"
-        onClose={() => setLightboxSrc(null)}
-      />
+        <section className="eco-section eco-section-muted">
+            <div className="eco-container">
+                <div className="eco-section-head">
+                    <div>
+                        <p className="eco-eyebrow">Standard Hardware Benchmarks</p>
+                        <h2 className="eco-h2">Measured on isolated GCP n2-standard-8.</h2>
+                        <p className="eco-sub">
+                            Intel Ice Lake 8 vCPU VM with identical FP64 checksums across up.ml, PyTorch 2.16.0+cpu, C++20, Rust, Go, and Java 21.
+                        </p>
+                    </div>
+                    <a href="/benchmarks" onClick={go("/benchmarks")} className="eco-btn-secondary">
+                        <span>Full Benchmarks</span>
+                        <i className="ri-bar-chart-horizontal-line" aria-hidden="true" />
+                    </a>
+                </div>
+                <BenchmarkChart compact={true} />
+            </div>
+        </section>
+
+        <section className="eco-section">
+            <div className="eco-container">
+                <div className="eco-cap-grid">
+                    {CAPABILITIES.map((cap) => <div key={cap.title} className="eco-cap-item">
+                        <i className={cap.icon + " eco-cap-icon"} aria-hidden="true" />
+                        <h3 className="eco-cap-title">{cap.title}</h3>
+                        <p className="eco-cap-desc">{cap.desc}</p>
+                    </div>)}
+                </div>
+            </div>
+        </section>
+
+        <SponsorSection pkgName="up.ml" repoUrl="https://github.com/KennethanCeyer/up.ml" />
+
+        <ImageLightbox
+            open={zoomItem != null}
+            src={zoomItem ? zoomItem.src : ""}
+            alt={zoomItem ? zoomItem.alt : ""}
+            title={zoomItem ? zoomItem.title : ""}
+            caption={zoomItem ? zoomItem.caption : ""}
+            onClose={() => setZoomItem(null)}
+        />
     </div>
-  );
 }

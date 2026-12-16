@@ -1,0 +1,160 @@
+import { useEffect, useState } from 'react'
+import { BENCH_ENV, BENCH_META, BENCH_SUITES } from '../data/benchmarks.upx'
+
+func fmtMetric(val) {
+    if val < 10 { return val.toFixed(3) }
+    if val < 100 { return val.toFixed(2) }
+    return val.toFixed(1)
+}
+
+export func BenchmarkChart({ compact }) {
+    const [activeId, setActiveId] = useState(BENCH_SUITES[0].id)
+    const [scope, setScope] = useState("all")
+    const [showEnv, setShowEnv] = useState(false)
+
+    useEffect(() => {
+        if typeof window === "undefined" { return }
+        const syncFromHash = () => {
+            const raw = window.location.hash ? window.location.hash.slice(1) : ""
+            if raw === "" { return }
+            for (let i = 0; i < BENCH_SUITES.length; i = i + 1) {
+                if BENCH_SUITES[i].id === raw {
+                    setActiveId(raw)
+                    break
+                }
+            }
+        }
+        syncFromHash()
+        window.addEventListener("hashchange", syncFromHash)
+        return () => window.removeEventListener("hashchange", syncFromHash)
+    }, [])
+
+    let suite = BENCH_SUITES[0]
+    for (let i = 0; i < BENCH_SUITES.length; i = i + 1) {
+        if BENCH_SUITES[i].id === activeId {
+            suite = BENCH_SUITES[i]
+            break
+        }
+    }
+
+    const filtered = suite.rows.filter((r) => {
+        if scope === "langs" { return !r.peerLib }
+        if scope === "peer" { return Boolean(r.highlight || r.peerLib) }
+        return true
+    })
+    const rowsToShow = filtered.length > 0 ? filtered : suite.rows
+
+    const sorted = rowsToShow.slice().sort((a, b) => {
+        if suite.lowerIsBetter { return a.value - b.value }
+        return b.value - a.value
+    })
+
+    let maxVal = 0.0001
+    let upVal = 0
+    for (let i = 0; i < sorted.length; i = i + 1) {
+        if sorted[i].value > maxVal { maxVal = sorted[i].value }
+        if sorted[i].highlight { upVal = sorted[i].value }
+    }
+
+    const suitesList = compact ? BENCH_SUITES.slice(0, 4) : BENCH_SUITES
+
+    return <div>
+        <div className="eco-chart-toolbar">
+            <div className="eco-tab-strip" role="tablist" aria-label="Benchmark workloads">
+                {suitesList.map((s) => <button
+                    key={s.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={s.id === suite.id}
+                    className={s.id === suite.id ? "eco-tab-btn is-active" : "eco-tab-btn"}
+                    onClick={() => setActiveId(s.id)}
+                >
+                    {s.label}
+                </button>)}
+            </div>
+            <div className="eco-tab-strip" role="group" aria-label="Comparison scope">
+                <button
+                    type="button"
+                    className={scope === "all" ? "eco-tab-btn is-active" : "eco-tab-btn"}
+                    onClick={() => setScope("all")}
+                >
+                    All
+                </button>
+                <button
+                    type="button"
+                    className={scope === "langs" ? "eco-tab-btn is-active" : "eco-tab-btn"}
+                    onClick={() => setScope("langs")}
+                >
+                    Languages
+                </button>
+                <button
+                    type="button"
+                    className={scope === "peer" ? "eco-tab-btn is-active" : "eco-tab-btn"}
+                    onClick={() => setScope("peer")}
+                >
+                    Peer Library
+                </button>
+            </div>
+        </div>
+
+        <div className="eco-chart-panel">
+            <div className="eco-chart-meta">
+                <div>
+                    <h3 className="eco-chart-heading">{suite.title}</h3>
+                    <span className="eco-chart-unit">
+                        {(suite.lowerIsBetter ? "Lower is better" : "Higher is better") + " (" + suite.unit + ") on GCP " + BENCH_ENV.machineType + " " + BENCH_ENV.cpuPlatform}
+                    </span>
+                </div>
+                <div className="eco-chart-actions">
+                    <button
+                        type="button"
+                        className="eco-chart-link"
+                        onClick={() => setShowEnv((v) => !v)}
+                    >
+                        <i className="ri-cpu-line" aria-hidden="true" />
+                        <span>{showEnv ? "Hide Hardware" : "n2-standard-8"}</span>
+                    </button>
+                    <a
+                        href={BENCH_META.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="eco-chart-link"
+                    >
+                        <i className="ri-code-s-slash-line" aria-hidden="true" />
+                        <span>Source</span>
+                    </a>
+                </div>
+            </div>
+
+            <div className="eco-chart-rows">
+                {sorted.map((row) => {
+                    const pct = Math.max(4, Math.round((row.value / maxVal) * 100))
+                    let ratioText = ""
+                    if !row.highlight && upVal > 0 {
+                        const rel = suite.lowerIsBetter ? (row.value / upVal) : (upVal / row.value)
+                        ratioText = rel.toFixed(2) + "x"
+                    }
+                    return <div key={row.lang} className={row.highlight ? "eco-chart-row is-highlight" : "eco-chart-row"}>
+                        <span className="eco-chart-lang">{row.lang}</span>
+                        <div className="eco-chart-track">
+                            <div className="eco-chart-fill" style={{ width: pct + "%" }} />
+                        </div>
+                        <span className="eco-chart-val">
+                            {fmtMetric(row.value) + " " + suite.unit}
+                            {ratioText !== "" && <span className="eco-chart-ratio">{ratioText}</span>}
+                        </span>
+                    </div>
+                })}
+            </div>
+
+            {suite.note && <p className="eco-chart-note">{suite.note}</p>}
+
+            {showEnv && <div className="eco-env-box">
+                <div>Machine: GCP {BENCH_ENV.machineType} ({BENCH_ENV.cpuPlatform}, {BENCH_ENV.vcpus} vCPU, {BENCH_ENV.memoryGb} GB RAM)</div>
+                <div>CPU: {BENCH_ENV.cpu} | OS: {BENCH_ENV.os}</div>
+                <div>Method: {BENCH_ENV.methodology}</div>
+                <div>Compilers: {BENCH_ENV.compilers.up}, {BENCH_ENV.compilers.cpp}, {BENCH_ENV.compilers.rust}, {BENCH_ENV.compilers.go}, {BENCH_ENV.compilers.java}</div>
+            </div>}
+        </div>
+    </div>
+}

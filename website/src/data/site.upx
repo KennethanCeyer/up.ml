@@ -7,9 +7,11 @@ export const SITE_BRAND = {
 
 export const SITE_NAV = [
   { label: "Docs", href: "/docs/getting-started", matchPrefix: true, aliases: ["/docs"], isDocs: true },
+  { label: "Examples", href: "/examples", matchPrefix: true },
   { label: "Playground", href: "/playground", matchPrefix: true },
   { label: "Reference", href: "/reference", matchPrefix: true },
   { label: "Benchmarks", href: "/benchmarks", matchPrefix: true },
+  { label: "up", href: "https://uplang.dev", external: true },
 ];
 
 export const REPO_URL = "https://github.com/KennethanCeyer/up.ml";
@@ -18,6 +20,7 @@ export const INSTALL_CMD = "up pkg add up.ml";
 
 export const FOOTER_LINKS = [
   { label: "Docs", href: "/docs/getting-started" },
+  { label: "Examples", href: "/examples" },
   { label: "Playground", href: "/playground" },
   { label: "Reference", href: "/reference" },
   { label: "Benchmarks", href: "/benchmarks" },
@@ -39,5 +42,8 @@ export const ECOSYSTEM_SITES = [
   { label: "coffee-bun", href: "https://coffee-bun.uplang.dev" },
   { label: "wrapup", href: "https://wrapup.uplang.dev" },
   { label: "milo", href: "https://milo.uplang.dev" },
+  { label: "up.num", href: "https://num.uplang.dev" },
+  { label: "up.image", href: "https://image.uplang.dev" },
+  { label: "up.audio", href: "https://audio.uplang.dev" },
   { label: "up.ml", href: "https://ml.uplang.dev", current: true },
 ];

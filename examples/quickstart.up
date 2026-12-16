@@ -1,14 +1,10 @@
-import mod
+import up.ml
 
 func main() {
-    ctx = DeviceContext()
-    with withDevice(ctx, deviceAuto()) as dev {
-        tk = loadHfTokenizer("./smollm2-135m/tokenizer.json")
-        model = loadCompactLlm("./smollm2-135m", dev.dev)
-        prompt = "The capital of France is"
-        ids = [model.cfg.bosTokenId]
-        ids.extend(tk.encode(prompt))
-        outIds = compactGenerateGreedy(model, ids, 12)
-        print(prompt + tk.decode(outIds))
-    }
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc1 = LinearLayer(eng, 4, 8)
+    fc2 = LinearLayer(eng, 8, 1)
+    x = eng.makeTensor([2, 4], [1.0, 0.5, -0.5, 0.2, -0.4, 0.8, 0.1, -0.2], false)
+    y = fc2.forward(eng, eng.silu(fc1.forward(eng, x)))
+    print("up.ml", upMlVersion(), "pred_mean =", formatFloat(eng.mean(y).item(), 4))
 }

@@ -1,340 +1,109 @@
-import { useState } from 'react'
-import { Callout, CodeBlock, SegmentedControl, Tabs } from 'wrapup'
-import { benchmarkResults } from '../data/benchmarks.upx'
+import { CodeBlock } from 'wrapup'
+import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { BENCH_ENV, BENCH_META, BENCH_SUITES, LLM_SUMMARY } from '../data/benchmarks.upx'
 
-const METRIC_OPTIONS = [
-  { value: "speedup", label: "Speedup (x)" },
-  { value: "throughput", label: "Throughput" },
-  { value: "latency", label: "Latency" },
-];
-
-const LANG_ORDER = [
-  { id: "up", label: "up.ml (-O3)" },
-  { id: "cpp", label: "C++20 (-O3 -march=native)" },
-  { id: "rust", label: "Rust (-O3 native)" },
-  { id: "go", label: "Go 1.23" },
-  { id: "java", label: "Java 21 JIT" },
-];
+func fmtVal(v) {
+    if v < 10 { return v.toFixed(3) }
+    if v < 100 { return v.toFixed(2) }
+    return v.toFixed(1)
+}
 
 export func BenchmarksPage() {
-  const [metric, setMetric] = useState("speedup");
-  const [sectionTab, setSectionTab] = useState("cross-lang");
-  const [selectedKernel, setSelectedKernel] = useState("int8_gemv");
-
-  const env = benchmarkResults.environment;
-  const workloads = benchmarkResults.workloads;
-  const cross = benchmarkResults.crossLanguage;
-  const crossKernels = cross ? cross.kernels : [];
-  const activeKernel = crossKernels.find((k) => k.id === selectedKernel) || crossKernels[0];
-  const kernelOptions = crossKernels.map((k) => ({
-    value: k.id,
-    label:
-      k.id === "int8_gemv"
-        ? "INT8 GEMV"
-        : k.id === "adamw_sweep"
-        ? "AdamW Sweep"
-        : k.id === "mlp_step"
-        ? "MLP Step"
-        : "RMSNorm + MHA",
-  }));
-
-  const compared = workloads.filter((w) => w.speedup != null);
-  const maxSpeedup = Math.max(...compared.map((w) => w.speedup));
-  const maxThroughput = Math.max(...workloads.map((w) => w.upThroughput));
-  const maxLatency = Math.max(...workloads.map((w) => w.upMs));
-  const maxLlmTok = Math.max(...benchmarkResults.llmArchitectures.map((a) => a.tokensPerSec));
-
-  const tabs = [
-    {
-      id: "cross-lang",
-      label: "vs C++ / Rust / Go / Java",
-      content: cross && activeKernel ? (
-        <div>
-          <div style={{ marginBottom: 20 }}>
-            <SegmentedControl
-              options={kernelOptions}
-              value={activeKernel.id}
-              onChange={setSelectedKernel}
-              ariaLabel="Cross-language benchmark kernel"
-            />
-          </div>
-
-          <div className="ml-chart-wrap" style={{ marginBottom: 24 }}>
-            <h3 className="ml-h3">{activeKernel.name}</h3>
-            <p className="ml-muted tnum" style={{ marginBottom: 16 }}>
-              {activeKernel.spec} | Verified FP64 checksum: {activeKernel.checksumRef.toFixed(6)} (max diff {activeKernel.checksumMaxDiff.toExponential(1)}). Lower latency is faster.
-            </p>
-            <div className="ml-bar-list">
-              {(() => {
-                const maxMed = Math.max(...LANG_ORDER.map((l) => activeKernel.timings[l.id].medianUs));
-                return LANG_ORDER.map((l) => {
-                  const t = activeKernel.timings[l.id];
-                  const pct = Math.max(6, Math.round((t.medianUs / maxMed) * 100));
-                  const isUp = l.id === "up";
-                  return (
-                    <div key={l.id} className="ml-bar-row">
-                      <div className="ml-bar-head">
-                        <span className="ml-bar-name">
-                          {isUp ? <strong>{l.label}</strong> : l.label}
-                        </span>
-                        <span className="ml-bar-metric tnum">
-                          {t.medianUs} us median | {t.p95Us} us p95 | {t.opsPerSec} ops/s{!isUp ? ` (${t.speedupOfUp}x)` : ""}
-                        </span>
-                      </div>
-                      <div className="ml-bar-track">
-                        <div className={isUp ? "ml-bar-fill" : "ml-bar-fill-muted"} style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                });
-              })()}
+    return <div className="eco-page-wrap">
+        <div className="eco-section-head">
+            <div>
+                <p className="eco-eyebrow">GCP {BENCH_ENV.machineType}</p>
+                <h1 className="eco-h2">{BENCH_META.headline}</h1>
+                <p className="eco-sub">
+                    Every workload runs on an isolated ephemeral GCP {BENCH_ENV.machineType} ({BENCH_ENV.cpuPlatform}, {BENCH_ENV.vcpus} vCPU, {BENCH_ENV.memoryGb} GB RAM) with OS page caches dropped and verified checksums across all languages and peer libraries.
+                </p>
             </div>
-          </div>
-
-          <div className="ml-table-wrap">
-            <table className="ml-table">
-              <thead>
-                <tr>
-                  <th>Kernel</th>
-                  <th>up.ml (-O3)</th>
-                  <th>C++20</th>
-                  <th>Rust</th>
-                  <th>Go 1.23</th>
-                  <th>Java 21 JIT</th>
-                </tr>
-              </thead>
-              <tbody>
-                {crossKernels.map((k) => (
-                  <tr key={k.id}>
-                    <td><strong>{k.name}</strong></td>
-                    <td className="tnum"><strong>{k.timings.up.medianUs} us</strong></td>
-                    <td className="tnum">{k.timings.cpp.medianUs} us ({k.timings.cpp.speedupOfUp}x)</td>
-                    <td className="tnum">{k.timings.rust.medianUs} us ({k.timings.rust.speedupOfUp}x)</td>
-                    <td className="tnum">{k.timings.go.medianUs} us ({k.timings.go.speedupOfUp}x)</td>
-                    <td className="tnum">{k.timings.java.medianUs} us ({k.timings.java.speedupOfUp}x)</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+            <a
+                href={BENCH_ENV.runUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="eco-btn-secondary"
+            >
+                <i className="ri-external-link-line" aria-hidden="true" />
+                <span>View CI Run</span>
+            </a>
         </div>
-      ) : null,
-    },
-    {
-      id: "workloads",
-      label: "vs Python 3 Baseline",
-      content: (
-        <div>
-          <div style={{ marginBottom: 20 }}>
-            <SegmentedControl
-              options={METRIC_OPTIONS}
-              value={metric}
-              onChange={setMetric}
-              ariaLabel="Benchmark metric view"
-            />
-          </div>
 
-          <div className="ml-chart-wrap" style={{ marginBottom: 24 }}>
-            <div className="ml-bar-list">
-              {(metric === "speedup" ? compared : workloads).map((w) => {
-                if (metric === "speedup") {
-                  const pct = Math.max(8, Math.round((w.speedup / maxSpeedup) * 100));
-                  return (
-                    <div key={w.id} className="ml-bar-row">
-                      <div className="ml-bar-head">
-                        <span className="ml-bar-name">{w.name}</span>
-                        <span className="ml-bar-metric tnum">{w.speedup}x vs Python 3</span>
-                      </div>
-                      <div className="ml-bar-track">
-                        <div className="ml-bar-fill" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                }
-                if (metric === "throughput") {
-                  const upPct = Math.max(4, Math.round((w.upThroughput / maxThroughput) * 100));
-                  const pyPct = w.pyThroughput != null ? Math.max(2, Math.round((w.pyThroughput / maxThroughput) * 100)) : 0;
-                  return (
-                    <div key={w.id} className="ml-bar-row">
-                      <div className="ml-bar-head">
-                        <span className="ml-bar-name">{w.name}</span>
-                        <span className="ml-bar-metric tnum">
-                          up.ml: {w.upThroughput} {w.throughputUnit}{w.pyThroughput != null ? ` | Python: ${w.pyThroughput} ${w.throughputUnit}` : ""}
-                        </span>
-                      </div>
-                      <div className="ml-bar-track">
-                        <div className="ml-bar-fill" style={{ width: `${upPct}%` }} />
-                      </div>
-                      {w.pyThroughput != null && (
-                        <div className="ml-bar-track">
-                          <div className="ml-bar-fill-muted" style={{ width: `${pyPct}%` }} />
-                        </div>
-                      )}
-                    </div>
-                  );
-                }
-                const pct = Math.max(4, Math.round((w.upMs / maxLatency) * 100));
-                return (
-                  <div key={w.id} className="ml-bar-row">
-                    <div className="ml-bar-head">
-                      <span className="ml-bar-name">{w.name}</span>
-                      <span className="ml-bar-metric tnum">
-                        up.ml: {w.upUs != null ? `${w.upUs} us` : `${w.upMs} ms`}{w.pyMs != null ? ` | Python: ${w.pyMs} ms` : (w.pyUs != null ? ` | Python: ${w.pyUs} us` : "")}
-                      </span>
-                    </div>
-                    <div className="ml-bar-track">
-                      <div className="ml-bar-fill" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
+        <BenchmarkChart />
+
+        <div style={{ marginTop: 40 }}>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 14 }}>All Measured Workloads</h2>
+            <div className="eco-table-wrap">
+                <table className="eco-table">
+                    <thead>
+                        <tr>
+                            <th>Workload</th>
+                            <th>Direction</th>
+                            <th style={{ textAlign: "right" }}>{BENCH_META.package} (-O3)</th>
+                            <th style={{ textAlign: "right" }}>Fastest Peer</th>
+                            <th>Peer Name</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {BENCH_SUITES.map((s) => {
+                            let upRow = s.rows[0]
+                            let bestPeer = null
+                            for (let i = 0; i < s.rows.length; i = i + 1) {
+                                const r = s.rows[i]
+                                if r.highlight {
+                                    upRow = r
+                                } else if bestPeer == null || (s.lowerIsBetter ? r.value < bestPeer.value : r.value > bestPeer.value) {
+                                    bestPeer = r
+                                }
+                            }
+                            return <tr key={s.id}>
+                                <td><strong>{s.title}</strong></td>
+                                <td>{s.lowerIsBetter ? "Lower is better" : "Higher is better"}</td>
+                                <td className="eco-num-cell"><strong>{fmtVal(upRow.value) + " " + s.unit}</strong></td>
+                                <td className="eco-num-cell">{bestPeer ? fmtVal(bestPeer.value) + " " + s.unit : "-"}</td>
+                                <td>{bestPeer ? bestPeer.lang : "-"}</td>
+                            </tr>
+                        })}
+                    </tbody>
+                </table>
             </div>
-          </div>
-
-          <div className="ml-table-wrap">
-            <table className="ml-table">
-              <thead>
-                <tr>
-                  <th>Workload</th>
-                  <th>Input Shape</th>
-                  <th>Warmup / Iters</th>
-                  <th>up.ml (-O3)</th>
-                  <th>Python 3 Baseline</th>
-                  <th>Speedup</th>
-                </tr>
-              </thead>
-              <tbody>
-                {workloads.map((w) => (
-                  <tr key={w.id}>
-                    <td><strong>{w.name}</strong></td>
-                    <td>{w.input}</td>
-                    <td className="tnum">{w.warmup} / {w.iterations}</td>
-                    <td className="tnum">{w.upUs != null ? `${w.upUs} us (${w.upThroughput} req/s)` : `${w.upMs} ms (${w.upThroughput} ${w.throughputUnit})`}</td>
-                    <td className="tnum">{w.pyUs != null ? `${w.pyUs} us` : (w.pyMs != null ? `${w.pyMs} ms` : "Not run")}</td>
-                    <td className="tnum"><strong>{w.speedup != null ? `${w.speedup}x` : "N/A"}</strong></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </div>
-      ),
-    },
-    {
-      id: "llm-lora",
-      label: "LLM Decode & LoRA",
-      content: (
-        <div className="ml-grid-2">
-          <div className="ml-chart-wrap">
-            <h3 className="ml-h3">LLM Forward Decode Throughput</h3>
-            <p className="ml-muted" style={{ marginBottom: 16 }}>
-              4 layers, hidden 128, intermediate 384, vocab 2048, GQA 4:2 with KV-Cache (8 warmup, 32 decode tokens).
-            </p>
-            <div className="ml-bar-list">
-              {benchmarkResults.llmArchitectures.map((a) => {
-                const pct = Math.max(10, Math.round((a.tokensPerSec / maxLlmTok) * 100));
-                return (
-                  <div key={a.id} className="ml-bar-row">
-                    <div className="ml-bar-head">
-                      <span className="ml-bar-name">{a.name} ({a.activation})</span>
-                      <span className="ml-bar-metric tnum">{a.tokensPerSec} tok/s ({a.msPerToken} ms/tok)</span>
-                    </div>
-                    <div className="ml-bar-track">
-                      <div className="ml-bar-fill" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
 
-          <div className="ml-chart-wrap">
-            <h3 className="ml-h3">LoRA Fine-Tuning Overhead</h3>
-            <p className="ml-muted" style={{ marginBottom: 16 }}>
-              {benchmarkResults.loraComparison.shape} comparing full matrix training against frozen base plus rank 8 adapters.
-            </p>
-            <div className="ml-bar-list">
-              <div className="ml-bar-row">
-                <div className="ml-bar-head">
-                  <span className="ml-bar-name">Full Linear Parameters</span>
-                  <span className="ml-bar-metric tnum">{benchmarkResults.loraComparison.fullParams} params ({benchmarkResults.loraComparison.fullStepMs} ms/step)</span>
-                </div>
-                <div className="ml-bar-track">
-                  <div className="ml-bar-fill-muted" style={{ width: "100%" }} />
-                </div>
-              </div>
-              <div className="ml-bar-row">
-                <div className="ml-bar-head">
-                  <span className="ml-bar-name">LoRALinear (rank 8)</span>
-                  <span className="ml-bar-metric tnum">{benchmarkResults.loraComparison.loraParams} params ({benchmarkResults.loraComparison.loraStepMs} ms/step)</span>
-                </div>
-                <div className="ml-bar-track">
-                  <div className="ml-bar-fill" style={{ width: `${Math.round((benchmarkResults.loraComparison.loraParams / benchmarkResults.loraComparison.fullParams) * 100)}%` }} />
-                </div>
-              </div>
+        <div style={{ marginTop: 40 }}>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 14 }}>LLM Decode and Edge Serving (n2-standard-8)</h2>
+            <div className="eco-table-wrap">
+                <table className="eco-table">
+                    <thead>
+                        <tr>
+                            <th>Workload</th>
+                            <th style={{ textAlign: "right" }}>Latency</th>
+                            <th style={{ textAlign: "right" }}>Throughput</th>
+                            <th>Configuration</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {LLM_SUMMARY.map((item) => <tr key={item.family}>
+                            <td><strong>{item.family}</strong></td>
+                            <td className="eco-num-cell">{item.latencyMs.toFixed(3) + " ms"}</td>
+                            <td className="eco-num-cell"><strong>{item.tokensPerSec.toFixed(1)}</strong></td>
+                            <td>{item.notes}</td>
+                        </tr>)}
+                    </tbody>
+                </table>
             </div>
-            <p className="ml-muted tnum" style={{ marginTop: 16 }}>
-              Parameter reduction: {benchmarkResults.loraComparison.paramReductionPct} percent, step speedup: {benchmarkResults.loraComparison.speedup}x, INT8 compression: {benchmarkResults.memory.int8CompressionRatio}x (MSE {benchmarkResults.memory.int8DequantMse}), INT4 compression: {benchmarkResults.memory.int4CompressionRatio}x (MSE {benchmarkResults.memory.int4DequantMse}).
-            </p>
-          </div>
         </div>
-      ),
-    },
-    {
-      id: "methodology",
-      label: "Reproduce",
-      content: (
-        <div>
-          <Callout
-            tone="info"
-            title="Verification and Compiler Flags"
-            body={`All numbers on this page are directly measured on ${env.cpu} (${env.cores} cores, ${env.os}). Cross-language competitors run with full production flags (C++20 -O3 -march=native, Rust -C opt-level=3 -C target-cpu=native, Go 1.23 go build, Java 21 Hotspot JIT with warmup) and are checked for matching FP64 checksums within 1e-5.`}
-          />
-          <div style={{ marginTop: 16 }}>
+
+        <div style={{ marginTop: 40 }}>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 14 }}>Reproduce on n2-standard-8</h2>
             <CodeBlock
-              title="Run locally"
-              lang="bash"
-              code={`node benchmarks/compare/run_compare.mjs
-node benchmarks/run_benchmarks.mjs
-cat benchmarks/results.json`}
+                title="reproduce.sh"
+                lang="bash"
+                code={`# Run locally on your machine
+node benchmarks/compare/run_compare.mjs
+
+# Or run the isolated GCP n2-standard-8 workflow
+gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main -f ref=main -f suite=ecosystem`}
             />
-          </div>
         </div>
-      ),
-    },
-  ];
-
-  return (
-    <div className="ml-page">
-      <p className="ml-eyebrow">Reproducible Performance</p>
-      <h1 className="ml-h1">Benchmarks</h1>
-      <p className="ml-lead">
-        Real measurements compiled with {env.upFlags} on {env.cpu} ({env.cores} cores), compared directly against C++20, Rust, Go, Java 21, and Python 3.
-      </p>
-
-      <div className="ml-kpi-strip" style={{ marginBottom: 28 }}>
-        <div className="ml-kpi">
-          <div className="ml-kpi-val tnum">{cross ? `${cross.kernels[2].timings.cpp.speedupOfUp}x` : "1.73x"}</div>
-          <div className="ml-kpi-label">INT8 GEMV vs C++20</div>
-        </div>
-        <div className="ml-kpi">
-          <div className="ml-kpi-val tnum">{cross ? `${cross.kernels[3].timings.rust.speedupOfUp}x` : "2.21x"}</div>
-          <div className="ml-kpi-label">AdamW Sweep vs Rust</div>
-        </div>
-        <div className="ml-kpi">
-          <div className="ml-kpi-val tnum">{benchmarkResults.workloads[1].speedup}x</div>
-          <div className="ml-kpi-label">MLP Step vs Python 3</div>
-        </div>
-        <div className="ml-kpi">
-          <div className="ml-kpi-val tnum">{benchmarkResults.memory.upRssMb} MB</div>
-          <div className="ml-kpi-label">up.ml RSS vs {benchmarkResults.memory.pyRssMb} MB Python</div>
-        </div>
-      </div>
-
-      <Tabs tabs={tabs} activeId={sectionTab} onChange={setSectionTab} ariaLabel="Benchmark views" />
-      <div style={{ marginTop: 20 }}>
-        {(tabs.find((t) => t.id === sectionTab) || tabs[0]).content}
-      </div>
     </div>
-  );
 }

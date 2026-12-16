@@ -1,0 +1,73 @@
+# Edge Serving: INT8/INT4 Quantization, OpenAI SSE Engine, Batch Telemetry, and Devices
+# Run from repo root: up run -O3 examples/06_edge_serving/main.up
+
+import bytes
+import file
+import math
+import up.ml
+
+func renderQuantSvg(ratios: List<float>, title: str, subtitle: str, dark: bool) -> str {
+    bg = dark ? "#000000" : "#ffffff"
+    panel = dark ? "#0a0a0a" : "#fafafa"
+    ink = dark ? "#ffffff" : "#101216"
+    muted = dark ? "#a1a1aa" : "#52525b"
+    border = dark ? "#262626" : "#eaeaea"
+    track = dark ? "#18181b" : "#f4f4f5"
+
+    names = ["FP32 Baseline", "INT8 Per-Channel", "INT4 Group-32"]
+    maxV = 7.0
+
+    sb = StrBuf()
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-label=\"" + title + "\">\n")
+    sb.append("<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\n")
+    sb.append("<rect width=\"640\" height=\"400\" fill=\"" + bg + "\"/>\n")
+    sb.append("<rect x=\"20\" y=\"20\" width=\"600\" height=\"360\" rx=\"8\" fill=\"" + panel + "\" stroke=\"" + border + "\"/>\n")
+    sb.append("<text x=\"40\" y=\"54\" fill=\"" + ink + "\" font-size=\"15\" font-weight=\"700\">" + title + "</text>\n")
+    sb.append("<text x=\"40\" y=\"76\" fill=\"" + muted + "\" font-size=\"11\">" + subtitle + "</text>\n")
+    sb.append("<line x1=\"40\" y1=\"92\" x2=\"600\" y2=\"92\" stroke=\"" + border + "\"/>\n")
+
+    for i in range(3) {
+        y = 132 + i * 66
+        bw = int(math.round((ratios[i] / maxV) * 320.0))
+        if bw < 8 { bw = 8 }
+        sb.append("<text x=\"40\" y=\"" + str(y + 18) + "\" fill=\"" + muted + "\" font-size=\"12\">" + names[i] + "</text>\n")
+        sb.append("<rect x=\"190\" y=\"" + str(y + 2) + "\" width=\"320\" height=\"22\" rx=\"3\" fill=\"" + track + "\"/>\n")
+        sb.append("<rect x=\"190\" y=\"" + str(y + 2) + "\" width=\"" + str(bw) + "\" height=\"22\" rx=\"3\" fill=\"" + ink + "\"/>\n")
+        sb.append("<text x=\"522\" y=\"" + str(y + 18) + "\" fill=\"" + ink + "\" font-size=\"12\" font-weight=\"600\">" + formatFloat(ratios[i], 2) + "x</text>\n")
+    }
+    sb.append("<text x=\"40\" y=\"364\" fill=\"" + muted + "\" font-size=\"10\">Computed natively by up.ml (QuantizedLinearInt8/Int4 + EdgeServingEngine + BatchInferenceQueue)</text>\n")
+    sb.append("</svg>\n")
+    return sb.str()
+}
+
+func main() {
+    # 1. Quantize a 128x128 linear layer to INT8 and group-32 INT4
+    w = listFill(128 * 128, 0.0)
+    for i in range(128 * 128) {
+        w[i] = math.sin(float(i) * 0.017) * 0.25
+    }
+    q8 = QuantizedLinearInt8(w, 128, 128)
+    q4 = QuantizedLinearInt4(w, 128, 128, 32)
+    r8 = q8.compressionRatio()
+    r4 = q4.compressionRatio()
+
+    # 2. Scoped hardware device selection + EdgeServingEngine + BatchInferenceQueue
+    ctx = DeviceContext()
+    with withDevice(ctx, deviceAuto()) as dev {
+        srv = EdgeServingEngine("llama-3.2-1b-int4", 8192)
+        queue = BatchInferenceQueue(4)
+        queue.enqueue("req-1", "Summarize KV-Cache decoding")
+        queue.enqueue("req-2", "Explain INT4 group quantization")
+        resps = queue.flushBatch(srv, 118.4)
+        sse = srv.formatSseDelta("req-1", "KV-Cache reuses past keys and values.")
+        print("device=" + dev.dev.toStr())
+        print("flushed=" + str(len(resps)) + " p95_us=" + formatFloat(queue.telemetry.p95Us(), 1))
+        print("sse_prefix=" + sse.readN(0, 32).toStr())
+    }
+
+    sub = "128x128 layer  INT8=" + formatFloat(r8, 2) + "x  INT4=" + formatFloat(r4, 2) + "x compression vs FP32"
+    _ = file.writeBytes("examples/06_edge_serving/quant_compression_dark.svg", bytes.fromStr(renderQuantSvg([1.0, r8, r4], "Edge Quantization Compression Ratios", sub, true)))
+    _ = file.writeBytes("examples/06_edge_serving/quant_compression_light.svg", bytes.fromStr(renderQuantSvg([1.0, r8, r4], "Edge Quantization Compression Ratios", sub, false)))
+
+    print("int8_ratio=" + formatFloat(r8, 2) + "x int4_ratio=" + formatFloat(r4, 2) + "x")
+}

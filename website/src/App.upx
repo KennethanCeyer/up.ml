@@ -15,6 +15,7 @@ import { DOC_CHAPTERS, DOC_GROUPS } from './data/docs.upx'
 import { referenceModules } from './data/reference.upx'
 import { HomePage } from './pages/HomePage.upx'
 import { DocsPage } from './pages/DocsPage.upx'
+import { ExamplesPage } from './pages/ExamplesPage.upx'
 import { PlaygroundPage } from './pages/PlaygroundPage.upx'
 import { ReferencePage } from './pages/ReferencePage.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
@@ -22,6 +23,12 @@ import { BrandMark } from './components/BrandMark.upx'
 
 export func getRouteMeta(route) {
   const p = normalizePath(route);
+  if (p === "/examples") {
+    return {
+      title: "Examples | up.ml",
+      description: "Six runnable ML, LLM, LoRA, RL, classical ML, and edge serving examples with real outputs.",
+    };
+  }
   if (p === "/playground") {
     return {
       title: "ML Playground | up.ml",
@@ -145,7 +152,9 @@ export func App({ initialPath }) {
   };
 
   let page = <HomePage navigate={navigate} theme={theme} />;
-  if (route === "/playground") {
+  if (route === "/examples") {
+    page = <ExamplesPage theme={theme} />;
+  } else if (route === "/playground") {
     page = <PlaygroundPage />;
   } else if (route === "/reference") {
     page = <ReferencePage />;

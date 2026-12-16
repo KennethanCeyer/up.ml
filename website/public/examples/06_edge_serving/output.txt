@@ -1,0 +1,4 @@
+device=vulkan:0
+flushed=2 p95_us=118.4
+sse_prefix=data: {"id":"req-1","object":"ch
+int8_ratio=3.88x int4_ratio=6.40x

@@ -1,6 +1,7 @@
 import 'wrapup/tokens.css'
 import 'wrapup/styles.css'
 import './styles/global.css'
+import './styles/showcase.css'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.upx'
 

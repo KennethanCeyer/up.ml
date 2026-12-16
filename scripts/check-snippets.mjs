@@ -175,6 +175,18 @@ for (const rel of mdFiles) {
   });
 }
 
+// 5. All categorized examples/0*/main.up
+for (const d of fs.readdirSync(path.join(ROOT, "examples")).filter((x) => /^0\d_/.test(x)).sort()) {
+  const mf = path.join(ROOT, "examples", d, "main.up");
+  if (fs.existsSync(mf)) {
+    snippets.push({
+      source: `examples/${d}/main.up`,
+      code: fs.readFileSync(mf, "utf8").trim(),
+      compileOnly: false,
+    });
+  }
+}
+
 let passed = 0;
 let failed = 0;
 

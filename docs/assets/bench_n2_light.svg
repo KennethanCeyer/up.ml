@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 686" width="840" height="686" role="img" aria-label="up.ml GCP n2-standard-8 benchmarks">
+<style>text{font-family:'Roboto Mono',ui-monospace,SFMono-Regular,Menlo,monospace}</style>
+<rect width="840" height="686" fill="#ffffff"/>
+<rect x="16" y="16" width="808" height="654" rx="8" fill="#fafafa" stroke="#eaeaea"/>
+<text x="36" y="48" fill="#101216" font-size="15" font-weight="700">up.ml Benchmarks (GCP n2-standard-8, Intel Ice Lake, 8 vCPU)</text>
+<text x="36" y="68" fill="#52525b" font-size="11">Isolated ephemeral VM with OS page-cache drop and verified checksums across all languages.</text>
+<line x1="36" y1="84" x2="804" y2="84" stroke="#eaeaea"/>
+<text x="36" y="108" fill="#101216" font-size="12.5" font-weight="700">2 Layer MLP Train Step (Fwd + Bwd + AdamW, us, lower is better)</text>
+<text x="804" y="108" text-anchor="end" fill="#52525b" font-size="10.5">lower is better (us)</text>
+<text x="36" y="136" fill="#52525b" font-size="11.5" font-weight="400">C++20 (-O3 native)</text>
+<rect x="240" y="125" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="125" width="125" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="136" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">297.4 us</text>
+<text x="36" y="160" fill="#101216" font-size="11.5" font-weight="700">up.ml (-O3)</text>
+<rect x="240" y="149" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="149" width="147" height="13" rx="2" fill="#101216"/>
+<text x="804" y="160" text-anchor="end" fill="#101216" font-size="11.5" font-weight="700">350.0 us</text>
+<text x="36" y="184" fill="#52525b" font-size="11.5" font-weight="400">PyTorch 2.16.0+cpu</text>
+<rect x="240" y="173" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="173" width="246" height="13" rx="2" fill="#71717a"/>
+<text x="804" y="184" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">586.7 us</text>
+<text x="36" y="208" fill="#52525b" font-size="11.5" font-weight="400">Java 21 JIT</text>
+<rect x="240" y="197" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="197" width="261" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="208" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">622.9 us</text>
+<text x="36" y="232" fill="#52525b" font-size="11.5" font-weight="400">Rust (-O3 native)</text>
+<rect x="240" y="221" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="221" width="266" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="232" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">635.2 us</text>
+<text x="36" y="256" fill="#52525b" font-size="11.5" font-weight="400">Go</text>
+<rect x="240" y="245" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="245" width="465" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="256" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">1108.8 us</text>
+<line x1="36" y1="282" x2="804" y2="282" stroke="#eaeaea"/>
+<text x="36" y="306" fill="#101216" font-size="12.5" font-weight="700">INT8 Quantized GEMV (4x 512x512 LLM Projections, us, lower is better)</text>
+<text x="804" y="306" text-anchor="end" fill="#52525b" font-size="10.5">lower is better (us)</text>
+<text x="36" y="334" fill="#101216" font-size="11.5" font-weight="700">up.ml (-O3)</text>
+<rect x="240" y="323" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="323" width="185" height="13" rx="2" fill="#101216"/>
+<text x="804" y="334" text-anchor="end" fill="#101216" font-size="11.5" font-weight="700">496.0 us</text>
+<text x="36" y="358" fill="#52525b" font-size="11.5" font-weight="400">C++20 (-O3 native)</text>
+<rect x="240" y="347" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="347" width="445" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="358" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">1194.9 us</text>
+<text x="36" y="382" fill="#52525b" font-size="11.5" font-weight="400">Rust (-O3 native)</text>
+<rect x="240" y="371" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="371" width="458" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="382" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">1230.2 us</text>
+<text x="36" y="406" fill="#52525b" font-size="11.5" font-weight="400">Go</text>
+<rect x="240" y="395" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="395" width="460" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="406" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">1235.5 us</text>
+<text x="36" y="430" fill="#52525b" font-size="11.5" font-weight="400">Java 21 JIT</text>
+<rect x="240" y="419" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="419" width="465" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="430" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">1248.7 us</text>
+<line x1="36" y1="456" x2="804" y2="456" stroke="#eaeaea"/>
+<text x="36" y="480" fill="#101216" font-size="12.5" font-weight="700">AdamW Parameter Sweep (65,536 FP64 Weights, us, lower is better)</text>
+<text x="804" y="480" text-anchor="end" fill="#52525b" font-size="10.5">lower is better (us)</text>
+<text x="36" y="508" fill="#52525b" font-size="11.5" font-weight="400">PyTorch 2.16.0+cpu</text>
+<rect x="240" y="497" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="497" width="221" height="13" rx="2" fill="#71717a"/>
+<text x="804" y="508" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">184.6 us</text>
+<text x="36" y="532" fill="#52525b" font-size="11.5" font-weight="400">Java 21 JIT</text>
+<rect x="240" y="521" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="521" width="227" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="532" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">189.7 us</text>
+<text x="36" y="556" fill="#101216" font-size="11.5" font-weight="700">up.ml (-O3)</text>
+<rect x="240" y="545" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="545" width="251" height="13" rx="2" fill="#101216"/>
+<text x="804" y="556" text-anchor="end" fill="#101216" font-size="11.5" font-weight="700">210.0 us</text>
+<text x="36" y="580" fill="#52525b" font-size="11.5" font-weight="400">C++20 (-O3 native)</text>
+<rect x="240" y="569" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="569" width="448" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="580" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">374.0 us</text>
+<text x="36" y="604" fill="#52525b" font-size="11.5" font-weight="400">Rust (-O3 native)</text>
+<rect x="240" y="593" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="593" width="460" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="604" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">384.2 us</text>
+<text x="36" y="628" fill="#52525b" font-size="11.5" font-weight="400">Go</text>
+<rect x="240" y="617" width="465" height="13" rx="2" fill="#f4f4f5"/>
+<rect x="240" y="617" width="465" height="13" rx="2" fill="#a1a1aa"/>
+<text x="804" y="628" text-anchor="end" fill="#52525b" font-size="11.5" font-weight="400">388.6 us</text>
+<text x="36" y="658" fill="#52525b" font-size="10">Hardware: GCP n2-standard-8 (Intel Xeon 2.60GHz Ice Lake, 8 vCPU, 32 GB RAM, Ubuntu 24.04)  up 0.2.0 -O3</text>
+</svg>

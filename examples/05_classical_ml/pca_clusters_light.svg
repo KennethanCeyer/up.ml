@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="PCA 2D Projection and KMeans Clustering">
+<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>
+<rect width="640" height="400" fill="#ffffff"/>
+<rect x="20" y="20" width="600" height="360" rx="8" fill="#fafafa" stroke="#eaeaea"/>
+<text x="40" y="54" fill="#101216" font-size="15" font-weight="700">PCA 2D Projection and KMeans Clustering</text>
+<text x="40" y="76" fill="#52525b" font-size="11">12 samples (3D -> 2D PCA)  KNN accuracy=1.00  F1=1.00</text>
+<line x1="48" y1="104.0" x2="592" y2="104.0" stroke="#e4e4e7"/>
+<line x1="48" y1="158.0" x2="592" y2="158.0" stroke="#e4e4e7"/>
+<line x1="48" y1="212.0" x2="592" y2="212.0" stroke="#e4e4e7"/>
+<line x1="48" y1="266.0" x2="592" y2="266.0" stroke="#e4e4e7"/>
+<line x1="48" y1="320.0" x2="592" y2="320.0" stroke="#e4e4e7"/>
+<circle cx="60.0" cy="179.1" r="6" fill="#101216"/>
+<circle cx="70.4" cy="264.5" r="6" fill="#101216"/>
+<circle cx="73.9" cy="150.7" r="6" fill="#101216"/>
+<circle cx="70.5" cy="204.0" r="6" fill="#101216"/>
+<circle cx="73.8" cy="223.6" r="6" fill="#101216"/>
+<circle cx="60.0" cy="276.8" r="6" fill="#101216"/>
+<circle cx="562.7" cy="165.3" r="6" fill="#ffffff" stroke="#101216" stroke-width="2.2"/>
+<circle cx="576.6" cy="295.2" r="6" fill="#ffffff" stroke="#101216" stroke-width="2.2"/>
+<circle cx="573.1" cy="104.0" r="6" fill="#ffffff" stroke="#101216" stroke-width="2.2"/>
+<circle cx="566.2" cy="320.0" r="6" fill="#ffffff" stroke="#101216" stroke-width="2.2"/>
+<circle cx="580.0" cy="254.3" r="6" fill="#ffffff" stroke="#101216" stroke-width="2.2"/>
+<circle cx="576.5" cy="160.9" r="6" fill="#ffffff" stroke="#101216" stroke-width="2.2"/>
+<text x="40" y="364" fill="#52525b" font-size="10">Computed natively by up.ml (StandardScaler + Pca + KMeans + KnnClassifier)</text>
+</svg>

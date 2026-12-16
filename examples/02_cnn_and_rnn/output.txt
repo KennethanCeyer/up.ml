@@ -1,0 +1,4 @@
+cnn_energy=0.4435
+lstm_energy=0.0091
+gru_energy=0.0217
+transformer_energy=0.9926

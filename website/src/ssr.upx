@@ -6,6 +6,7 @@ export func getPrerenderRoutes() {
   const paths = [
     "/",
     "/docs",
+    "/examples",
     ...DOC_CHAPTERS.map((c) => "/docs/" + c.slug),
     "/playground",
     "/reference",

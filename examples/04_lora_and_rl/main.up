@@ -1,0 +1,98 @@
+# LoRA Fine-Tuning, DPO Alignment, and Reinforcement Learning (PPO / GRPO / CartPole)
+# Run from repo root: up run -O3 examples/04_lora_and_rl/main.up
+
+import bytes
+import file
+import up.ml
+
+func renderCurveSvg(vals: List<float>, title: str, subtitle: str, dark: bool) -> str {
+    bg = dark ? "#000000" : "#ffffff"
+    panel = dark ? "#0a0a0a" : "#fafafa"
+    ink = dark ? "#ffffff" : "#101216"
+    muted = dark ? "#a1a1aa" : "#52525b"
+    border = dark ? "#262626" : "#eaeaea"
+    grid = dark ? "#1c1c20" : "#e4e4e7"
+
+    n = len(vals)
+    maxV = 1.0
+    for i in range(n) {
+        if vals[i] > maxV { maxV = vals[i] }
+    }
+    x0 = 48.0
+    y0 = 104.0
+    w = 544.0
+    h = 216.0
+
+    sb = StrBuf()
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-label=\"" + title + "\">\n")
+    sb.append("<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\n")
+    sb.append("<rect width=\"640\" height=\"400\" fill=\"" + bg + "\"/>\n")
+    sb.append("<rect x=\"20\" y=\"20\" width=\"600\" height=\"360\" rx=\"8\" fill=\"" + panel + "\" stroke=\"" + border + "\"/>\n")
+    sb.append("<text x=\"40\" y=\"54\" fill=\"" + ink + "\" font-size=\"15\" font-weight=\"700\">" + title + "</text>\n")
+    sb.append("<text x=\"40\" y=\"76\" fill=\"" + muted + "\" font-size=\"11\">" + subtitle + "</text>\n")
+
+    for g in range(5) {
+        gy = y0 + h * float(g) / 4.0
+        sb.append("<line x1=\"48\" y1=\"" + formatFloat(gy, 1) + "\" x2=\"592\" y2=\"" + formatFloat(gy, 1) + "\" stroke=\"" + grid + "\"/>\n")
+    }
+
+    pts = StrBuf()
+    for i in range(n) {
+        px = x0 + (float(i) / float(n - 1)) * w
+        py = y0 + h - (vals[i] / maxV) * (h - 14.0)
+        if i > 0 { pts.append(" ") }
+        pts.append(formatFloat(px, 1) + "," + formatFloat(py, 1))
+    }
+    sb.append("<polyline fill=\"none\" stroke=\"" + ink + "\" stroke-width=\"2.2\" points=\"" + pts.str() + "\"/>\n")
+    sb.append("<text x=\"40\" y=\"364\" fill=\"" + muted + "\" font-size=\"10\">Computed natively by up.ml (LoRALinear + dpoLossScalar + CartPoleEnv + DqnAgent)</text>\n")
+    sb.append("</svg>\n")
+    return sb.str()
+}
+
+func main() {
+    # 1. LoRA adapter training and mergeIntoBase
+    eng = AutogradEngine(deviceCpu(), 7)
+    base = LinearLayer(eng, 8, 4)
+    lora = LoRALinear(eng, base.weight, 2, 4.0)
+    opt = AdamWOptimizer(lora.trainableParams(), 0.03, 0.9, 0.999, 1e-8, 0.0)
+    x = eng.randnTensor([4, 8], 0.5, false)
+    target = eng.randnTensor([4, 4], 0.5, false)
+
+    loraLosses = List<float>()
+    for step in range(30) {
+        eng.clearTape()
+        opt.zeroGrad()
+        pred = lora.forward(eng, x)
+        loss = eng.mseLoss(pred, target)
+        loraLosses.push(loss.item())
+        eng.backward(loss)
+        opt.step()
+    }
+    lora.mergeIntoBase()
+
+    # 2. DPO, PPO, and GRPO scalar objectives
+    dpo = dpoLossScalar(-1.1, -2.8, -1.5, -1.7, 0.1)
+    ppo = ppoClippedLoss([-0.6, -0.5], [-0.7, -0.6], [1.2, 0.8], 0.2)
+    grpo = grpoLoss([-0.5, -0.8, -0.4], [-0.6, -0.7, -0.5], [-0.65, -0.75, -0.55], [1.0, 0.2, 1.4], 0.2, 0.04)
+
+    # 3. CartPole rollout with DqnAgent
+    env = CartPoleEnv()
+    agent = DqnAgent(eng, 4, 16, 2, 0.01)
+    st = env.reset()
+    totalReward = 0.0
+    for s in range(40) {
+        act = agent.selectAction(st, 0.1)
+        res = env.step(act)
+        totalReward += res[4]
+        st = [res[0], res[1], res[2], res[3]]
+        if res[5] > 0.5 { break }
+    }
+
+    sub = "LoRA r=2 30 steps (" + formatFloat(loraLosses[0], 3) + " -> " + formatFloat(loraLosses[29], 3) + ")  DPO=" + formatFloat(dpo, 3) + "  GRPO=" + formatFloat(grpo, 3)
+    _ = file.writeBytes("examples/04_lora_and_rl/lora_rl_dark.svg", bytes.fromStr(renderCurveSvg(loraLosses, "LoRA Fine-Tuning Convergence and RL", sub, true)))
+    _ = file.writeBytes("examples/04_lora_and_rl/lora_rl_light.svg", bytes.fromStr(renderCurveSvg(loraLosses, "LoRA Fine-Tuning Convergence and RL", sub, false)))
+
+    print("lora_start=" + formatFloat(loraLosses[0], 4) + " lora_end=" + formatFloat(loraLosses[29], 4))
+    print("dpo_loss=" + formatFloat(dpo, 4) + " ppo_loss=" + formatFloat(ppo, 4) + " grpo_loss=" + formatFloat(grpo, 4))
+    print("cartpole_reward=" + formatFloat(totalReward, 1))
+}
