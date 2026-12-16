@@ -148,3 +148,70 @@ func cosineWarmupLr(step: int, warmupSteps: int, totalSteps: int, maxLr: float, 
     prog = float(step - warmupSteps) / float(max(1, totalSteps - warmupSteps))
     return minLr + 0.5 * (maxLr - minLr) * (1.0 + math.cos(3.14159265358979323846 * prog))
 }
+
+## Stateful cosine annealing learning rate scheduler with optional linear warmup.
+class CosineAnnealingScheduler {
+    warmupSteps: int
+    totalSteps: int
+    maxLr: float
+    minLr: float
+    currentStep: int
+
+    ## Initialize a CosineAnnealingScheduler starting at step 0.
+    ## @param warmupSteps Linear warmup duration in steps.
+    ## @param totalSteps Total optimization steps until minLr is reached.
+    ## @param maxLr Peak learning rate after warmup.
+    ## @param minLr Minimum floor learning rate.
+    func init(warmupSteps: int, totalSteps: int, maxLr: float, minLr: float) {
+        this.warmupSteps = warmupSteps
+        this.totalSteps = max(1, totalSteps)
+        this.maxLr = maxLr
+        this.minLr = minLr
+        this.currentStep = 0
+    }
+
+    ## Advance the scheduler by one step and return the updated learning rate.
+    ## @return Learning rate for the current step.
+    func step() -> float {
+        lr = cosineWarmupLr(this.currentStep, this.warmupSteps, this.totalSteps, this.maxLr, this.minLr)
+        this.currentStep += 1
+        return lr
+    }
+
+    ## Apply the next scheduled learning rate directly to an AdamWOptimizer.
+    ## @param opt Target AdamWOptimizer instance.
+    ## @return Updated learning rate applied to opt.
+    func stepAdamW(opt: AdamWOptimizer) -> float {
+        lr = this.step()
+        opt.lr = lr
+        return lr
+    }
+}
+
+## Step-decay learning rate scheduler that multiplies the base rate by gamma every stepSize epochs.
+class StepLrScheduler {
+    baseLr: float
+    stepSize: int
+    gamma: float
+    currentEpoch: int
+
+    ## Initialize a StepLrScheduler with multiplicative decay factor gamma.
+    ## @param baseLr Initial learning rate at epoch 0.
+    ## @param stepSize Number of epochs between decay events.
+    ## @param gamma Multiplicative decay factor in (0, 1].
+    func init(baseLr: float, stepSize: int, gamma: float) {
+        this.baseLr = baseLr
+        this.stepSize = max(1, stepSize)
+        this.gamma = gamma
+        this.currentEpoch = 0
+    }
+
+    ## Return the learning rate for the current epoch and increment the epoch counter.
+    ## @return Decayed learning rate.
+    func step() -> float {
+        exp = this.currentEpoch / this.stepSize
+        lr = this.baseLr * pow(this.gamma, float(exp))
+        this.currentEpoch += 1
+        return lr
+    }
+}

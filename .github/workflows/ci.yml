@@ -42,7 +42,7 @@ jobs:
           repository: KennethanCeyer/up
           path: up
 
-      - name: Install standalone up v0.2.0+ toolchain (Unix, zero Zig required)
+      - name: Install standalone up v0.2.0+ toolchain (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -50,8 +50,22 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
-          up version --verbose
-          up version --verbose | grep -q "libLLVM 18 in-process"
+          VER_OUT="$(up version --verbose)"
+          echo "$VER_OUT"
+          if echo "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
+            echo "UP_TEST_BACKEND=embedded" >> "$GITHUB_ENV"
+          elif [ "${RUNNER_OS}" = "macOS" ]; then
+            echo "macOS up uses driver (zig cc) backend; installing Zig 0.13.0 for macOS arm64"
+            mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
+            curl -fsSL "https://ziglang.org/download/0.13.0/zig-macos-aarch64-0.13.0.tar.xz" \
+              | tar -xJ -C "$HOME/.local/opt"
+            ln -sf "$HOME/.local/opt/zig-macos-aarch64-0.13.0/zig" "$HOME/.local/bin/zig"
+            "$HOME/.local/bin/zig" version
+            echo "UP_TEST_BACKEND=driver" >> "$GITHUB_ENV"
+          else
+            echo "Expected embedded libLLVM 18 backend on Linux" >&2
+            exit 1
+          fi
 
       - name: Install standalone up v0.2.0+ toolchain (Windows, zero Zig required)
         if: runner.os == 'Windows'
@@ -106,13 +120,17 @@ jobs:
           set -euo pipefail
           OPT=0 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/ml_test.up
 
-      - name: Run full test suite with coverage gate (>= 95%) (macOS standalone)
+      - name: Run full test suite with coverage gate (>= 95%) (macOS)
         if: runner.os == 'macOS'
         working-directory: pkg
         shell: bash
         run: |
           set -euo pipefail
-          UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
+          if [ "${UP_TEST_BACKEND:-}" = "embedded" ]; then
+            UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
+          else
+            up test --coverage --min-coverage 95 --no-cache tests/
+          fi
 
       - name: Run full test suite with coverage gate (>= 95%) (Windows standalone)
         if: runner.os == 'Windows'
@@ -243,3 +261,42 @@ jobs:
           chmod +x "$HOME/.local/bin/up"
           cd pkg
           up test --coverage --min-coverage 95 --no-cache tests/
+
+  website-ssr-build:
+    name: Website SSR Build & Docs Sync
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout up.ml
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify 100% docstring coverage and reference sync
+        run: node scripts/gen-docs.mjs --check
+
+      - name: Install website dependencies
+        working-directory: website
+        run: npm install --no-audit --no-fund
+
+      - name: Install uptrans compiler
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.1.0/uptrans-linux-x86_64" \
+            -o "$HOME/.local/bin/uptrans"
+          chmod +x "$HOME/.local/bin/uptrans"
+          echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
+          echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
+
+      - name: Build static SSR site and verify routes
+        working-directory: website
+        run: |
+          npm run build
+          test -f dist/index.html
+          test -f dist/docs/getting-started/index.html
+          test -f dist/docs/install/index.html
+          test -f dist/playground/index.html
+          test -f dist/reference/index.html
+          test -f dist/benchmarks/index.html
+

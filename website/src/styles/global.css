@@ -474,6 +474,34 @@ body {
   min-width: 0;
 }
 
+.ml-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: flex-end;
+}
+
+.ml-controls-row > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ml-diagram-wrap {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  margin: 20px 0;
+  overflow-x: auto;
+}
+
+.ml-diagram-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+}
+
 .ml-control-label {
   font-size: 12px;
   font-weight: 600;

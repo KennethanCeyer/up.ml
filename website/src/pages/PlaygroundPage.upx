@@ -1,370 +1,805 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CodeBlock, SegmentedControl, StepSlider, Tabs } from 'wrapup'
+import { benchmarkResults } from '../data/benchmarks.upx'
 
-const OPT_OPTIONS = [
-  { value: "adamw", label: "AdamW" },
+const TASK_OPTS = [
+  { value: "xor", label: "XOR 2D Boundary" },
+  { value: "sine", label: "Sine Regression" },
+];
+
+const OPTIM_OPTS = [
   { value: "sgd", label: "SGD" },
+  { value: "adam", label: "Adam" },
+  { value: "adamw", label: "AdamW" },
 ];
 
-const LR_OPTIONS = [
-  { value: "0.0003", label: "3e-4" },
-  { value: "0.001", label: "1e-3" },
-  { value: "0.003", label: "3e-3" },
-  { value: "0.01", label: "1e-2" },
+const SCHED_OPTS = [
+  { value: "constant", label: "Constant LR" },
+  { value: "cosine", label: "Cosine Warmup" },
 ];
 
-const WARMUP_OPTIONS = [
-  { value: "0", label: "0" },
-  { value: "5", label: "5" },
-  { value: "10", label: "10" },
-  { value: "20", label: "20" },
-];
-
-const ARCH_OPTIONS = [
+const FAMILY_OPTS = [
   { value: "llama", label: "Llama 3" },
   { value: "qwen3", label: "Qwen 3" },
   { value: "gemma3", label: "Gemma 3" },
 ];
 
-const LAYER_OPTIONS = [
-  { value: "4", label: "4L" },
-  { value: "12", label: "12L" },
-  { value: "24", label: "24L" },
-  { value: "32", label: "32L" },
+const SCALE_OPTS = [
+  { value: "1b", label: "1B" },
+  { value: "3b", label: "3B" },
+  { value: "8b", label: "8B" },
+  { value: "14b", label: "14B" },
+  { value: "32b", label: "32B" },
 ];
 
-const HIDDEN_OPTIONS = [
-  { value: "512", label: "512" },
-  { value: "1024", label: "1024" },
-  { value: "2048", label: "2048" },
-  { value: "4096", label: "4096" },
-];
-
-const PREC_OPTIONS = [
+const PREC_OPTS = [
   { value: "fp32", label: "FP32" },
-  { value: "bf16", label: "BF16" },
+  { value: "fp16", label: "FP16 / BF16" },
   { value: "int8", label: "INT8" },
   { value: "int4", label: "INT4" },
 ];
 
-const MODEL_B_OPTIONS = [
-  { value: "1", label: "1B" },
-  { value: "3", label: "3B" },
-  { value: "7", label: "7B" },
-  { value: "13", label: "13B" },
+const MODEL_SPECS = {
+  "1b": { paramsB: 1.2, layers: 16, hidden: 2048, heads: 32, kvHeads: 8, headDim: 64 },
+  "3b": { paramsB: 3.2, layers: 28, hidden: 3072, heads: 24, kvHeads: 8, headDim: 128 },
+  "8b": { paramsB: 8.0, layers: 32, hidden: 4096, heads: 32, kvHeads: 8, headDim: 128 },
+  "14b": { paramsB: 14.8, layers: 40, hidden: 5120, heads: 40, kvHeads: 8, headDim: 128 },
+  "32b": { paramsB: 32.5, layers: 64, hidden: 5120, heads: 40, kvHeads: 8, headDim: 128 },
+};
+
+const FAMILY_META = {
+  llama: { norm: "RMSNorm", act: "SwiGLU", extra: "RoPE + GQA" },
+  qwen3: { norm: "RMSNorm", act: "SwiGLU", extra: "RoPE + GQA + QK-Norm" },
+  gemma3: { norm: "RMSNorm (+1)", act: "GeGLU", extra: "Local/Global RoPE + Post-Norms" },
+};
+
+const SAMPLE_CANDIDATES = [
+  { token: "Paris", logit: 4.8 },
+  { token: "Lyon", logit: 3.4 },
+  { token: "France", logit: 2.9 },
+  { token: "Marseille", logit: 2.2 },
+  { token: "London", logit: 1.7 },
+  { token: "Berlin", logit: 1.1 },
+  { token: "Europe", logit: 0.6 },
+  { token: "river", logit: -0.2 },
 ];
 
-const RANK_OPTIONS = [
-  { value: "4", label: "r=4" },
-  { value: "8", label: "r=8" },
-  { value: "16", label: "r=16" },
-  { value: "32", label: "r=32" },
-  { value: "64", label: "r=64" },
+const XOR_DATA = [
+  { x0: -0.75, x1: -0.75, y: 0 },
+  { x0: -0.60, x1: -0.82, y: 0 },
+  { x0: -0.80, x1: -0.58, y: 0 },
+  { x0: 0.75, x1: 0.75, y: 0 },
+  { x0: 0.62, x1: 0.80, y: 0 },
+  { x0: 0.82, x1: 0.60, y: 0 },
+  { x0: -0.75, x1: 0.75, y: 1 },
+  { x0: -0.62, x1: 0.80, y: 1 },
+  { x0: -0.80, x1: 0.58, y: 1 },
+  { x0: 0.75, x1: -0.75, y: 1 },
+  { x0: 0.60, x1: -0.82, y: 1 },
+  { x0: 0.82, x1: -0.60, y: 1 },
 ];
 
-const RECIPE_OPTIONS = [
-  { value: "dqn", label: "DQN CartPole" },
-  { value: "grpo", label: "GRPO Alignment" },
-  { value: "edge", label: "INT8 Edge Serving" },
-];
+const SINE_DATA = Array.from({ length: 16 }, (_, i) => {
+  const x = -1 + (2 * i) / 15;
+  return { x, y: Math.sin(Math.PI * x) };
+});
 
-function computeLossCurve(opt, lrVal, warmup) {
-  const pts = [];
-  const total = 50;
-  const decay = opt === "adamw" ? 0.085 : 0.052;
-  const lrBoost = Math.min(1.6, Math.max(0.55, Math.log10(lrVal * 10000) * 0.55));
-  const overshot = lrVal >= 0.01 && opt === "sgd" ? 0.14 : 0.0;
-  for (let s = 0; s <= total; s++) {
-    const eff = s < warmup ? (s + 1) / Math.max(1, warmup) : 1.0;
-    const base = 0.08 + 2.15 * Math.exp(-decay * lrBoost * s * (0.65 + 0.35 * eff));
-    const ripple = overshot * Math.sin(s * 0.9) * Math.exp(-0.03 * s);
-    pts.push(Math.max(0.04, Number((base + ripple).toFixed(3))));
+func createRng(seed) {
+  let s = seed | 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) | 0;
+    return ((s >>> 0) / 4294967296) * 2 - 1;
+  };
+}
+
+func initTinyNet(task) {
+  const rand = createRng(task === "xor" ? 42 : 77);
+  const inDim = task === "xor" ? 2 : 1;
+  const hid = 8;
+  const w1 = Array.from({ length: hid * inDim }, () => rand() * 0.9);
+  const b1 = Array.from({ length: hid }, () => rand() * 0.2);
+  const w2 = Array.from({ length: hid }, () => rand() * 0.9);
+  const b2 = [0];
+  const nParams = w1.length + b1.length + w2.length + 1;
+  return {
+    task,
+    inDim,
+    hid,
+    w1,
+    b1,
+    w2,
+    b2,
+    m: new Array(nParams).fill(0),
+    v: new Array(nParams).fill(0),
+    step: 0,
+    losses: [],
+  };
+}
+
+func forwardNet(net, x0, x1) {
+  const h = new Array(net.hid);
+  for (let j = 0; j < net.hid; j++) {
+    let z = net.b1[j];
+    if (net.inDim === 2) {
+      z += net.w1[j * 2] * x0 + net.w1[j * 2 + 1] * x1;
+    } else {
+      z += net.w1[j] * x0;
+    }
+    h[j] = Math.tanh(z);
   }
-  return pts;
+  let out = net.b2[0];
+  for (let j = 0; j < net.hid; j++) out += net.w2[j] * h[j];
+  const pred = net.task === "xor" ? 1 / (1 + Math.exp(-Math.max(-15, Math.min(15, out)))) : out;
+  return { h, out, pred };
+}
+
+func trainEpochs(net, epochs, optKind, baseLr, schedKind) {
+  const next = {
+    ...net,
+    w1: net.w1.slice(),
+    b1: net.b1.slice(),
+    w2: net.w2.slice(),
+    b2: net.b2.slice(),
+    m: net.m.slice(),
+    v: net.v.slice(),
+    losses: net.losses.slice(),
+  };
+  const nParams = next.w1.length + next.b1.length + next.w2.length + 1;
+  const data = next.task === "xor" ? XOR_DATA : SINE_DATA;
+  const invN = 1 / data.length;
+
+  for (let e = 0; e < epochs; e++) {
+    next.step += 1;
+    let lr = baseLr;
+    if (schedKind === "cosine") {
+      const warmup = 15;
+      const total = 240;
+      if (next.step <= warmup) {
+        lr = baseLr * (next.step / warmup);
+      } else {
+        const prog = Math.min(1, (next.step - warmup) / Math.max(1, total - warmup));
+        lr = baseLr * (0.1 + 0.45 * (1 + Math.cos(Math.PI * prog)));
+      }
+    }
+
+    const grads = new Array(nParams).fill(0);
+    let lossSum = 0;
+    const offB1 = next.w1.length;
+    const offW2 = offB1 + next.b1.length;
+    const offB2 = offW2 + next.w2.length;
+
+    for (let i = 0; i < data.length; i++) {
+      const row = data[i];
+      const x0 = next.task === "xor" ? row.x0 : row.x;
+      const x1 = next.task === "xor" ? row.x1 : 0;
+      const { h, pred } = forwardNet(next, x0, x1);
+      let dOut = 0;
+      if (next.task === "xor") {
+        const p = Math.max(1e-6, Math.min(1 - 1e-6, pred));
+        lossSum += -(row.y * Math.log(p) + (1 - row.y) * Math.log(1 - p));
+        dOut = (pred - row.y) * invN;
+      } else {
+        const diff = pred - row.y;
+        lossSum += diff * diff;
+        dOut = 2 * diff * invN;
+      }
+
+      grads[offB2] += dOut;
+      for (let j = 0; j < next.hid; j++) {
+        grads[offW2 + j] += dOut * h[j];
+        const dH = dOut * next.w2[j] * (1 - h[j] * h[j]);
+        grads[offB1 + j] += dH;
+        if (next.inDim === 2) {
+          grads[j * 2] += dH * x0;
+          grads[j * 2 + 1] += dH * x1;
+        } else {
+          grads[j] += dH * x0;
+        }
+      }
+    }
+
+    const wd = optKind === "adamw" ? 0.01 : 0.0;
+    const bc1 = 1 - Math.pow(0.9, next.step);
+    const bc2 = 1 - Math.pow(0.999, next.step);
+
+    const applyUpdate = (arr, offset) => {
+      for (let k = 0; k < arr.length; k++) {
+        const idx = offset + k;
+        const g = grads[idx];
+        if (optKind === "sgd") {
+          next.m[idx] = 0.85 * next.m[idx] + g;
+          arr[k] -= lr * next.m[idx];
+        } else {
+          next.m[idx] = 0.9 * next.m[idx] + 0.1 * g;
+          next.v[idx] = 0.999 * next.v[idx] + 0.001 * g * g;
+          const mHat = next.m[idx] / bc1;
+          const vHat = next.v[idx] / bc2;
+          if (wd > 0) arr[k] *= 1 - lr * wd;
+          arr[k] -= (lr * mHat) / (Math.sqrt(vHat) + 1e-8);
+        }
+      }
+    };
+
+    applyUpdate(next.w1, 0);
+    applyUpdate(next.b1, offB1);
+    applyUpdate(next.w2, offW2);
+    applyUpdate(next.b2, offB2);
+    next.losses.push(lossSum * invN);
+  }
+  return next;
 }
 
 export func PlaygroundPage() {
   const [activeTab, setActiveTab] = useState("training");
 
-  // Training curve state
-  const [opt, setOpt] = useState("adamw");
-  const [lrStr, setLrStr] = useState("0.003");
-  const [warmupStr, setWarmupStr] = useState("5");
+  // Tab 1: Live Autograd & Training Simulator state
+  const [task, setTask] = useState("xor");
+  const [optKind, setOptKind] = useState("adamw");
+  const [schedKind, setSchedKind] = useState("cosine");
+  const [lrIdx, setLrIdx] = useState(5); // 0.05
+  const [running, setRunning] = useState(false);
+  const [net, setNet] = useState(() => trainEpochs(initTinyNet("xor"), 20, "adamw", 0.05, "cosine"));
+  const lrVal = Math.round(lrIdx * 10) / 1000;
 
-  // LLM arch state
-  const [arch, setArch] = useState("llama");
-  const [layersStr, setLayersStr] = useState("24");
-  const [hiddenStr, setHiddenStr] = useState("2048");
+  // Tab 2: LLM Memory, KV-Cache & LoRA Calculator state
+  const [family, setFamily] = useState("qwen3");
+  const [scale, setScale] = useState("8b");
+  const [precision, setPrecision] = useState("int4");
+  const [ctxK, setCtxK] = useState(8);
+  const [loraRank, setLoraRank] = useState(16);
 
-  // LoRA budget state
-  const [prec, setPrec] = useState("bf16");
-  const [modelBStr, setModelBStr] = useState("7");
-  const [rankStr, setRankStr] = useState("16");
+  // Tab 3: Quantization & Token Sampling Explorer state
+  const [tempRaw, setTempRaw] = useState(7); // 0.7
+  const [topK, setTopK] = useState(5);
+  const [topPRaw, setTopPRaw] = useState(90); // 0.90
+  const [sampleSeed, setSampleSeed] = useState(1);
+  const [sampledToken, setSampledToken] = useState("Paris");
+  const temperature = tempRaw / 10;
+  const topP = topPRaw / 100;
 
-  // Recipes state
-  const [recipe, setRecipe] = useState("dqn");
+  const timerRef = useRef(null);
 
-  const lrVal = Number(lrStr);
-  const warmup = Number(warmupStr);
-  const lossPts = computeLossCurve(opt, lrVal, warmup);
-  const maxLoss = 2.4;
-  const svgW = 560;
-  const svgH = 200;
-  const padL = 42;
-  const padR = 16;
-  const padT = 16;
-  const padB = 28;
-  const plotW = svgW - padL - padR;
-  const plotH = svgH - padT - padB;
-  const polylinePoints = lossPts
-    .map((v, i) => {
-      const x = padL + (i / (lossPts.length - 1)) * plotW;
-      const y = padT + (1 - Math.min(maxLoss, v) / maxLoss) * plotH;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+  useEffect(() => {
+    if (!running) return;
+    timerRef.current = setInterval(() => {
+      setNet((prev) => {
+        if (prev.step >= 240) {
+          setRunning(false);
+          return prev;
+        }
+        return trainEpochs(prev, 6, optKind, lrVal, schedKind);
+      });
+    }, 80);
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [running, optKind, lrVal, schedKind]);
 
-  const trainSnippet = opt === "adamw"
-    ? `opt = AdamWOptimizer(params, ${lrStr}, 0.9, 0.999, 1e-8, 0.01)\nfor step in range(50) {\n    eng.clearTape()\n    opt.zeroGrad()\n    loss = eng.mseLoss(model.forward(eng, xs), ys)\n    eng.backward(loss)\n    opt.lr = cosineWarmupLr(step, ${warmup}, 50, ${lrStr}, ${Number((lrVal * 0.1).toFixed(5))})\n    opt.step()\n}`
-    : `opt = SgdOptimizer(params, ${lrStr}, 0.9, 0.001)\nfor step in range(50) {\n    eng.clearTape()\n    opt.zeroGrad()\n    loss = eng.mseLoss(model.forward(eng, xs), ys)\n    eng.backward(loss)\n    opt.lr = cosineWarmupLr(step, ${warmup}, 50, ${lrStr}, ${Number((lrVal * 0.1).toFixed(5))})\n    opt.step()\n}`;
+  const handleReset = (nextTask) => {
+    const t = nextTask || task;
+    setRunning(false);
+    setNet(trainEpochs(initTinyNet(t), 10, optKind, lrVal, schedKind));
+  };
 
-  // LLM Architecture math
-  const nLayers = Number(layersStr);
-  const hDim = Number(hiddenStr);
-  const interDim = Math.round(hDim * 2.75);
-  const nHeads = Math.max(4, hDim / 128);
-  const nKvHeads = Math.max(2, nHeads / 4);
-  const vocab = arch === "gemma3" ? 262144 : (arch === "qwen3" ? 151936 : 128256);
-  const embedParams = vocab * hDim;
-  const attnPerLayer = hDim * hDim + 2 * (nKvHeads * 128 * hDim) + hDim * hDim;
-  const mlpPerLayer = 3 * hDim * interDim;
-  const totalParams = embedParams + nLayers * (attnPerLayer + mlpPerLayer);
-  const totalParamsM = Math.round(totalParams / 1e6);
-  const kvCacheMb2k = Number(((2 * nLayers * 2048 * nKvHeads * 128 * 2) / (1024 * 1024)).toFixed(1));
-  const archFn = arch === "llama"
-    ? `cfg = llamaConfig(${vocab}, ${hDim}, ${interDim}, ${nLayers}, ${nHeads}, ${nKvHeads})`
-    : (arch === "qwen3"
-      ? `cfg = qwenConfig(${vocab}, ${hDim}, ${interDim}, ${nLayers}, ${nHeads}, ${nKvHeads}, true)`
-      : `cfg = gemmaConfig(${vocab}, ${hDim}, ${interDim}, ${nLayers}, ${nHeads}, ${nKvHeads})`);
+  const handleTaskChange = (nextTask) => {
+    setTask(nextTask);
+    handleReset(nextTask);
+  };
 
-  // LoRA memory math
-  const modelB = Number(modelBStr);
-  const rank = Number(rankStr);
-  const bytesPerParam = prec === "fp32" ? 4.0 : (prec === "bf16" ? 2.0 : (prec === "int8" ? 1.05 : 0.55));
-  const baseVramGb = Number(((modelB * 1e9 * bytesPerParam) / (1024 ** 3)).toFixed(2));
-  const loraFrac = (rank / 1024) * 0.25;
-  const loraParamsM = Number((modelB * 1000 * loraFrac).toFixed(1));
-  const loraStateGb = Number(((loraParamsM * 1e6 * 16) / (1024 ** 3)).toFixed(2));
-  const actGb = Number((0.45 * modelB * 0.35).toFixed(2));
-  const totalVramGb = Number((baseVramGb + loraStateGb + actGb).toFixed(2));
-  const loraPct = Number((loraFrac * 100).toFixed(2));
+  const handleStep = () => {
+    setNet((prev) => trainEpochs(prev, 15, optKind, lrVal, schedKind));
+  };
 
-  const recipeCode = recipe === "dqn"
-    ? `eng = AutogradEngine(deviceCpu(), 13)\nenv = CartPoleEnv()\nagent = DqnAgent(eng, 4, 32, 2, 0.005)\nstate = env.reset()\nfor step in range(40) {\n    action = agent.selectAction(state, 0.15)\n    res = env.step(action)\n    _ = agent.trainStep(state, action, res[4], [res[0], res[1], res[2], res[3]], res[5] > 0.5, 0.99)\n}`
-    : (recipe === "grpo"
-      ? `adv = grpoGroupAdvantages([1.0, 0.2, 0.8, 0.0])\nloss = grpoLoss([-1.0, -1.6, -1.1, -1.9], [-1.1, -1.5, -1.2, -1.8], [-1.2, -1.5, -1.2, -1.7], [1.0, 0.2, 0.8, 0.0], 0.2, 0.04)\nprint("grpo loss:", formatFloat(loss, 4))`
-      : `q8 = QuantizedLinearInt8(weights, 256, 256)\nsrv = EdgeServingEngine("llama-3.2-1b-int8", 8192)\nprint(srv.formatSseDelta("cmpl-1", "Hello"))\nprint(srv.formatCompletionResponse("cmpl-1", "Hello world", 12, 2))`);
+  // Compute live accuracy or MSE
+  const trainMetric = useMemo(() => {
+    if (net.task === "xor") {
+      let ok = 0;
+      for (const r of XOR_DATA) {
+        const pred = forwardNet(net, r.x0, r.x1).pred >= 0.5 ? 1 : 0;
+        if (pred === r.y) ok += 1;
+      }
+      return `${Math.round((ok / XOR_DATA.length) * 100)}% acc`;
+    }
+    let mse = 0;
+    for (const r of SINE_DATA) {
+      const d = forwardNet(net, r.x, 0).pred - r.y;
+      mse += d * d;
+    }
+    return `MSE ${(mse / SINE_DATA.length).toFixed(4)}`;
+  }, [net]);
 
-  const tabs = [
+  // Loss curve polyline
+  const lossPolyline = useMemo(() => {
+    const arr = net.losses.length > 0 ? net.losses : [0.7];
+    const maxL = Math.max(0.8, ...arr);
+    return arr
+      .map((l, i) => {
+        const x = 36 + (i / Math.max(1, arr.length - 1)) * 304;
+        const y = 170 - (Math.min(maxL, l) / maxL) * 144;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+  }, [net.losses]);
+
+  // XOR decision boundary grid (12x12)
+  const xorGrid = useMemo(() => {
+    if (net.task !== "xor") return [];
+    const cells = [];
+    const n = 12;
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        const x0 = -1 + ((gx + 0.5) / n) * 2;
+        const x1 = 1 - ((gy + 0.5) / n) * 2;
+        const p = forwardNet(net, x0, x1).pred;
+        cells.push({ gx, gy, p });
+      }
+    }
+    return cells;
+  }, [net]);
+
+  // Sine curve polyline
+  const sinePredLine = useMemo(() => {
+    if (net.task !== "sine") return "";
+    return Array.from({ length: 32 }, (_, i) => {
+      const xVal = -1 + (2 * i) / 31;
+      const yVal = forwardNet(net, xVal, 0).pred;
+      const px = 28 + ((xVal + 1) / 2) * 284;
+      const py = 96 - Math.max(-1.4, Math.min(1.4, yVal)) * 54;
+      return `${px.toFixed(1)},${py.toFixed(1)}`;
+    }).join(" ");
+  }, [net]);
+
+  const sineTrueLine = useMemo(() => {
+    return Array.from({ length: 32 }, (_, i) => {
+      const xVal = -1 + (2 * i) / 31;
+      const yVal = Math.sin(Math.PI * xVal);
+      const px = 28 + ((xVal + 1) / 2) * 284;
+      const py = 96 - yVal * 54;
+      return `${px.toFixed(1)},${py.toFixed(1)}`;
+    }).join(" ");
+  }, []);
+
+  // Tab 2: LLM Memory & LoRA calculations
+  const llmCalc = useMemo(() => {
+    const spec = MODEL_SPECS[scale] || MODEL_SPECS["8b"];
+    const bytesPerParam = precision === "fp32" ? 4 : precision === "fp16" ? 2 : precision === "int8" ? 1.05 : 0.56;
+    const weightsGb = spec.paramsB * bytesPerParam;
+    const ctxTokens = ctxK * 1024;
+    // KV cache in FP16: 2 * layers * kvHeads * headDim * ctxTokens * 2 bytes
+    const kvBytes = 2 * spec.layers * spec.kvHeads * spec.headDim * ctxTokens * 2;
+    const kvGb = kvBytes / (1024 * 1024 * 1024);
+    // LoRA on Q, K, V, O across all layers
+    const loraParams = spec.layers * 4 * (2 * spec.hidden * loraRank);
+    const loraPct = (loraParams / (spec.paramsB * 1e9)) * 100;
+    const loraTrainGb = (loraParams * 16) / (1024 * 1024 * 1024); // FP32 weights + grad + Adam m/v
+    const totalGb = weightsGb + kvGb + loraTrainGb;
+    return {
+      spec,
+      weightsGb: weightsGb.toFixed(2),
+      kvGb: kvGb.toFixed(2),
+      loraParamsM: (loraParams / 1e6).toFixed(2),
+      loraPct: loraPct.toFixed(3),
+      loraTrainGb: loraTrainGb.toFixed(2),
+      totalGb: totalGb.toFixed(2),
+      wPct: Math.max(6, Math.round((weightsGb / Math.max(0.01, totalGb)) * 100)),
+      kvPct: Math.max(4, Math.round((kvGb / Math.max(0.01, totalGb)) * 100)),
+      loraBarPct: Math.max(2, Math.round((loraTrainGb / Math.max(0.01, totalGb)) * 100)),
+    };
+  }, [scale, precision, ctxK, loraRank]);
+
+  // Tab 3: Token Sampling distribution
+  const samplingDist = useMemo(() => {
+    const t = Math.max(0.05, temperature);
+    const maxLogit = SAMPLE_CANDIDATES[0].logit;
+    const exps = SAMPLE_CANDIDATES.map((c, idx) => ({
+      ...c,
+      rank: idx + 1,
+      raw: idx < topK ? Math.exp((c.logit - maxLogit) / t) : 0,
+    }));
+    const sumRaw = exps.reduce((a, b) => a + b.raw, 0) || 1;
+    let cum = 0;
+    let keepCount = 0;
+    const withP = exps.map((e, idx) => {
+      const p = e.raw / sumRaw;
+      const active = idx < topK && (idx === 0 || cum < topP);
+      if (active) keepCount += 1;
+      cum += p;
+      return { ...e, baseP: p, active };
+    });
+    const activeSum = withP.reduce((a, b) => a + (b.active ? b.baseP : 0), 0) || 1;
+    return {
+      keepCount,
+      items: withP.map((e) => ({
+        ...e,
+        prob: e.active ? e.baseP / activeSum : 0,
+      })),
+    };
+  }, [temperature, topK, topP]);
+
+  const handleDrawSample = () => {
+    const nextSeed = sampleSeed + 1;
+    setSampleSeed(nextSeed);
+    const r = ((Math.imul(nextSeed * 7919, 1103515245) + 12345) & 2147483647) / 2147483648;
+    let acc = 0;
+    let picked = samplingDist.items[0].token;
+    for (const item of samplingDist.items) {
+      if (!item.active) continue;
+      acc += item.prob;
+      if (r <= acc) {
+        picked = item.token;
+        break;
+      }
+    }
+    setSampledToken(picked);
+  };
+
+  const trainCode = `import mod
+
+eng = AutogradEngine(deviceCpu(), 42)
+fc1 = LinearLayer(eng, ${task === "xor" ? "2" : "1"}, 8)
+fc2 = LinearLayer(eng, 8, 1)
+ps = List<Tensor>(); ps.extend(fc1.params()); ps.extend(fc2.params())
+${optKind === "sgd"
+  ? `opt = SgdOptimizer(ps, ${lrVal.toFixed(3)}, 0.85, 0.0)`
+  : `opt = AdamWOptimizer(ps, ${lrVal.toFixed(3)}, 0.9, 0.999, 1e-8, ${optKind === "adamw" ? "0.01" : "0.0"})`}
+${schedKind === "cosine" ? `sched = CosineAnnealingScheduler(15, 240, ${lrVal.toFixed(3)}, ${(lrVal * 0.1).toFixed(4)})` : ""}
+
+for epoch in range(240) {
+    eng.clearTape(); opt.zeroGrad()
+    h = eng.tanhAct(fc1.forward(eng, xs))
+    pred = fc2.forward(eng, h)
+    loss = ${task === "xor" ? "eng.mseLoss(eng.sigmoid(pred), ys)" : "eng.huberLoss(pred, ys, 1.0)"}
+    eng.backward(loss)
+    _ = clipGradNorm(ps, 1.0)
+    ${schedKind === "cosine" && optKind !== "sgd" ? "_ = sched.stepAdamW(opt)" : ""}
+    opt.step()
+}`;
+
+  const llmCode = `import mod
+
+cfg = ${family === "llama" ? "llamaConfig" : family === "qwen3" ? "qwenConfig" : "gemmaConfig"}(
+    128256, ${llmCalc.spec.hidden}, ${llmCalc.spec.hidden * 3}, ${llmCalc.spec.layers}, ${llmCalc.spec.heads}, ${llmCalc.spec.kvHeads}${family === "qwen3" ? ", true" : ""}
+)
+baseW = eng.randnTensor([${llmCalc.spec.hidden}, ${llmCalc.spec.hidden}], 0.02, false)
+lora = LoRALinear(eng, baseW, ${loraRank}, ${loraRank * 2}.0)
+# Quantize linear projection for edge deployment (${precision.toUpperCase()})
+qProj = ${precision === "int4" ? "QuantizedLinearInt4(weights, 256, 256, 32)" : "QuantizedLinearInt8(weights, 256, 256)"}`;
+
+  const samplingCode = `import mod
+
+# Incremental KV-Cache decode with temperature=${temperature.toFixed(1)}, topK=${topK}, topP=${topP.toFixed(2)}
+tokens = llmGenerateSampled(model, promptIds, 32, ${temperature.toFixed(1)}, ${topK}, ${topP.toFixed(2)}, 42)
+# Measure INT8 (${benchmarkResults.memory.int8CompressionRatio}x) vs INT4 (${benchmarkResults.memory.int4CompressionRatio}x) error
+q8 = QuantizedLinearInt8(weights, 256, 256)
+q4 = QuantizedLinearInt4(weights, 256, 256, 32)
+print("INT8 MSE:", q8.dequantizeMse(weights), "INT4 MSE:", q4.dequantizeMse(weights))`;
+
+  const labTabs = [
     {
       id: "training",
-      label: "Training Curve",
-      content: (
-        <div className="ml-pg-grid">
-          <div className="ml-panel ml-control-stack">
-            <div>
-              <div className="ml-control-label"><span>Optimizer</span></div>
-              <SegmentedControl options={OPT_OPTIONS} value={opt} onChange={setOpt} ariaLabel="Optimizer" fullWidth={true} />
-            </div>
-            <div>
-              <div className="ml-control-label"><span>Peak Learning Rate</span><span className="tnum">{lrStr}</span></div>
-              <StepSlider options={LR_OPTIONS} value={lrStr} onChange={setLrStr} ariaLabel="Peak learning rate" />
-            </div>
-            <div>
-              <div className="ml-control-label"><span>Warmup Steps</span><span className="tnum">{warmupStr}</span></div>
-              <StepSlider options={WARMUP_OPTIONS} value={warmupStr} onChange={setWarmupStr} ariaLabel="Warmup steps" />
-            </div>
-            <div className="ml-kpi">
-              <div className="ml-kpi-val tnum">{lossPts[lossPts.length - 1]}</div>
-              <div className="ml-kpi-label">Projected Step 50 Loss (Start {lossPts[0]})</div>
-            </div>
-          </div>
-
-          <div className="ml-control-stack">
-            <div className="ml-chart-wrap">
-              <div className="ml-bar-head" style={{ marginBottom: 8 }}>
-                <span className="ml-bar-name">Loss Trajectory (50 Steps)</span>
-                <span className="ml-bar-metric tnum">{opt.toUpperCase()} lr={lrStr} warmup={warmup}</span>
-              </div>
-              <svg viewBox={`0 0 ${svgW} ${svgH}`} className="ml-svg-chart" role="img" aria-label="Training loss curve">
-                <line x1={padL} y1={padT} x2={padL} y2={padT + plotH} stroke="currentColor" strokeOpacity="0.2" />
-                <line x1={padL} y1={padT + plotH} x2={padL + plotW} y2={padT + plotH} stroke="currentColor" strokeOpacity="0.2" />
-                <line x1={padL} y1={padT + plotH * 0.5} x2={padL + plotW} y2={padT + plotH * 0.5} stroke="currentColor" strokeOpacity="0.1" strokeDasharray="3 3" />
-                <text x={padL - 8} y={padT + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity="0.6" className="tnum">2.4</text>
-                <text x={padL - 8} y={padT + plotH * 0.5 + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity="0.6" className="tnum">1.2</text>
-                <text x={padL - 8} y={padT + plotH + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity="0.6" className="tnum">0.0</text>
-                <text x={padL} y={svgH - 6} fontSize="11" fill="currentColor" fillOpacity="0.6" className="tnum">0</text>
-                <text x={padL + plotW * 0.5} y={svgH - 6} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity="0.6" className="tnum">25</text>
-                <text x={padL + plotW} y={svgH - 6} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity="0.6" className="tnum">50</text>
-                <polyline fill="none" stroke="currentColor" strokeWidth="2.5" points={polylinePoints} />
-              </svg>
-            </div>
-            <CodeBlock title="training_loop.up" lang="up" code={trainSnippet} />
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: "llm",
-      label: "LLM Architecture",
-      content: (
-        <div className="ml-pg-grid">
-          <div className="ml-panel ml-control-stack">
-            <div>
-              <div className="ml-control-label"><span>Architecture Family</span></div>
-              <SegmentedControl options={ARCH_OPTIONS} value={arch} onChange={setArch} ariaLabel="LLM Architecture" fullWidth={true} />
-            </div>
-            <div>
-              <div className="ml-control-label"><span>Decoder Layers</span><span className="tnum">{nLayers}</span></div>
-              <StepSlider options={LAYER_OPTIONS} value={layersStr} onChange={setLayersStr} ariaLabel="Decoder layers" />
-            </div>
-            <div>
-              <div className="ml-control-label"><span>Hidden Dimension</span><span className="tnum">{hDim}</span></div>
-              <StepSlider options={HIDDEN_OPTIONS} value={hiddenStr} onChange={setHiddenStr} ariaLabel="Hidden dimension" />
-            </div>
-          </div>
-
-          <div className="ml-control-stack">
-            <div className="ml-kpi-strip" style={{ marginTop: 0 }}>
-              <div className="ml-kpi">
-                <div className="ml-kpi-val tnum">{totalParamsM}M</div>
-                <div className="ml-kpi-label">Total Parameters</div>
-              </div>
-              <div className="ml-kpi">
-                <div className="ml-kpi-val tnum">{kvCacheMb2k} MB</div>
-                <div className="ml-kpi-label">BF16 KV-Cache (2k ctx)</div>
-              </div>
-              <div className="ml-kpi">
-                <div className="ml-kpi-val tnum">{nHeads}:{nKvHeads}</div>
-                <div className="ml-kpi-label">GQA Head Ratio</div>
-              </div>
-              <div className="ml-kpi">
-                <div className="ml-kpi-val tnum">{vocab}</div>
-                <div className="ml-kpi-label">Vocab Size</div>
-              </div>
-            </div>
-
-            <div className="ml-chart-wrap">
-              <div className="ml-bar-list">
-                <div className="ml-bar-row">
-                  <div className="ml-bar-head">
-                    <span className="ml-bar-name">MLP Projections (Gate / Up / Down)</span>
-                    <span className="ml-bar-metric tnum">{Math.round((nLayers * mlpPerLayer) / 1e6)}M</span>
-                  </div>
-                  <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: `${Math.round(((nLayers * mlpPerLayer) / totalParams) * 100)}%` }} /></div>
-                </div>
-                <div className="ml-bar-row">
-                  <div className="ml-bar-head">
-                    <span className="ml-bar-name">Attention Projections (Q / K / V / O)</span>
-                    <span className="ml-bar-metric tnum">{Math.round((nLayers * attnPerLayer) / 1e6)}M</span>
-                  </div>
-                  <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: `${Math.round(((nLayers * attnPerLayer) / totalParams) * 100)}%` }} /></div>
-                </div>
-                <div className="ml-bar-row">
-                  <div className="ml-bar-head">
-                    <span className="ml-bar-name">Token Embeddings (Tied)</span>
-                    <span className="ml-bar-metric tnum">{Math.round(embedParams / 1e6)}M</span>
-                  </div>
-                  <div className="ml-bar-track"><div className="ml-bar-fill-muted" style={{ width: `${Math.round((embedParams / totalParams) * 100)}%` }} /></div>
-                </div>
-              </div>
-            </div>
-
-            <CodeBlock title="llm_config.up" lang="up" code={`${archFn}\nmodel = LlmModel(cfg, deviceAuto(), 42)\ncache = KvCache(cfg.numLayers)\nlogits = model.forwardToken(cfg.bosTokenId, 0, cache)`} />
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: "lora",
-      label: "LoRA Memory Budget",
-      content: (
-        <div className="ml-pg-grid">
-          <div className="ml-panel ml-control-stack">
-            <div>
-              <div className="ml-control-label"><span>Base Weight Precision</span></div>
-              <SegmentedControl options={PREC_OPTIONS} value={prec} onChange={setPrec} ariaLabel="Base weight precision" fullWidth={true} />
-            </div>
-            <div>
-              <div className="ml-control-label"><span>Base Model Size</span><span className="tnum">{modelB}B</span></div>
-              <StepSlider options={MODEL_B_OPTIONS} value={modelBStr} onChange={setModelBStr} ariaLabel="Base model size" />
-            </div>
-            <div>
-              <div className="ml-control-label"><span>LoRA Rank</span><span className="tnum">r = {rank}</span></div>
-              <StepSlider options={RANK_OPTIONS} value={rankStr} onChange={setRankStr} ariaLabel="LoRA rank" />
-            </div>
-          </div>
-
-          <div className="ml-control-stack">
-            <div className="ml-kpi-strip" style={{ marginTop: 0 }}>
-              <div className="ml-kpi">
-                <div className="ml-kpi-val tnum">{totalVramGb} GB</div>
-                <div className="ml-kpi-label">Estimated Total Memory</div>
-              </div>
-              <div className="ml-kpi">
-                <div className="ml-kpi-val tnum">{baseVramGb} GB</div>
-                <div className="ml-kpi-label">Frozen Base Weights</div>
-              </div>
-              <div className="ml-kpi">
-                <div className="ml-kpi-val tnum">{loraParamsM}M</div>
-                <div className="ml-kpi-label">Trainable LoRA Params</div>
-              </div>
-              <div className="ml-kpi">
-                <div className="ml-kpi-val tnum">{loraPct}%</div>
-                <div className="ml-kpi-label">Trainable Parameter Share</div>
-              </div>
-            </div>
-
-            <div className="ml-chart-wrap">
-              <div className="ml-bar-list">
-                <div className="ml-bar-row">
-                  <div className="ml-bar-head">
-                    <span className="ml-bar-name">Frozen Base Weights ({prec.toUpperCase()})</span>
-                    <span className="ml-bar-metric tnum">{baseVramGb} GB</span>
-                  </div>
-                  <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: `${Math.round((baseVramGb / totalVramGb) * 100)}%` }} /></div>
-                </div>
-                <div className="ml-bar-row">
-                  <div className="ml-bar-head">
-                    <span className="ml-bar-name">LoRA Adapters + AdamW States</span>
-                    <span className="ml-bar-metric tnum">{loraStateGb} GB</span>
-                  </div>
-                  <div className="ml-bar-track"><div className="ml-bar-fill-muted" style={{ width: `${Math.max(3, Math.round((loraStateGb / totalVramGb) * 100))}%` }} /></div>
-                </div>
-                <div className="ml-bar-row">
-                  <div className="ml-bar-head">
-                    <span className="ml-bar-name">Activations & Scratch</span>
-                    <span className="ml-bar-metric tnum">{actGb} GB</span>
-                  </div>
-                  <div className="ml-bar-track"><div className="ml-bar-fill-muted" style={{ width: `${Math.max(4, Math.round((actGb / totalVramGb) * 100))}%` }} /></div>
-                </div>
-              </div>
-            </div>
-
-            <CodeBlock title="lora_adapter.up" lang="up" code={`lora = LoRALinear(eng, baseWeight, ${rank}, ${rank * 2}.0)\nopt = AdamWOptimizer(lora.trainableParams(), 0.0003, 0.9, 0.999, 1e-8, 0.0)\nmerged = lora.mergeIntoBase()`} />
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: "recipes",
-      label: "RL & Edge Recipes",
+      label: "Live Autograd Simulator",
       content: (
         <div>
-          <div style={{ marginBottom: 16 }}>
-            <SegmentedControl options={RECIPE_OPTIONS} value={recipe} onChange={setRecipe} ariaLabel="RL and edge recipes" />
+          <div className="ml-panel" style={{ marginBottom: 20 }}>
+            <div className="ml-controls-row">
+              <div>
+                <div className="ml-eyebrow">Task</div>
+                <SegmentedControl options={TASK_OPTS} value={task} onChange={handleTaskChange} ariaLabel="Training task" />
+              </div>
+              <div>
+                <div className="ml-eyebrow">Optimizer</div>
+                <SegmentedControl options={OPTIM_OPTS} value={optKind} onChange={setOptKind} ariaLabel="Optimizer" />
+              </div>
+              <div>
+                <div className="ml-eyebrow">Schedule</div>
+                <SegmentedControl options={SCHED_OPTS} value={schedKind} onChange={setSchedKind} ariaLabel="LR schedule" />
+              </div>
+            </div>
+
+            <div className="ml-grid-2" style={{ marginTop: 16, alignItems: "center" }}>
+              <StepSlider
+                label="Learning Rate"
+                min={1}
+                max={15}
+                step={1}
+                value={lrIdx}
+                onChange={setLrIdx}
+                valueFormatter={(v) => (v / 100).toFixed(2)}
+              />
+              <div className="ml-cta-row">
+                <button type="button" className="ml-btn ml-btn-primary" onClick={() => setRunning((r) => !r)}>
+                  <i className={running ? "ri-pause-line" : "ri-play-line"} aria-hidden="true" />
+                  <span>{running ? "Pause" : "Train Live"}</span>
+                </button>
+                <button type="button" className="ml-btn ml-btn-secondary" onClick={handleStep}>
+                  <i className="ri-skip-forward-line" aria-hidden="true" />
+                  <span>Step (+15)</span>
+                </button>
+                <button type="button" className="ml-btn ml-btn-secondary" onClick={() => handleReset()}>
+                  <i className="ri-refresh-line" aria-hidden="true" />
+                  <span>Reset</span>
+                </button>
+              </div>
+            </div>
           </div>
-          <CodeBlock title={`${recipe}.up`} lang="up" code={recipeCode} />
+
+          <div className="ml-kpi-strip" style={{ marginBottom: 20 }}>
+            <div className="ml-kpi">
+              <div className="ml-kpi-val tnum">{net.step}</div>
+              <div className="ml-kpi-label">Completed Epochs</div>
+            </div>
+            <div className="ml-kpi">
+              <div className="ml-kpi-val tnum">{(net.losses[net.losses.length - 1] || 0).toFixed(4)}</div>
+              <div className="ml-kpi-label">Current Loss</div>
+            </div>
+            <div className="ml-kpi">
+              <div className="ml-kpi-val tnum">{trainMetric}</div>
+              <div className="ml-kpi-label">Fit Quality</div>
+            </div>
+            <div className="ml-kpi">
+              <div className="ml-kpi-val tnum">{optKind.toUpperCase()}</div>
+              <div className="ml-kpi-label">Active Optimizer</div>
+            </div>
+          </div>
+
+          <div className="ml-grid-2" style={{ marginBottom: 20 }}>
+            <div className="ml-chart-wrap">
+              <div className="ml-bar-head" style={{ marginBottom: 10 }}>
+                <span className="ml-bar-name">{task === "xor" ? "2D Decision Boundary" : "Function Approximation"}</span>
+                <span className="ml-bar-metric tnum">{trainMetric}</span>
+              </div>
+              {task === "xor" ? (
+                <svg viewBox="0 0 264 200" className="ml-svg-chart" role="img" aria-label="2D XOR decision boundary">
+                  {xorGrid.map((cell, idx) => (
+                    <rect
+                      key={idx}
+                      x={32 + cell.gx * 16.5}
+                      y={8 + cell.gy * 15}
+                      width="16.5"
+                      height="15"
+                      fill="currentColor"
+                      opacity={(0.05 + cell.p * 0.45).toFixed(2)}
+                    />
+                  ))}
+                  {XOR_DATA.map((pt, idx) => {
+                    const cx = 32 + ((pt.x0 + 1) / 2) * 198;
+                    const cy = 8 + ((1 - pt.x1) / 2) * 180;
+                    return (
+                      <circle
+                        key={idx}
+                        cx={cx}
+                        cy={cy}
+                        r="5"
+                        fill={pt.y === 1 ? "currentColor" : "var(--bg-canvas)"}
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      />
+                    );
+                  })}
+                </svg>
+              ) : (
+                <svg viewBox="0 0 340 192" className="ml-svg-chart" role="img" aria-label="Sine wave regression curve">
+                  <line x1="28" y1="96" x2="312" y2="96" stroke="currentColor" strokeOpacity="0.2" strokeWidth="1" />
+                  <polyline fill="none" stroke="currentColor" strokeOpacity="0.35" strokeDasharray="4 4" strokeWidth="1.5" points={sineTrueLine} />
+                  <polyline fill="none" stroke="currentColor" strokeWidth="2.5" points={sinePredLine} />
+                  {SINE_DATA.map((pt, idx) => {
+                    const cx = 28 + ((pt.x + 1) / 2) * 284;
+                    const cy = 96 - pt.y * 54;
+                    return <circle key={idx} cx={cx} cy={cy} r="3" fill="currentColor" />;
+                  })}
+                </svg>
+              )}
+            </div>
+
+            <div className="ml-chart-wrap">
+              <div className="ml-bar-head" style={{ marginBottom: 10 }}>
+                <span className="ml-bar-name">Training Loss Curve</span>
+                <span className="ml-bar-metric tnum">Step {net.step} / 240</span>
+              </div>
+              <svg viewBox="0 0 360 192" className="ml-svg-chart" role="img" aria-label="Training loss curve">
+                <line x1="36" y1="170" x2="340" y2="170" stroke="currentColor" strokeOpacity="0.25" strokeWidth="1" />
+                <line x1="36" y1="26" x2="36" y2="170" stroke="currentColor" strokeOpacity="0.25" strokeWidth="1" />
+                <polyline fill="none" stroke="currentColor" strokeWidth="2.2" points={lossPolyline} />
+                <text x="36" y="185" fontSize="10" fill="currentColor" opacity="0.6">0</text>
+                <text x="340" y="185" textAnchor="end" fontSize="10" fill="currentColor" opacity="0.6">Epoch {net.step}</text>
+              </svg>
+            </div>
+          </div>
+
+          <CodeBlock title="equivalent_train.up" lang="up" code={trainCode} />
+        </div>
+      ),
+    },
+    {
+      id: "llm-memory",
+      label: "LLM, KV-Cache & LoRA",
+      content: (
+        <div>
+          <div className="ml-panel" style={{ marginBottom: 20 }}>
+            <div className="ml-controls-row">
+              <div>
+                <div className="ml-eyebrow">Model Family</div>
+                <SegmentedControl options={FAMILY_OPTS} value={family} onChange={setFamily} ariaLabel="Model family" />
+              </div>
+              <div>
+                <div className="ml-eyebrow">Parameter Scale</div>
+                <SegmentedControl options={SCALE_OPTS} value={scale} onChange={setScale} ariaLabel="Parameter scale" />
+              </div>
+              <div>
+                <div className="ml-eyebrow">Weight Precision</div>
+                <SegmentedControl options={PREC_OPTS} value={precision} onChange={setPrecision} ariaLabel="Weight precision" />
+              </div>
+            </div>
+
+            <div className="ml-grid-2" style={{ marginTop: 16 }}>
+              <StepSlider
+                label="Context Window"
+                min={2}
+                max={64}
+                step={2}
+                value={ctxK}
+                onChange={setCtxK}
+                valueFormatter={(v) => `${v}K tokens`}
+              />
+              <StepSlider
+                label="LoRA Adapter Rank"
+                min={4}
+                max={64}
+                step={4}
+                value={loraRank}
+                onChange={setLoraRank}
+                valueFormatter={(v) => `r = ${v}`}
+              />
+            </div>
+          </div>
+
+          <div className="ml-kpi-strip" style={{ marginBottom: 20 }}>
+            <div className="ml-kpi">
+              <div className="ml-kpi-val tnum">{llmCalc.weightsGb} GB</div>
+              <div className="ml-kpi-label">Base Weights ({precision.toUpperCase()})</div>
+            </div>
+            <div className="ml-kpi">
+              <div className="ml-kpi-val tnum">{llmCalc.kvGb} GB</div>
+              <div className="ml-kpi-label">KV-Cache ({ctxK}K ctx, FP16)</div>
+            </div>
+            <div className="ml-kpi">
+              <div className="ml-kpi-val tnum">{llmCalc.loraPct}%</div>
+              <div className="ml-kpi-label">Trainable Params ({llmCalc.loraParamsM}M)</div>
+            </div>
+            <div className="ml-kpi">
+              <div className="ml-kpi-val tnum">{llmCalc.totalGb} GB</div>
+              <div className="ml-kpi-label">Estimated Total RAM</div>
+            </div>
+          </div>
+
+          <div className="ml-chart-wrap" style={{ marginBottom: 20 }}>
+            <div className="ml-bar-head" style={{ marginBottom: 12 }}>
+              <span className="ml-bar-name">Memory Breakdown ({FAMILY_META[family].norm}, {FAMILY_META[family].act}, {FAMILY_META[family].extra})</span>
+              <span className="ml-bar-metric tnum">{llmCalc.totalGb} GB total</span>
+            </div>
+            <div className="ml-bar-list">
+              <div className="ml-bar-row">
+                <div className="ml-bar-head">
+                  <span className="ml-bar-name">Base Model Weights</span>
+                  <span className="ml-bar-metric tnum">{llmCalc.weightsGb} GB ({llmCalc.wPct}%)</span>
+                </div>
+                <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: `${llmCalc.wPct}%` }} /></div>
+              </div>
+              <div className="ml-bar-row">
+                <div className="ml-bar-head">
+                  <span className="ml-bar-name">KV-Cache ({llmCalc.spec.layers} layers, {llmCalc.spec.kvHeads} KV heads)</span>
+                  <span className="ml-bar-metric tnum">{llmCalc.kvGb} GB ({llmCalc.kvPct}%)</span>
+                </div>
+                <div className="ml-bar-track"><div className="ml-bar-fill-muted" style={{ width: `${llmCalc.kvPct}%` }} /></div>
+              </div>
+              <div className="ml-bar-row">
+                <div className="ml-bar-head">
+                  <span className="ml-bar-name">LoRA Adapters + AdamW States (r={loraRank})</span>
+                  <span className="ml-bar-metric tnum">{llmCalc.loraTrainGb} GB ({llmCalc.loraBarPct}%)</span>
+                </div>
+                <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: `${llmCalc.loraBarPct}%` }} /></div>
+              </div>
+            </div>
+          </div>
+
+          <CodeBlock title="llm_lora_config.up" lang="up" code={llmCode} />
+        </div>
+      ),
+    },
+    {
+      id: "sampling",
+      label: "Quantization & Sampling",
+      content: (
+        <div>
+          <div className="ml-panel" style={{ marginBottom: 20 }}>
+            <div className="ml-grid-3">
+              <StepSlider
+                label="Temperature"
+                min={1}
+                max={20}
+                step={1}
+                value={tempRaw}
+                onChange={setTempRaw}
+                valueFormatter={(v) => (v / 10).toFixed(1)}
+              />
+              <StepSlider
+                label="Top-K Candidates"
+                min={1}
+                max={8}
+                step={1}
+                value={topK}
+                onChange={setTopK}
+                valueFormatter={(v) => `k = ${v}`}
+              />
+              <StepSlider
+                label="Top-P Nucleus"
+                min={20}
+                max={100}
+                step={5}
+                value={topPRaw}
+                onChange={setTopPRaw}
+                valueFormatter={(v) => (v / 100).toFixed(2)}
+              />
+            </div>
+            <div className="ml-cta-row" style={{ marginTop: 16 }}>
+              <button type="button" className="ml-btn ml-btn-primary" onClick={handleDrawSample}>
+                <i className="ri-shuffle-line" aria-hidden="true" />
+                <span>Sample Next Token</span>
+              </button>
+              <span className="ml-pill tnum">Sampled: {sampledToken}</span>
+              <span className="ml-pill tnum">Active pool: {samplingDist.keepCount} / 8 tokens</span>
+            </div>
+          </div>
+
+          <div className="ml-grid-2" style={{ marginBottom: 20 }}>
+            <div className="ml-chart-wrap">
+              <h3 className="ml-h3" style={{ marginBottom: 12 }}>Next-Token Probability Distribution</h3>
+              <div className="ml-bar-list">
+                {samplingDist.items.map((item) => {
+                  const pct = Math.round(item.prob * 100);
+                  const isPicked = item.token === sampledToken;
+                  return (
+                    <div key={item.token} className="ml-bar-row">
+                      <div className="ml-bar-head">
+                        <span className="ml-bar-name">
+                          {item.token}{isPicked ? " [sampled]" : ""}{!item.active ? " (filtered)" : ""}
+                        </span>
+                        <span className="ml-bar-metric tnum">{pct}% (logit {item.logit.toFixed(1)})</span>
+                      </div>
+                      <div className="ml-bar-track">
+                        <div className={item.active ? "ml-bar-fill" : "ml-bar-fill-muted"} style={{ width: `${Math.max(item.active ? 2 : 0, pct)}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="ml-chart-wrap">
+              <h3 className="ml-h3" style={{ marginBottom: 12 }}>Measured Quantization Compression</h3>
+              <p className="ml-muted" style={{ marginBottom: 16 }}>
+                Measured directly on a 256x256 FP32 projection layer in benchmarks/bench_ml.up.
+              </p>
+              <div className="ml-bar-list">
+                <div className="ml-bar-row">
+                  <div className="ml-bar-head">
+                    <span className="ml-bar-name">INT8 Symmetric Per-Channel</span>
+                    <span className="ml-bar-metric tnum">{benchmarkResults.memory.int8CompressionRatio}x (MSE {benchmarkResults.memory.int8DequantMse})</span>
+                  </div>
+                  <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: "62%" }} /></div>
+                </div>
+                <div className="ml-bar-row">
+                  <div className="ml-bar-head">
+                    <span className="ml-bar-name">INT4 Group-32 Symmetric</span>
+                    <span className="ml-bar-metric tnum">{benchmarkResults.memory.int4CompressionRatio}x (MSE {benchmarkResults.memory.int4DequantMse})</span>
+                  </div>
+                  <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: "100%" }} /></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <CodeBlock title="sampling_quant.up" lang="up" code={samplingCode} />
         </div>
       ),
     },
@@ -372,14 +807,15 @@ export func PlaygroundPage() {
 
   return (
     <div className="ml-page">
-      <p className="ml-eyebrow">Interactive Studio</p>
-      <h1 className="ml-h1">ML Playground</h1>
+      <p className="ml-eyebrow">Interactive Lab</p>
+      <h1 className="ml-h1">ML Training, LLM and Quantization Lab</h1>
       <p className="ml-lead">
-        Inspect training loss curves, compare Llama 3, Qwen 3, and Gemma 3 parameter layouts, estimate LoRA memory budgets, and generate ready-to-compile up snippets.
+        Train a live neural network in the browser, estimate Llama, Qwen, and Gemma memory with KV-Cache and LoRA, and tune top-k and top-p token sampling alongside copyable up.ml code.
       </p>
-      <Tabs tabs={tabs} activeId={activeTab} onChange={setActiveTab} ariaLabel="Playground modes" />
+
+      <Tabs tabs={labTabs} activeId={activeTab} onChange={setActiveTab} ariaLabel="Interactive ML lab modes" />
       <div style={{ marginTop: 20 }}>
-        {(tabs.find((t) => t.id === activeTab) || tabs[0]).content}
+        {(labTabs.find((t) => t.id === activeTab) || labTabs[0]).content}
       </div>
     </div>
   );

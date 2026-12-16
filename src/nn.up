@@ -418,3 +418,300 @@ class TransformerBlock {
         return out
     }
 }
+
+## One-dimensional batch normalization layer tracking running mean and variance across batches.
+class BatchNorm1dLayer {
+    numFeatures: int
+    eps: float
+    momentum: float
+    training: bool
+    gamma: Tensor
+    beta: Tensor
+    runningMean: List<float>
+    runningVar: List<float>
+
+    ## Initialize a BatchNorm1dLayer for feature width numFeatures.
+    ## @param eng AutogradEngine used to allocate affine scale and shift tensors.
+    ## @param numFeatures Number of feature channels per sample.
+    ## @param eps Numerical stability constant added to variance.
+    ## @param momentum Exponential moving average weight for running statistics.
+    func init(eng: AutogradEngine, numFeatures: int, eps: float, momentum: float) {
+        this.numFeatures = numFeatures
+        this.eps = eps
+        this.momentum = momentum
+        this.training = true
+        this.gamma = eng.makeTensor([numFeatures], listFill(numFeatures, 1.0), true)
+        this.beta = eng.makeTensor([numFeatures], listFill(numFeatures, 0.0), true)
+        this.runningMean = listFill(numFeatures, 0.0)
+        this.runningVar = listFill(numFeatures, 1.0)
+    }
+
+    ## Switch the layer between training mode (batch stats) and evaluation mode (running stats).
+    ## @param isTraining True for training mode, false for evaluation mode.
+    func setTraining(isTraining: bool) -> nil {
+        this.training = isTraining
+    }
+
+    ## Normalize a 2D [batch, numFeatures] tensor and apply learned affine scale and shift.
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Input tensor of shape [batch, numFeatures].
+    ## @return Normalized tensor of shape [batch, numFeatures].
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        rows = x.shape[0]
+        cols = x.shape[1]
+        mean = listFill(cols, 0.0)
+        variance = listFill(cols, 0.0)
+        if this.training && rows > 0 {
+            invR = 1.0 / float(rows)
+            for c in range(cols) {
+                mu = 0.0
+                for r in range(rows) { mu += x.data[r * cols + c] }
+                mu *= invR
+                mean[c] = mu
+                v = 0.0
+                for r in range(rows) {
+                    d = x.data[r * cols + c] - mu
+                    v += d * d
+                }
+                v *= invR
+                variance[c] = v
+                this.runningMean[c] = (1.0 - this.momentum) * this.runningMean[c] + this.momentum * mu
+                this.runningVar[c] = (1.0 - this.momentum) * this.runningVar[c] + this.momentum * v
+            }
+        } else {
+            for c in range(cols) {
+                mean[c] = this.runningMean[c]
+                variance[c] = this.runningVar[c]
+            }
+        }
+        meanFlat = listFill(rows * cols, 0.0)
+        invStdFlat = listFill(rows * cols, 0.0)
+        for r in range(rows) {
+            for c in range(cols) {
+                meanFlat[r * cols + c] = mean[c]
+                invStdFlat[r * cols + c] = 1.0 / sqrt(variance[c] + this.eps)
+            }
+        }
+        mT = eng.makeTensor([rows, cols], meanFlat, false)
+        sT = eng.makeTensor([rows, cols], invStdFlat, false)
+        normed = eng.mul(eng.sub(x, mT), sT)
+        gBroad = listFill(rows * cols, 0.0)
+        for r in range(rows) {
+            for c in range(cols) { gBroad[r * cols + c] = this.gamma.data[c] }
+        }
+        gT = eng.makeTensor([rows, cols], gBroad, false)
+        return eng.addBias(eng.mul(normed, gT), this.beta)
+    }
+
+    ## Return affine scale and shift parameters of the BatchNorm1dLayer.
+    ## @return List containing gamma and beta tensors.
+    func params() -> List<Tensor> {
+        return [this.gamma, this.beta]
+    }
+}
+
+## Inverted dropout regularization layer with train and evaluation modes.
+class DropoutLayer {
+    prob: float
+    training: bool
+
+    ## Initialize a DropoutLayer with drop probability prob in [0, 1).
+    ## @param prob Fraction of activations zeroed during training.
+    func init(prob: float) {
+        this.prob = clamp(prob, 0.0, 0.95)
+        this.training = true
+    }
+
+    ## Toggle training mode (active dropout) versus evaluation mode (identity pass-through).
+    ## @param isTraining True to drop activations, false for deterministic inference.
+    func setTraining(isTraining: bool) -> nil {
+        this.training = isTraining
+    }
+
+    ## Apply inverted dropout mask to x during training or return x unchanged in eval mode.
+    ## @param eng AutogradEngine providing PRNG and element-wise multiplication.
+    ## @param x Input tensor.
+    ## @return Regularized tensor of matching shape.
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        if !this.training || this.prob <= 0.0 { return x }
+        scale = 1.0 / (1.0 - this.prob)
+        maskData = listFill(x.size, 0.0)
+        for i in range(x.size) {
+            if eng.randFloat() >= this.prob { maskData[i] = scale }
+        }
+        mask = eng.makeTensor(x.shape, maskData, false)
+        return eng.mul(x, mask)
+    }
+}
+
+## One-dimensional sequence convolution layer backed by autograd Conv2d with height 1.
+class Conv1dLayer {
+    inCh: int
+    outCh: int
+    kernelSize: int
+    stride: int
+    pad: int
+    weight: Tensor
+
+    ## Initialize a Conv1dLayer with Xavier-scaled 1D kernel weights.
+    ## @param eng AutogradEngine used to allocate kernel weights.
+    ## @param inCh Number of input channels.
+    ## @param outCh Number of output channels.
+    ## @param kernelSize Width of the 1D convolution kernel.
+    ## @param stride Step size along the sequence dimension.
+    ## @param pad Zero padding applied to both sides of the sequence.
+    func init(eng: AutogradEngine, inCh: int, outCh: int, kernelSize: int, stride: int, pad: int) {
+        this.inCh = inCh
+        this.outCh = outCh
+        this.kernelSize = kernelSize
+        this.stride = stride
+        this.pad = pad
+        sc = sqrt(2.0 / float(max(1, inCh * kernelSize)))
+        this.weight = eng.randnTensor([outCh, inCh, 1, kernelSize], sc, true)
+    }
+
+    ## Apply 1D convolution to an input tensor of shape [inCh, seqLen].
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Input tensor of shape [inCh, seqLen].
+    ## @return Output tensor of shape [outCh, outLen].
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        x4 = eng.reshape(x, [this.inCh, 1, x.shape[1]])
+        y4 = eng.conv2d(x4, this.weight, this.stride, this.pad)
+        return eng.reshape(y4, [this.outCh, y4.shape[2]])
+    }
+
+    ## Return the trainable kernel weight tensor of the Conv1dLayer.
+    ## @return List containing the kernel weight tensor.
+    func params() -> List<Tensor> {
+        return [this.weight]
+    }
+}
+
+## Multi-head scaled dot-product attention layer with optional causal masking.
+class MultiHeadAttentionLayer {
+    dim: int
+    numHeads: int
+    headDim: int
+    wq: LinearLayer
+    wk: LinearLayer
+    wv: LinearLayer
+    wo: LinearLayer
+
+    ## Initialize a MultiHeadAttentionLayer with model width dim split across numHeads heads.
+    ## @param eng AutogradEngine used to allocate projection parameters.
+    ## @param dim Total embedding dimension (must be divisible by numHeads).
+    ## @param numHeads Number of parallel attention heads.
+    func init(eng: AutogradEngine, dim: int, numHeads: int) {
+        this.dim = dim
+        this.numHeads = max(1, numHeads)
+        this.headDim = max(1, dim / this.numHeads)
+        this.wq = LinearLayer(eng, dim, dim)
+        this.wk = LinearLayer(eng, dim, dim)
+        this.wv = LinearLayer(eng, dim, dim)
+        this.wo = LinearLayer(eng, dim, dim)
+    }
+
+    ## Run multi-head attention over a [seqLen, dim] sequence tensor with optional causal mask.
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Input sequence tensor of shape [seqLen, dim].
+    ## @param causal When true, masks future positions so token t only attends to <= t.
+    ## @return Output tensor of shape [seqLen, dim].
+    func forward(eng: AutogradEngine, x: Tensor, causal: bool) -> Tensor {
+        seqLen = x.shape[0]
+        q = this.wq.forward(eng, x)
+        k = this.wk.forward(eng, x)
+        v = this.wv.forward(eng, x)
+        invScale = 1.0 / sqrt(float(this.headDim))
+        ctxData = listFill(seqLen * this.dim, 0.0)
+        for h in range(this.numHeads) {
+            off = h * this.headDim
+            # Slice per-head scores via attention weights per query row
+            scores = listFill(seqLen * seqLen, 0.0)
+            for i in range(seqLen) {
+                mx = -1e30
+                for j in range(seqLen) {
+                    if causal && j > i {
+                        scores[i * seqLen + j] = -1e9
+                    } else {
+                        dot = 0.0
+                        for d in range(this.headDim) {
+                            dot += q.data[i * this.dim + off + d] * k.data[j * this.dim + off + d]
+                        }
+                        s = dot * invScale
+                        scores[i * seqLen + j] = s
+                        if s > mx { mx = s }
+                    }
+                }
+                sumE = 0.0
+                for j in range(seqLen) {
+                    if causal && j > i {
+                        scores[i * seqLen + j] = 0.0
+                    } else {
+                        e = math.exp(clamp(scores[i * seqLen + j] - mx, -30.0, 0.0))
+                        scores[i * seqLen + j] = e
+                        sumE += e
+                    }
+                }
+                invS = 1.0 / max(1e-12, sumE)
+                for j in range(seqLen) { scores[i * seqLen + j] *= invS }
+                for d in range(this.headDim) {
+                    acc = 0.0
+                    for j in range(seqLen) {
+                        acc += scores[i * seqLen + j] * v.data[j * this.dim + off + d]
+                    }
+                    ctxData[i * this.dim + off + d] = acc
+                }
+            }
+        }
+        ctx = eng.makeTensor([seqLen, this.dim], ctxData, x.requiresGrad || q.requiresGrad)
+        return this.wo.forward(eng, ctx)
+    }
+
+    ## Return all trainable projection parameters across Q, K, V, and output layers.
+    ## @return List of parameter tensors.
+    func params() -> List<Tensor> {
+        out = List<Tensor>()
+        out.extend(this.wq.params())
+        out.extend(this.wk.params())
+        out.extend(this.wv.params())
+        out.extend(this.wo.params())
+        return out
+    }
+}
+
+## Gated SwiGLU feed-forward block computing down(silu(gate(x)) * up(x)).
+class SwiGluLayer {
+    gateProj: LinearLayer
+    upProj: LinearLayer
+    downProj: LinearLayer
+
+    ## Initialize a SwiGluLayer with model width dim and intermediate width hiddenDim.
+    ## @param eng AutogradEngine used to allocate projection parameters.
+    ## @param dim Input and output feature dimension.
+    ## @param hiddenDim Intermediate gated projection width.
+    func init(eng: AutogradEngine, dim: int, hiddenDim: int) {
+        this.gateProj = LinearLayer(eng, dim, hiddenDim)
+        this.upProj = LinearLayer(eng, dim, hiddenDim)
+        this.downProj = LinearLayer(eng, hiddenDim, dim)
+    }
+
+    ## Apply gated SwiGLU transformation to input tensor x of shape [batch, dim].
+    ## @param eng AutogradEngine recording operations.
+    ## @param x Input tensor of shape [batch, dim].
+    ## @return Output tensor of shape [batch, dim].
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        g = eng.silu(this.gateProj.forward(eng, x))
+        u = this.upProj.forward(eng, x)
+        return this.downProj.forward(eng, eng.mul(g, u))
+    }
+
+    ## Return all trainable parameters across gate, up, and down projections.
+    ## @return List of parameter tensors.
+    func params() -> List<Tensor> {
+        out = List<Tensor>()
+        out.extend(this.gateProj.params())
+        out.extend(this.upProj.params())
+        out.extend(this.downProj.params())
+        return out
+    }
+}

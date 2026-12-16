@@ -27,6 +27,7 @@ enum OpKind {
     Conv2d
     MaxPool2d
     MseLoss
+    HuberLoss
     CrossEntropy
 }
 
@@ -638,6 +639,28 @@ class AutogradEngine {
         return t
     }
 
+    ## Compute Huber (smooth L1) loss between pred and target with transition threshold delta.
+    ## @param pred Predicted tensor.
+    ## @param target Ground-truth tensor of matching size.
+    ## @param delta Threshold separating quadratic and linear error regimes.
+    ## @return Scalar [1] Huber loss tensor.
+    func huberLoss(pred: Tensor, target: Tensor, delta: float) -> Tensor {
+        n = pred.size
+        dlt = max(1e-6, delta)
+        acc = 0.0
+        for i in range(n) {
+            diff = abs(pred.data[i] - target.data[i])
+            if diff <= dlt {
+                acc += 0.5 * diff * diff
+            } else {
+                acc += dlt * (diff - 0.5 * dlt)
+            }
+        }
+        t = this.makeTensor([1], [acc / float(max(1, n))], pred.requiresGrad)
+        this.record(OpKind.HuberLoss, pred.id, target.id, t, dlt, List<int>(), List<float>())
+        return t
+    }
+
     ## Compute mean cross-entropy loss from unnormalized 2D logits and integer class targets.
     ## @param logits Unnormalized logit tensor of shape [batch, classes].
     ## @param targets Ground-truth class indices of length batch.
@@ -895,6 +918,22 @@ class AutogradEngine {
                 if a.requiresGrad {
                     sc = 2.0 * out.grad[0] / float(max(1, a.size))
                     for i in range(a.size) { a.grad[i] += sc * (a.data[i] - tgt.data[i]) }
+                }
+            } else if op == OpKind.HuberLoss {
+                tgt = this.tensors[nd.inB]
+                if a.requiresGrad {
+                    dlt = nd.scalar
+                    sc = out.grad[0] / float(max(1, a.size))
+                    for i in range(a.size) {
+                        diff = a.data[i] - tgt.data[i]
+                        if abs(diff) <= dlt {
+                            a.grad[i] += sc * diff
+                        } else if diff > 0.0 {
+                            a.grad[i] += sc * dlt
+                        } else {
+                            a.grad[i] -= sc * dlt
+                        }
+                    }
                 }
             } else if op == OpKind.CrossEntropy {
                 if a.requiresGrad {

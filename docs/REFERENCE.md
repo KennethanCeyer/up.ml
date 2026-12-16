@@ -1,6 +1,6 @@
 # up.ml API Reference
 
-Generated directly from `##` docstrings across all 12 source modules in `src/` (248/248 public symbols documented, 100% coverage).
+Generated directly from `##` docstrings across all 12 source modules in `src/` (324/324 public symbols documented, 100% coverage).
 
 ## Modules
 
@@ -246,7 +246,7 @@ Source: `src/tensor.up`. N-dimensional Tensor, reverse-mode tape AutogradEngine,
 
 Operation tag recorded on the reverse-mode autograd tape.
 
-Variants: `Add`, `Sub`, `Mul`, `Scale`, `Matmul`, `AddBias`, `Relu`, `Gelu`, `Silu`, `Sigmoid`, `Tanh`, `Sum`, `Mean`, `Reshape`, `Transpose2D`, `Softmax`, `LayerNorm`, `RmsNorm`, `Embedding`, `Conv2d`, `MaxPool2d`, `MseLoss`, `CrossEntropy`
+Variants: `Add`, `Sub`, `Mul`, `Scale`, `Matmul`, `AddBias`, `Relu`, `Gelu`, `Silu`, `Sigmoid`, `Tanh`, `Sum`, `Mean`, `Reshape`, `Transpose2D`, `Softmax`, `LayerNorm`, `RmsNorm`, `Embedding`, `Conv2d`, `MaxPool2d`, `MseLoss`, `HuberLoss`, `CrossEntropy`
 
 ### `func mlComputeSize(shape: List<int>) -> int`
 
@@ -658,6 +658,18 @@ Parameters:
 
 Returns: Scalar [1] MSE loss tensor.
 
+#### `AutogradEngine.huberLoss(pred: Tensor, target: Tensor, delta: float) -> Tensor`
+
+Compute Huber (smooth L1) loss between pred and target with transition threshold delta.
+
+Parameters:
+
+- `pred`: Predicted tensor.
+- `target`: Ground-truth tensor of matching size.
+- `delta`: Threshold separating quadratic and linear error regimes.
+
+Returns: Scalar [1] Huber loss tensor.
+
 #### `AutogradEngine.crossEntropyLoss(logits: Tensor, targets: List<int>) -> Tensor`
 
 Compute mean cross-entropy loss from unnormalized 2D logits and integer class targets.
@@ -1052,6 +1064,174 @@ Return all trainable parameters of the block's normalizations, attention, and ML
 
 Returns: List of parameter tensors.
 
+### `class BatchNorm1dLayer`
+
+One-dimensional batch normalization layer tracking running mean and variance across batches.
+
+#### `BatchNorm1dLayer.init(eng: AutogradEngine, numFeatures: int, eps: float, momentum: float)`
+
+Initialize a BatchNorm1dLayer for feature width numFeatures.
+
+Parameters:
+
+- `eng`: AutogradEngine used to allocate affine scale and shift tensors.
+- `numFeatures`: Number of feature channels per sample.
+- `eps`: Numerical stability constant added to variance.
+- `momentum`: Exponential moving average weight for running statistics.
+
+#### `BatchNorm1dLayer.setTraining(isTraining: bool) -> nil`
+
+Switch the layer between training mode (batch stats) and evaluation mode (running stats).
+
+Parameters:
+
+- `isTraining`: True for training mode, false for evaluation mode.
+
+#### `BatchNorm1dLayer.forward(eng: AutogradEngine, x: Tensor) -> Tensor`
+
+Normalize a 2D [batch, numFeatures] tensor and apply learned affine scale and shift.
+
+Parameters:
+
+- `eng`: AutogradEngine recording operations.
+- `x`: Input tensor of shape [batch, numFeatures].
+
+Returns: Normalized tensor of shape [batch, numFeatures].
+
+#### `BatchNorm1dLayer.params() -> List<Tensor>`
+
+Return affine scale and shift parameters of the BatchNorm1dLayer.
+
+Returns: List containing gamma and beta tensors.
+
+### `class DropoutLayer`
+
+Inverted dropout regularization layer with train and evaluation modes.
+
+#### `DropoutLayer.init(prob: float)`
+
+Initialize a DropoutLayer with drop probability prob in [0, 1).
+
+Parameters:
+
+- `prob`: Fraction of activations zeroed during training.
+
+#### `DropoutLayer.setTraining(isTraining: bool) -> nil`
+
+Toggle training mode (active dropout) versus evaluation mode (identity pass-through).
+
+Parameters:
+
+- `isTraining`: True to drop activations, false for deterministic inference.
+
+#### `DropoutLayer.forward(eng: AutogradEngine, x: Tensor) -> Tensor`
+
+Apply inverted dropout mask to x during training or return x unchanged in eval mode.
+
+Parameters:
+
+- `eng`: AutogradEngine providing PRNG and element-wise multiplication.
+- `x`: Input tensor.
+
+Returns: Regularized tensor of matching shape.
+
+### `class Conv1dLayer`
+
+One-dimensional sequence convolution layer backed by autograd Conv2d with height 1.
+
+#### `Conv1dLayer.init(eng: AutogradEngine, inCh: int, outCh: int, kernelSize: int, stride: int, pad: int)`
+
+Initialize a Conv1dLayer with Xavier-scaled 1D kernel weights.
+
+Parameters:
+
+- `eng`: AutogradEngine used to allocate kernel weights.
+- `inCh`: Number of input channels.
+- `outCh`: Number of output channels.
+- `kernelSize`: Width of the 1D convolution kernel.
+- `stride`: Step size along the sequence dimension.
+- `pad`: Zero padding applied to both sides of the sequence.
+
+#### `Conv1dLayer.forward(eng: AutogradEngine, x: Tensor) -> Tensor`
+
+Apply 1D convolution to an input tensor of shape [inCh, seqLen].
+
+Parameters:
+
+- `eng`: AutogradEngine recording operations.
+- `x`: Input tensor of shape [inCh, seqLen].
+
+Returns: Output tensor of shape [outCh, outLen].
+
+#### `Conv1dLayer.params() -> List<Tensor>`
+
+Return the trainable kernel weight tensor of the Conv1dLayer.
+
+Returns: List containing the kernel weight tensor.
+
+### `class MultiHeadAttentionLayer`
+
+Multi-head scaled dot-product attention layer with optional causal masking.
+
+#### `MultiHeadAttentionLayer.init(eng: AutogradEngine, dim: int, numHeads: int)`
+
+Initialize a MultiHeadAttentionLayer with model width dim split across numHeads heads.
+
+Parameters:
+
+- `eng`: AutogradEngine used to allocate projection parameters.
+- `dim`: Total embedding dimension (must be divisible by numHeads).
+- `numHeads`: Number of parallel attention heads.
+
+#### `MultiHeadAttentionLayer.forward(eng: AutogradEngine, x: Tensor, causal: bool) -> Tensor`
+
+Run multi-head attention over a [seqLen, dim] sequence tensor with optional causal mask.
+
+Parameters:
+
+- `eng`: AutogradEngine recording operations.
+- `x`: Input sequence tensor of shape [seqLen, dim].
+- `causal`: When true, masks future positions so token t only attends to <= t.
+
+Returns: Output tensor of shape [seqLen, dim].
+
+#### `MultiHeadAttentionLayer.params() -> List<Tensor>`
+
+Return all trainable projection parameters across Q, K, V, and output layers.
+
+Returns: List of parameter tensors.
+
+### `class SwiGluLayer`
+
+Gated SwiGLU feed-forward block computing down(silu(gate(x)) * up(x)).
+
+#### `SwiGluLayer.init(eng: AutogradEngine, dim: int, hiddenDim: int)`
+
+Initialize a SwiGluLayer with model width dim and intermediate width hiddenDim.
+
+Parameters:
+
+- `eng`: AutogradEngine used to allocate projection parameters.
+- `dim`: Input and output feature dimension.
+- `hiddenDim`: Intermediate gated projection width.
+
+#### `SwiGluLayer.forward(eng: AutogradEngine, x: Tensor) -> Tensor`
+
+Apply gated SwiGLU transformation to input tensor x of shape [batch, dim].
+
+Parameters:
+
+- `eng`: AutogradEngine recording operations.
+- `x`: Input tensor of shape [batch, dim].
+
+Returns: Output tensor of shape [batch, dim].
+
+#### `SwiGluLayer.params() -> List<Tensor>`
+
+Return all trainable parameters across gate, up, and down projections.
+
+Returns: List of parameter tensors.
+
 ## Optimizers & Schedules {#optim}
 
 Source: `src/optim.up`. SGD with momentum, AdamW with decoupled weight decay, gradient norm clipping, and cosine warmup.
@@ -1136,6 +1316,57 @@ Returns: Scheduled learning rate for step.
 ```up
 lr = cosineWarmupLr(100, 50, 1000, 3e-4, 1e-5)
 ```
+
+### `class CosineAnnealingScheduler`
+
+Stateful cosine annealing learning rate scheduler with optional linear warmup.
+
+#### `CosineAnnealingScheduler.init(warmupSteps: int, totalSteps: int, maxLr: float, minLr: float)`
+
+Initialize a CosineAnnealingScheduler starting at step 0.
+
+Parameters:
+
+- `warmupSteps`: Linear warmup duration in steps.
+- `totalSteps`: Total optimization steps until minLr is reached.
+- `maxLr`: Peak learning rate after warmup.
+- `minLr`: Minimum floor learning rate.
+
+#### `CosineAnnealingScheduler.step() -> float`
+
+Advance the scheduler by one step and return the updated learning rate.
+
+Returns: Learning rate for the current step.
+
+#### `CosineAnnealingScheduler.stepAdamW(opt: AdamWOptimizer) -> float`
+
+Apply the next scheduled learning rate directly to an AdamWOptimizer.
+
+Parameters:
+
+- `opt`: Target AdamWOptimizer instance.
+
+Returns: Updated learning rate applied to opt.
+
+### `class StepLrScheduler`
+
+Step-decay learning rate scheduler that multiplies the base rate by gamma every stepSize epochs.
+
+#### `StepLrScheduler.init(baseLr: float, stepSize: int, gamma: float)`
+
+Initialize a StepLrScheduler with multiplicative decay factor gamma.
+
+Parameters:
+
+- `baseLr`: Initial learning rate at epoch 0.
+- `stepSize`: Number of epochs between decay events.
+- `gamma`: Multiplicative decay factor in (0, 1].
+
+#### `StepLrScheduler.step() -> float`
+
+Return the learning rate for the current epoch and increment the epoch counter.
+
+Returns: Decayed learning rate.
 
 ## LLM Inference {#llm}
 
@@ -1352,6 +1583,36 @@ Parameters:
 - `model`: Target LlmModel.
 - `promptIds`: Prompt token IDs.
 - `maxNewTokens`: Maximum number of new tokens to generate.
+
+Returns: Generated token IDs.
+
+### `func sampleTopKTopP(logits: List<float>, temperature: float, topK: int, topP: float, seed: int) -> int`
+
+Sample a token ID using temperature scaling, top-k truncation, and top-p nucleus filtering.
+
+Parameters:
+
+- `logits`: Unnormalized vocabulary logits.
+- `temperature`: Sampling temperature (values <= 1e-4 fall back to greedy argmax).
+- `topK`: Maximum number of highest-probability tokens retained (<= 0 disables top-k).
+- `topP`: Cumulative probability threshold in (0, 1] for nucleus filtering.
+- `seed`: Deterministic PRNG seed for reproducible sampling.
+
+Returns: Selected vocabulary token ID.
+
+### `func llmGenerateSampled(model: LlmModel, promptIds: List<int>, maxNewTokens: int, temperature: float, topK: int, topP: float, seed: int) -> List<int>`
+
+Prefill promptIds and generate up to maxNewTokens using temperature, top-k, and top-p sampling.
+
+Parameters:
+
+- `model`: Target LlmModel.
+- `promptIds`: Prompt token IDs.
+- `maxNewTokens`: Maximum number of tokens to generate.
+- `temperature`: Sampling temperature.
+- `topK`: Maximum candidate tokens retained per step.
+- `topP`: Cumulative nucleus probability threshold.
+- `seed`: Base PRNG seed incremented per decode step.
 
 Returns: Generated token IDs.
 
@@ -1743,6 +2004,17 @@ Parameters:
 
 Returns: R2 score (1.0 indicates a perfect fit).
 
+### `func mseScore(yTrue: List<float>, yPred: List<float>) -> float`
+
+Compute the Mean Squared Error (MSE) between ground-truth and predicted values.
+
+Parameters:
+
+- `yTrue`: Ground-truth target values.
+- `yPred`: Predicted values.
+
+Returns: Non-negative MSE scalar.
+
 ### `func rmseScore(yTrue: List<float>, yPred: List<float>) -> float`
 
 Compute the Root Mean Squared Error (RMSE) between ground-truth and predicted values.
@@ -1775,6 +2047,101 @@ Parameters:
 - `yPred`: Predicted integer class labels.
 
 Returns: Accuracy in [0.0, 1.0].
+
+### `func precisionScore(yTrue: List<int>, yPred: List<int>, positiveClass: int) -> float`
+
+Compute precision TP / (TP + FP) for a specified positive class label.
+
+Parameters:
+
+- `yTrue`: Ground-truth integer class labels.
+- `yPred`: Predicted integer class labels.
+- `positiveClass`: Integer label treated as positive.
+
+Returns: Precision in [0.0, 1.0].
+
+### `func recallScore(yTrue: List<int>, yPred: List<int>, positiveClass: int) -> float`
+
+Compute recall TP / (TP + FN) for a specified positive class label.
+
+Parameters:
+
+- `yTrue`: Ground-truth integer class labels.
+- `yPred`: Predicted integer class labels.
+- `positiveClass`: Integer label treated as positive.
+
+Returns: Recall in [0.0, 1.0].
+
+### `func f1Score(yTrue: List<int>, yPred: List<int>, positiveClass: int) -> float`
+
+Compute the harmonic mean F1 score for a specified positive class label.
+
+Parameters:
+
+- `yTrue`: Ground-truth integer class labels.
+- `yPred`: Predicted integer class labels.
+- `positiveClass`: Integer label treated as positive.
+
+Returns: F1 score in [0.0, 1.0].
+
+### `func confusionMatrix(yTrue: List<int>, yPred: List<int>, numClasses: int) -> List<List<int>>`
+
+Build a numClasses x numClasses confusion matrix where entry [true][pred] counts occurrences.
+
+Parameters:
+
+- `yTrue`: Ground-truth integer labels in [0, numClasses).
+- `yPred`: Predicted integer labels in [0, numClasses).
+- `numClasses`: Number of distinct classes.
+
+Returns: 2D integer count matrix of shape [numClasses, numClasses].
+
+### `func trainTestSplit(n: int, testRatio: float, seed: int) -> List<List<int>>`
+
+Partition sample indices [0, n) into deterministically shuffled train and test index lists.
+
+Parameters:
+
+- `n`: Total number of dataset samples.
+- `testRatio`: Fraction of samples reserved for testing in (0, 1).
+- `seed`: Deterministic PRNG seed for Fisher-Yates shuffling.
+
+Returns: Two-element list [trainIndices, testIndices].
+
+### `class DataLoader`
+
+Minibatch index iterator supporting deterministic epoch shuffling.
+
+#### `DataLoader.init(numSamples: int, batchSize: int, shuffle: bool, seed: int)`
+
+Initialize a DataLoader over numSamples items with a fixed batchSize.
+
+Parameters:
+
+- `numSamples`: Total number of dataset items.
+- `batchSize`: Number of sample indices yielded per batch.
+- `shuffle`: Whether to Fisher-Yates shuffle indices on each reset.
+- `seed`: Deterministic PRNG seed.
+
+#### `DataLoader.shuffleOrder() -> nil`
+
+Shuffle the internal sample index order using deterministic Fisher-Yates swaps.
+
+#### `DataLoader.reset() -> nil`
+
+Reset the batch cursor to the start of the epoch and reshuffle if enabled.
+
+#### `DataLoader.hasNext() -> bool`
+
+Return whether at least one more minibatch remains in the current epoch.
+
+Returns: True if nextBatch will return a non-empty list.
+
+#### `DataLoader.nextBatch() -> List<int>`
+
+Return the next list of sample indices and advance the cursor.
+
+Returns: List of up to batchSize sample indices.
 
 ### `class StandardScaler`
 
@@ -1901,6 +2268,68 @@ Parameters:
 - `maxIter`: Maximum number of Lloyd update iterations.
 
 Returns: Cluster assignments in [0, k).
+
+### `class Pca`
+
+Principal Component Analysis using covariance power iteration and Hotelling deflation.
+
+#### `Pca.init(numComponents: int)`
+
+Initialize a Pca projector targeting numComponents orthogonal directions.
+
+Parameters:
+
+- `numComponents`: Number of principal components to retain.
+
+#### `Pca.fit(xs: List<List<float>>, iters: int) -> nil`
+
+Fit principal axes and explained variances on a 2D feature matrix xs.
+
+Parameters:
+
+- `xs`: Input feature rows of shape [n, d].
+- `iters`: Number of power-iteration steps per component.
+
+#### `Pca.transform(xs: List<List<float>>) -> List<List<float>>`
+
+Project feature rows xs onto the learned principal components.
+
+Parameters:
+
+- `xs`: Input feature rows of shape [n, d].
+
+Returns: Reduced feature matrix of shape [n, numComponents].
+
+### `class KnnClassifier`
+
+Non-parametric k-Nearest Neighbors classifier using Euclidean distance and majority voting.
+
+#### `KnnClassifier.init(k: int)`
+
+Initialize a KnnClassifier that votes across the k closest training samples.
+
+Parameters:
+
+- `k`: Number of nearest neighbors to consider.
+
+#### `KnnClassifier.fit(xs: List<List<float>>, ys: List<int>) -> nil`
+
+Store training feature vectors and integer class labels.
+
+Parameters:
+
+- `xs`: Training feature rows.
+- `ys`: Training integer class labels.
+
+#### `KnnClassifier.predict(xs: List<List<float>>) -> List<int>`
+
+Predict integer class labels for each query row in xs.
+
+Parameters:
+
+- `xs`: Query feature rows.
+
+Returns: Predicted integer class labels.
 
 ## Reinforcement Learning {#rl}
 
@@ -2057,6 +2486,71 @@ Parameters:
 
 Returns: Scalar MSE loss for the TD update.
 
+### `class ReplayBuffer`
+
+Circular experience replay buffer storing (state, action, reward, nextState, done) transitions.
+
+#### `ReplayBuffer.init(capacity: int, seed: int)`
+
+Initialize a fixed-capacity ReplayBuffer with a deterministic sampling seed.
+
+Parameters:
+
+- `capacity`: Maximum number of transitions retained before overwriting oldest entries.
+- `seed`: PRNG seed for random batch index sampling.
+
+#### `ReplayBuffer.push(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool) -> nil`
+
+Push a single transition into the ring buffer, overwriting the oldest entry when full.
+
+Parameters:
+
+- `state`: Starting observation vector.
+- `action`: Action taken.
+- `reward`: Observed scalar reward.
+- `nextState`: Resulting observation vector.
+- `done`: Whether the episode terminated.
+
+#### `ReplayBuffer.size() -> int`
+
+Return the current number of stored transitions.
+
+Returns: Stored transition count in [0, capacity].
+
+#### `ReplayBuffer.sampleIndices(batchSize: int) -> List<int>`
+
+Sample batchSize transition indices uniformly at random with replacement.
+
+Parameters:
+
+- `batchSize`: Number of indices to draw.
+
+Returns: List of buffer indices in [0, size()).
+
+### `class EpsilonGreedySchedule`
+
+Linear epsilon-greedy exploration decay schedule for value-based RL agents.
+
+#### `EpsilonGreedySchedule.init(startEps: float, endEps: float, decaySteps: int)`
+
+Initialize an EpsilonGreedySchedule decaying linearly from startEps to endEps.
+
+Parameters:
+
+- `startEps`: Initial exploration probability at step 0.
+- `endEps`: Final minimum exploration probability.
+- `decaySteps`: Number of steps over which epsilon decays linearly.
+
+#### `EpsilonGreedySchedule.valueAt(step: int) -> float`
+
+Return the exploration probability epsilon at a given environment step.
+
+Parameters:
+
+- `step`: Current zero-based environment step.
+
+Returns: Exploration probability clamped to [endEps, startEps].
+
 ## Distributed Training {#distributed}
 
 Source: `src/distributed.up`. ProcessGroup collectives (AllReduce, Broadcast, AllGather), ZeRO parameter sharding, and DDP gradient sync.
@@ -2171,6 +2665,16 @@ Return the storage compression ratio of INT8 weights plus scales relative to FP3
 
 Returns: Compression ratio (approximately 4x for large layers).
 
+#### `QuantizedLinearInt8.dequantizeMse(origWeights: List<float>) -> float`
+
+Compute Mean Squared Error between original FP32 weights and dequantized INT8 weights.
+
+Parameters:
+
+- `origWeights`: Original flat FP32 weights of length outDim * inDim.
+
+Returns: Dequantization MSE scalar.
+
 ### `class QuantizedLinearInt4`
 
 Group-wise symmetric INT4 quantized linear projection layer for compact edge deployment.
@@ -2195,6 +2699,22 @@ Parameters:
 - `x`: Input activation vector of length inDim.
 
 Returns: Output vector of length outDim.
+
+#### `QuantizedLinearInt4.compressionRatio() -> float`
+
+Return the storage compression ratio of packed INT4 weights plus group scales relative to FP32.
+
+Returns: Compression ratio (approaching 8x for large group sizes).
+
+#### `QuantizedLinearInt4.dequantizeMse(origWeights: List<float>) -> float`
+
+Compute Mean Squared Error between original FP32 weights and dequantized INT4 weights.
+
+Parameters:
+
+- `origWeights`: Original flat FP32 weights of length outDim * inDim.
+
+Returns: Dequantization MSE scalar.
 
 ### `class EdgeServingEngine`
 
@@ -2232,3 +2752,97 @@ Parameters:
 - `tokenText`: Incremental token text emitted in this chunk.
 
 Returns: Formatted SSE line ending with double newline.
+
+### `class LatencyTelemetry`
+
+Request latency recorder computing exact p50, p95, p99, mean, and max percentiles.
+
+#### `LatencyTelemetry.init()`
+
+Initialize an empty LatencyTelemetry collector.
+
+#### `LatencyTelemetry.recordUs(latencyUs: float) -> nil`
+
+Record a single observed request latency in microseconds.
+
+Parameters:
+
+- `latencyUs`: Elapsed duration in microseconds.
+
+#### `LatencyTelemetry.count() -> int`
+
+Return the number of recorded latency samples.
+
+Returns: Sample count.
+
+#### `LatencyTelemetry.meanUs() -> float`
+
+Compute the arithmetic mean latency in microseconds across all samples.
+
+Returns: Mean latency in microseconds (0.0 when empty).
+
+#### `LatencyTelemetry.percentileUs(p: float) -> float`
+
+Compute an arbitrary percentile in [0.0, 1.0] (for example, 0.50, 0.95, 0.99).
+
+Parameters:
+
+- `p`: Percentile quantile in [0.0, 1.0].
+
+Returns: Latency at quantile p in microseconds.
+
+#### `LatencyTelemetry.p50Us() -> float { return this.percentileUs(0.50) }`
+
+Return the median (p50) latency in microseconds.
+
+Returns: p50 latency in microseconds.
+
+#### `LatencyTelemetry.p95Us() -> float { return this.percentileUs(0.95) }`
+
+Return the 95th percentile (p95) latency in microseconds.
+
+Returns: p95 latency in microseconds.
+
+#### `LatencyTelemetry.p99Us() -> float { return this.percentileUs(0.99) }`
+
+Return the 99th percentile (p99) latency in microseconds.
+
+Returns: p99 latency in microseconds.
+
+### `class BatchInferenceQueue`
+
+Bounded FIFO batch inference queue pairing request batching with EdgeServingEngine formatting.
+
+#### `BatchInferenceQueue.init(maxBatchSize: int)`
+
+Initialize a BatchInferenceQueue with an upper bound on batch size.
+
+Parameters:
+
+- `maxBatchSize`: Maximum number of requests flushed per dispatch batch.
+
+#### `BatchInferenceQueue.enqueue(reqId: str, prompt: str) -> nil`
+
+Enqueue a single inference request identifier and prompt text.
+
+Parameters:
+
+- `reqId`: Request identifier.
+- `prompt`: Input prompt text.
+
+#### `BatchInferenceQueue.pendingCount() -> int`
+
+Return the number of requests currently waiting in the queue.
+
+Returns: Pending request count.
+
+#### `BatchInferenceQueue.flushBatch(engine: EdgeServingEngine, latencyUsPerItem: float) -> List<str>`
+
+Pop up to maxBatchSize requests, format OpenAI completion payloads, and record telemetry.
+
+Parameters:
+
+- `engine`: EdgeServingEngine used to serialize responses.
+- `latencyUsPerItem`: Simulated or measured per-item serving latency in microseconds.
+
+Returns: List of formatted JSON response strings for the flushed batch.

@@ -23,16 +23,24 @@ func r2Score(yTrue: List<float>, yPred: List<float>) -> float {
     return 1.0 - ssRes / ssTot
 }
 
+## Compute the Mean Squared Error (MSE) between ground-truth and predicted values.
+## @param yTrue Ground-truth target values.
+## @param yPred Predicted values.
+## @return Non-negative MSE scalar.
+func mseScore(yTrue: List<float>, yPred: List<float>) -> float {
+    n = len(yTrue)
+    if n == 0 { return 0.0 }
+    s = 0.0
+    for i in range(n) { d = yTrue[i] - yPred[i]; s += d * d }
+    return s / float(n)
+}
+
 ## Compute the Root Mean Squared Error (RMSE) between ground-truth and predicted values.
 ## @param yTrue Ground-truth target values.
 ## @param yPred Predicted values.
 ## @return Non-negative RMSE scalar.
 func rmseScore(yTrue: List<float>, yPred: List<float>) -> float {
-    n = len(yTrue)
-    if n == 0 { return 0.0 }
-    s = 0.0
-    for i in range(n) { d = yTrue[i] - yPred[i]; s += d * d }
-    return sqrt(s / float(n))
+    return sqrt(mseScore(yTrue, yPred))
 }
 
 ## Compute the Mean Absolute Error (MAE) between ground-truth and predicted values.
@@ -57,6 +65,156 @@ func accuracyScore(yTrue: List<int>, yPred: List<int>) -> float {
     ok = 0
     for i in range(n) { if yTrue[i] == yPred[i] { ok += 1 } }
     return float(ok) / float(n)
+}
+
+## Compute precision TP / (TP + FP) for a specified positive class label.
+## @param yTrue Ground-truth integer class labels.
+## @param yPred Predicted integer class labels.
+## @param positiveClass Integer label treated as positive.
+## @return Precision in [0.0, 1.0].
+func precisionScore(yTrue: List<int>, yPred: List<int>, positiveClass: int) -> float {
+    tp = 0; fp = 0
+    for i in range(len(yTrue)) {
+        if yPred[i] == positiveClass {
+            if yTrue[i] == positiveClass { tp += 1 } else { fp += 1 }
+        }
+    }
+    if tp + fp == 0 { return 0.0 }
+    return float(tp) / float(tp + fp)
+}
+
+## Compute recall TP / (TP + FN) for a specified positive class label.
+## @param yTrue Ground-truth integer class labels.
+## @param yPred Predicted integer class labels.
+## @param positiveClass Integer label treated as positive.
+## @return Recall in [0.0, 1.0].
+func recallScore(yTrue: List<int>, yPred: List<int>, positiveClass: int) -> float {
+    tp = 0; fn = 0
+    for i in range(len(yTrue)) {
+        if yTrue[i] == positiveClass {
+            if yPred[i] == positiveClass { tp += 1 } else { fn += 1 }
+        }
+    }
+    if tp + fn == 0 { return 0.0 }
+    return float(tp) / float(tp + fn)
+}
+
+## Compute the harmonic mean F1 score for a specified positive class label.
+## @param yTrue Ground-truth integer class labels.
+## @param yPred Predicted integer class labels.
+## @param positiveClass Integer label treated as positive.
+## @return F1 score in [0.0, 1.0].
+func f1Score(yTrue: List<int>, yPred: List<int>, positiveClass: int) -> float {
+    p = precisionScore(yTrue, yPred, positiveClass)
+    r = recallScore(yTrue, yPred, positiveClass)
+    if p + r < 1e-12 { return 0.0 }
+    return 2.0 * p * r / (p + r)
+}
+
+## Build a numClasses x numClasses confusion matrix where entry [true][pred] counts occurrences.
+## @param yTrue Ground-truth integer labels in [0, numClasses).
+## @param yPred Predicted integer labels in [0, numClasses).
+## @param numClasses Number of distinct classes.
+## @return 2D integer count matrix of shape [numClasses, numClasses].
+func confusionMatrix(yTrue: List<int>, yPred: List<int>, numClasses: int) -> List<List<int>> {
+    mat = List<List<int>>()
+    for c in range(numClasses) { mat.push(listFill(numClasses, 0)) }
+    for i in range(len(yTrue)) {
+        t = yTrue[i]; p = yPred[i]
+        if t >= 0 && t < numClasses && p >= 0 && p < numClasses {
+            mat[t][p] += 1
+        }
+    }
+    return mat
+}
+
+## Partition sample indices [0, n) into deterministically shuffled train and test index lists.
+## @param n Total number of dataset samples.
+## @param testRatio Fraction of samples reserved for testing in (0, 1).
+## @param seed Deterministic PRNG seed for Fisher-Yates shuffling.
+## @return Two-element list [trainIndices, testIndices].
+func trainTestSplit(n: int, testRatio: float, seed: int) -> List<List<int>> {
+    idx = listFill(n, 0)
+    for i in range(n) { idx[i] = i }
+    rng = seed
+    i = n - 1
+    while i > 0 {
+        rng = (rng * 1103515245 + 12345) & 2147483647
+        j = rng % (i + 1)
+        tmp = idx[i]
+        idx[i] = idx[j]
+        idx[j] = tmp
+        i -= 1
+    }
+    testCount = max(1, int(round(float(n) * clamp(testRatio, 0.01, 0.99))))
+    if testCount >= n { testCount = max(0, n - 1) }
+    trainCount = n - testCount
+    trainIdx = List<int>()
+    testIdx = List<int>()
+    for k in range(trainCount) { trainIdx.push(idx[k]) }
+    for k in range(trainCount, n) { testIdx.push(idx[k]) }
+    return [trainIdx, testIdx]
+}
+
+## Minibatch index iterator supporting deterministic epoch shuffling.
+class DataLoader {
+    numSamples: int
+    batchSize: int
+    shuffle: bool
+    rng: int
+    order: List<int>
+    cursor: int
+
+    ## Initialize a DataLoader over numSamples items with a fixed batchSize.
+    ## @param numSamples Total number of dataset items.
+    ## @param batchSize Number of sample indices yielded per batch.
+    ## @param shuffle Whether to Fisher-Yates shuffle indices on each reset.
+    ## @param seed Deterministic PRNG seed.
+    func init(numSamples: int, batchSize: int, shuffle: bool, seed: int) {
+        this.numSamples = numSamples
+        this.batchSize = max(1, batchSize)
+        this.shuffle = shuffle
+        this.rng = seed
+        this.order = listFill(numSamples, 0)
+        for i in range(numSamples) { this.order[i] = i }
+        this.cursor = 0
+        if this.shuffle { this.shuffleOrder() }
+    }
+
+    ## Shuffle the internal sample index order using deterministic Fisher-Yates swaps.
+    func shuffleOrder() -> nil {
+        i = this.numSamples - 1
+        while i > 0 {
+            this.rng = (this.rng * 1103515245 + 12345) & 2147483647
+            j = this.rng % (i + 1)
+            tmp = this.order[i]
+            this.order[i] = this.order[j]
+            this.order[j] = tmp
+            i -= 1
+        }
+    }
+
+    ## Reset the batch cursor to the start of the epoch and reshuffle if enabled.
+    func reset() -> nil {
+        this.cursor = 0
+        if this.shuffle { this.shuffleOrder() }
+    }
+
+    ## Return whether at least one more minibatch remains in the current epoch.
+    ## @return True if nextBatch will return a non-empty list.
+    func hasNext() -> bool {
+        return this.cursor < this.numSamples
+    }
+
+    ## Return the next list of sample indices and advance the cursor.
+    ## @return List of up to batchSize sample indices.
+    func nextBatch() -> List<int> {
+        end = min(this.numSamples, this.cursor + this.batchSize)
+        batch = List<int>()
+        for i in range(this.cursor, end) { batch.push(this.order[i]) }
+        this.cursor = end
+        return batch
+    }
 }
 
 ## Feature standardizer that centers each column to zero mean and unit standard deviation.
@@ -297,5 +455,176 @@ class KMeans {
             }
         }
         return labels
+    }
+}
+
+## Principal Component Analysis using covariance power iteration and Hotelling deflation.
+class Pca {
+    numComponents: int
+    means: List<float>
+    components: List<List<float>>
+    explainedVariance: List<float>
+
+    ## Initialize a Pca projector targeting numComponents orthogonal directions.
+    ## @param numComponents Number of principal components to retain.
+    func init(numComponents: int) {
+        this.numComponents = max(1, numComponents)
+        this.means = List<float>()
+        this.components = List<List<float>>()
+        this.explainedVariance = List<float>()
+    }
+
+    ## Fit principal axes and explained variances on a 2D feature matrix xs.
+    ## @param xs Input feature rows of shape [n, d].
+    ## @param iters Number of power-iteration steps per component.
+    func fit(xs: List<List<float>>, iters: int) -> nil {
+        n = len(xs)
+        if n == 0 { return }
+        d = len(xs[0])
+        k = min(this.numComponents, d)
+        this.means = listFill(d, 0.0)
+        for j in range(d) {
+            s = 0.0
+            for i in range(n) { s += xs[i][j] }
+            this.means[j] = s / float(n)
+        }
+        # Covariance matrix d x d
+        cov = listFill(d * d, 0.0)
+        denom = float(max(1, n - 1))
+        for i in range(n) {
+            for r in range(d) {
+                xr = xs[i][r] - this.means[r]
+                for c in range(d) {
+                    cov[r * d + c] += xr * (xs[i][c] - this.means[c])
+                }
+            }
+        }
+        for i in range(d * d) { cov[i] /= denom }
+        this.components = List<List<float>>()
+        this.explainedVariance = List<float>()
+        for comp in range(k) {
+            v = listFill(d, 0.0)
+            for j in range(d) { v[j] = 1.0 / sqrt(float(d)) + float((j + comp) % 3) * 0.05 }
+            # Power iteration
+            for it in range(max(10, iters)) {
+                w = listFill(d, 0.0)
+                for r in range(d) {
+                    acc = 0.0
+                    for c in range(d) { acc += cov[r * d + c] * v[c] }
+                    w[r] = acc
+                }
+                normSq = 0.0
+                for j in range(d) { normSq += w[j] * w[j] }
+                norm = sqrt(normSq)
+                if norm < 1e-12 { break }
+                for j in range(d) { v[j] = w[j] / norm }
+            }
+            # Rayleigh quotient eigenvalue
+            lam = 0.0
+            for r in range(d) {
+                acc = 0.0
+                for c in range(d) { acc += cov[r * d + c] * v[c] }
+                lam += v[r] * acc
+            }
+            this.components.push(v)
+            this.explainedVariance.push(max(0.0, lam))
+            # Deflate covariance matrix
+            for r in range(d) {
+                for c in range(d) {
+                    cov[r * d + c] -= lam * v[r] * v[c]
+                }
+            }
+        }
+    }
+
+    ## Project feature rows xs onto the learned principal components.
+    ## @param xs Input feature rows of shape [n, d].
+    ## @return Reduced feature matrix of shape [n, numComponents].
+    func transform(xs: List<List<float>>) -> List<List<float>> {
+        k = len(this.components)
+        d = len(this.means)
+        out = List<List<float>>()
+        for i in range(len(xs)) {
+            row = listFill(k, 0.0)
+            for c in range(k) {
+                acc = 0.0
+                comp = this.components[c]
+                for j in range(d) { acc += (xs[i][j] - this.means[j]) * comp[j] }
+                row[c] = acc
+            }
+            out.push(row)
+        }
+        return out
+    }
+}
+
+## Non-parametric k-Nearest Neighbors classifier using Euclidean distance and majority voting.
+class KnnClassifier {
+    k: int
+    trainX: List<List<float>>
+    trainY: List<int>
+
+    ## Initialize a KnnClassifier that votes across the k closest training samples.
+    ## @param k Number of nearest neighbors to consider.
+    func init(k: int) {
+        this.k = max(1, k)
+        this.trainX = List<List<float>>()
+        this.trainY = List<int>()
+    }
+
+    ## Store training feature vectors and integer class labels.
+    ## @param xs Training feature rows.
+    ## @param ys Training integer class labels.
+    func fit(xs: List<List<float>>, ys: List<int>) -> nil {
+        this.trainX = List<List<float>>()
+        for i in range(len(xs)) { this.trainX.push(xs[i].clone()) }
+        this.trainY = ys.clone()
+    }
+
+    ## Predict integer class labels for each query row in xs.
+    ## @param xs Query feature rows.
+    ## @return Predicted integer class labels.
+    func predict(xs: List<List<float>>) -> List<int> {
+        nTrain = len(this.trainX)
+        kUse = min(this.k, nTrain)
+        out = listFill(len(xs), 0)
+        for q in range(len(xs)) {
+            dists = listFill(nTrain, 0.0)
+            used = listFill(nTrain, 0)
+            for i in range(nTrain) {
+                s = 0.0
+                for j in range(len(xs[q])) {
+                    diff = xs[q][j] - this.trainX[i][j]
+                    s += diff * diff
+                }
+                dists[i] = s
+            }
+            votes = List<int>()
+            for pick in range(kUse) {
+                bestI = -1
+                bestD = 1e30
+                for i in range(nTrain) {
+                    if used[i] == 0 && dists[i] < bestD {
+                        bestD = dists[i]
+                        bestI = i
+                    }
+                }
+                if bestI >= 0 {
+                    used[bestI] = 1
+                    votes.push(this.trainY[bestI])
+                }
+            }
+            bestLabel = votes[0]
+            bestCount = 0
+            for i in range(len(votes)) {
+                cnt = 0
+                for j in range(len(votes)) {
+                    if votes[j] == votes[i] { cnt += 1 }
+                }
+                if cnt > bestCount { bestCount = cnt; bestLabel = votes[i] }
+            }
+            out[q] = bestLabel
+        }
+        return out
     }
 }

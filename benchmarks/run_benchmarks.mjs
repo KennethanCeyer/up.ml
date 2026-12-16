@@ -174,6 +174,9 @@ function main() {
       upRssMb: up.rss_mb,
       pyRssMb: py.rss_mb,
       int8CompressionRatio: up.edge_int8_ratio,
+      int8DequantMse: up.edge_int8_mse,
+      int4CompressionRatio: up.edge_int4_ratio,
+      int4DequantMse: up.edge_int4_mse,
     },
   };
 

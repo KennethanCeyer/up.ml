@@ -325,3 +325,180 @@ test "up.ml: Llama, Qwen, Gemma architectures, safetensors/GGUF/tokenizer, distr
     file.remove(td + "/model.safetensors")
     file.remove(td + "/tokenizer.json")
 }
+
+test "up.ml: extended NN blocks, schedulers, classical ML, sampling, RL replay, and serving telemetry" {
+    eng = AutogradEngine(deviceCpu(), 101)
+
+    # Huber loss (quadratic + linear regions) and backward
+    predH = eng.makeTensor([4], [0.2, 3.0, -2.5, 0.0], true)
+    tgtH = eng.makeTensor([4], [0.0, 0.0, 0.0, 0.0], false)
+    hLoss = eng.huberLoss(predH, tgtH, 1.0)
+    assertTrue(hLoss.item() > 0.5)
+    eng.backward(hLoss)
+    assertTrue(predH.grad[0] > 0.0)
+    assertTrue(predH.grad[1] > 0.0)
+    assertTrue(predH.grad[2] < 0.0)
+
+    # BatchNorm1dLayer (train + eval)
+    bn = BatchNorm1dLayer(eng, 4, 1e-5, 0.1)
+    assertEq(len(bn.params()), 2)
+    bx = eng.makeTensor([3, 4], [1.0, 2.0, 3.0, 4.0, 2.0, 4.0, 6.0, 8.0, 3.0, 6.0, 9.0, 12.0], true)
+    byTrain = bn.forward(eng, bx)
+    assertEq(byTrain.shape[0], 3)
+    bn.setTraining(false)
+    byEval = bn.forward(eng, bx)
+    assertEq(byEval.shape[1], 4)
+
+    # DropoutLayer (train + eval)
+    dropLayer = DropoutLayer(0.25)
+    dx = eng.ones([2, 4], false)
+    dyTrain = dropLayer.forward(eng, dx)
+    assertEq(dyTrain.size, 8)
+    dropLayer.setTraining(false)
+    dyEval = dropLayer.forward(eng, dx)
+    assertTrue(abs(dyEval.data[0] - 1.0) < 1e-9)
+
+    # Conv1dLayer + backward
+    c1 = Conv1dLayer(eng, 2, 3, 3, 1, 1)
+    assertEq(len(c1.params()), 1)
+    cx = eng.randnTensor([2, 6], 0.5, true)
+    cy = c1.forward(eng, cx)
+    assertEq(cy.shape[0], 3)
+    assertEq(cy.shape[1], 6)
+    eng.backward(eng.sum(cy))
+
+    # MultiHeadAttentionLayer (causal and bidirectional)
+    mha = MultiHeadAttentionLayer(eng, 8, 2)
+    assertEq(len(mha.params()), 8)
+    mx = eng.randnTensor([4, 8], 0.2, true)
+    myBid = mha.forward(eng, mx, false)
+    myCau = mha.forward(eng, mx, true)
+    assertEq(myBid.shape[0], 4)
+    assertEq(myCau.shape[1], 8)
+
+    # SwiGluLayer + backward
+    swi = SwiGluLayer(eng, 4, 8)
+    assertEq(len(swi.params()), 6)
+    sx = eng.randnTensor([2, 4], 0.3, true)
+    sy = swi.forward(eng, sx)
+    assertEq(sy.shape[0], 2)
+    assertEq(sy.shape[1], 4)
+    eng.backward(eng.sum(sy))
+
+    # Stateful CosineAnnealingScheduler & StepLrScheduler
+    linOpt = LinearLayer(eng, 2, 2)
+    opt = AdamWOptimizer(linOpt.params(), 0.01, 0.9, 0.999, 1e-8, 0.01)
+    cosSched = CosineAnnealingScheduler(2, 10, 0.01, 0.001)
+    lr0 = cosSched.stepAdamW(opt)
+    lr1 = cosSched.stepAdamW(opt)
+    lr2 = cosSched.stepAdamW(opt)
+    assertTrue(lr1 > lr0)
+    assertTrue(lr2 <= 0.01 + 1e-9)
+    stepSched = StepLrScheduler(0.1, 2, 0.5)
+    s0 = stepSched.step()
+    s1 = stepSched.step()
+    s2 = stepSched.step()
+    assertTrue(abs(s0 - 0.1) < 1e-9)
+    assertTrue(abs(s1 - 0.1) < 1e-9)
+    assertTrue(abs(s2 - 0.05) < 1e-9)
+
+    # Classical ML metrics, trainTestSplit, DataLoader, PCA, KNN
+    assertTrue(abs(mseScore([1.0, 3.0], [2.0, 1.0]) - 2.5) < 1e-9)
+    yTrue = [1, 1, 0, 0, 1, 0]
+    yPred = [1, 0, 0, 1, 1, 0]
+    assertTrue(abs(precisionScore(yTrue, yPred, 1) - 2.0 / 3.0) < 1e-9)
+    assertTrue(abs(recallScore(yTrue, yPred, 1) - 2.0 / 3.0) < 1e-9)
+    assertTrue(abs(f1Score(yTrue, yPred, 1) - 2.0 / 3.0) < 1e-9)
+    cm = confusionMatrix(yTrue, yPred, 2)
+    assertEq(cm[0][0], 2)
+    assertEq(cm[0][1], 1)
+    assertEq(cm[1][0], 1)
+    assertEq(cm[1][1], 2)
+
+    splits = trainTestSplit(10, 0.3, 42)
+    assertEq(len(splits[0]), 7)
+    assertEq(len(splits[1]), 3)
+
+    loader = DataLoader(10, 4, true, 7)
+    batches = 0
+    seen = 0
+    while loader.hasNext() {
+        b = loader.nextBatch()
+        batches += 1
+        seen += len(b)
+    }
+    assertEq(batches, 3)
+    assertEq(seen, 10)
+    loader.reset()
+    assertTrue(loader.hasNext())
+
+    pcaData = [[1.0, 2.0, 0.1], [2.0, 4.0, 0.2], [3.0, 6.0, 0.15], [4.0, 8.0, 0.25]]
+    pca = Pca(2)
+    pca.fit(pcaData, 25)
+    proj = pca.transform(pcaData)
+    assertEq(len(proj), 4)
+    assertEq(len(proj[0]), 2)
+    assertTrue(pca.explainedVariance[0] > pca.explainedVariance[1])
+
+    knn = KnnClassifier(3)
+    knn.fit([[0.0, 0.0], [0.1, 0.2], [0.2, 0.1], [5.0, 5.0], [5.2, 4.9], [4.8, 5.1]], [0, 0, 0, 1, 1, 1])
+    kPred = knn.predict([[0.05, 0.05], [5.1, 5.0]])
+    assertEq(kPred[0], 0)
+    assertEq(kPred[1], 1)
+
+    # LLM top-k / top-p sampling and sampled generation
+    logits = [0.1, 2.5, 1.8, -0.5, 0.3]
+    assertEq(sampleTopKTopP(logits, 0.0, 3, 0.9, 11), 1)
+    tokS = sampleTopKTopP(logits, 0.8, 3, 0.9, 13)
+    assertTrue(tokS >= 0 && tokS < 5)
+    lCfg = llamaConfig(16, 8, 16, 1, 2, 1)
+    lMod = LlmModel(lCfg, deviceCpu(), 17)
+    genS = llmGenerateSampled(lMod, [1, 2], 3, 0.7, 4, 0.9, 19)
+    assertTrue(len(genS) >= 1)
+
+    # RL ReplayBuffer & EpsilonGreedySchedule
+    rb = ReplayBuffer(3, 5)
+    rb.push([0.1, 0.2], 0, 1.0, [0.2, 0.3], false)
+    rb.push([0.2, 0.3], 1, 1.0, [0.3, 0.4], false)
+    rb.push([0.3, 0.4], 0, 0.0, [0.4, 0.5], true)
+    rb.push([0.4, 0.5], 1, 1.0, [0.5, 0.6], false)
+    assertEq(rb.size(), 3)
+    sIdx = rb.sampleIndices(4)
+    assertEq(len(sIdx), 4)
+    epsSch = EpsilonGreedySchedule(1.0, 0.1, 10)
+    assertTrue(abs(epsSch.valueAt(0) - 1.0) < 1e-9)
+    assertTrue(abs(epsSch.valueAt(5) - 0.55) < 1e-9)
+    assertTrue(abs(epsSch.valueAt(20) - 0.1) < 1e-9)
+
+    # Quantization MSE/compression & Serving Telemetry + BatchInferenceQueue
+    qw = [0.5, -0.25, 0.75, -0.1, 0.2, 0.4, -0.6, 0.8]
+    qi8 = QuantizedLinearInt8(qw, 2, 4)
+    assertTrue(qi8.dequantizeMse(qw) < 1e-3)
+    qi4 = QuantizedLinearInt4(qw, 2, 4, 4)
+    assertTrue(qi4.compressionRatio() > 2.0)
+    assertTrue(qi4.dequantizeMse(qw) < 0.02)
+
+    tel = LatencyTelemetry()
+    tel.recordUs(100.0)
+    tel.recordUs(120.0)
+    tel.recordUs(90.0)
+    tel.recordUs(250.0)
+    tel.recordUs(110.0)
+    assertEq(tel.count(), 5)
+    assertTrue(tel.meanUs() > 100.0)
+    assertTrue(tel.p50Us() <= tel.p95Us())
+    assertTrue(tel.p95Us() <= tel.p99Us())
+
+    engSrv = EdgeServingEngine("llama-3.2-1b-int4", 4096)
+    q = BatchInferenceQueue(2)
+    q.enqueue("req-1", "hello world")
+    q.enqueue("req-2", "explain autograd")
+    q.enqueue("req-3", "quantize weights")
+    assertEq(q.pendingCount(), 3)
+    b1 = q.flushBatch(engSrv, 105.0)
+    assertEq(len(b1), 2)
+    assertEq(q.pendingCount(), 1)
+    b2 = q.flushBatch(engSrv, 98.0)
+    assertEq(len(b2), 1)
+    assertEq(q.telemetry.count(), 3)
+}

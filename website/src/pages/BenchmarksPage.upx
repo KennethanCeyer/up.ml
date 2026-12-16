@@ -175,7 +175,7 @@ export func BenchmarksPage() {
               </div>
             </div>
             <p className="ml-muted tnum" style={{ marginTop: 16 }}>
-              Parameter reduction: {benchmarkResults.loraComparison.paramReductionPct} percent, step speedup: {benchmarkResults.loraComparison.speedup}x, INT8 compression: {benchmarkResults.memory.int8CompressionRatio}x.
+              Parameter reduction: {benchmarkResults.loraComparison.paramReductionPct} percent, step speedup: {benchmarkResults.loraComparison.speedup}x, INT8 compression: {benchmarkResults.memory.int8CompressionRatio}x (MSE {benchmarkResults.memory.int8DequantMse}), INT4 compression: {benchmarkResults.memory.int4CompressionRatio}x (MSE {benchmarkResults.memory.int4DequantMse}).
             </p>
           </div>
         </div>

@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 882 316" width="882" height="316" role="img" aria-label="LoRA adapter and KV-Cache decode flow">
+  <rect width="882" height="316" fill="#FFFFFF" rx="10" />
+
+  <!-- Left Panel: LoRA -->
+  <rect x="24" y="20" width="406" height="276" rx="8" fill="#FAFAFA" stroke="#D4D4D8" stroke-width="1" />
+  <text x="42" y="46" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="14" font-weight="700" fill="#101216">LoRA Low-Rank Adaptation</text>
+  <text x="42" y="64" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#52525B">y = xW + (alpha / r) * xAB   (r=8: 87.5% fewer params)</text>
+
+  <!-- Input x -->
+  <rect x="164" y="84" width="126" height="28" rx="5" fill="#F4F4F5" stroke="#D4D4D8" stroke-width="1" />
+  <text x="227" y="102" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="11" fill="#101216">Input x [B, d]</text>
+
+  <!-- Split lines -->
+  <line x1="192" y1="112" x2="118" y2="142" stroke="#D4D4D8" stroke-width="1.4" />
+  <line x1="262" y1="112" x2="332" y2="142" stroke="#D4D4D8" stroke-width="1.4" />
+
+  <!-- Frozen W -->
+  <rect x="48" y="142" width="140" height="68" rx="6" fill="#F4F4F5" stroke="#E4E4E7" stroke-width="1" stroke-dasharray="4 3" />
+  <text x="118" y="168" text-anchor="middle" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="12" font-weight="700" fill="#101216">Frozen Base W</text>
+  <text x="118" y="186" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#52525B">[d x d], grad = off</text>
+  <text x="118" y="201" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10" fill="#71717A">16,384 params (128x128)</text>
+
+  <!-- Trainable A &amp; B -->
+  <rect x="242" y="142" width="166" height="28" rx="5" fill="#101216" />
+  <text x="325" y="160" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10.5" font-weight="700" fill="#FFFFFF">Adapter A [d x r] (grad)</text>
+  <line x1="325" y1="170" x2="325" y2="182" stroke="#D4D4D8" stroke-width="1.4" />
+  <rect x="242" y="182" width="166" height="28" rx="5" fill="#101216" />
+  <text x="325" y="200" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10.5" font-weight="700" fill="#FFFFFF">Adapter B [r x d] (grad)</text>
+
+  <!-- Merge lines -->
+  <line x1="118" y1="210" x2="196" y2="244" stroke="#D4D4D8" stroke-width="1.4" />
+  <line x1="325" y1="210" x2="258" y2="244" stroke="#D4D4D8" stroke-width="1.4" />
+
+  <!-- Output y -->
+  <rect x="122" y="244" width="210" height="32" rx="5" fill="#F4F4F5" stroke="#D4D4D8" stroke-width="1" />
+  <text x="227" y="264" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="11" fill="#101216">Output y = xW + scale * xAB</text>
+
+  <!-- Right Panel: KV-Cache -->
+  <rect x="452" y="20" width="406" height="276" rx="8" fill="#FAFAFA" stroke="#D4D4D8" stroke-width="1" />
+  <text x="470" y="46" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="14" font-weight="700" fill="#101216">Incremental KV-Cache Decode</text>
+  <text x="470" y="64" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#52525B">O(1) new K/V projections per token with GQA + RoPE</text>
+
+  <!-- Step 1: Token t -->
+  <rect x="470" y="84" width="150" height="44" rx="6" fill="#F4F4F5" stroke="#D4D4D8" stroke-width="1" />
+  <text x="545" y="103" text-anchor="middle" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#101216">New Token ID</text>
+  <text x="545" y="119" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10" fill="#52525B">Embed + RMSNorm</text>
+
+  <line x1="620" y1="106" x2="652" y2="106" stroke="#D4D4D8" stroke-width="1.4" />
+  <polygon points="656,106 649,102 649,110" fill="#101216" />
+
+  <!-- Step 2: QKV + RoPE -->
+  <rect x="656" y="84" width="184" height="44" rx="6" fill="#F4F4F5" stroke="#D4D4D8" stroke-width="1" />
+  <text x="748" y="103" text-anchor="middle" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#101216">Q, K, V + RoPE(pos)</text>
+  <text x="748" y="119" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10" fill="#52525B">Optional QK-Norm (Qwen3/Gemma3)</text>
+
+  <!-- Arrow down to KV Cache -->
+  <line x1="748" y1="128" x2="748" y2="152" stroke="#D4D4D8" stroke-width="1.4" />
+  <polygon points="748,156 744,149 752,149" fill="#101216" />
+
+  <!-- KV Cache Store -->
+  <rect x="470" y="156" width="370" height="54" rx="6" fill="#F4F4F5" stroke="#D4D4D8" stroke-width="1" />
+  <text x="484" y="177" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#101216">Per-Layer KvCache [0 .. pos]</text>
+  <text x="826" y="177" text-anchor="end" font-family="'Roboto Mono', monospace" font-size="10" fill="#52525B">append k_t, v_t</text>
+  <rect x="484" y="186" width="60" height="14" rx="3" fill="#D4D4D8" />
+  <rect x="550" y="186" width="60" height="14" rx="3" fill="#D4D4D8" />
+  <rect x="616" y="186" width="60" height="14" rx="3" fill="#D4D4D8" />
+  <rect x="682" y="186" width="60" height="14" rx="3" fill="#D4D4D8" />
+  <rect x="748" y="186" width="78" height="14" rx="3" fill="#101216" />
+  <text x="787" y="196.5" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="9" font-weight="700" fill="#FFFFFF">pos = t</text>
+
+  <!-- Arrow down to Sampling &amp; SSE -->
+  <line x1="655" y1="210" x2="655" y2="238" stroke="#D4D4D8" stroke-width="1.4" />
+  <polygon points="655,242 651,235 659,235" fill="#101216" />
+
+  <!-- Output Sampler + SSE -->
+  <rect x="470" y="242" width="176" height="36" rx="5" fill="#F4F4F5" stroke="#D4D4D8" stroke-width="1" />
+  <text x="558" y="264" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#101216">GQA + SwiGLU + Logits</text>
+
+  <line x1="646" y1="260" x2="670" y2="260" stroke="#D4D4D8" stroke-width="1.4" />
+  <polygon points="674,260 667,256 667,264" fill="#101216" />
+
+  <rect x="674" y="242" width="166" height="36" rx="5" fill="#101216" />
+  <text x="757" y="264" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10.5" font-weight="700" fill="#FFFFFF">Top-K / Top-P -> SSE</text>
+</svg>

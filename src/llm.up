@@ -553,6 +553,103 @@ func llmGenerateGreedy(model: LlmModel, promptIds: List<int>, maxNewTokens: int)
     return generated
 }
 
+## Sample a token ID using temperature scaling, top-k truncation, and top-p nucleus filtering.
+## @param logits Unnormalized vocabulary logits.
+## @param temperature Sampling temperature (values <= 1e-4 fall back to greedy argmax).
+## @param topK Maximum number of highest-probability tokens retained (<= 0 disables top-k).
+## @param topP Cumulative probability threshold in (0, 1] for nucleus filtering.
+## @param seed Deterministic PRNG seed for reproducible sampling.
+## @return Selected vocabulary token ID.
+func sampleTopKTopP(logits: List<float>, temperature: float, topK: int, topP: float, seed: int) -> int {
+    n = len(logits)
+    if n == 0 { return 0 }
+    if temperature <= 1e-4 { return sampleGreedy(logits) }
+    invT = 1.0 / temperature
+    # Select top-k candidates (capped at 64 for fast O(k*V) selection when topK > 0)
+    k = n
+    if topK > 0 && topK < n { k = topK }
+    candIdx = List<int>()
+    candLogit = List<float>()
+    used = listFill(n, 0)
+    for pick in range(k) {
+        bestI = -1
+        bestV = -1e30
+        for i in range(n) {
+            if used[i] == 0 && logits[i] > bestV {
+                bestV = logits[i]
+                bestI = i
+            }
+        }
+        if bestI < 0 { break }
+        used[bestI] = 1
+        candIdx.push(bestI)
+        candLogit.push(bestV * invT)
+    }
+    m = len(candIdx)
+    if m == 0 { return 0 }
+    mx = candLogit[0]
+    probs = listFill(m, 0.0)
+    sumP = 0.0
+    for i in range(m) {
+        p = math.exp(clamp(candLogit[i] - mx, -30.0, 0.0))
+        probs[i] = p
+        sumP += p
+    }
+    invSum = 1.0 / max(1e-12, sumP)
+    for i in range(m) { probs[i] *= invSum }
+    # Top-p nucleus truncation
+    pCut = clamp(topP, 0.01, 1.0)
+    keep = m
+    cum = 0.0
+    for i in range(m) {
+        cum += probs[i]
+        if cum >= pCut {
+            keep = i + 1
+            break
+        }
+    }
+    renorm = 0.0
+    for i in range(keep) { renorm += probs[i] }
+    rng = ((seed * 1103515245 + 12345) & 2147483647)
+    u = (float(rng) / 2147483648.0) * renorm
+    acc = 0.0
+    for i in range(keep) {
+        acc += probs[i]
+        if acc >= u { return candIdx[i] }
+    }
+    return candIdx[keep - 1]
+}
+
+## Prefill promptIds and generate up to maxNewTokens using temperature, top-k, and top-p sampling.
+## @param model Target LlmModel.
+## @param promptIds Prompt token IDs.
+## @param maxNewTokens Maximum number of tokens to generate.
+## @param temperature Sampling temperature.
+## @param topK Maximum candidate tokens retained per step.
+## @param topP Cumulative nucleus probability threshold.
+## @param seed Base PRNG seed incremented per decode step.
+## @return Generated token IDs.
+func llmGenerateSampled(model: LlmModel, promptIds: List<int>, maxNewTokens: int, temperature: float, topK: int, topP: float, seed: int) -> List<int> {
+    cache = KvCache(model.cfg.numLayers)
+    generated = List<int>()
+    logits = List<float>()
+    pos = 0
+    for i in range(len(promptIds)) {
+        logits = model.forwardToken(promptIds[i], pos, cache)
+        pos += 1
+    }
+    for step in range(maxNewTokens) {
+        nxt = sampleTopKTopP(logits, temperature, topK, topP, seed + step * 7919)
+        generated.push(nxt)
+        if nxt == model.cfg.eosTokenId { break }
+        if step + 1 < maxNewTokens {
+            logits = model.forwardToken(nxt, pos, cache)
+            pos += 1
+        }
+    }
+    return generated
+}
+
 # ==================== Compact BF16/F32 Production HuggingFace LLM Runner ====================
 
 ## Precompute a 65536 entry BF16-to-float lookup table for fast packed matvec execution.

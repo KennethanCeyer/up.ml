@@ -233,3 +233,101 @@ class DqnAgent {
         return loss.item()
     }
 }
+
+## Circular experience replay buffer storing (state, action, reward, nextState, done) transitions.
+class ReplayBuffer {
+    capacity: int
+    count: int
+    cursor: int
+    rng: int
+    states: List<List<float>>
+    actions: List<int>
+    rewards: List<float>
+    nextStates: List<List<float>>
+    dones: List<bool>
+
+    ## Initialize a fixed-capacity ReplayBuffer with a deterministic sampling seed.
+    ## @param capacity Maximum number of transitions retained before overwriting oldest entries.
+    ## @param seed PRNG seed for random batch index sampling.
+    func init(capacity: int, seed: int) {
+        this.capacity = max(1, capacity)
+        this.count = 0
+        this.cursor = 0
+        this.rng = seed
+        this.states = List<List<float>>()
+        this.actions = List<int>()
+        this.rewards = List<float>()
+        this.nextStates = List<List<float>>()
+        this.dones = List<bool>()
+    }
+
+    ## Push a single transition into the ring buffer, overwriting the oldest entry when full.
+    ## @param state Starting observation vector.
+    ## @param action Action taken.
+    ## @param reward Observed scalar reward.
+    ## @param nextState Resulting observation vector.
+    ## @param done Whether the episode terminated.
+    func push(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool) -> nil {
+        if this.count < this.capacity {
+            this.states.push(state.clone())
+            this.actions.push(action)
+            this.rewards.push(reward)
+            this.nextStates.push(nextState.clone())
+            this.dones.push(done)
+            this.count += 1
+        } else {
+            this.states[this.cursor] = state.clone()
+            this.actions[this.cursor] = action
+            this.rewards[this.cursor] = reward
+            this.nextStates[this.cursor] = nextState.clone()
+            this.dones[this.cursor] = done
+        }
+        this.cursor = (this.cursor + 1) % this.capacity
+    }
+
+    ## Return the current number of stored transitions.
+    ## @return Stored transition count in [0, capacity].
+    func size() -> int {
+        return this.count
+    }
+
+    ## Sample batchSize transition indices uniformly at random with replacement.
+    ## @param batchSize Number of indices to draw.
+    ## @return List of buffer indices in [0, size()).
+    func sampleIndices(batchSize: int) -> List<int> {
+        out = List<int>()
+        if this.count == 0 { return out }
+        for i in range(batchSize) {
+            this.rng = (this.rng * 1103515245 + 12345) & 2147483647
+            out.push(this.rng % this.count)
+        }
+        return out
+    }
+}
+
+## Linear epsilon-greedy exploration decay schedule for value-based RL agents.
+class EpsilonGreedySchedule {
+    startEps: float
+    endEps: float
+    decaySteps: int
+
+    ## Initialize an EpsilonGreedySchedule decaying linearly from startEps to endEps.
+    ## @param startEps Initial exploration probability at step 0.
+    ## @param endEps Final minimum exploration probability.
+    ## @param decaySteps Number of steps over which epsilon decays linearly.
+    func init(startEps: float, endEps: float, decaySteps: int) {
+        this.startEps = startEps
+        this.endEps = endEps
+        this.decaySteps = max(1, decaySteps)
+    }
+
+    ## Return the exploration probability epsilon at a given environment step.
+    ## @param step Current zero-based environment step.
+    ## @return Exploration probability clamped to [endEps, startEps].
+    func valueAt(step: int) -> float {
+        if step <= 0 { return this.startEps }
+        if step >= this.decaySteps { return this.endEps }
+        frac = float(step) / float(this.decaySteps)
+        return this.startEps + frac * (this.endEps - this.startEps)
+    }
+}

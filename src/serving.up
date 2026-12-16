@@ -62,6 +62,24 @@ class QuantizedLinearInt8 {
         comp = float(this.outDim * this.inDim + this.outDim * 4)
         return orig / max(1.0, comp)
     }
+
+    ## Compute Mean Squared Error between original FP32 weights and dequantized INT8 weights.
+    ## @param origWeights Original flat FP32 weights of length outDim * inDim.
+    ## @return Dequantization MSE scalar.
+    func dequantizeMse(origWeights: List<float>) -> float {
+        n = this.outDim * this.inDim
+        if n == 0 { return 0.0 }
+        acc = 0.0
+        for o in range(this.outDim) {
+            base = o * this.inDim
+            sc = this.scales[o]
+            for i in range(this.inDim) {
+                d = origWeights[base + i] - float(this.qWeights[base + i]) * sc
+                acc += d * d
+            }
+        }
+        return acc / float(n)
+    }
 }
 
 ## Group-wise symmetric INT4 quantized linear projection layer for compact edge deployment.
@@ -121,6 +139,30 @@ class QuantizedLinearInt4 {
             out[o] = acc
         }
         return out
+    }
+
+    ## Return the storage compression ratio of packed INT4 weights plus group scales relative to FP32.
+    ## @return Compression ratio (approaching 8x for large group sizes).
+    func compressionRatio() -> float {
+        n = this.outDim * this.inDim
+        orig = float(n * 4)
+        comp = float((n + 1) / 2 + len(this.scales) * 4)
+        return orig / max(1.0, comp)
+    }
+
+    ## Compute Mean Squared Error between original FP32 weights and dequantized INT4 weights.
+    ## @param origWeights Original flat FP32 weights of length outDim * inDim.
+    ## @return Dequantization MSE scalar.
+    func dequantizeMse(origWeights: List<float>) -> float {
+        n = this.outDim * this.inDim
+        if n == 0 { return 0.0 }
+        acc = 0.0
+        for idx in range(n) {
+            sc = this.scales[idx / this.groupSize]
+            d = origWeights[idx] - float(this.qWeights[idx]) * sc
+            acc += d * d
+        }
+        return acc / float(n)
     }
 }
 
@@ -184,5 +226,125 @@ class EdgeServingEngine {
         _ = choices.push(choice)
         _ = chunk.set("choices", choices)
         return "data: " + chunk.stringify() + "\n\n"
+    }
+}
+
+## Request latency recorder computing exact p50, p95, p99, mean, and max percentiles.
+class LatencyTelemetry {
+    samplesUs: List<float>
+
+    ## Initialize an empty LatencyTelemetry collector.
+    func init() {
+        this.samplesUs = List<float>()
+    }
+
+    ## Record a single observed request latency in microseconds.
+    ## @param latencyUs Elapsed duration in microseconds.
+    func recordUs(latencyUs: float) -> nil {
+        this.samplesUs.push(latencyUs)
+    }
+
+    ## Return the number of recorded latency samples.
+    ## @return Sample count.
+    func count() -> int {
+        return len(this.samplesUs)
+    }
+
+    ## Compute the arithmetic mean latency in microseconds across all samples.
+    ## @return Mean latency in microseconds (0.0 when empty).
+    func meanUs() -> float {
+        n = len(this.samplesUs)
+        if n == 0 { return 0.0 }
+        s = 0.0
+        for i in range(n) { s += this.samplesUs[i] }
+        return s / float(n)
+    }
+
+    ## Compute an arbitrary percentile in [0.0, 1.0] (for example, 0.50, 0.95, 0.99).
+    ## @param p Percentile quantile in [0.0, 1.0].
+    ## @return Latency at quantile p in microseconds.
+    func percentileUs(p: float) -> float {
+        n = len(this.samplesUs)
+        if n == 0 { return 0.0 }
+        sorted = this.samplesUs.clone()
+        # Insertion sort (fast and allocation-free for telemetry windows)
+        for i in range(1, n) {
+            key = sorted[i]
+            j = i - 1
+            while j >= 0 && sorted[j] > key {
+                sorted[j + 1] = sorted[j]
+                j -= 1
+            }
+            sorted[j + 1] = key
+        }
+        idx = int(floor(clamp(p, 0.0, 1.0) * float(n - 1)))
+        return sorted[idx]
+    }
+
+    ## Return the median (p50) latency in microseconds.
+    ## @return p50 latency in microseconds.
+    func p50Us() -> float { return this.percentileUs(0.50) }
+
+    ## Return the 95th percentile (p95) latency in microseconds.
+    ## @return p95 latency in microseconds.
+    func p95Us() -> float { return this.percentileUs(0.95) }
+
+    ## Return the 99th percentile (p99) latency in microseconds.
+    ## @return p99 latency in microseconds.
+    func p99Us() -> float { return this.percentileUs(0.99) }
+}
+
+## Bounded FIFO batch inference queue pairing request batching with EdgeServingEngine formatting.
+class BatchInferenceQueue {
+    maxBatchSize: int
+    pendingIds: List<str>
+    pendingPrompts: List<str>
+    telemetry: LatencyTelemetry
+
+    ## Initialize a BatchInferenceQueue with an upper bound on batch size.
+    ## @param maxBatchSize Maximum number of requests flushed per dispatch batch.
+    func init(maxBatchSize: int) {
+        this.maxBatchSize = max(1, maxBatchSize)
+        this.pendingIds = List<str>()
+        this.pendingPrompts = List<str>()
+        this.telemetry = LatencyTelemetry()
+    }
+
+    ## Enqueue a single inference request identifier and prompt text.
+    ## @param reqId Request identifier.
+    ## @param prompt Input prompt text.
+    func enqueue(reqId: str, prompt: str) -> nil {
+        this.pendingIds.push(reqId)
+        this.pendingPrompts.push(prompt)
+    }
+
+    ## Return the number of requests currently waiting in the queue.
+    ## @return Pending request count.
+    func pendingCount() -> int {
+        return len(this.pendingIds)
+    }
+
+    ## Pop up to maxBatchSize requests, format OpenAI completion payloads, and record telemetry.
+    ## @param engine EdgeServingEngine used to serialize responses.
+    ## @param latencyUsPerItem Simulated or measured per-item serving latency in microseconds.
+    ## @return List of formatted JSON response strings for the flushed batch.
+    func flushBatch(engine: EdgeServingEngine, latencyUsPerItem: float) -> List<str> {
+        n = min(this.maxBatchSize, len(this.pendingIds))
+        responses = List<str>()
+        for i in range(n) {
+            id = this.pendingIds[i]
+            prompt = this.pendingPrompts[i]
+            responses.push(engine.formatCompletionResponse(id, "ok: " + prompt, max(1, len(prompt) / 4), 4))
+            this.telemetry.recordUs(latencyUsPerItem)
+        }
+        remIds = List<str>()
+        remPrompts = List<str>()
+        for i in range(n, len(this.pendingIds)) {
+            remIds.push(this.pendingIds[i])
+            remPrompts.push(this.pendingPrompts[i])
+        }
+        this.pendingIds = remIds
+        this.pendingPrompts = remPrompts
+        return responses
     }
 }

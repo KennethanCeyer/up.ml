@@ -1,10 +1,20 @@
 import { useState } from 'react'
-import { CodeBlock, CopyButton, Tabs, TermrecPlayer } from 'wrapup'
+import { CodeBlock, CopyButton, ImageLightbox, Tabs, TermrecPlayer } from 'wrapup'
 import { mountTermrecPlayer } from '@kennethanceyer/termrec-player'
 import { INSTALL_CMD, SPONSOR_URL } from '../data/site.upx'
 import { ML_DEMO_CAST } from '../data/demoCast.upx'
 import { benchmarkResults } from '../data/benchmarks.upx'
 import { referenceStats } from '../data/reference.upx'
+
+const PARITY_ROWS = [
+  ["Reverse-mode autograd", "Built-in tape engine", "Built-in", "No", "Built-in", "Inference only"],
+  ["NN layers (MHA, SwiGLU, BN, Conv)", "Built-in (nn.up)", "Built-in", "MLP only", "Built-in", "Transformer only"],
+  ["Classical ML (PCA, KMeans, KNN)", "Built-in (regression.up)", "External", "Built-in", "External", "No"],
+  ["Llama / Qwen / Gemma KV-Cache", "Built-in (llm.up)", "External", "No", "Examples", "Built-in"],
+  ["LoRA, DPO, PPO, GRPO, DQN", "Built-in (finetune, rl)", "External", "No", "External", "LoRA apply only"],
+  ["INT8/INT4 + OpenAI SSE serving", "Built-in (serving.up)", "External", "No", "GGUF quant", "Built-in"],
+  ["Single native binary (no Python)", "Yes (LLVM O3)", "No", "No", "Yes", "Yes"],
+];
 
 const SHOWCASE_TABS = [
   {
@@ -107,8 +117,10 @@ jsonResp = srv.formatCompletionResponse("cmpl-1", "Hello", 12, 1)`}
 
 export func HomePage({ navigate, theme }) {
   const [showcaseTab, setShowcaseTab] = useState("autograd");
+  const [lightboxSrc, setLightboxSrc] = useState(null);
   const workloads = benchmarkResults.workloads.filter((w) => w.speedup != null);
   const maxSpeedup = Math.max(...workloads.map((w) => w.speedup));
+  const archDiagram = theme === "dark" ? "/diagrams/ml_architecture_dark.svg" : "/diagrams/ml_architecture_light.svg";
 
   const go = (e, href) => {
     e.preventDefault();
@@ -165,12 +177,12 @@ export func HomePage({ navigate, theme }) {
             <div className="ml-kpi-label">Documented Public APIs (100 percent)</div>
           </div>
           <div className="ml-kpi">
-            <div className="ml-kpi-val tnum">95.5 percent</div>
+            <div className="ml-kpi-val tnum">96.4 percent</div>
             <div className="ml-kpi-label">Verified Line Test Coverage</div>
           </div>
           <div className="ml-kpi">
-            <div className="ml-kpi-val tnum">{benchmarkResults.llmArchitectures[1].tokensPerSec} tok/s</div>
-            <div className="ml-kpi-label">Qwen 3 Decode (4L, LLVM O3)</div>
+            <div className="ml-kpi-val tnum">{benchmarkResults.llmArchitectures[0].tokensPerSec} tok/s</div>
+            <div className="ml-kpi-label">Llama 3 Decode (4L, LLVM O3)</div>
           </div>
           <div className="ml-kpi">
             <div className="ml-kpi-val tnum">{benchmarkResults.memory.upRssMb} MB</div>
@@ -223,6 +235,55 @@ export func HomePage({ navigate, theme }) {
         </div>
       </section>
 
+      <section className="ml-section">
+        <p className="ml-eyebrow">Architecture</p>
+        <h2 className="ml-h2">From autograd tensors to quantized edge serving</h2>
+        <p className="ml-lead">
+          Every stage compiles into one native executable with zero Python runtime overhead. Click the diagram to inspect full resolution.
+        </p>
+        <div className="ml-diagram-wrap">
+          <button
+            type="button"
+            onClick={() => setLightboxSrc(archDiagram)}
+            style={{ background: "transparent", border: "none", padding: 0, width: "100%", cursor: "zoom-in" }}
+            aria-label="Inspect up.ml end-to-end architecture diagram"
+          >
+            <img src={archDiagram} alt="up.ml end-to-end architecture diagram" className="ml-diagram-img" />
+          </button>
+        </div>
+      </section>
+
+      <section className="ml-section">
+        <p className="ml-eyebrow">Ecosystem Comparison</p>
+        <h2 className="ml-h2">Feature parity against peer libraries</h2>
+        <div className="ml-table-wrap">
+          <table className="ml-table">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>up.ml</th>
+                <th>PyTorch</th>
+                <th>scikit-learn</th>
+                <th>Rust candle</th>
+                <th>llama.cpp</th>
+              </tr>
+            </thead>
+            <tbody>
+              {PARITY_ROWS.map((row, idx) => (
+                <tr key={idx}>
+                  <td><strong>{row[0]}</strong></td>
+                  <td>{row[1]}</td>
+                  <td>{row[2]}</td>
+                  <td>{row[3]}</td>
+                  <td>{row[4]}</td>
+                  <td>{row[5]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section className="ml-section-tight">
         <div className="ml-sponsors">
           <div>
@@ -242,6 +303,13 @@ export func HomePage({ navigate, theme }) {
           </a>
         </div>
       </section>
+
+      <ImageLightbox
+        open={Boolean(lightboxSrc)}
+        src={lightboxSrc || ""}
+        alt="up.ml architecture diagram"
+        onClose={() => setLightboxSrc(null)}
+      />
     </div>
   );
 }

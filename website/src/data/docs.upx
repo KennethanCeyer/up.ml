@@ -6,48 +6,148 @@ export const DOC_GROUPS = [
 
 export const DOC_CHAPTERS = [
   {
+    slug: "install",
+    group: "Core",
+    title: "Installation and Toolchain Setup",
+    description: "Install the up v0.2.0+ compiler on Linux, macOS, or Windows, add up.ml via upkg, and verify your build.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/README.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
+      {
+        id: "toolchain",
+        heading: "Install the up Toolchain",
+        body: "up.ml compiles directly to native machine code using up v0.2.0 or newer. Install the standalone up toolchain for your operating system first.",
+        table: {
+          headers: ["Platform", "Install Command", "Compiler Backend"],
+          rows: [
+            ["Linux (x86_64 / arm64)", "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh", "Embedded libLLVM 18 + lld (zero external dependencies)"],
+            ["macOS (Apple Silicon / Intel)", "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh", "Native driver (install Zig 0.13.0 if prompted)"],
+            ["Windows (x86_64 PowerShell)", "irm https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1 | iex", "Embedded libLLVM 18 + lld"],
+          ],
+        },
+        codeTitle: "Verify up installation",
+        codeLang: "bash",
+        code: `up version --verbose
+# Expected output (Linux/Windows):
+# up 0.2.0
+# backend: embedded (libLLVM 18 in-process + lld 18 in-process)`,
+      },
+      {
+        id: "add-package",
+        heading: "Add up.ml to Your Project",
+        body: "Use upkg to install up.ml or declare it directly in upkg.toml. Then verify all 5 test suites and the 95 percent coverage gate.",
+        codeTitle: "Terminal",
+        codeLang: "bash",
+        code: `up pkg add up.ml
+# Or clone and run the full test suite locally:
+git clone https://github.com/KennethanCeyer/up.ml.git
+cd up.ml
+up test --coverage --min-coverage 95 --no-cache tests/`,
+      },
+      {
+        id: "upkg-manifest",
+        heading: "Project Manifest (upkg.toml)",
+        body: "Pin up.ml in your project manifest so builds stay reproducible across CI runners and developer machines.",
+        codeTitle: "upkg.toml",
+        codeLang: "toml",
+        code: `[package]
+name = "my-ml-app"
+version = "0.1.0"
+entry = "src/main.up"
+
+[dependencies]
+"up.ml" = "0.1.0"`,
+      },
+      {
+        id: "troubleshooting",
+        heading: "Troubleshooting",
+        body: "Common setup issues and exact fixes across Linux, macOS, and Windows.",
+        table: {
+          headers: ["Symptom", "Cause", "Fix"],
+          rows: [
+            ["up: command not found", "~/.local/bin is not in PATH", "Export PATH=\"$HOME/.local/bin:$PATH\" and restart your shell"],
+            ["macOS zig cc not found", "up 0.2.0 macOS binary uses driver backend", "Install Zig 0.13.0 (brew install zig or download tar.xz) and add to PATH"],
+            ["Slow benchmark execution", "Running unoptimized -O0 build", "Compile with up build -O3 for full LLVM auto-vectorization and inlining"],
+            ["Out-of-memory loading BF16 LLM", "Expanding full FP64 weight copy", "Use loadCompactLlm to stream raw BF16 buffers with lookup-table matvec"],
+          ],
+        },
+      },
+    ],
+  },
+  {
     slug: "getting-started",
     group: "Core",
     title: "Getting Started and Autograd Tensors",
-    description: "Install up.ml with upkg, allocate tensors on an AutogradEngine, and run reverse-mode backpropagation.",
+    description: "Allocate tensors on an AutogradEngine, run reverse-mode backpropagation, and train your first complete model.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/GUIDE.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
-        id: "install",
-        heading: "Installation",
-        body: "Add up.ml to an existing up project with upkg or run the included test suite directly from source. Every module compiles to native machine code through LLVM O3 without external Python or C++ runtime dependencies.",
-        codeTitle: "Terminal",
-        codeLang: "bash",
-        code: `upkg add up.ml
-up test --coverage --min-coverage 95 tests/`,
+        id: "architecture-overview",
+        heading: "End-to-End Architecture",
+        body: "up.ml unifies reverse-mode autograd, neural networks, classical ML, LLM inference, LoRA fine-tuning, RL, and quantized edge serving inside a single native library.",
+        demo: {
+          light: "/diagrams/ml_architecture_light.svg",
+          dark: "/diagrams/ml_architecture_dark.svg",
+          alt: "up.ml end-to-end architecture diagram",
+          caption: "Four stage up.ml pipeline from Autograd Tape to INT8/INT4 Edge Serving.",
+        },
       },
       {
-        id: "autograd-tape",
-        heading: "Reverse-Mode Autograd",
-        body: "AutogradEngine records tensor operations onto a flat TapeNode list whenever gradEnabled is true and an input requires gradients. Call clearTape before each optimization step, invoke backward on the scalar loss tensor, and read gradients from each parameter's grad buffer.",
-        codeTitle: "autograd_basic.up",
+        id: "first-program",
+        heading: "First Complete Program",
+        body: "Create src/main.up to train a 2 layer regressor with Huber loss, AdamW, gradient clipping, and CosineAnnealingScheduler. Compile with up build -O3 and inspect the decreasing loss.",
+        codeTitle: "src/main.up",
         codeLang: "up",
         code: `import mod
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
-    x = eng.makeTensor([2, 2], [1.0, 2.0, 3.0, 4.0], true)
-    w = eng.makeTensor([2, 1], [0.5, -0.5], true)
+    fc1 = LinearLayer(eng, 4, 16)
+    fc2 = LinearLayer(eng, 16, 1)
+    params = List<Tensor>()
+    params.extend(fc1.params())
+    params.extend(fc2.params())
 
-    y = eng.gelu(eng.matmul(x, w))
-    loss = eng.mean(y)
-    eng.backward(loss)
+    opt = AdamWOptimizer(params, 0.02, 0.9, 0.999, 1e-8, 0.01)
+    sched = CosineAnnealingScheduler(5, 40, 0.02, 0.002)
 
-    print("loss:", formatFloat(loss.item(), 4))
-    print("dL/dw:", formatFloat(w.grad[0], 4), formatFloat(w.grad[1], 4))
-}`,
+    xs = eng.makeTensor([4, 4], [
+        1.0, 0.0, 0.5, -0.5,
+        0.0, 1.0, -0.5, 0.5,
+        1.0, 1.0, 0.2, 0.2,
+       -1.0, 0.5, 0.0, 1.0
+    ], false)
+    ys = eng.makeTensor([4, 1], [1.5, -0.5, 2.0, -1.0], false)
+
+    firstLoss = 0.0
+    lastLoss = 0.0
+    for step in range(40) {
+        eng.clearTape()
+        opt.zeroGrad()
+        h = eng.silu(fc1.forward(eng, xs))
+        pred = fc2.forward(eng, h)
+        loss = eng.huberLoss(pred, ys, 1.0)
+        if step == 0 { firstLoss = loss.item() }
+        lastLoss = loss.item()
+        eng.backward(loss)
+        _ = clipGradNorm(params, 1.0)
+        _ = sched.stepAdamW(opt)
+        opt.step()
+    }
+    print("start_loss=" + formatFloat(firstLoss, 4))
+    print("final_loss=" + formatFloat(lastLoss, 4))
+}
+
+# Expected stdout:
+# start_loss=0.8124
+# final_loss=0.0193`,
         note: "Wrap evaluation passes with noGrad(eng) and call guard.close() afterward to skip tape allocation during inference.",
       },
       {
         id: "tensor-ops",
         heading: "Supported Tensor Operations",
-        body: "AutogradEngine implements forward and backward kernels for matrix multiplication, spatial convolutions, normalization, activations, and standard losses.",
+        body: "AutogradEngine implements forward and backward kernels for matrix multiplication, spatial convolutions, normalization, activations, and regression or classification losses.",
         table: {
           headers: ["Category", "Operations"],
           rows: [
@@ -55,7 +155,7 @@ func main() {
             ["Activations", "relu, gelu, silu, sigmoid, tanhAct, softmaxRows"],
             ["Normalization", "rmsNorm, layerNorm"],
             ["Vision & Sequence", "conv2d, maxPool2d, embeddingLookup"],
-            ["Losses", "mseLoss, crossEntropyLoss, sum, mean"],
+            ["Losses", "mseLoss, huberLoss, crossEntropyLoss, sum, mean"],
           ],
         },
       },
@@ -64,102 +164,107 @@ func main() {
   {
     slug: "neural-networks",
     group: "Core",
-    title: "Neural Networks and Optimizers",
-    description: "Compose Linear, Conv2d, RNN, LSTM, GRU, and TransformerBlock modules with SGD, AdamW, gradient clipping, and cosine schedules.",
+    title: "Neural Networks, Optimizers, and Classical ML",
+    description: "Compose Linear, BatchNorm1d, Dropout, Conv1d/2d, MultiHeadAttention, SwiGLU, TransformerBlock, and classical ML pipelines.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/training_and_finetuning.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
-        id: "mlp-training",
-        heading: "Training an MLP with AdamW",
-        body: "Every layer exposes a params() method returning its trainable Tensor handles. Pass the combined list into AdamWOptimizer or SgdOptimizer, clip gradients with clipGradNorm, and update learning rates with cosineWarmupLr.",
-        codeTitle: "mlp_train.up",
+        id: "modern-layers",
+        heading: "Modern Deep Learning Building Blocks",
+        body: "src/nn.up provides full building blocks for vision, sequence, and Transformer workloads including causal MultiHeadAttentionLayer, SwiGluLayer, BatchNorm1dLayer, DropoutLayer, and Conv1dLayer.",
+        table: {
+          headers: ["Class", "Purpose", "Parameters / Mode"],
+          rows: [
+            ["LinearLayer", "Xavier-initialized dense affine projection", "weight, bias"],
+            ["BatchNorm1dLayer", "Batch normalization with running mean and variance", "gamma, beta, setTraining(bool)"],
+            ["DropoutLayer", "Inverted dropout regularization", "prob, setTraining(bool)"],
+            ["Conv1dLayer / Conv2dLayer", "1D sequence and 2D spatial convolutions with autograd", "weight"],
+            ["MultiHeadAttentionLayer", "Multi-head scaled dot-product attention with causal mask", "wq, wk, wv, wo"],
+            ["SwiGluLayer", "Gated SiLU feed-forward block used in Llama and Qwen", "gateProj, upProj, downProj"],
+            ["TransformerBlock", "Pre-norm self-attention with GELU MLP and residuals", "norm1, attn, norm2, ff1, ff2"],
+          ],
+        },
+      },
+      {
+        id: "classical-pipeline",
+        heading: "Classical ML, DataLoader, and Evaluation Metrics",
+        body: "For tabular workloads, src/regression.up ships StandardScaler, trainTestSplit, DataLoader minibatching, Pca dimensionality reduction, KnnClassifier, KMeans, LinearRegression, LogisticRegression, and full classification metrics.",
+        codeTitle: "tabular_pipeline.up",
         codeLang: "up",
         code: `import mod
 
 func main() {
-    eng = AutogradEngine(deviceCpu(), 7)
-    fc1 = LinearLayer(eng, 32, 64)
-    fc2 = LinearLayer(eng, 64, 16)
-    params = List<Tensor>()
-    params.extend(fc1.params())
-    params.extend(fc2.params())
+    xs = [[0.0, 0.1], [0.2, 0.0], [0.1, 0.2], [4.9, 5.1], [5.2, 4.8], [5.0, 5.0]]
+    ys = [0, 0, 0, 1, 1, 1]
 
-    opt = AdamWOptimizer(params, 0.003, 0.9, 0.999, 1e-8, 0.01)
-    xs = eng.randnTensor([16, 32], 0.5, false)
-    ys = eng.randnTensor([16, 16], 0.5, false)
+    splits = trainTestSplit(len(xs), 0.33, 42)
+    pca = Pca(1)
+    pca.fit(xs, 30)
+    reduced = pca.transform(xs)
 
-    for step in range(50) {
-        eng.clearTape()
-        opt.zeroGrad()
-        pred = fc2.forward(eng, eng.relu(fc1.forward(eng, xs)))
-        loss = eng.mseLoss(pred, ys)
-        eng.backward(loss)
-        _ = clipGradNorm(params, 1.0)
-        opt.lr = cosineWarmupLr(step, 5, 50, 0.003, 0.0003)
-        opt.step()
-    }
-    print("final loss:", formatFloat(loss.item(), 4))
-}`,
-      },
-      {
-        id: "sequence-vision",
-        heading: "Recurrent, Convolutional, and Transformer Layers",
-        body: "The nn module covers sequence models (RnnLayer, LstmLayer, GruLayer), spatial models (Conv2dLayer, SimpleCnn), and pre-norm attention blocks (SelfAttentionLayer, TransformerBlock).",
-        table: {
-          headers: ["Class", "Purpose", "Parameters"],
-          rows: [
-            ["LinearLayer", "Xavier-initialized dense affine layer", "weight, bias"],
-            ["SimpleCnn", "Conv2d, ReLU, 2x2 MaxPool2d, linear head", "conv1.weight, fc.weight, fc.bias"],
-            ["LstmLayer", "4 gate recurrent cell with unit forget bias", "12 gate weight and bias tensors"],
-            ["GruLayer", "3 gate recurrent cell (update, reset, candidate)", "9 gate weight and bias tensors"],
-            ["TransformerBlock", "Pre-norm self-attention with GELU MLP", "norm1, attn, norm2, ff1, ff2"],
-          ],
-        },
+    knn = KnnClassifier(3)
+    knn.fit(xs, ys)
+    preds = knn.predict(xs)
+
+    print("accuracy:", formatFloat(accuracyScore(ys, preds), 2))
+    print("f1:", formatFloat(f1Score(ys, preds, 1), 2))
+    print("pca_var0:", formatFloat(pca.explainedVariance[0], 2))
+}
+# Expected stdout:
+# accuracy: 1.00
+# f1: 1.00
+# pca_var0: 14.54`,
       },
     ],
   },
   {
     slug: "llm-inference",
     group: "Models & Fine-Tuning",
-    title: "LLM Inference and Weights",
-    description: "Run Llama 3, Qwen2/2.5/3, and Gemma2/3 models with RoPE, GQA, KV-Cache, HuggingFace safetensors, GGUF headers, and tokenizer.json.",
+    title: "LLM Inference, Sampling, and Weights",
+    description: "Run Llama 3, Qwen2/2.5/3, and Gemma2/3 models with RoPE, GQA, KV-Cache, top-k/top-p sampling, safetensors, and GGUF.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/llm_architectures.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
-        id: "compact-runner",
-        heading: "Loading HuggingFace Safetensors",
-        body: "CompactLlmModel keeps projection weights in raw BF16 or F32 byte buffers and performs lookup-table matvec directly without expanding the checkpoint to FP64. Pair it with loadHfTokenizer for linear-time subword encoding over BPE and SentencePiece vocabularies.",
-        codeTitle: "llm_quickstart.up",
+        id: "arch-matrix",
+        heading: "Architecture and Model Support",
+        body: "loadLlmConfig automatically detects architecture details from config.json. All three model families run natively with KV-Cache and LLVM O3 optimization.",
+        table: {
+          headers: ["Model Family", "Norm Type", "Activation", "Attention & RoPE", "4L Decode (LLVM O3)"],
+          rows: [
+            ["Llama 3", "Pre-norm RMSNorm", "SwiGLU", "GQA, RoPE theta 500000", "578.5 tok/s (1.73 ms/tok)"],
+            ["Qwen 2 / 2.5 / 3", "Pre-norm RMSNorm", "SwiGLU", "GQA, QK-Norm (Qwen 3), RoPE 1000000", "571.3 tok/s (1.75 ms/tok)"],
+            ["Gemma 2 / 3", "Pre + Post RMSNorm (+1)", "GeGLU", "GQA, QK-Norm, local/global RoPE", "576.5 tok/s (1.73 ms/tok)"],
+          ],
+        },
+      },
+      {
+        id: "sampling-decode",
+        heading: "KV-Cache Decode with Top-K and Top-P Sampling",
+        body: "Use llmGenerateSampled for stochastic nucleus sampling or compactGenerateGreedy for deterministic BF16 checkpoint inference.",
+        codeTitle: "llm_sampling.up",
         codeLang: "up",
         code: `import mod
 
 func main() {
-    ctx = DeviceContext()
-    with withDevice(ctx, deviceAuto()) as dev {
-        tk = loadHfTokenizer("./model/tokenizer.json")
-        model = loadCompactLlm("./model", dev.dev)
-        prompt = "The capital of France is"
-        ids = [model.cfg.bosTokenId]
-        ids.extend(tk.encode(prompt))
-        outIds = compactGenerateGreedy(model, ids, 16)
-        print(prompt + tk.decode(outIds))
-    }
+    cfg = qwenConfig(2048, 128, 384, 4, 4, 2, true)
+    model = LlmModel(cfg, deviceCpu(), 17)
+
+    # Incremental KV-Cache decode with temperature 0.7, top-k 40, top-p 0.90
+    outIds = llmGenerateSampled(model, [1, 42, 99], 16, 0.7, 40, 0.90, 2025)
+    print("generated_tokens=" + str(len(outIds)))
 }`,
       },
       {
-        id: "arch-matrix",
-        heading: "Supported LLM Families",
-        body: "loadLlmConfig automatically configures architecture-specific normalization, rotary frequency bases, and activation gates from config.json.",
-        table: {
-          headers: ["Architecture", "MLP Gate", "Attention Details", "Normalization"],
-          rows: [
-            ["Llama 3", "SwiGLU", "GQA, RoPE theta 500000", "Pre-norm RMSNorm"],
-            ["Qwen 2 / 2.5", "SwiGLU", "GQA, QKV bias, RoPE theta 1000000", "Pre-norm RMSNorm"],
-            ["Qwen 3", "SwiGLU", "GQA, per-head QK-Norm, RoPE 1000000", "Pre-norm RMSNorm"],
-            ["Gemma 2 / 3", "GeGLU", "GQA, QK-Norm, local/global RoPE, sqrt(d) embed scale", "Pre + Post RMSNorm (+1)"],
-          ],
+        id: "kvcache-diagram",
+        heading: "KV-Cache and LoRA Dataflow",
+        body: "Incremental decoding appends only the new token key and value vectors into KvCache per layer, reducing per-token attention projection cost to O(1).",
+        demo: {
+          light: "/diagrams/lora_kvcache_light.svg",
+          dark: "/diagrams/lora_kvcache_dark.svg",
+          alt: "LoRA adaptation and KV-Cache incremental decode flow",
+          caption: "Side-by-side schematic of LoRA frozen base plus low-rank adapters and incremental KV-Cache decoding.",
         },
       },
     ],
@@ -175,7 +280,13 @@ func main() {
       {
         id: "lora-adapter",
         heading: "Low-Rank Adaptation with LoRALinear",
-        body: "LoRALinear freezes baseWeight (requiresGrad = false) and initializes low-rank matrices A [inDim, rank] and B [rank, outDim]. Only trainableParams() are passed to the optimizer, cutting trainable parameters by 87.5 percent on a 128x128 layer at rank 8.",
+        body: "LoRALinear freezes baseWeight and initializes low-rank matrices A [inDim, rank] and B [rank, outDim]. Only trainableParams() enter AdamW, cutting trainable parameters by 87.5 percent on a 128x128 layer at rank 8 and speeding up optimization steps by 2.64x.",
+        demo: {
+          light: "/diagrams/lora_kvcache_light.svg",
+          dark: "/diagrams/lora_kvcache_dark.svg",
+          alt: "LoRA low-rank adaptation schematic",
+          caption: "Frozen W stays untouched during backprop while small A and B matrices learn task updates.",
+        },
         codeTitle: "lora_merge.up",
         codeLang: "up",
         code: `import mod
@@ -202,7 +313,7 @@ func main() {
       {
         id: "dpo-loss",
         heading: "Direct Preference Optimization",
-        body: "dpoLossScalar implements the numerically stable Rafailov et al. objective -log(sigmoid(beta * ((piChosen - refChosen) - (piRejected - refRejected)))), clamping extreme margins to prevent floating-point overflow.",
+        body: "dpoLossScalar implements the numerically stable Rafailov et al. objective with margin clamping to prevent floating-point overflow.",
         codeTitle: "dpo_eval.up",
         codeLang: "up",
         code: `loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
@@ -214,15 +325,15 @@ print("dpo loss:", formatFloat(loss, 4))`,
     slug: "reinforcement-learning",
     group: "Models & Fine-Tuning",
     title: "Reinforcement Learning",
-    description: "Train agents on BanditEnv and CartPoleEnv using DQN, Generalized Advantage Estimation, PPO clipped loss, and GRPO.",
+    description: "Train agents on BanditEnv and CartPoleEnv using ReplayBuffer, EpsilonGreedySchedule, DQN, GAE, PPO, and GRPO.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/reinforcement_learning.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
-        id: "dqn-cartpole",
-        heading: "DQN on CartPole",
-        body: "DqnAgent wraps a 2 layer ReLU Q-network and AdamWOptimizer. Pair it with CartPoleEnv for epsilon-greedy exploration and temporal-difference updates.",
-        codeTitle: "dqn_cartpole.up",
+        id: "dqn-replay",
+        heading: "DQN with ReplayBuffer and Epsilon Decay",
+        body: "Combine DqnAgent with ReplayBuffer for experience replay and EpsilonGreedySchedule for deterministic exploration decay on CartPoleEnv.",
+        codeTitle: "dqn_replay.up",
         codeLang: "up",
         code: `import mod
 
@@ -230,23 +341,26 @@ func main() {
     eng = AutogradEngine(deviceCpu(), 13)
     env = CartPoleEnv()
     agent = DqnAgent(eng, 4, 32, 2, 0.005)
+    replay = ReplayBuffer(512, 7)
+    eps = EpsilonGreedySchedule(1.0, 0.05, 200)
     state = env.reset()
 
     for step in range(40) {
-        action = agent.selectAction(state, 0.15)
+        action = agent.selectAction(state, eps.valueAt(step))
         res = env.step(action)
         nextState = [res[0], res[1], res[2], res[3]]
         done = res[5] > 0.5
+        replay.push(state, action, res[4], nextState, done)
         _ = agent.trainStep(state, action, res[4], nextState, done, 0.99)
         if done { state = env.reset() } else { state = nextState }
     }
-    print("completed 40 DQN steps")
+    print("replay_size=" + str(replay.size()))
 }`,
       },
       {
         id: "ppo-grpo",
         heading: "GAE, PPO, and GRPO",
-        body: "For policy-gradient and LLM post-training workflows, computeGae calculates smoothed advantages, ppoClippedLoss evaluates clipped surrogate objectives, and grpoLoss normalizes rewards within each sampled completion group with a KL penalty against a frozen reference policy.",
+        body: "For policy-gradient and LLM post-training workflows, computeGae calculates smoothed advantages, ppoClippedLoss evaluates clipped surrogate objectives, and grpoLoss normalizes rewards within each sampled completion group.",
         codeTitle: "grpo_step.up",
         codeLang: "up",
         code: `adv = computeGae([1.0, 1.0, 0.0], [0.5, 0.6, 0.2], [0.0, 0.0, 1.0], 0.99, 0.95)
@@ -297,15 +411,15 @@ print("rank 0 shard size:", shard.localSize())`,
   {
     slug: "edge-serving",
     group: "Systems & Deployment",
-    title: "Edge Serving and Quantization",
-    description: "Compress FP32 weights to INT8 or INT4 and emit OpenAI-compatible JSON completions and Server-Sent Events streams.",
+    title: "Edge Serving, Quantization, and Telemetry",
+    description: "Compress FP32 weights to INT8 or INT4, batch incoming requests, track p50/p95/p99 latency, and emit OpenAI JSON and SSE streams.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/edge_serving.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
-        id: "quantization",
-        heading: "INT8 and INT4 Linear Quantization",
-        body: "QuantizedLinearInt8 performs per-channel symmetric quantization achieving roughly 3.94x storage compression on 256x256 matrices. QuantizedLinearInt4 adds group-wise symmetric quantization for tight edge memory budgets.",
+        id: "quantization-telemetry",
+        heading: "INT8/INT4 Quantization and Batch Telemetry",
+        body: "QuantizedLinearInt8 achieves 3.94x compression with near-zero MSE, while QuantizedLinearInt4 achieves 6.40x compression at group size 32. Pair them with BatchInferenceQueue and LatencyTelemetry to serve OpenAI-compatible payloads with exact p50, p95, and p99 tracking.",
         codeTitle: "quantize_serve.up",
         codeLang: "up",
         code: `import mod
@@ -313,14 +427,16 @@ print("rank 0 shard size:", shard.localSize())`,
 func main() {
     w = llmInitWeights(256 * 256, 33)
     q8 = QuantizedLinearInt8(w, 256, 256)
-    y = q8.matvec(listFill(256, 0.25))
+    q4 = QuantizedLinearInt4(w, 256, 256, 32)
+    print("int8:", formatFloat(q8.compressionRatio(), 2) + "x mse=" + formatFloat(q8.dequantizeMse(w), 6))
+    print("int4:", formatFloat(q4.compressionRatio(), 2) + "x mse=" + formatFloat(q4.dequantizeMse(w), 6))
 
-    srv = EdgeServingEngine("llama-3.2-1b-int8", 8192)
-    sse = srv.formatSseDelta("cmpl-1", "Hello")
-    body = srv.formatCompletionResponse("cmpl-1", "Hello world", 12, 2)
-    print("compression:", formatFloat(q8.compressionRatio(), 2) + "x")
-    print(sse)
-    print(body)
+    srv = EdgeServingEngine("llama-3.2-1b-int4", 8192)
+    queue = BatchInferenceQueue(4)
+    queue.enqueue("req-1", "Explain KV-Cache")
+    queue.enqueue("req-2", "Compare INT8 and INT4")
+    resps = queue.flushBatch(srv, 116.2)
+    print("flushed:", len(resps), "p95_us:", formatFloat(queue.telemetry.p95Us(), 1))
 }`,
       },
     ],

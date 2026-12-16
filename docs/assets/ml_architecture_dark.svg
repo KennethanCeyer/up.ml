@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 882 304" width="882" height="304" role="img" aria-label="up.ml end-to-end architecture">
+  <rect width="882" height="304" fill="#000000" rx="10" />
+  <text x="28" y="34" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">up.ml End-to-End Pipeline</text>
+  <text x="854" y="34" text-anchor="end" font-family="'Roboto Mono', monospace" font-size="11" fill="#A1A1AA">LLVM -O3 native binary, zero Python runtime</text>
+  
+      <rect x="28" y="58" width="184" height="196" rx="8" fill="#0A0A0A" stroke="#3F3F46" stroke-width="1" />
+      <rect x="40" y="70" width="24" height="18" rx="4" fill="#FFFFFF" />
+      <text x="52" y="83" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10" font-weight="700" fill="#000000">01</text>
+      <text x="72" y="83" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF">Autograd Tape</text>
+      <text x="40" y="106" font-family="'Roboto Mono', monospace" font-size="10" fill="#A1A1AA">tensor.up, device.up</text>
+      
+      <rect x="40" y="122" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="48" y="137" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">N-dim Tensor + grad</text>
+    
+      <rect x="40" y="151" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="48" y="166" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">Reverse-mode tape</text>
+    
+      <rect x="40" y="180" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="48" y="195" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">Huber / MSE / CE loss</text>
+    
+      <rect x="40" y="209" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="48" y="224" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">CPU / CUDA / MPS / TPU</text>
+    
+    
+      <rect x="242" y="58" width="184" height="196" rx="8" fill="#0A0A0A" stroke="#3F3F46" stroke-width="1" />
+      <rect x="254" y="70" width="24" height="18" rx="4" fill="#FFFFFF" />
+      <text x="266" y="83" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10" font-weight="700" fill="#000000">02</text>
+      <text x="286" y="83" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF">Models &amp; Trainers</text>
+      <text x="254" y="106" font-family="'Roboto Mono', monospace" font-size="10" fill="#A1A1AA">nn.up, optim.up, rl.up</text>
+      
+      <rect x="254" y="122" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="262" y="137" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">MHA, SwiGLU, Conv1d/2d</text>
+    
+      <rect x="254" y="151" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="262" y="166" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">BatchNorm1d, Dropout</text>
+    
+      <rect x="254" y="180" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="262" y="195" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">AdamW, Cosine, StepLR</text>
+    
+      <rect x="254" y="209" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="262" y="224" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">PCA, KNN, PPO, GRPO</text>
+    
+    
+      <rect x="456" y="58" width="184" height="196" rx="8" fill="#0A0A0A" stroke="#3F3F46" stroke-width="1" />
+      <rect x="468" y="70" width="24" height="18" rx="4" fill="#FFFFFF" />
+      <text x="480" y="83" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10" font-weight="700" fill="#000000">03</text>
+      <text x="500" y="83" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF">Weights &amp; Adapters</text>
+      <text x="468" y="106" font-family="'Roboto Mono', monospace" font-size="10" fill="#A1A1AA">weights.up, finetune.up</text>
+      
+      <rect x="468" y="122" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="476" y="137" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">Safetensors F32/BF16</text>
+    
+      <rect x="468" y="151" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="476" y="166" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">GGUF v2/v3 headers</text>
+    
+      <rect x="468" y="180" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="476" y="195" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">LoRA (87.5% fewer params)</text>
+    
+      <rect x="468" y="209" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="476" y="224" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">INT8 3.94x / INT4 6.40x</text>
+    
+    
+      <rect x="670" y="58" width="184" height="196" rx="8" fill="#0A0A0A" stroke="#3F3F46" stroke-width="1" />
+      <rect x="682" y="70" width="24" height="18" rx="4" fill="#FFFFFF" />
+      <text x="694" y="83" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10" font-weight="700" fill="#000000">04</text>
+      <text x="714" y="83" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF">LLM &amp; Edge Serving</text>
+      <text x="682" y="106" font-family="'Roboto Mono', monospace" font-size="10" fill="#A1A1AA">llm.up, serving.up</text>
+      
+      <rect x="682" y="122" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="690" y="137" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">Llama 3, Qwen 3, Gemma 3</text>
+    
+      <rect x="682" y="151" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="690" y="166" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">KV-Cache + Top-K/Top-P</text>
+    
+      <rect x="682" y="180" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="690" y="195" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">OpenAI JSON + SSE</text>
+    
+      <rect x="682" y="209" width="160" height="22" rx="4" fill="#141414" stroke="#262626" stroke-width="1" />
+      <text x="690" y="224" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#FFFFFF">BatchQueue + p95/p99</text>
+    
+    
+  
+    <line x1="214" y1="158" x2="236" y2="158" stroke="#3F3F46" stroke-width="1.5" />
+    <polygon points="240,158 233,154 233,162" fill="#FFFFFF" />
+  
+    <line x1="428" y1="158" x2="450" y2="158" stroke="#3F3F46" stroke-width="1.5" />
+    <polygon points="454,158 447,154 447,162" fill="#FFFFFF" />
+  
+    <line x1="642" y1="158" x2="664" y2="158" stroke="#3F3F46" stroke-width="1.5" />
+    <polygon points="668,158 661,154 661,162" fill="#FFFFFF" />
+  
+  <rect x="28" y="268" width="826" height="22" rx="4" fill="#0A0A0A" stroke="#262626" stroke-width="1" />
+  <text x="441" y="283" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#A1A1AA">Distributed Collectives (ProcessGroup AllReduce, Broadcast, AllGather, ZeRO Shard, DDP Sync)</text>
+</svg>

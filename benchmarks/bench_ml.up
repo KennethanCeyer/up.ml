@@ -158,6 +158,7 @@ func benchLoraFinetune(warmup: int, iters: int) -> List<float> {
 func benchEdgeServing(warmup: int, iters: int) -> List<float> {
     weights = llmInitWeights(256 * 256, 33)
     qLin = QuantizedLinearInt8(weights, 256, 256)
+    qLin4 = QuantizedLinearInt4(weights, 256, 256, 32)
     x = listFill(256, 0.25)
     srv = EdgeServingEngine("llama-3.2-1b-int8", 8192)
     for w in range(warmup) {
@@ -176,7 +177,7 @@ func benchEdgeServing(warmup: int, iters: int) -> List<float> {
     totalUs = float(t1 - t0)
     avgUs = totalUs / float(iters)
     reqPerSec = float(iters) / (totalUs / 1000000.0)
-    return [avgUs, reqPerSec, qLin.compressionRatio(), acc]
+    return [avgUs, reqPerSec, qLin.compressionRatio(), qLin.dequantizeMse(weights), qLin4.compressionRatio(), qLin4.dequantizeMse(weights), acc]
 }
 
 func main() {
@@ -208,6 +209,9 @@ func main() {
     print("edge_avg_us=" + formatFloat(edge[0], 2))
     print("edge_req_sec=" + formatFloat(edge[1], 2))
     print("edge_int8_ratio=" + formatFloat(edge[2], 2))
+    print("edge_int8_mse=" + formatFloat(edge[3], 8))
+    print("edge_int4_ratio=" + formatFloat(edge[4], 2))
+    print("edge_int4_mse=" + formatFloat(edge[5], 8))
     print("rss_mb=" + formatFloat(rssMb, 2))
     print("BENCH_JSON_END")
 }
