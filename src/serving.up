@@ -1,0 +1,155 @@
+# up.ml: Edge serving, INT8/INT4 post-training quantization, and OpenAI-compatible HTTP/SSE JSON inference handler
+
+import json
+import math
+
+class QuantizedLinearInt8 {
+    outDim: int
+    inDim: int
+    scales: List<float>
+    qWeights: List<int>
+
+    func init(weights: List<float>, outDim: int, inDim: int) {
+        this.outDim = outDim
+        this.inDim = inDim
+        this.scales = listFill(outDim, 1.0)
+        this.qWeights = listFill(outDim * inDim, 0)
+        for o in range(outDim) {
+            base = o * inDim
+            mx = 1e-8
+            for i in range(inDim) {
+                a = abs(weights[base + i])
+                if a > mx { mx = a }
+            }
+            sc = mx / 127.0
+            this.scales[o] = sc
+            inv = 1.0 / sc
+            for i in range(inDim) {
+                q = int(round(weights[base + i] * inv))
+                if q > 127 { q = 127 }
+                if q < -127 { q = -127 }
+                this.qWeights[base + i] = q
+            }
+        }
+    }
+
+    func matvec(x: List<float>) -> List<float> {
+        out = listFill(this.outDim, 0.0)
+        for o in range(this.outDim) {
+            base = o * this.inDim
+            acc = 0.0
+            for i in range(this.inDim) {
+                acc += float(this.qWeights[base + i]) * x[i]
+            }
+            out[o] = acc * this.scales[o]
+        }
+        return out
+    }
+
+    func compressionRatio() -> float {
+        # F32 (4 bytes/weight) -> INT8 (1 byte/weight) + scale overhead
+        orig = float(this.outDim * this.inDim * 4)
+        comp = float(this.outDim * this.inDim + this.outDim * 4)
+        return orig / max(1.0, comp)
+    }
+}
+
+class QuantizedLinearInt4 {
+    outDim: int
+    inDim: int
+    groupSize: int
+    scales: List<float>
+    qWeights: List<int>
+
+    func init(weights: List<float>, outDim: int, inDim: int, groupSize: int) {
+        this.outDim = outDim
+        this.inDim = inDim
+        this.groupSize = max(1, groupSize)
+        n = outDim * inDim
+        numGroups = (n + this.groupSize - 1) / this.groupSize
+        this.scales = listFill(numGroups, 1.0)
+        this.qWeights = listFill(n, 0)
+        for g in range(numGroups) {
+            st = g * this.groupSize
+            en = min(n, st + this.groupSize)
+            mx = 1e-8
+            for i in range(st, en) {
+                a = abs(weights[i])
+                if a > mx { mx = a }
+            }
+            sc = mx / 7.0
+            this.scales[g] = sc
+            inv = 1.0 / sc
+            for i in range(st, en) {
+                q = int(round(weights[i] * inv))
+                if q > 7 { q = 7 }
+                if q < -7 { q = -7 }
+                this.qWeights[i] = q
+            }
+        }
+    }
+
+    func matvec(x: List<float>) -> List<float> {
+        out = listFill(this.outDim, 0.0)
+        for o in range(this.outDim) {
+            base = o * this.inDim
+            acc = 0.0
+            for i in range(this.inDim) {
+                idx = base + i
+                sc = this.scales[idx / this.groupSize]
+                acc += float(this.qWeights[idx]) * sc * x[i]
+            }
+            out[o] = acc
+        }
+        return out
+    }
+}
+
+class EdgeServingEngine {
+    modelName: str
+    maxContext: int
+
+    func init(modelName: str, maxContext: int) {
+        this.modelName = modelName
+        this.maxContext = maxContext
+    }
+
+    func formatCompletionResponse(id: str, text: str, promptTokens: int, completionTokens: int) -> str {
+        resp = json.object()
+        _ = resp.setStr("id", id)
+        _ = resp.setStr("object", "chat.completion")
+        _ = resp.setStr("model", this.modelName)
+        msg = json.object()
+        _ = msg.setStr("role", "assistant")
+        _ = msg.setStr("content", text)
+        choice = json.object()
+        _ = choice.setInt("index", 0)
+        _ = choice.set("message", msg)
+        _ = choice.setStr("finish_reason", "stop")
+        choices = json.array()
+        _ = choices.push(choice)
+        _ = resp.set("choices", choices)
+        usage = json.object()
+        _ = usage.setInt("prompt_tokens", promptTokens)
+        _ = usage.setInt("completion_tokens", completionTokens)
+        _ = usage.setInt("total_tokens", promptTokens + completionTokens)
+        _ = resp.set("usage", usage)
+        return resp.stringify()
+    }
+
+    func formatSseDelta(id: str, tokenText: str) -> str {
+        chunk = json.object()
+        _ = chunk.setStr("id", id)
+        _ = chunk.setStr("object", "chat.completion.chunk")
+        _ = chunk.setStr("model", this.modelName)
+        delta = json.object()
+        _ = delta.setStr("content", tokenText)
+        choice = json.object()
+        _ = choice.setInt("index", 0)
+        _ = choice.set("delta", delta)
+        choices = json.array()
+        _ = choices.push(choice)
+        _ = chunk.set("choices", choices)
+        return "data: " + chunk.stringify() + "\n\n"
+    }
+}

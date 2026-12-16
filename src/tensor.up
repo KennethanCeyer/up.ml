@@ -1,0 +1,778 @@
+# up.ml: Tape-based reverse-mode autograd engine and N-dimensional Tensor
+
+import math
+import Device, deviceCpu from device
+
+enum OpKind {
+    Add
+    Sub
+    Mul
+    Scale
+    Matmul
+    AddBias
+    Relu
+    Gelu
+    Silu
+    Sigmoid
+    Tanh
+    Sum
+    Mean
+    Reshape
+    Transpose2D
+    Softmax
+    LayerNorm
+    RmsNorm
+    Embedding
+    Conv2d
+    MaxPool2d
+    MseLoss
+    CrossEntropy
+}
+
+func mlComputeSize(shape: List<int>) -> int {
+    sz = 1
+    for i in range(len(shape)) { sz *= shape[i] }
+    return sz
+}
+
+class Tensor {
+    id: int
+    shape: List<int>
+    size: int
+    data: List<float>
+    grad: List<float>
+    requiresGrad: bool
+    device: Device
+
+    func init(id: int, shape: List<int>, data: List<float>, requiresGrad: bool, dev: Device) {
+        this.id = id
+        this.shape = shape.clone()
+        this.size = mlComputeSize(this.shape)
+        this.data = data
+        this.grad = listFill(this.size, 0.0)
+        this.requiresGrad = requiresGrad
+        this.device = dev
+    }
+
+    func zeroGrad() -> nil {
+        for i in range(this.size) { this.grad[i] = 0.0 }
+    }
+
+    func item() -> float {
+        if this.size == 0 { return 0.0 }
+        return this.data[0]
+    }
+
+    func to(dev: Device) -> Tensor {
+        t = Tensor(this.id, this.shape, this.data.clone(), this.requiresGrad, dev)
+        t.grad = this.grad.clone()
+        return t
+    }
+
+    func detach() -> Tensor {
+        return Tensor(-1, this.shape, this.data.clone(), false, this.device)
+    }
+
+    func rows() -> int {
+        if len(this.shape) < 1 { return 0 }
+        return this.shape[0]
+    }
+
+    func cols() -> int {
+        if len(this.shape) < 2 { return 1 }
+        return this.shape[1]
+    }
+}
+
+class TapeNode {
+    op: int
+    inA: int
+    inB: int
+    outId: int
+    scalar: float
+    auxInts: List<int>
+    auxFloats: List<float>
+
+    func init(op: int, a: int, b: int, outId: int, sc: float, ints: List<int>, floats: List<float>) {
+        this.op = op
+        this.inA = a
+        this.inB = b
+        this.outId = outId
+        this.scalar = sc
+        this.auxInts = ints
+        this.auxFloats = floats
+    }
+}
+
+class AutogradEngine {
+    tensors: List<Tensor>
+    tape: List<TapeNode>
+    gradEnabled: bool
+    device: Device
+    rngState: int
+
+    func init(dev: Device, seed: int) {
+        this.tensors = List<Tensor>()
+        this.tape = List<TapeNode>()
+        this.gradEnabled = true
+        this.device = dev
+        this.rngState = seed
+        if this.rngState == 0 { this.rngState = 42 }
+    }
+
+    func randFloat() -> float {
+        this.rngState = (this.rngState * 1103515245 + 12345) & 2147483647
+        return float(this.rngState) / 2147483648.0
+    }
+
+    func randn() -> float {
+        u1 = this.randFloat()
+        if u1 < 1e-12 { u1 = 1e-12 }
+        u2 = this.randFloat()
+        return sqrt(-2.0 * math.log(u1)) * math.cos(6.283185307179586 * u2)
+    }
+
+    func clearTape() -> nil {
+        this.tape = List<TapeNode>()
+    }
+
+    func makeTensor(shape: List<int>, data: List<float>, requiresGrad: bool) -> Tensor {
+        tid = len(this.tensors)
+        t = Tensor(tid, shape, data, requiresGrad, this.device)
+        this.tensors.push(t)
+        return t
+    }
+
+    func zeros(shape: List<int>, requiresGrad: bool) -> Tensor {
+        return this.makeTensor(shape, listFill(mlComputeSize(shape), 0.0), requiresGrad)
+    }
+
+    func ones(shape: List<int>, requiresGrad: bool) -> Tensor {
+        return this.makeTensor(shape, listFill(mlComputeSize(shape), 1.0), requiresGrad)
+    }
+
+    func randnTensor(shape: List<int>, scale: float, requiresGrad: bool) -> Tensor {
+        sz = mlComputeSize(shape)
+        d = listFill(sz, 0.0)
+        for i in range(sz) { d[i] = this.randn() * scale }
+        return this.makeTensor(shape, d, requiresGrad)
+    }
+
+    func record(op: int, a: int, b: int, out: Tensor, sc: float, ints: List<int>, floats: List<float>) -> nil {
+        if this.gradEnabled && out.requiresGrad {
+            this.tape.push(TapeNode(op, a, b, out.id, sc, ints, floats))
+        }
+    }
+
+    func add(a: Tensor, b: Tensor) -> Tensor {
+        n = a.size
+        out = listFill(n, 0.0)
+        for i in range(n) { out[i] = a.data[i] + b.data[i] }
+        t = this.makeTensor(a.shape, out, a.requiresGrad || b.requiresGrad)
+        this.record(OpKind.Add, a.id, b.id, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func sub(a: Tensor, b: Tensor) -> Tensor {
+        n = a.size
+        out = listFill(n, 0.0)
+        for i in range(n) { out[i] = a.data[i] - b.data[i] }
+        t = this.makeTensor(a.shape, out, a.requiresGrad || b.requiresGrad)
+        this.record(OpKind.Sub, a.id, b.id, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func mul(a: Tensor, b: Tensor) -> Tensor {
+        n = a.size
+        out = listFill(n, 0.0)
+        for i in range(n) { out[i] = a.data[i] * b.data[i] }
+        t = this.makeTensor(a.shape, out, a.requiresGrad || b.requiresGrad)
+        this.record(OpKind.Mul, a.id, b.id, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func scale(a: Tensor, s: float) -> Tensor {
+        n = a.size
+        out = listFill(n, 0.0)
+        for i in range(n) { out[i] = a.data[i] * s }
+        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        this.record(OpKind.Scale, a.id, -1, t, s, List<int>(), List<float>())
+        return t
+    }
+
+    func addBias(x: Tensor, bias: Tensor) -> Tensor {
+        # x: [B, D], bias: [D]
+        rows = x.shape[0]
+        cols = x.shape[1]
+        out = listFill(rows * cols, 0.0)
+        for r in range(rows) {
+            base = r * cols
+            for c in range(cols) { out[base + c] = x.data[base + c] + bias.data[c] }
+        }
+        t = this.makeTensor(x.shape, out, x.requiresGrad || bias.requiresGrad)
+        this.record(OpKind.AddBias, x.id, bias.id, t, 0.0, [rows, cols], List<float>())
+        return t
+    }
+
+    func matmul(a: Tensor, b: Tensor) -> Tensor {
+        m = a.shape[0]; k = a.shape[1]; n = b.shape[1]
+        out = listFill(m * n, 0.0)
+        ad = a.data; bd = b.data
+        for i in range(m) {
+            aBase = i * k
+            cBase = i * n
+            for p in range(k) {
+                aip = ad[aBase + p]
+                if aip == 0.0 { continue }
+                bBase = p * n
+                j = 0
+                while j + 3 < n {
+                    out[cBase + j] += aip * bd[bBase + j]
+                    out[cBase + j + 1] += aip * bd[bBase + j + 1]
+                    out[cBase + j + 2] += aip * bd[bBase + j + 2]
+                    out[cBase + j + 3] += aip * bd[bBase + j + 3]
+                    j += 4
+                }
+                while j < n {
+                    out[cBase + j] += aip * bd[bBase + j]
+                    j += 1
+                }
+            }
+        }
+        t = this.makeTensor([m, n], out, a.requiresGrad || b.requiresGrad)
+        this.record(OpKind.Matmul, a.id, b.id, t, 0.0, [m, k, n], List<float>())
+        return t
+    }
+
+    func transpose2D(a: Tensor) -> Tensor {
+        m = a.shape[0]; n = a.shape[1]
+        out = listFill(m * n, 0.0)
+        for i in range(m) {
+            for j in range(n) { out[j * m + i] = a.data[i * n + j] }
+        }
+        t = this.makeTensor([n, m], out, a.requiresGrad)
+        this.record(OpKind.Transpose2D, a.id, -1, t, 0.0, [m, n], List<float>())
+        return t
+    }
+
+    func reshape(a: Tensor, newShape: List<int>) -> Tensor {
+        t = this.makeTensor(newShape, a.data.clone(), a.requiresGrad)
+        this.record(OpKind.Reshape, a.id, -1, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func relu(a: Tensor) -> Tensor {
+        out = listFill(a.size, 0.0)
+        for i in range(a.size) {
+            if a.data[i] > 0.0 { out[i] = a.data[i] }
+        }
+        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        this.record(OpKind.Relu, a.id, -1, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func gelu(a: Tensor) -> Tensor {
+        c = sqrt(2.0 / 3.14159265358979323846)
+        out = listFill(a.size, 0.0)
+        for i in range(a.size) {
+            x = a.data[i]
+            u = c * (x + 0.044715 * x * x * x)
+            e2 = math.exp(2.0 * clamp(u, -15.0, 15.0))
+            th = (e2 - 1.0) / (e2 + 1.0)
+            out[i] = 0.5 * x * (1.0 + th)
+        }
+        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        this.record(OpKind.Gelu, a.id, -1, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func silu(a: Tensor) -> Tensor {
+        out = listFill(a.size, 0.0)
+        for i in range(a.size) {
+            x = a.data[i]
+            sig = 1.0 / (1.0 + math.exp(-clamp(x, -20.0, 20.0)))
+            out[i] = x * sig
+        }
+        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        this.record(OpKind.Silu, a.id, -1, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func sigmoid(a: Tensor) -> Tensor {
+        out = listFill(a.size, 0.0)
+        for i in range(a.size) {
+            out[i] = 1.0 / (1.0 + math.exp(-clamp(a.data[i], -20.0, 20.0)))
+        }
+        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        this.record(OpKind.Sigmoid, a.id, -1, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func tanhAct(a: Tensor) -> Tensor {
+        out = listFill(a.size, 0.0)
+        for i in range(a.size) {
+            e2 = math.exp(2.0 * clamp(a.data[i], -15.0, 15.0))
+            out[i] = (e2 - 1.0) / (e2 + 1.0)
+        }
+        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        this.record(OpKind.Tanh, a.id, -1, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func sum(a: Tensor) -> Tensor {
+        s = 0.0
+        for i in range(a.size) { s += a.data[i] }
+        t = this.makeTensor([1], [s], a.requiresGrad)
+        this.record(OpKind.Sum, a.id, -1, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func mean(a: Tensor) -> Tensor {
+        s = 0.0
+        for i in range(a.size) { s += a.data[i] }
+        t = this.makeTensor([1], [s / float(max(1, a.size))], a.requiresGrad)
+        this.record(OpKind.Mean, a.id, -1, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func softmaxRows(a: Tensor) -> Tensor {
+        rows = a.shape[0]
+        cols = a.shape[1]
+        out = listFill(rows * cols, 0.0)
+        for r in range(rows) {
+            base = r * cols
+            mx = a.data[base]
+            for c in range(1, cols) { if a.data[base + c] > mx { mx = a.data[base + c] } }
+            s = 0.0
+            for c in range(cols) {
+                e = math.exp(a.data[base + c] - mx)
+                out[base + c] = e
+                s += e
+            }
+            invS = 1.0 / s
+            for c in range(cols) { out[base + c] *= invS }
+        }
+        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        this.record(OpKind.Softmax, a.id, -1, t, 0.0, [rows, cols], List<float>())
+        return t
+    }
+
+    func rmsNorm(x: Tensor, weight: Tensor, eps: float) -> Tensor {
+        rows = x.shape[0]; cols = x.shape[1]
+        out = listFill(rows * cols, 0.0)
+        invRms = listFill(rows, 0.0)
+        for r in range(rows) {
+            base = r * cols
+            sq = 0.0
+            for c in range(cols) { sq += x.data[base + c] * x.data[base + c] }
+            ir = 1.0 / sqrt(sq / float(cols) + eps)
+            invRms[r] = ir
+            for c in range(cols) { out[base + c] = x.data[base + c] * ir * weight.data[c] }
+        }
+        t = this.makeTensor(x.shape, out, x.requiresGrad || weight.requiresGrad)
+        this.record(OpKind.RmsNorm, x.id, weight.id, t, eps, [rows, cols], invRms)
+        return t
+    }
+
+    func layerNorm(x: Tensor, gamma: Tensor, beta: Tensor, eps: float) -> Tensor {
+        rows = x.shape[0]; cols = x.shape[1]
+        out = listFill(rows * cols, 0.0)
+        means = listFill(rows, 0.0)
+        invStds = listFill(rows, 0.0)
+        for r in range(rows) {
+            base = r * cols
+            mu = 0.0
+            for c in range(cols) { mu += x.data[base + c] }
+            mu /= float(cols)
+            v = 0.0
+            for c in range(cols) { d = x.data[base + c] - mu; v += d * d }
+            invS = 1.0 / sqrt(v / float(cols) + eps)
+            means[r] = mu
+            invStds[r] = invS
+            for c in range(cols) {
+                out[base + c] = (x.data[base + c] - mu) * invS * gamma.data[c] + beta.data[c]
+            }
+        }
+        t = this.makeTensor(x.shape, out, x.requiresGrad || gamma.requiresGrad || beta.requiresGrad)
+        aux = List<float>()
+        for r in range(rows) { aux.push(means[r]); aux.push(invStds[r]) }
+        this.record(OpKind.LayerNorm, x.id, gamma.id, t, eps, [rows, cols, beta.id], aux)
+        return t
+    }
+
+    func embeddingLookup(table: Tensor, indices: List<int>) -> Tensor {
+        dim = table.shape[1]
+        seq = len(indices)
+        out = listFill(seq * dim, 0.0)
+        for i in range(seq) {
+            idx = indices[i]
+            for d in range(dim) { out[i * dim + d] = table.data[idx * dim + d] }
+        }
+        t = this.makeTensor([seq, dim], out, table.requiresGrad)
+        this.record(OpKind.Embedding, table.id, -1, t, 0.0, indices.clone(), List<float>())
+        return t
+    }
+
+    func conv2d(x: Tensor, w: Tensor, stride: int, pad: int) -> Tensor {
+        # x: [C_in, H, W], w: [C_out, C_in, KH, KW]
+        cin = x.shape[0]; h = x.shape[1]; wd = x.shape[2]
+        cout = w.shape[0]; kh = w.shape[2]; kw = w.shape[3]
+        oh = (h + 2 * pad - kh) / stride + 1
+        ow = (wd + 2 * pad - kw) / stride + 1
+        out = listFill(cout * oh * ow, 0.0)
+        for oc in range(cout) {
+            for oy in range(oh) {
+                for ox in range(ow) {
+                    acc = 0.0
+                    for ic in range(cin) {
+                        for ky in range(kh) {
+                            iy = oy * stride + ky - pad
+                            if iy < 0 || iy >= h { continue }
+                            for kx in range(kw) {
+                                ix = ox * stride + kx - pad
+                                if ix < 0 || ix >= wd { continue }
+                                xv = x.data[(ic * h + iy) * wd + ix]
+                                wv = w.data[((oc * cin + ic) * kh + ky) * kw + kx]
+                                acc += xv * wv
+                            }
+                        }
+                    }
+                    out[(oc * oh + oy) * ow + ox] = acc
+                }
+            }
+        }
+        t = this.makeTensor([cout, oh, ow], out, x.requiresGrad || w.requiresGrad)
+        this.record(OpKind.Conv2d, x.id, w.id, t, 0.0, [cin, h, wd, cout, kh, kw, oh, ow, stride, pad], List<float>())
+        return t
+    }
+
+    func maxPool2d(x: Tensor, kSize: int, stride: int) -> Tensor {
+        ch = x.shape[0]; h = x.shape[1]; wd = x.shape[2]
+        oh = (h - kSize) / stride + 1
+        ow = (wd - kSize) / stride + 1
+        out = listFill(ch * oh * ow, 0.0)
+        argIdx = listFill(ch * oh * ow, 0)
+        for c in range(ch) {
+            for oy in range(oh) {
+                for ox in range(ow) {
+                    best = -1e30
+                    bi = 0
+                    for ky in range(kSize) {
+                        for kx in range(kSize) {
+                            idx = (c * h + oy * stride + ky) * wd + (ox * stride + kx)
+                            if x.data[idx] > best { best = x.data[idx]; bi = idx }
+                        }
+                    }
+                    oIdx = (c * oh + oy) * ow + ox
+                    out[oIdx] = best
+                    argIdx[oIdx] = bi
+                }
+            }
+        }
+        t = this.makeTensor([ch, oh, ow], out, x.requiresGrad)
+        this.record(OpKind.MaxPool2d, x.id, -1, t, 0.0, argIdx, List<float>())
+        return t
+    }
+
+    func mseLoss(pred: Tensor, target: Tensor) -> Tensor {
+        n = pred.size
+        acc = 0.0
+        for i in range(n) {
+            d = pred.data[i] - target.data[i]
+            acc += d * d
+        }
+        t = this.makeTensor([1], [acc / float(max(1, n))], pred.requiresGrad)
+        this.record(OpKind.MseLoss, pred.id, target.id, t, 0.0, List<int>(), List<float>())
+        return t
+    }
+
+    func crossEntropyLoss(logits: Tensor, targets: List<int>) -> Tensor {
+        rows = logits.shape[0]; cols = logits.shape[1]
+        probs = listFill(rows * cols, 0.0)
+        loss = 0.0
+        for r in range(rows) {
+            base = r * cols
+            mx = logits.data[base]
+            for c in range(1, cols) { if logits.data[base + c] > mx { mx = logits.data[base + c] } }
+            s = 0.0
+            for c in range(cols) {
+                e = math.exp(logits.data[base + c] - mx)
+                probs[base + c] = e
+                s += e
+            }
+            for c in range(cols) { probs[base + c] /= s }
+            tgt = targets[r]
+            pTgt = probs[base + tgt]
+            if pTgt < 1e-12 { pTgt = 1e-12 }
+            loss -= math.log(pTgt)
+        }
+        loss /= float(max(1, rows))
+        t = this.makeTensor([1], [loss], logits.requiresGrad)
+        meta = [rows, cols]
+        for r in range(rows) { meta.push(targets[r]) }
+        this.record(OpKind.CrossEntropy, logits.id, -1, t, 0.0, meta, probs)
+        return t
+    }
+
+    func backward(loss: Tensor) -> nil {
+        loss.grad[0] = 1.0
+        idx = len(this.tape) - 1
+        while idx >= 0 {
+            nd = this.tape[idx]
+            out = this.tensors[nd.outId]
+            a = this.tensors[nd.inA]
+            op = nd.op
+            if op == OpKind.Add {
+                b = this.tensors[nd.inB]
+                for i in range(out.size) {
+                    if a.requiresGrad { a.grad[i] += out.grad[i] }
+                    if b.requiresGrad { b.grad[i] += out.grad[i] }
+                }
+            } else if op == OpKind.Sub {
+                b = this.tensors[nd.inB]
+                for i in range(out.size) {
+                    if a.requiresGrad { a.grad[i] += out.grad[i] }
+                    if b.requiresGrad { b.grad[i] -= out.grad[i] }
+                }
+            } else if op == OpKind.Mul {
+                b = this.tensors[nd.inB]
+                for i in range(out.size) {
+                    if a.requiresGrad { a.grad[i] += out.grad[i] * b.data[i] }
+                    if b.requiresGrad { b.grad[i] += out.grad[i] * a.data[i] }
+                }
+            } else if op == OpKind.Scale {
+                if a.requiresGrad {
+                    for i in range(out.size) { a.grad[i] += out.grad[i] * nd.scalar }
+                }
+            } else if op == OpKind.AddBias {
+                b = this.tensors[nd.inB]
+                rows = nd.auxInts[0]; cols = nd.auxInts[1]
+                for r in range(rows) {
+                    base = r * cols
+                    for c in range(cols) {
+                        g = out.grad[base + c]
+                        if a.requiresGrad { a.grad[base + c] += g }
+                        if b.requiresGrad { b.grad[c] += g }
+                    }
+                }
+            } else if op == OpKind.Matmul {
+                b = this.tensors[nd.inB]
+                m = nd.auxInts[0]; k = nd.auxInts[1]; n = nd.auxInts[2]
+                if a.requiresGrad {
+                    for i in range(m) {
+                        for p in range(k) {
+                            acc = 0.0
+                            for j in range(n) { acc += out.grad[i * n + j] * b.data[p * n + j] }
+                            a.grad[i * k + p] += acc
+                        }
+                    }
+                }
+                if b.requiresGrad {
+                    for p in range(k) {
+                        for j in range(n) {
+                            acc = 0.0
+                            for i in range(m) { acc += a.data[i * k + p] * out.grad[i * n + j] }
+                            b.grad[p * n + j] += acc
+                        }
+                    }
+                }
+            } else if op == OpKind.Transpose2D {
+                m = nd.auxInts[0]; n = nd.auxInts[1]
+                if a.requiresGrad {
+                    for i in range(m) {
+                        for j in range(n) { a.grad[i * n + j] += out.grad[j * m + i] }
+                    }
+                }
+            } else if op == OpKind.Reshape {
+                if a.requiresGrad {
+                    for i in range(out.size) { a.grad[i] += out.grad[i] }
+                }
+            } else if op == OpKind.Relu {
+                if a.requiresGrad {
+                    for i in range(out.size) {
+                        if a.data[i] > 0.0 { a.grad[i] += out.grad[i] }
+                    }
+                }
+            } else if op == OpKind.Gelu {
+                if a.requiresGrad {
+                    c0 = sqrt(2.0 / 3.14159265358979323846)
+                    for i in range(out.size) {
+                        x = a.data[i]
+                        u = c0 * (x + 0.044715 * x * x * x)
+                        e2 = math.exp(2.0 * clamp(u, -15.0, 15.0))
+                        th = (e2 - 1.0) / (e2 + 1.0)
+                        sech2 = 1.0 - th * th
+                        du = c0 * (1.0 + 3.0 * 0.044715 * x * x)
+                        a.grad[i] += out.grad[i] * (0.5 * (1.0 + th) + 0.5 * x * sech2 * du)
+                    }
+                }
+            } else if op == OpKind.Silu {
+                if a.requiresGrad {
+                    for i in range(out.size) {
+                        x = a.data[i]
+                        s = 1.0 / (1.0 + math.exp(-clamp(x, -20.0, 20.0)))
+                        a.grad[i] += out.grad[i] * (s + x * s * (1.0 - s))
+                    }
+                }
+            } else if op == OpKind.Sigmoid {
+                if a.requiresGrad {
+                    for i in range(out.size) {
+                        y = out.data[i]
+                        a.grad[i] += out.grad[i] * y * (1.0 - y)
+                    }
+                }
+            } else if op == OpKind.Tanh {
+                if a.requiresGrad {
+                    for i in range(out.size) {
+                        y = out.data[i]
+                        a.grad[i] += out.grad[i] * (1.0 - y * y)
+                    }
+                }
+            } else if op == OpKind.Sum {
+                if a.requiresGrad {
+                    g0 = out.grad[0]
+                    for i in range(a.size) { a.grad[i] += g0 }
+                }
+            } else if op == OpKind.Mean {
+                if a.requiresGrad {
+                    g0 = out.grad[0] / float(max(1, a.size))
+                    for i in range(a.size) { a.grad[i] += g0 }
+                }
+            } else if op == OpKind.Softmax {
+                if a.requiresGrad {
+                    rows = nd.auxInts[0]; cols = nd.auxInts[1]
+                    for r in range(rows) {
+                        base = r * cols
+                        dot = 0.0
+                        for c in range(cols) { dot += out.grad[base + c] * out.data[base + c] }
+                        for c in range(cols) { a.grad[base + c] += out.data[base + c] * (out.grad[base + c] - dot) }
+                    }
+                }
+            } else if op == OpKind.RmsNorm {
+                w = this.tensors[nd.inB]
+                rows = nd.auxInts[0]; cols = nd.auxInts[1]
+                for r in range(rows) {
+                    base = r * cols
+                    ir = nd.auxFloats[r]
+                    dot = 0.0
+                    for c in range(cols) {
+                        xn = a.data[base + c] * ir
+                        if w.requiresGrad { w.grad[c] += out.grad[base + c] * xn }
+                        dot += out.grad[base + c] * w.data[c] * xn
+                    }
+                    if a.requiresGrad {
+                        dot /= float(cols)
+                        for c in range(cols) {
+                            xn = a.data[base + c] * ir
+                            a.grad[base + c] += ir * (out.grad[base + c] * w.data[c] - xn * dot)
+                        }
+                    }
+                }
+            } else if op == OpKind.LayerNorm {
+                gamma = this.tensors[nd.inB]
+                rows = nd.auxInts[0]; cols = nd.auxInts[1]; beta = this.tensors[nd.auxInts[2]]
+                for r in range(rows) {
+                    base = r * cols
+                    mu = nd.auxFloats[r * 2]
+                    invS = nd.auxFloats[r * 2 + 1]
+                    sumDy = 0.0; sumDyXn = 0.0
+                    for c in range(cols) {
+                        xn = (a.data[base + c] - mu) * invS
+                        dy = out.grad[base + c]
+                        if gamma.requiresGrad { gamma.grad[c] += dy * xn }
+                        if beta.requiresGrad { beta.grad[c] += dy }
+                        dyg = dy * gamma.data[c]
+                        sumDy += dyg
+                        sumDyXn += dyg * xn
+                    }
+                    if a.requiresGrad {
+                        invN = 1.0 / float(cols)
+                        for c in range(cols) {
+                            xn = (a.data[base + c] - mu) * invS
+                            dyg = out.grad[base + c] * gamma.data[c]
+                            a.grad[base + c] += invS * (dyg - invN * (sumDy + xn * sumDyXn))
+                        }
+                    }
+                }
+            } else if op == OpKind.Embedding {
+                if a.requiresGrad {
+                    dim = a.shape[1]
+                    for i in range(len(nd.auxInts)) {
+                        row = nd.auxInts[i]
+                        for d in range(dim) { a.grad[row * dim + d] += out.grad[i * dim + d] }
+                    }
+                }
+            } else if op == OpKind.Conv2d {
+                w = this.tensors[nd.inB]
+                cin = nd.auxInts[0]; h = nd.auxInts[1]; wd = nd.auxInts[2]
+                cout = nd.auxInts[3]; kh = nd.auxInts[4]; kw = nd.auxInts[5]
+                oh = nd.auxInts[6]; ow = nd.auxInts[7]; st = nd.auxInts[8]; pd = nd.auxInts[9]
+                for oc in range(cout) {
+                    for oy in range(oh) {
+                        for ox in range(ow) {
+                            go = out.grad[(oc * oh + oy) * ow + ox]
+                            for ic in range(cin) {
+                                for ky in range(kh) {
+                                    iy = oy * st + ky - pd
+                                    if iy < 0 || iy >= h { continue }
+                                    for kx in range(kw) {
+                                        ix = ox * st + kx - pd
+                                        if ix < 0 || ix >= wd { continue }
+                                        xIdx = (ic * h + iy) * wd + ix
+                                        wIdx = ((oc * cin + ic) * kh + ky) * kw + kx
+                                        if a.requiresGrad { a.grad[xIdx] += go * w.data[wIdx] }
+                                        if w.requiresGrad { w.grad[wIdx] += go * a.data[xIdx] }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if op == OpKind.MaxPool2d {
+                if a.requiresGrad {
+                    for i in range(out.size) { a.grad[nd.auxInts[i]] += out.grad[i] }
+                }
+            } else if op == OpKind.MseLoss {
+                tgt = this.tensors[nd.inB]
+                if a.requiresGrad {
+                    sc = 2.0 * out.grad[0] / float(max(1, a.size))
+                    for i in range(a.size) { a.grad[i] += sc * (a.data[i] - tgt.data[i]) }
+                }
+            } else if op == OpKind.CrossEntropy {
+                if a.requiresGrad {
+                    rows = nd.auxInts[0]; cols = nd.auxInts[1]
+                    sc = out.grad[0] / float(max(1, rows))
+                    for r in range(rows) {
+                        base = r * cols
+                        tgt = nd.auxInts[2 + r]
+                        for c in range(cols) {
+                            g = nd.auxFloats[base + c]
+                            if c == tgt { g -= 1.0 }
+                            a.grad[base + c] += sc * g
+                        }
+                    }
+                }
+            }
+            idx -= 1
+        }
+    }
+}
+
+class NoGradGuard {
+    eng: AutogradEngine
+    prev: bool
+
+    func init(eng: AutogradEngine) {
+        this.eng = eng
+        this.prev = eng.gradEnabled
+        eng.gradEnabled = false
+    }
+
+    func close() -> nil {
+        this.eng.gradEnabled = this.prev
+    }
+}
+
+func noGrad(eng: AutogradEngine) -> NoGradGuard {
+    return NoGradGuard(eng)
+}

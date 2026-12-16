@@ -1,0 +1,9 @@
+[package]
+name = "up.ml"
+version = "0.1.0"
+edition = "2026"
+description = "Official machine learning, deep learning, reverse-mode autograd, LLM inference (Llama/Qwen/Gemma), RL, distributed training, and edge serving library for up"
+license = "Apache-2.0"
+entry = "src/mod.up"
+
+[dependencies]

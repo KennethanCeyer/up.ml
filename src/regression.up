@@ -1,0 +1,245 @@
+# up.ml: Classical ML regression, classification, clustering, scaling, and evaluation metrics
+
+import math
+
+func r2Score(yTrue: List<float>, yPred: List<float>) -> float {
+    n = len(yTrue)
+    if n == 0 { return 0.0 }
+    mu = 0.0
+    for i in range(n) { mu += yTrue[i] }
+    mu /= float(n)
+    ssRes = 0.0; ssTot = 0.0
+    for i in range(n) {
+        r = yTrue[i] - yPred[i]
+        t = yTrue[i] - mu
+        ssRes += r * r
+        ssTot += t * t
+    }
+    if ssTot < 1e-12 { return 1.0 }
+    return 1.0 - ssRes / ssTot
+}
+
+func rmseScore(yTrue: List<float>, yPred: List<float>) -> float {
+    n = len(yTrue)
+    if n == 0 { return 0.0 }
+    s = 0.0
+    for i in range(n) { d = yTrue[i] - yPred[i]; s += d * d }
+    return sqrt(s / float(n))
+}
+
+func maeScore(yTrue: List<float>, yPred: List<float>) -> float {
+    n = len(yTrue)
+    if n == 0 { return 0.0 }
+    s = 0.0
+    for i in range(n) { s += abs(yTrue[i] - yPred[i]) }
+    return s / float(n)
+}
+
+func accuracyScore(yTrue: List<int>, yPred: List<int>) -> float {
+    n = len(yTrue)
+    if n == 0 { return 0.0 }
+    ok = 0
+    for i in range(n) { if yTrue[i] == yPred[i] { ok += 1 } }
+    return float(ok) / float(n)
+}
+
+class StandardScaler {
+    means: List<float>
+    stds: List<float>
+
+    func init() {
+        this.means = List<float>()
+        this.stds = List<float>()
+    }
+
+    func fit(xs: List<List<float>>) -> nil {
+        n = len(xs)
+        if n == 0 { return }
+        d = len(xs[0])
+        this.means = listFill(d, 0.0)
+        this.stds = listFill(d, 1.0)
+        for j in range(d) {
+            mu = 0.0
+            for i in range(n) { mu += xs[i][j] }
+            mu /= float(n)
+            v = 0.0
+            for i in range(n) { diff = xs[i][j] - mu; v += diff * diff }
+            sd = sqrt(v / float(n))
+            if sd < 1e-9 { sd = 1.0 }
+            this.means[j] = mu
+            this.stds[j] = sd
+        }
+    }
+
+    func transform(xs: List<List<float>>) -> List<List<float>> {
+        out = List<List<float>>()
+        for i in range(len(xs)) {
+            row = listFill(len(xs[i]), 0.0)
+            for j in range(len(xs[i])) {
+                row[j] = (xs[i][j] - this.means[j]) / this.stds[j]
+            }
+            out.push(row)
+        }
+        return out
+    }
+}
+
+class LinearRegression {
+    weights: List<float>
+    bias: float
+    l2Reg: float
+    l1Reg: float
+
+    func init(l2Reg: float, l1Reg: float) {
+        this.weights = List<float>()
+        this.bias = 0.0
+        this.l2Reg = l2Reg
+        this.l1Reg = l1Reg
+    }
+
+    func fit(xs: List<List<float>>, ys: List<float>, lr: float, epochs: int) -> nil {
+        n = len(xs)
+        if n == 0 { return }
+        d = len(xs[0])
+        this.weights = listFill(d, 0.0)
+        this.bias = 0.0
+        invN = 1.0 / float(n)
+        for ep in range(epochs) {
+            gw = listFill(d, 0.0)
+            gb = 0.0
+            for i in range(n) {
+                pred = this.bias
+                for j in range(d) { pred += this.weights[j] * xs[i][j] }
+                err = pred - ys[i]
+                gb += err
+                for j in range(d) { gw[j] += err * xs[i][j] }
+            }
+            this.bias -= lr * (2.0 * gb * invN)
+            for j in range(d) {
+                sgn = 0.0
+                if this.weights[j] > 0.0 { sgn = 1.0 } else if this.weights[j] < 0.0 { sgn = -1.0 }
+                grad = 2.0 * gw[j] * invN + 2.0 * this.l2Reg * this.weights[j] + this.l1Reg * sgn
+                this.weights[j] -= lr * grad
+            }
+        }
+    }
+
+    func predict(xs: List<List<float>>) -> List<float> {
+        out = listFill(len(xs), 0.0)
+        for i in range(len(xs)) {
+            p = this.bias
+            for j in range(len(this.weights)) { p += this.weights[j] * xs[i][j] }
+            out[i] = p
+        }
+        return out
+    }
+}
+
+class LogisticRegression {
+    weights: List<float>
+    bias: float
+    l2Reg: float
+
+    func init(l2Reg: float) {
+        this.weights = List<float>()
+        this.bias = 0.0
+        this.l2Reg = l2Reg
+    }
+
+    func fit(xs: List<List<float>>, ys: List<int>, lr: float, epochs: int) -> nil {
+        n = len(xs)
+        if n == 0 { return }
+        d = len(xs[0])
+        this.weights = listFill(d, 0.0)
+        this.bias = 0.0
+        invN = 1.0 / float(n)
+        for ep in range(epochs) {
+            gw = listFill(d, 0.0)
+            gb = 0.0
+            for i in range(n) {
+                z = this.bias
+                for j in range(d) { z += this.weights[j] * xs[i][j] }
+                p = 1.0 / (1.0 + math.exp(-clamp(z, -20.0, 20.0)))
+                err = p - float(ys[i])
+                gb += err
+                for j in range(d) { gw[j] += err * xs[i][j] }
+            }
+            this.bias -= lr * gb * invN
+            for j in range(d) {
+                this.weights[j] -= lr * (gw[j] * invN + this.l2Reg * this.weights[j])
+            }
+        }
+    }
+
+    func predictProba(xs: List<List<float>>) -> List<float> {
+        out = listFill(len(xs), 0.0)
+        for i in range(len(xs)) {
+            z = this.bias
+            for j in range(len(this.weights)) { z += this.weights[j] * xs[i][j] }
+            out[i] = 1.0 / (1.0 + math.exp(-clamp(z, -20.0, 20.0)))
+        }
+        return out
+    }
+
+    func predict(xs: List<List<float>>) -> List<int> {
+        probs = this.predictProba(xs)
+        out = listFill(len(probs), 0)
+        for i in range(len(probs)) {
+            if probs[i] >= 0.5 { out[i] = 1 }
+        }
+        return out
+    }
+}
+
+class KMeans {
+    k: int
+    centroids: List<List<float>>
+
+    func init(k: int) {
+        this.k = k
+        this.centroids = List<List<float>>()
+    }
+
+    func fit(xs: List<List<float>>, maxIter: int) -> List<int> {
+        n = len(xs)
+        d = len(xs[0])
+        this.centroids = List<List<float>>()
+        for c in range(this.k) {
+            idx = (c * n) / this.k
+            this.centroids.push(xs[idx].clone())
+        }
+        labels = listFill(n, 0)
+        for it in range(maxIter) {
+            changed = false
+            for i in range(n) {
+                bestC = 0
+                bestD = 1e30
+                for c in range(this.k) {
+                    dist = 0.0
+                    for j in range(d) {
+                        diff = xs[i][j] - this.centroids[c][j]
+                        dist += diff * diff
+                    }
+                    if dist < bestD { bestD = dist; bestC = c }
+                }
+                if labels[i] != bestC { labels[i] = bestC; changed = true }
+            }
+            if !changed { break }
+            counts = listFill(this.k, 0)
+            sums = List<List<float>>()
+            for c in range(this.k) { sums.push(listFill(d, 0.0)) }
+            for i in range(n) {
+                c = labels[i]
+                counts[c] += 1
+                for j in range(d) { sums[c][j] += xs[i][j] }
+            }
+            for c in range(this.k) {
+                if counts[c] > 0 {
+                    inv = 1.0 / float(counts[c])
+                    for j in range(d) { this.centroids[c][j] = sums[c][j] * inv }
+                }
+            }
+        }
+        return labels
+    }
+}

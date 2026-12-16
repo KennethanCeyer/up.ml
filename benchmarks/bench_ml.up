@@ -1,0 +1,28 @@
+import time
+import os
+import mod
+
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc1 = LinearLayer(eng, 32, 64)
+    fc2 = LinearLayer(eng, 64, 16)
+    ps = List<Tensor>()
+    ps.extend(fc1.params()); ps.extend(fc2.params())
+    opt = AdamWOptimizer(ps, 0.01, 0.9, 0.999, 1e-8, 0.001)
+    xs = eng.randnTensor([16, 32], 1.0, false)
+    ys = eng.randnTensor([16, 16], 1.0, false)
+    t0 = time.nowUs()
+    lastL = 0.0
+    for step in range(50) {
+        eng.clearTape()
+        opt.zeroGrad()
+        pred = fc2.forward(eng, eng.relu(fc1.forward(eng, xs)))
+        l = eng.mseLoss(pred, ys)
+        lastL = l.item()
+        eng.backward(l)
+        opt.step()
+    }
+    t1 = time.nowUs()
+    rssMb = float(os.rssBytes()) / (1024.0 * 1024.0)
+    print("UP_ML_MLP50_MS", formatFloat(float(t1 - t0) / 1000.0, 2), "RSS_MB", formatFloat(rssMb, 1), "LOSS", formatFloat(lastL, 4))
+}

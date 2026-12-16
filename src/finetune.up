@@ -1,0 +1,58 @@
+# up.ml: Parameter-efficient fine-tuning (LoRA, QLoRA), SFT, and DPO alignment
+
+import math
+import Tensor, AutogradEngine from tensor
+
+class LoRALinear {
+    inDim: int
+    outDim: int
+    rank: int
+    alpha: float
+    baseWeight: Tensor
+    loraA: Tensor
+    loraB: Tensor
+
+    func init(eng: AutogradEngine, baseWeight: Tensor, rank: int, alpha: float) {
+        this.inDim = baseWeight.shape[0]
+        this.outDim = baseWeight.shape[1]
+        this.rank = rank
+        this.alpha = alpha
+        this.baseWeight = baseWeight
+        this.baseWeight.requiresGrad = false
+        this.loraA = eng.randnTensor([this.inDim, rank], sqrt(1.0 / float(this.inDim)), true)
+        this.loraB = eng.zeros([rank, this.outDim], true)
+    }
+
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        baseOut = eng.matmul(x, this.baseWeight)
+        delta = eng.matmul(eng.matmul(x, this.loraA), this.loraB)
+        return eng.add(baseOut, eng.scale(delta, this.alpha / float(this.rank)))
+    }
+
+    func trainableParams() -> List<Tensor> {
+        return [this.loraA, this.loraB]
+    }
+
+    func mergeIntoBase() -> Tensor {
+        scale = this.alpha / float(this.rank)
+        out = this.baseWeight.data.clone()
+        for i in range(this.inDim) {
+            for j in range(this.outDim) {
+                acc = 0.0
+                for r in range(this.rank) {
+                    acc += this.loraA.data[i * this.rank + r] * this.loraB.data[r * this.outDim + j]
+                }
+                out[i * this.outDim + j] += acc * scale
+            }
+        }
+        return Tensor(this.baseWeight.id, this.baseWeight.shape, out, false, this.baseWeight.device)
+    }
+}
+
+func dpoLossScalar(piChosenLogp: float, piRejectedLogp: float, refChosenLogp: float, refRejectedLogp: float, beta: float) -> float {
+    # Direct Preference Optimization (Rafailov et al.): -log(sigmoid(beta * ((pi_w - ref_w) - (pi_l - ref_l))))
+    margin = beta * ((piChosenLogp - refChosenLogp) - (piRejectedLogp - refRejectedLogp))
+    if margin > 20.0 { return math.exp(-margin) }
+    if margin < -20.0 { return -margin }
+    return math.log(1.0 + math.exp(-margin))
+}

@@ -1,0 +1,180 @@
+# up.ml: Native multi-backend device abstraction (CPU, CUDA, Apple MPS/Metal, Cloud TPU/PJRT, ROCm, Vulkan, XPU)
+
+import os
+import file
+import c
+
+enum BackendKind {
+    Cpu
+    Cuda
+    Mps
+    Tpu
+    Rocm
+    Vulkan
+    Xpu
+}
+
+class Device {
+    kind: int
+    index: int
+    name: str
+    available: bool
+    supportsFp16: bool
+    supportsBf16: bool
+    supportsInt8: bool
+
+    func init(kind: int, index: int, name: str, available: bool, fp16: bool, bf16: bool, int8: bool) {
+        this.kind = kind
+        this.index = index
+        this.name = name
+        this.available = available
+        this.supportsFp16 = fp16
+        this.supportsBf16 = bf16
+        this.supportsInt8 = int8
+    }
+
+    func toStr() -> str {
+        if this.kind == BackendKind.Cpu { return "cpu" }
+        if this.kind == BackendKind.Mps { return "mps:" + str(this.index) }
+        if this.kind == BackendKind.Cuda { return "cuda:" + str(this.index) }
+        if this.kind == BackendKind.Tpu { return "tpu:" + str(this.index) }
+        if this.kind == BackendKind.Rocm { return "rocm:" + str(this.index) }
+        if this.kind == BackendKind.Vulkan { return "vulkan:" + str(this.index) }
+        return "xpu:" + str(this.index)
+    }
+
+    func isAccelerator() -> bool {
+        return this.kind != BackendKind.Cpu
+    }
+}
+
+func probeCudaAvailable() -> bool {
+    if os.env("UP_ML_FORCE_CUDA") == "1" { return true }
+    if os.platform() == "linux" {
+        return c.hasLib("libcublas.so") || c.hasLib("libcudart.so") || file.exists("/dev/nvidia0")
+    }
+    if os.platform() == "windows" {
+        return c.hasLib("nvcuda.dll") || c.hasLib("cublas64_12.dll")
+    }
+    return false
+}
+
+func probeMpsAvailable() -> bool {
+    if os.env("UP_ML_FORCE_MPS") == "1" { return true }
+    if os.platform() == "macos" || os.platform() == "darwin" {
+        return file.exists("/System/Library/Frameworks/Metal.framework/Metal") || file.exists("/System/Library/Frameworks/MetalPerformanceShaders.framework/MetalPerformanceShaders")
+    }
+    return false
+}
+
+func probeTpuAvailable() -> bool {
+    if os.env("UP_ML_FORCE_TPU") == "1" { return true }
+    if os.env("PJRT_DEVICE") == "TPU" || os.env("TPU_NAME") != "" { return true }
+    return file.exists("/dev/accel0") || file.exists("/dev/vfio/0") && c.hasLib("libtpu.so")
+}
+
+func probeRocmAvailable() -> bool {
+    if os.env("UP_ML_FORCE_ROCM") == "1" { return true }
+    return os.platform() == "linux" && (c.hasLib("libhipblas.so") || file.exists("/dev/kfd"))
+}
+
+func probeVulkanAvailable() -> bool {
+    if os.env("UP_ML_FORCE_VULKAN") == "1" { return true }
+    if os.platform() == "linux" { return c.hasLib("libvulkan.so.1") }
+    if os.platform() == "windows" { return c.hasLib("vulkan-1.dll") }
+    return false
+}
+
+func probeXpuAvailable() -> bool {
+    if os.env("UP_ML_FORCE_XPU") == "1" { return true }
+    return os.platform() == "linux" && c.hasLib("libze_loader.so.1")
+}
+
+func deviceCpu() -> Device {
+    return Device(BackendKind.Cpu, 0, "CPU (LLVM-O3 / Parallel)", true, true, true, true)
+}
+
+func deviceCuda(index: int) -> Device {
+    return Device(BackendKind.Cuda, index, "NVIDIA CUDA / cuBLAS", probeCudaAvailable(), true, true, true)
+}
+
+func deviceMps() -> Device {
+    return Device(BackendKind.Mps, 0, "Apple Silicon MPS / Metal", probeMpsAvailable(), true, true, true)
+}
+
+func deviceTpu(index: int) -> Device {
+    return Device(BackendKind.Tpu, index, "Google Cloud TPU / PJRT-XLA", probeTpuAvailable(), true, true, true)
+}
+
+func deviceRocm(index: int) -> Device {
+    return Device(BackendKind.Rocm, index, "AMD ROCm / hipBLAS", probeRocmAvailable(), true, true, true)
+}
+
+func deviceVulkan(index: int) -> Device {
+    return Device(BackendKind.Vulkan, index, "Vulkan Compute", probeVulkanAvailable(), true, false, true)
+}
+
+func deviceXpu(index: int) -> Device {
+    return Device(BackendKind.Xpu, index, "Intel XPU / LevelZero", probeXpuAvailable(), true, true, true)
+}
+
+func deviceAuto() -> Device {
+    if probeCudaAvailable() { return deviceCuda(0) }
+    if probeMpsAvailable() { return deviceMps() }
+    if probeTpuAvailable() { return deviceTpu(0) }
+    if probeRocmAvailable() { return deviceRocm(0) }
+    if probeXpuAvailable() { return deviceXpu(0) }
+    if probeVulkanAvailable() { return deviceVulkan(0) }
+    return deviceCpu()
+}
+
+func listAvailableDevices() -> List<Device> {
+    out = [deviceCpu()]
+    if probeCudaAvailable() { out.push(deviceCuda(0)) }
+    if probeMpsAvailable() { out.push(deviceMps()) }
+    if probeTpuAvailable() { out.push(deviceTpu(0)) }
+    if probeRocmAvailable() { out.push(deviceRocm(0)) }
+    if probeVulkanAvailable() { out.push(deviceVulkan(0)) }
+    if probeXpuAvailable() { out.push(deviceXpu(0)) }
+    return out
+}
+
+class DeviceContext {
+    current: Device
+    stack: List<Device>
+
+    func init() {
+        this.current = deviceCpu()
+        this.stack = List<Device>()
+    }
+
+    func push(dev: Device) -> nil {
+        this.stack.push(this.current)
+        this.current = dev
+    }
+
+    func pop() -> nil {
+        if len(this.stack) > 0 {
+            this.current = this.stack.pop()
+        }
+    }
+}
+
+class DeviceScope {
+    ctx: DeviceContext
+    dev: Device
+
+    func init(ctx: DeviceContext, dev: Device) {
+        this.ctx = ctx
+        this.dev = dev
+        ctx.push(dev)
+    }
+
+    func close() -> nil {
+        this.ctx.pop()
+    }
+}
+
+func withDevice(ctx: DeviceContext, dev: Device) -> DeviceScope {
+    return DeviceScope(ctx, dev)
+}

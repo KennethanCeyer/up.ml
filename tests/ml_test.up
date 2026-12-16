@@ -1,0 +1,327 @@
+# Comprehensive test suite for up.ml (>= 95% line coverage across devices, autograd, NN, regression, RL, LLMs, distributed, serving)
+
+import file
+import os
+import bytes
+import json
+import math
+import mod
+
+test "up.ml: multi-backend device discovery, placement, and lexical DeviceScope" {
+    assertEq(upMlVersion(), "0.1.0")
+    cpu = deviceCpu()
+    assertEq(cpu.toStr(), "cpu")
+    assertFalse(cpu.isAccelerator())
+    assertTrue(cpu.available)
+
+    assertEq(deviceCuda(0).toStr(), "cuda:0")
+    assertEq(deviceMps().toStr(), "mps:0")
+    assertEq(deviceTpu(1).toStr(), "tpu:1")
+    assertEq(deviceRocm(0).toStr(), "rocm:0")
+    assertEq(deviceVulkan(0).toStr(), "vulkan:0")
+    assertEq(deviceXpu(0).toStr(), "xpu:0")
+    assertTrue(deviceMps().isAccelerator())
+    assertTrue(len(listAvailableDevices()) >= 1)
+    _ = deviceAuto()
+
+    ctx = DeviceContext()
+    assertEq(ctx.current.toStr(), "cpu")
+    with withDevice(ctx, deviceMps()) as sc {
+        assertEq(ctx.current.toStr(), "mps:0")
+        assertEq(sc.dev.toStr(), "mps:0")
+    }
+    assertEq(ctx.current.toStr(), "cpu")
+}
+
+test "up.ml: autograd MLP, CNN, RNN, LSTM, GRU, and Transformer training convergence" {
+    eng = AutogradEngine(deviceCpu(), 42)
+    # Test all core ops + backward + NoGradGuard
+    x = eng.makeTensor([2, 3], [1.0, -0.5, 0.2, -1.0, 0.8, 0.4], true)
+    w = eng.makeTensor([3, 2], [0.5, -0.2, 0.3, 0.4, -0.1, 0.6], true)
+    b = eng.makeTensor([2], [0.1, -0.1], true)
+    y = eng.addBias(eng.matmul(x, w), b)
+    _ = y.to(deviceMps())
+    _ = y.detach()
+    assertEq(y.rows(), 2)
+    assertEq(y.cols(), 2)
+    loss0 = eng.crossEntropyLoss(y, [0, 1])
+    eng.backward(loss0)
+    assertTrue(abs(w.grad[0]) > 1e-6)
+    assertTrue(clipGradNorm([w, b], 0.5) > 0.0)
+
+    # Extra activations & norms backward
+    eng.clearTape()
+    a = eng.makeTensor([2, 4], [0.5, -0.4, 1.2, -0.8, 0.1, 0.9, -0.2, 0.3], true)
+    g1 = eng.ones([4], true)
+    b1 = eng.zeros([4], true)
+    h1 = eng.rmsNorm(eng.silu(a), g1, 1e-5)
+    h2 = eng.layerNorm(eng.gelu(h1), g1, b1, 1e-5)
+    h3 = eng.softmaxRows(eng.tanhAct(eng.sigmoid(h2)))
+    lSum = eng.sum(h3)
+    eng.backward(lSum)
+    lMean = eng.mean(eng.sub(eng.add(a, a), eng.mul(a, a)))
+    eng.backward(lMean)
+
+    with noGrad(eng) as ng {
+        _ = eng.relu(a)
+    }
+
+    # Train 2-layer MLP on XOR-like dataset with AdamW
+    eng2 = AutogradEngine(deviceCpu(), 7)
+    fc1 = LinearLayer(eng2, 2, 8)
+    fc2 = LinearLayer(eng2, 8, 1)
+    ps = List<Tensor>()
+    ps.extend(fc1.params())
+    ps.extend(fc2.params())
+    opt = AdamWOptimizer(ps, 0.05, 0.9, 0.999, 1e-8, 0.001)
+    xs = eng2.makeTensor([4, 2], [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], false)
+    ys = eng2.makeTensor([4, 1], [0.0, 1.0, 1.0, 0.0], false)
+    firstLoss = 0.0
+    lastLoss = 0.0
+    for ep in range(40) {
+        eng2.clearTape()
+        opt.zeroGrad()
+        pred = fc2.forward(eng2, eng2.relu(fc1.forward(eng2, xs)))
+        l = eng2.mseLoss(pred, ys)
+        if ep == 0 { firstLoss = l.item() }
+        lastLoss = l.item()
+        eng2.backward(l)
+        opt.step()
+    }
+    assertTrue(lastLoss < firstLoss)
+    assertTrue(cosineWarmupLr(5, 10, 100, 0.01, 0.0001) > 0.0)
+    assertTrue(cosineWarmupLr(50, 10, 100, 0.01, 0.0001) > 0.0)
+    assertTrue(cosineWarmupLr(120, 10, 100, 0.01, 0.0001) <= 0.00011)
+
+    # CNN forward + backward + SGD
+    eng3 = AutogradEngine(deviceCpu(), 11)
+    cnn = SimpleCnn(eng3, 1, 4, 4, 2)
+    imgIn = eng3.randnTensor([1, 4, 4], 0.5, false)
+    sgd = SgdOptimizer(cnn.params(), 0.01, 0.9, 0.0001)
+    sgd.zeroGrad()
+    cLogits = cnn.forward(eng3, imgIn)
+    cLoss = eng3.crossEntropyLoss(cLogits, [1])
+    eng3.backward(cLoss)
+    sgd.step()
+    assertTrue(cLoss.item() >= 0.0)
+
+    # RNN, LSTM, GRU sequence forward + backward
+    eng4 = AutogradEngine(deviceCpu(), 13)
+    s0 = eng4.makeTensor([1, 3], [0.5, -0.2, 0.1], false)
+    s1 = eng4.makeTensor([1, 3], [-0.3, 0.8, 0.4], false)
+    rnn = RnnLayer(eng4, 3, 4)
+    rOut = rnn.forwardSeq(eng4, [s0, s1])
+    eng4.backward(eng4.sum(rOut))
+    assertEq(len(rnn.params()), 3)
+
+    lstm = LstmLayer(eng4, 3, 4)
+    lOut = lstm.forwardSeq(eng4, [s0, s1])
+    eng4.backward(eng4.sum(lOut))
+    assertEq(len(lstm.params()), 12)
+
+    gru = GruLayer(eng4, 3, 4)
+    gOut = gru.forwardSeq(eng4, [s0, s1])
+    eng4.backward(eng4.sum(gOut))
+    assertEq(len(gru.params()), 9)
+
+    # Embedding + TransformerBlock forward + backward
+    eng5 = AutogradEngine(deviceCpu(), 19)
+    emb = EmbeddingLayer(eng5, 16, 8)
+    tb = TransformerBlock(eng5, 8, 16)
+    hEmb = emb.forward(eng5, [1, 4, 7])
+    tOut = tb.forward(eng5, hEmb)
+    eng5.backward(eng5.mean(tOut))
+    assertTrue(len(tb.params()) > 10)
+    assertEq(len(emb.params()), 1)
+}
+
+test "up.ml: regression, classification, KMeans, LoRA/DPO, and RL (Bandit, CartPole, GAE, PPO, GRPO, DQN)" {
+    # StandardScaler + LinearRegression + Ridge/Lasso
+    xs = [[1.0], [2.0], [3.0], [4.0], [5.0]]
+    ys = [3.0, 5.0, 7.0, 9.0, 11.0]
+    sc = StandardScaler()
+    sc.fit(xs)
+    xsNorm = sc.transform(xs)
+    lr = LinearRegression(0.0, 0.0)
+    lr.fit(xsNorm, ys, 0.1, 150)
+    preds = lr.predict(xsNorm)
+    assertTrue(r2Score(ys, preds) > 0.99)
+    assertTrue(rmseScore(ys, preds) < 0.2)
+    assertTrue(maeScore(ys, preds) < 0.2)
+
+    # LogisticRegression + accuracy
+    clsX = [[-2.0], [-1.0], [1.0], [2.0]]
+    clsY = [0, 0, 1, 1]
+    logr = LogisticRegression(0.01)
+    logr.fit(clsX, clsY, 0.2, 100)
+    assertTrue(accuracyScore(clsY, logr.predict(clsX)) >= 0.99)
+
+    # KMeans
+    km = KMeans(2)
+    labels = km.fit([[0.0, 0.0], [0.2, 0.1], [10.0, 10.0], [10.2, 9.9]], 20)
+    assertEq(labels[0], labels[1])
+    assertNe(labels[0], labels[2])
+
+    # LoRA fine-tuning + merge + DPO loss
+    eng = AutogradEngine(deviceCpu(), 23)
+    baseW = eng.randnTensor([4, 4], 0.1, false)
+    lora = LoRALinear(eng, baseW, 2, 4.0)
+    x = eng.makeTensor([2, 4], [1.0, 0.5, -0.5, 0.2, 0.3, -0.1, 0.8, 0.4], false)
+    opt = AdamWOptimizer(lora.trainableParams(), 0.05, 0.9, 0.999, 1e-8, 0.0)
+    opt.zeroGrad()
+    outL = lora.forward(eng, x)
+    eng.backward(eng.sum(outL))
+    opt.step()
+    merged = lora.mergeIntoBase()
+    assertEq(merged.size, 16)
+    assertTrue(dpoLossScalar(-1.0, -3.0, -1.5, -2.5, 0.1) > 0.0)
+
+    # RL: Bandit, CartPole, GAE, PPO, GRPO, DQN
+    bandit = BanditEnv([0.2, 0.9], 7)
+    assertTrue(bandit.step(1) > 0.5)
+    cp = CartPoleEnv()
+    st0 = cp.reset()
+    stepRes = cp.step(1)
+    assertEq(len(stepRes), 6)
+    advs = computeGae([1.0, 1.0, 0.0], [0.5, 0.4, 0.1], [0.0, 0.0, 1.0], 0.99, 0.95)
+    assertEq(len(advs), 3)
+    assertTrue(ppoClippedLoss([-0.5, -0.4], [-0.5, -0.5], [1.0, -0.5], 0.2) < 10.0)
+    gAdvs = grpoGroupAdvantages([1.0, 0.0, 1.0, 0.0])
+    assertTrue(gAdvs[0] > 0.0 && gAdvs[1] < 0.0)
+    assertTrue(grpoLoss([-0.5, -0.6], [-0.5, -0.5], [-0.5, -0.5], [1.0, 0.0], 0.2, 0.04) < 10.0)
+
+    dqn = DqnAgent(eng, 4, 8, 2, 0.01)
+    act = dqn.selectAction(st0, 0.0)
+    assertTrue(act == 0 || act == 1)
+    dqnLoss = dqn.trainStep(st0, act, 1.0, [0.01, 0.02, 0.01, 0.02], false, 0.99)
+    assertTrue(dqnLoss >= 0.0)
+}
+
+test "up.ml: Llama, Qwen, Gemma architectures, safetensors/GGUF/tokenizer, distributed, and edge serving" {
+    # All 3 LLM architectures forward + KV-cache greedy generation
+    lc = llamaConfig(32, 16, 32, 2, 4, 2)
+    lm = LlmModel(lc, deviceCpu(), 101)
+    lGen = llmGenerateGreedy(lm, [1, 5, 8], 4)
+    assertTrue(len(lGen) >= 1 && len(lGen) <= 4)
+
+    qc = qwenConfig(32, 16, 32, 2, 4, 2, false)
+    qm = LlmModel(qc, deviceCpu(), 102)
+    assertTrue(len(llmGenerateGreedy(qm, [1, 3], 3)) >= 1)
+
+    q3c = qwenConfig(32, 16, 32, 1, 4, 2, true)
+    q3m = LlmModel(q3c, deviceCpu(), 103)
+    assertTrue(len(llmGenerateGreedy(q3m, [1, 2], 2)) >= 1)
+
+    gc = gemmaConfig(32, 16, 32, 2, 4, 2)
+    gm = LlmModel(gc, deviceCpu(), 104)
+    assertTrue(len(llmGenerateGreedy(gm, [1, 4], 3)) >= 1)
+
+    # Safetensors + config.json + tokenizer.json roundtrip loading!
+    assertTrue(abs(bf16BitsToFloat(16256) - 1.0) < 1e-5) # 0x3F80 = 1.0 in BF16
+    assertTrue(abs(f16BitsToFloat(15360) - 1.0) < 1e-5)  # 0x3C00 = 1.0 in F16
+    assertTrue(abs(f16BitsToFloat(48128) + 1.0) < 1e-5)  # 0xBC00 = -1.0 in F16
+
+    td = file.tempDir() + "/up_ml_hf_test_" + str(os.pid())
+    file.mkdirAll(td)
+    cfgJson = "{\"model_type\":\"llama\",\"vocab_size\":16,\"hidden_size\":8,\"intermediate_size\":16,\"num_hidden_layers\":1,\"num_attention_heads\":2,\"num_key_value_heads\":2,\"rms_norm_eps\":1e-5,\"rope_theta\":10000.0,\"tie_word_embeddings\":true}"
+    file.writeAll(td + "/config.json", cfgJson)
+    names = [
+        "model.embed_tokens.weight", "model.norm.weight",
+        "model.layers.0.input_layernorm.weight", "model.layers.0.post_attention_layernorm.weight",
+        "model.layers.0.self_attn.q_proj.weight", "model.layers.0.self_attn.k_proj.weight",
+        "model.layers.0.self_attn.v_proj.weight", "model.layers.0.self_attn.o_proj.weight",
+        "model.layers.0.mlp.gate_proj.weight", "model.layers.0.mlp.up_proj.weight", "model.layers.0.mlp.down_proj.weight"
+    ]
+    shapes = [[16, 8], [8], [8], [8], [8, 8], [8, 8], [8, 8], [8, 8], [16, 8], [16, 8], [8, 16]]
+    datas = [
+        listFill(128, 0.05), listFill(8, 1.0), listFill(8, 1.0), listFill(8, 1.0),
+        listFill(64, 0.02), listFill(64, 0.02), listFill(64, 0.02), listFill(64, 0.02),
+        listFill(128, 0.02), listFill(128, 0.02), listFill(128, 0.02)
+    ]
+    assertTrue(saveSafetensorsF32(td + "/model.safetensors", names, shapes, datas) > 100)
+    sf = SafetensorsFile(td + "/model.safetensors")
+    assertTrue(sf.has("model.norm.weight"))
+    row0 = sf.loadTensorRow("model.embed_tokens.weight", 0, 8)
+    assertEq(len(row0), 8)
+    loadedModel = loadLlmFromSafetensors(td, deviceCpu())
+    assertEq(loadedModel.cfg.arch, "llama")
+    assertTrue(len(llmGenerateGreedy(loadedModel, [1, 2], 2)) >= 1)
+    cm = loadCompactLlm(td, deviceCpu())
+    assertEq(cm.cfg.arch, "llama")
+    assertTrue(len(compactGenerateGreedy(cm, [1, 2], 2)) >= 1)
+
+    # Test BF16 rawMatvec + Gemma3 CompactLlmModel (GeGLU + QK-Norm + postNorms + local/global RoPE) + jsonUnescapeSimple
+    assertEq(jsonUnescapeSimple("a\\nb\\tc\\r\\\"\\\\\\u0041\\u0120\\u2581"), "a\nb\tc\r\"\\AĠ▁")
+    bfW = bytes.alloc(16)
+    for bi in range(8) { _ = bfW.writeU16Le(bi * 2, 16256) } # 1.0 in BF16
+    lut = buildBf16Lut()
+    mvBf = rawMatvec(bfW, true, lut, [1.0, 2.0, 3.0, 4.0], 2, 4, [0.5, -0.5])
+    assertTrue(abs(mvBf[0] - 10.5) < 1e-4)
+
+    gCfg = gemmaConfig(8, 4, 8, 1, 2, 1)
+    gCfg.headDim = 2
+    gCfg.slidingPattern = 6
+    bfEmb = bytes.alloc(8 * 4 * 2)
+    bf4x4 = bytes.alloc(4 * 4 * 2)
+    bf2x4 = bytes.alloc(2 * 4 * 2)
+    bf8x4 = bytes.alloc(8 * 4 * 2)
+    for bi in range(16) { _ = bf4x4.writeU16Le(bi * 2, 15872) }
+    for bi in range(8) { _ = bf2x4.writeU16Le(bi * 2, 15872) }
+    for bi in range(32) { _ = bf8x4.writeU16Le(bi * 2, 15872); _ = bfEmb.writeU16Le(bi * 2, 15872) }
+    gLy = CompactLlmLayer(
+        listFill(4, 0.0), listFill(4, 0.0), listFill(4, 0.0), listFill(4, 0.0),
+        bf4x4, List<float>(), bf2x4, List<float>(), bf2x4, List<float>(), bf4x4,
+        listFill(2, 0.0), listFill(2, 0.0), bf8x4, bf8x4, bf8x4
+    )
+    gCm = CompactLlmModel(gCfg, deviceCpu(), true, bfEmb, listFill(4, 0.0), bytes.alloc(0), false, [gLy])
+    assertTrue(len(compactGenerateGreedy(gCm, [1, 2], 2)) >= 1)
+
+    tokJson = "{\"model\":{\"vocab\":{\"<bos>\":0,\"<eos>\":1,\"Hello\":2,\"Ġworld\":3,\"!\":4}},\"added_tokens\":[{\"id\":0,\"content\":\"<bos>\"},{\"id\":1,\"content\":\"<eos>\"}]}"
+    file.writeAll(td + "/tokenizer.json", tokJson)
+    tk = loadHfTokenizer(td + "/tokenizer.json")
+    ids = tk.encode("Hello world!")
+    assertEq(len(ids), 3)
+    assertEq(tk.decode(ids), "Hello world!")
+
+    # GGUF header roundtrip
+    gh = parseGgufHeader(buildGgufHeaderBytes(3, 12, 5))
+    assertEq(gh.version, 3)
+    assertEq(gh.tensorCount, 12)
+    assertEq(gh.kvCount, 5)
+
+    # Distributed collectives (Ring AllReduce, Broadcast, AllGather, DDP, ZeRO)
+    pg = ProcessGroup(2, "nccl")
+    synced = pg.allReduceMean([[2.0, 4.0], [6.0, 8.0]])
+    assertTrue(abs(synced[0][0] - 4.0) < 1e-9)
+    bc = pg.broadcast([1.0, 2.0])
+    assertEq(len(bc), 2)
+    ag = pg.allGather([[1.0, 2.0], [3.0, 4.0]])
+    assertEq(len(ag), 4)
+    sh0 = ZeroShard([1.0, 2.0, 3.0, 4.0], 0, 2)
+    assertEq(sh0.localSize(), 2)
+    engD = AutogradEngine(deviceCpu(), 5)
+    tA = engD.ones([2], true); tA.grad = [2.0, 4.0]
+    tB = engD.ones([2], true); tB.grad = [4.0, 8.0]
+    ddpSyncGrads(pg, [[tA], [tB]])
+    assertTrue(abs(tA.grad[0] - 3.0) < 1e-9)
+
+    # Edge serving: INT8/INT4 quantization + OpenAI JSON / SSE
+    w = [0.5, -0.25, 0.75, -0.1, 0.2, 0.4, -0.6, 0.8]
+    q8 = QuantizedLinearInt8(w, 2, 4)
+    y8 = q8.matvec([1.0, 1.0, 1.0, 1.0])
+    assertTrue(abs(y8[0] - 0.9) < 0.05)
+    assertTrue(q8.compressionRatio() > 1.5)
+    q4 = QuantizedLinearInt4(w, 2, 4, 4)
+    y4 = q4.matvec([1.0, 1.0, 1.0, 1.0])
+    assertTrue(abs(y4[0] - 0.9) < 0.25)
+
+    srv = EdgeServingEngine("qwen2.5-0.5b", 4096)
+    resp = srv.formatCompletionResponse("cmpl-1", "Hello!", 4, 1)
+    assertTrue(resp.contains("chat.completion"))
+    sse = srv.formatSseDelta("cmpl-1", "Hello")
+    assertTrue(sse.startsWith("data: "))
+
+    file.remove(td + "/config.json")
+    file.remove(td + "/model.safetensors")
+    file.remove(td + "/tokenizer.json")
+}

@@ -1,0 +1,12 @@
+*.o
+*.ll
+*.exe
+*.bin
+*.safetensors
+*.gguf
+website/dist/
+website/.ssr/
+website/.cache/
+website/node_modules/
+.up-cache/
+up.lock

@@ -1,0 +1,295 @@
+# up.ml: Neural network layers (Linear, Conv2d, RNN, LSTM, GRU, MultiHeadAttention, Transformer)
+
+import math
+import Tensor, AutogradEngine from tensor
+
+class LinearLayer {
+    inDim: int
+    outDim: int
+    weight: Tensor
+    bias: Tensor
+
+    func init(eng: AutogradEngine, inDim: int, outDim: int) {
+        this.inDim = inDim
+        this.outDim = outDim
+        sc = sqrt(2.0 / float(inDim + outDim))
+        this.weight = eng.randnTensor([inDim, outDim], sc, true)
+        this.bias = eng.zeros([outDim], true)
+    }
+
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        return eng.addBias(eng.matmul(x, this.weight), this.bias)
+    }
+
+    func params() -> List<Tensor> {
+        return [this.weight, this.bias]
+    }
+}
+
+class LayerNormLayer {
+    gamma: Tensor
+    beta: Tensor
+    eps: float
+
+    func init(eng: AutogradEngine, dim: int, eps: float) {
+        this.gamma = eng.ones([dim], true)
+        this.beta = eng.zeros([dim], true)
+        this.eps = eps
+    }
+
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        return eng.layerNorm(x, this.gamma, this.beta, this.eps)
+    }
+
+    func params() -> List<Tensor> {
+        return [this.gamma, this.beta]
+    }
+}
+
+class RmsNormLayer {
+    weight: Tensor
+    eps: float
+
+    func init(eng: AutogradEngine, dim: int, eps: float) {
+        this.weight = eng.ones([dim], true)
+        this.eps = eps
+    }
+
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        return eng.rmsNorm(x, this.weight, this.eps)
+    }
+
+    func params() -> List<Tensor> {
+        return [this.weight]
+    }
+}
+
+class EmbeddingLayer {
+    table: Tensor
+
+    func init(eng: AutogradEngine, vocabSize: int, dim: int) {
+        this.table = eng.randnTensor([vocabSize, dim], 0.05, true)
+    }
+
+    func forward(eng: AutogradEngine, indices: List<int>) -> Tensor {
+        return eng.embeddingLookup(this.table, indices)
+    }
+
+    func params() -> List<Tensor> {
+        return [this.table]
+    }
+}
+
+class Conv2dLayer {
+    weight: Tensor
+    stride: int
+    pad: int
+
+    func init(eng: AutogradEngine, inCh: int, outCh: int, kSize: int, stride: int, pad: int) {
+        sc = sqrt(2.0 / float(inCh * kSize * kSize))
+        this.weight = eng.randnTensor([outCh, inCh, kSize, kSize], sc, true)
+        this.stride = stride
+        this.pad = pad
+    }
+
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        return eng.conv2d(x, this.weight, this.stride, this.pad)
+    }
+
+    func params() -> List<Tensor> {
+        return [this.weight]
+    }
+}
+
+class SimpleCnn {
+    conv1: Conv2dLayer
+    fc: LinearLayer
+    flatDim: int
+
+    func init(eng: AutogradEngine, inCh: int, h: int, w: int, numClasses: int) {
+        this.conv1 = Conv2dLayer(eng, inCh, 4, 3, 1, 1)
+        oh = h / 2
+        ow = w / 2
+        this.flatDim = 4 * oh * ow
+        this.fc = LinearLayer(eng, this.flatDim, numClasses)
+    }
+
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        c = eng.relu(this.conv1.forward(eng, x))
+        p = eng.maxPool2d(c, 2, 2)
+        flat = eng.reshape(p, [1, this.flatDim])
+        return this.fc.forward(eng, flat)
+    }
+
+    func params() -> List<Tensor> {
+        return [this.conv1.weight, this.fc.weight, this.fc.bias]
+    }
+}
+
+class RnnLayer {
+    inDim: int
+    hidDim: int
+    wIh: Tensor
+    wHh: Tensor
+    bH: Tensor
+
+    func init(eng: AutogradEngine, inDim: int, hidDim: int) {
+        this.inDim = inDim
+        this.hidDim = hidDim
+        sc = sqrt(1.0 / float(hidDim))
+        this.wIh = eng.randnTensor([inDim, hidDim], sc, true)
+        this.wHh = eng.randnTensor([hidDim, hidDim], sc, true)
+        this.bH = eng.zeros([hidDim], true)
+    }
+
+    func forwardSeq(eng: AutogradEngine, steps: List<Tensor>) -> Tensor {
+        h = eng.zeros([1, this.hidDim], false)
+        for i in range(len(steps)) {
+            xt = steps[i]
+            pre = eng.addBias(eng.add(eng.matmul(xt, this.wIh), eng.matmul(h, this.wHh)), this.bH)
+            h = eng.tanhAct(pre)
+        }
+        return h
+    }
+
+    func params() -> List<Tensor> {
+        return [this.wIh, this.wHh, this.bH]
+    }
+}
+
+class LstmLayer {
+    inDim: int
+    hidDim: int
+    wi: Tensor; ui: Tensor; bi: Tensor
+    wf: Tensor; uf: Tensor; bf: Tensor
+    wg: Tensor; ug: Tensor; bg: Tensor
+    wo: Tensor; uo: Tensor; bo: Tensor
+
+    func init(eng: AutogradEngine, inDim: int, hidDim: int) {
+        this.inDim = inDim; this.hidDim = hidDim
+        sc = sqrt(1.0 / float(hidDim))
+        this.wi = eng.randnTensor([inDim, hidDim], sc, true); this.ui = eng.randnTensor([hidDim, hidDim], sc, true); this.bi = eng.zeros([hidDim], true)
+        this.wf = eng.randnTensor([inDim, hidDim], sc, true); this.uf = eng.randnTensor([hidDim, hidDim], sc, true); this.bf = eng.ones([hidDim], true)
+        this.wg = eng.randnTensor([inDim, hidDim], sc, true); this.ug = eng.randnTensor([hidDim, hidDim], sc, true); this.bg = eng.zeros([hidDim], true)
+        this.wo = eng.randnTensor([inDim, hidDim], sc, true); this.uo = eng.randnTensor([hidDim, hidDim], sc, true); this.bo = eng.zeros([hidDim], true)
+    }
+
+    func forwardSeq(eng: AutogradEngine, steps: List<Tensor>) -> Tensor {
+        h = eng.zeros([1, this.hidDim], false)
+        c = eng.zeros([1, this.hidDim], false)
+        for i in range(len(steps)) {
+            x = steps[i]
+            ig = eng.sigmoid(eng.addBias(eng.add(eng.matmul(x, this.wi), eng.matmul(h, this.ui)), this.bi))
+            fg = eng.sigmoid(eng.addBias(eng.add(eng.matmul(x, this.wf), eng.matmul(h, this.uf)), this.bf))
+            gg = eng.tanhAct(eng.addBias(eng.add(eng.matmul(x, this.wg), eng.matmul(h, this.ug)), this.bg))
+            og = eng.sigmoid(eng.addBias(eng.add(eng.matmul(x, this.wo), eng.matmul(h, this.uo)), this.bo))
+            c = eng.add(eng.mul(fg, c), eng.mul(ig, gg))
+            h = eng.mul(og, eng.tanhAct(c))
+        }
+        return h
+    }
+
+    func params() -> List<Tensor> {
+        return [this.wi, this.ui, this.bi, this.wf, this.uf, this.bf, this.wg, this.ug, this.bg, this.wo, this.uo, this.bo]
+    }
+}
+
+class GruLayer {
+    inDim: int
+    hidDim: int
+    wz: Tensor; uz: Tensor; bz: Tensor
+    wr: Tensor; ur: Tensor; br: Tensor
+    wh: Tensor; uh: Tensor; bh: Tensor
+
+    func init(eng: AutogradEngine, inDim: int, hidDim: int) {
+        this.inDim = inDim; this.hidDim = hidDim
+        sc = sqrt(1.0 / float(hidDim))
+        this.wz = eng.randnTensor([inDim, hidDim], sc, true); this.uz = eng.randnTensor([hidDim, hidDim], sc, true); this.bz = eng.zeros([hidDim], true)
+        this.wr = eng.randnTensor([inDim, hidDim], sc, true); this.ur = eng.randnTensor([hidDim, hidDim], sc, true); this.br = eng.zeros([hidDim], true)
+        this.wh = eng.randnTensor([inDim, hidDim], sc, true); this.uh = eng.randnTensor([hidDim, hidDim], sc, true); this.bh = eng.zeros([hidDim], true)
+    }
+
+    func forwardSeq(eng: AutogradEngine, steps: List<Tensor>) -> Tensor {
+        h = eng.zeros([1, this.hidDim], false)
+        ones = eng.ones([1, this.hidDim], false)
+        for i in range(len(steps)) {
+            x = steps[i]
+            z = eng.sigmoid(eng.addBias(eng.add(eng.matmul(x, this.wz), eng.matmul(h, this.uz)), this.bz))
+            r = eng.sigmoid(eng.addBias(eng.add(eng.matmul(x, this.wr), eng.matmul(h, this.ur)), this.br))
+            cand = eng.tanhAct(eng.addBias(eng.add(eng.matmul(x, this.wh), eng.matmul(eng.mul(r, h), this.uh)), this.bh))
+            h = eng.add(eng.mul(eng.sub(ones, z), h), eng.mul(z, cand))
+        }
+        return h
+    }
+
+    func params() -> List<Tensor> {
+        return [this.wz, this.uz, this.bz, this.wr, this.ur, this.br, this.wh, this.uh, this.bh]
+    }
+}
+
+class SelfAttentionLayer {
+    dim: int
+    wq: LinearLayer
+    wk: LinearLayer
+    wv: LinearLayer
+    wo: LinearLayer
+
+    func init(eng: AutogradEngine, dim: int) {
+        this.dim = dim
+        this.wq = LinearLayer(eng, dim, dim)
+        this.wk = LinearLayer(eng, dim, dim)
+        this.wv = LinearLayer(eng, dim, dim)
+        this.wo = LinearLayer(eng, dim, dim)
+    }
+
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        q = this.wq.forward(eng, x)
+        k = this.wk.forward(eng, x)
+        v = this.wv.forward(eng, x)
+        scores = eng.scale(eng.matmul(q, eng.transpose2D(k)), 1.0 / sqrt(float(this.dim)))
+        attn = eng.softmaxRows(scores)
+        ctx = eng.matmul(attn, v)
+        return this.wo.forward(eng, ctx)
+    }
+
+    func params() -> List<Tensor> {
+        out = List<Tensor>()
+        out.extend(this.wq.params())
+        out.extend(this.wk.params())
+        out.extend(this.wv.params())
+        out.extend(this.wo.params())
+        return out
+    }
+}
+
+class TransformerBlock {
+    norm1: LayerNormLayer
+    attn: SelfAttentionLayer
+    norm2: LayerNormLayer
+    ff1: LinearLayer
+    ff2: LinearLayer
+
+    func init(eng: AutogradEngine, dim: int, ffDim: int) {
+        this.norm1 = LayerNormLayer(eng, dim, 1e-5)
+        this.attn = SelfAttentionLayer(eng, dim)
+        this.norm2 = LayerNormLayer(eng, dim, 1e-5)
+        this.ff1 = LinearLayer(eng, dim, ffDim)
+        this.ff2 = LinearLayer(eng, ffDim, dim)
+    }
+
+    func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        h = eng.add(x, this.attn.forward(eng, this.norm1.forward(eng, x)))
+        ff = this.ff2.forward(eng, eng.gelu(this.ff1.forward(eng, this.norm2.forward(eng, h))))
+        return eng.add(h, ff)
+    }
+
+    func params() -> List<Tensor> {
+        out = List<Tensor>()
+        out.extend(this.norm1.params())
+        out.extend(this.attn.params())
+        out.extend(this.norm2.params())
+        out.extend(this.ff1.params())
+        out.extend(this.ff2.params())
+        return out
+    }
+}

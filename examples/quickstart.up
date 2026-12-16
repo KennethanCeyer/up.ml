@@ -1,0 +1,14 @@
+import mod
+
+func main() {
+    ctx = DeviceContext()
+    with withDevice(ctx, deviceAuto()) as dev {
+        tk = loadHfTokenizer("./smollm2-135m/tokenizer.json")
+        model = loadCompactLlm("./smollm2-135m", dev.dev)
+        prompt = "The capital of France is"
+        ids = [model.cfg.bosTokenId]
+        ids.extend(tk.encode(prompt))
+        outIds = compactGenerateGreedy(model, ids, 12)
+        print(prompt + tk.decode(outIds))
+    }
+}

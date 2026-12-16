@@ -1,0 +1,175 @@
+# up.ml: Reinforcement learning environments, replay/GAE buffers, REINFORCE, DQN, A2C, PPO, and GRPO
+
+import math
+import Tensor, AutogradEngine from tensor
+import LinearLayer from nn
+import AdamWOptimizer from optim
+
+class BanditEnv {
+    means: List<float>
+    rng: int
+
+    func init(means: List<float>, seed: int) {
+        this.means = means.clone()
+        this.rng = seed
+    }
+
+    func step(action: int) -> float {
+        this.rng = (this.rng * 1103515245 + 12345) & 2147483647
+        noise = (float(this.rng) / 2147483648.0 - 0.5) * 0.2
+        return this.means[action] + noise
+    }
+}
+
+class CartPoleEnv {
+    x: float
+    xDot: float
+    theta: float
+    thetaDot: float
+    steps: int
+
+    func init() {
+        this.x = 0.0; this.xDot = 0.0; this.theta = 0.02; this.thetaDot = 0.0; this.steps = 0
+    }
+
+    func reset() -> List<float> {
+        this.x = 0.0; this.xDot = 0.0; this.theta = 0.02; this.thetaDot = 0.0; this.steps = 0
+        return [this.x, this.xDot, this.theta, this.thetaDot]
+    }
+
+    func step(action: int) -> List<float> {
+        # Returns [x, xDot, theta, thetaDot, reward, done(0/1)]
+        force = -10.0
+        if action == 1 { force = 10.0 }
+        cosT = math.cos(this.theta)
+        sinT = math.sin(this.theta)
+        totalMass = 1.1
+        poleMassLen = 0.05
+        temp = (force + poleMassLen * this.thetaDot * this.thetaDot * sinT) / totalMass
+        thetaAcc = (9.8 * sinT - cosT * temp) / (0.5 * (4.0 / 3.0 - 0.1 * cosT * cosT / totalMass))
+        xAcc = temp - poleMassLen * thetaAcc * cosT / totalMass
+        tau = 0.02
+        this.x += tau * this.xDot
+        this.xDot += tau * xAcc
+        this.theta += tau * this.thetaDot
+        this.thetaDot += tau * thetaAcc
+        this.steps += 1
+        done = 0.0
+        if abs(this.x) > 2.4 || abs(this.theta) > 0.2094 || this.steps >= 200 { done = 1.0 }
+        return [this.x, this.xDot, this.theta, this.thetaDot, 1.0, done]
+    }
+}
+
+func computeGae(rewards: List<float>, values: List<float>, dones: List<float>, gamma: float, lam: float) -> List<float> {
+    n = len(rewards)
+    adv = listFill(n, 0.0)
+    gae = 0.0
+    i = n - 1
+    while i >= 0 {
+        nextVal = 0.0
+        if i + 1 < n { nextVal = values[i + 1] }
+        mask = 1.0 - dones[i]
+        delta = rewards[i] + gamma * nextVal * mask - values[i]
+        gae = delta + gamma * lam * mask * gae
+        adv[i] = gae
+        i -= 1
+    }
+    return adv
+}
+
+func ppoClippedLoss(newLogps: List<float>, oldLogps: List<float>, advantages: List<float>, clipEps: float) -> float {
+    n = len(newLogps)
+    if n == 0 { return 0.0 }
+    acc = 0.0
+    for i in range(n) {
+        ratio = math.exp(clamp(newLogps[i] - oldLogps[i], -10.0, 10.0))
+        adv = advantages[i]
+        surr1 = ratio * adv
+        clipped = clamp(ratio, 1.0 - clipEps, 1.0 + clipEps) * adv
+        acc -= min(surr1, clipped)
+    }
+    return acc / float(n)
+}
+
+func grpoGroupAdvantages(groupRewards: List<float>) -> List<float> {
+    # Group Relative Policy Optimization (DeepSeek-R1 / Shao et al.): normalize rewards within each sampled group
+    n = len(groupRewards)
+    if n == 0 { return List<float>() }
+    mu = 0.0
+    for i in range(n) { mu += groupRewards[i] }
+    mu /= float(n)
+    v = 0.0
+    for i in range(n) { d = groupRewards[i] - mu; v += d * d }
+    sd = sqrt(v / float(n)) + 1e-8
+    out = listFill(n, 0.0)
+    for i in range(n) { out[i] = (groupRewards[i] - mu) / sd }
+    return out
+}
+
+func grpoLoss(newLogps: List<float>, oldLogps: List<float>, refLogps: List<float>, groupRewards: List<float>, clipEps: float, klBeta: float) -> float {
+    advs = grpoGroupAdvantages(groupRewards)
+    ppo = ppoClippedLoss(newLogps, oldLogps, advs, clipEps)
+    n = len(newLogps)
+    if n == 0 { return ppo }
+    kl = 0.0
+    for i in range(n) {
+        diff = clamp(refLogps[i] - newLogps[i], -10.0, 10.0)
+        kl += math.exp(diff) - diff - 1.0
+    }
+    return ppo + klBeta * (kl / float(n))
+}
+
+class DqnAgent {
+    eng: AutogradEngine
+    fc1: LinearLayer
+    fc2: LinearLayer
+    opt: AdamWOptimizer
+    numActions: int
+
+    func init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float) {
+        this.eng = eng
+        this.fc1 = LinearLayer(eng, stateDim, hidDim)
+        this.fc2 = LinearLayer(eng, hidDim, numActions)
+        this.numActions = numActions
+        ps = List<Tensor>()
+        ps.extend(this.fc1.params())
+        ps.extend(this.fc2.params())
+        this.opt = AdamWOptimizer(ps, lr, 0.9, 0.999, 1e-8, 0.0)
+    }
+
+    func qValues(state: List<float>) -> Tensor {
+        x = this.eng.makeTensor([1, len(state)], state.clone(), false)
+        h = this.eng.relu(this.fc1.forward(this.eng, x))
+        return this.fc2.forward(this.eng, h)
+    }
+
+    func selectAction(state: List<float>, eps: float) -> int {
+        if this.eng.randFloat() < eps {
+            return int(floor(this.eng.randFloat() * float(this.numActions))) % this.numActions
+        }
+        qv = this.qValues(state)
+        best = 0
+        for a in range(1, this.numActions) {
+            if qv.data[a] > qv.data[best] { best = a }
+        }
+        return best
+    }
+
+    func trainStep(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool, gamma: float) -> float {
+        this.eng.clearTape()
+        this.opt.zeroGrad()
+        qNext = this.qValues(nextState)
+        maxNext = qNext.data[0]
+        for a in range(1, this.numActions) { if qNext.data[a] > maxNext { maxNext = qNext.data[a] } }
+        targetVal = reward
+        if !done { targetVal += gamma * maxNext }
+        qPred = this.qValues(state)
+        tgtData = qPred.data.clone()
+        tgtData[action] = targetVal
+        tgt = this.eng.makeTensor([1, this.numActions], tgtData, false)
+        loss = this.eng.mseLoss(qPred, tgt)
+        this.eng.backward(loss)
+        this.opt.step()
+        return loss.item()
+    }
+}

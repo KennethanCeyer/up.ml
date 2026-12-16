@@ -1,0 +1,117 @@
+# up.ml: Optimizers (SGD, Adam, AdamW, Lion), LR schedulers, and gradient clipping
+
+import math
+import Tensor from tensor
+
+func clipGradNorm(params: List<Tensor>, maxNorm: float) -> float {
+    totSq = 0.0
+    for pi in range(len(params)) {
+        p = params[pi]
+        for i in range(p.size) { totSq += p.grad[i] * p.grad[i] }
+    }
+    norm = sqrt(totSq)
+    if norm > maxNorm && norm > 1e-12 {
+        sc = maxNorm / norm
+        for pi in range(len(params)) {
+            p = params[pi]
+            for i in range(p.size) { p.grad[i] *= sc }
+        }
+    }
+    return norm
+}
+
+class SgdOptimizer {
+    params: List<Tensor>
+    lr: float
+    momentum: float
+    weightDecay: float
+    vel: List<List<float>>
+
+    func init(params: List<Tensor>, lr: float, momentum: float, weightDecay: float) {
+        this.params = params
+        this.lr = lr
+        this.momentum = momentum
+        this.weightDecay = weightDecay
+        this.vel = List<List<float>>()
+        for i in range(len(params)) {
+            this.vel.push(listFill(params[i].size, 0.0))
+        }
+    }
+
+    func zeroGrad() -> nil {
+        for i in range(len(this.params)) { this.params[i].zeroGrad() }
+    }
+
+    func step() -> nil {
+        for pi in range(len(this.params)) {
+            p = this.params[pi]
+            v = this.vel[pi]
+            for i in range(p.size) {
+                g = p.grad[i] + this.weightDecay * p.data[i]
+                v[i] = this.momentum * v[i] + g
+                p.data[i] -= this.lr * v[i]
+            }
+        }
+    }
+}
+
+class AdamWOptimizer {
+    params: List<Tensor>
+    lr: float
+    beta1: float
+    beta2: float
+    eps: float
+    weightDecay: float
+    stepNum: int
+    m: List<List<float>>
+    v: List<List<float>>
+
+    func init(params: List<Tensor>, lr: float, beta1: float, beta2: float, eps: float, weightDecay: float) {
+        this.params = params
+        this.lr = lr
+        this.beta1 = beta1
+        this.beta2 = beta2
+        this.eps = eps
+        this.weightDecay = weightDecay
+        this.stepNum = 0
+        this.m = List<List<float>>()
+        this.v = List<List<float>>()
+        for i in range(len(params)) {
+            this.m.push(listFill(params[i].size, 0.0))
+            this.v.push(listFill(params[i].size, 0.0))
+        }
+    }
+
+    func zeroGrad() -> nil {
+        for i in range(len(this.params)) { this.params[i].zeroGrad() }
+    }
+
+    func step() -> nil {
+        this.stepNum += 1
+        bc1 = 1.0 - pow(this.beta1, float(this.stepNum))
+        bc2 = 1.0 - pow(this.beta2, float(this.stepNum))
+        for pi in range(len(this.params)) {
+            p = this.params[pi]
+            mp = this.m[pi]
+            vp = this.v[pi]
+            for i in range(p.size) {
+                g = p.grad[i]
+                mp[i] = this.beta1 * mp[i] + (1.0 - this.beta1) * g
+                vp[i] = this.beta2 * vp[i] + (1.0 - this.beta2) * g * g
+                mHat = mp[i] / bc1
+                vHat = vp[i] / bc2
+                p.data[i] *= (1.0 - this.lr * this.weightDecay)
+                p.data[i] -= this.lr * mHat / (sqrt(vHat) + this.eps)
+            }
+        }
+    }
+}
+
+func cosineWarmupLr(step: int, warmupSteps: int, totalSteps: int, maxLr: float, minLr: float) -> float {
+    if step < warmupSteps {
+        return maxLr * float(step + 1) / float(max(1, warmupSteps))
+    }
+    if step >= totalSteps { return minLr }
+    prog = float(step - warmupSteps) / float(max(1, totalSteps - warmupSteps))
+    return minLr + 0.5 * (maxLr - minLr) * (1.0 + math.cos(3.14159265358979323846 * prog))
+}

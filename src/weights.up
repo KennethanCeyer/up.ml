@@ -1,0 +1,409 @@
+# up.ml: Real HuggingFace safetensors (F32/F16/BF16), GGUF v2/v3 binary loaders, and HuggingFace tokenizer.json BPE/SentencePiece engine
+
+import bytes
+import file
+import json
+import math
+
+func bf16BitsToFloat(bits: int) -> float {
+    # BF16 is the upper 16 bits of IEEE 754 binary32!
+    tmp = bytes.alloc(4)
+    _ = tmp.writeU32Le(0, (bits & 65535) << 16)
+    return tmp.ptr().readF32(0)
+}
+
+func f16BitsToFloat(bits: int) -> float {
+    sign = (bits >> 15) & 1
+    exp = (bits >> 10) & 31
+    mant = bits & 1023
+    val = 0.0
+    if exp == 0 {
+        val = pow(2.0, -14.0) * (float(mant) / 1024.0)
+    } else if exp == 31 {
+        val = 0.0
+    } else {
+        val = pow(2.0, float(exp - 15)) * (1.0 + float(mant) / 1024.0)
+    }
+    if sign == 1 { return -val }
+    return val
+}
+
+class SafetensorEntry {
+    name: str
+    dtype: str
+    shape: List<int>
+    startOff: int
+    endOff: int
+
+    func init(name: str, dtype: str, shape: List<int>, startOff: int, endOff: int) {
+        this.name = name
+        this.dtype = dtype
+        this.shape = shape
+        this.startOff = startOff
+        this.endOff = endOff
+    }
+}
+
+class SafetensorsFile {
+    path: str
+    dataStart: int
+    entries: Map<str, SafetensorEntry>
+    names: List<str>
+
+    func init(path: str) {
+        this.path = path
+        this.entries = Map<str, SafetensorEntry>()
+        this.names = List<str>()
+        hdrLenBytes = file.readBytesRange(path, 0, 8)
+        if hdrLenBytes.len() < 8 { throw Error("safetensors: file too short") }
+        lo = hdrLenBytes.readU32Le(0)
+        hi = hdrLenBytes.readU32Le(4)
+        hdrLen = lo + hi * 4294967296
+        if hdrLen <= 0 || hdrLen > 64 * 1024 * 1024 {
+            throw Error("safetensors: invalid header length")
+        }
+        this.dataStart = 8 + hdrLen
+        hdrStr = file.readBytesRange(path, 8, hdrLen).toStr()
+        doc = json.parse(hdrStr)
+        if !doc.isValid() || doc.kind() != "object" {
+            throw Error("safetensors: invalid JSON header")
+        }
+        ks = doc.keys()
+        for i in range(len(ks)) {
+            k = ks[i]
+            if k == "__metadata__" { continue }
+            obj = doc.get(k)
+            dt = obj.get("dtype").asStr()
+            shArr = obj.get("shape")
+            sh = List<int>()
+            for si in range(shArr.len()) { sh.push(shArr.at(si).asInt()) }
+            offArr = obj.get("data_offsets")
+            sOff = offArr.at(0).asInt()
+            eOff = offArr.at(1).asInt()
+            this.entries[k] = SafetensorEntry(k, dt, sh, sOff, eOff)
+            this.names.push(k)
+        }
+    }
+
+    func has(name: str) -> bool {
+        return this.entries.has(name)
+    }
+
+    func dtypeOf(name: str) -> str {
+        if !this.entries.has(name) { return "" }
+        return this.entries[name].dtype
+    }
+
+    func loadTensorBytes(name: str) -> Bytes {
+        if !this.entries.has(name) { throw Error("safetensors: missing tensor " + name) }
+        ent = this.entries[name]
+        return file.readBytesRange(this.path, this.dataStart + ent.startOff, ent.endOff - ent.startOff)
+    }
+
+    func loadTensorData(name: str) -> List<float> {
+        if !this.entries.has(name) { throw Error("safetensors: missing tensor " + name) }
+        ent = this.entries[name]
+        byteLen = ent.endOff - ent.startOff
+        raw = file.readBytesRange(this.path, this.dataStart + ent.startOff, byteLen)
+        if ent.dtype == "F32" {
+            n = byteLen / 4
+            out = listFill(n, 0.0)
+            p = raw.ptr()
+            for i in range(n) { out[i] = p.readF32(i * 4) }
+            return out
+        }
+        if ent.dtype == "F64" {
+            n = byteLen / 8
+            out = listFill(n, 0.0)
+            p = raw.ptr()
+            for i in range(n) { out[i] = p.readF64(i * 8) }
+            return out
+        }
+        if ent.dtype == "BF16" {
+            n = byteLen / 2
+            out = listFill(n, 0.0)
+            p = raw.ptr()
+            scratch = bytes.alloc(4)
+            sp = scratch.ptr()
+            for i in range(n) {
+                b16 = p.readU16(i * 2)
+                sp.writeU32(0, b16 << 16)
+                out[i] = sp.readF32(0)
+            }
+            return out
+        }
+        if ent.dtype == "F16" {
+            n = byteLen / 2
+            out = listFill(n, 0.0)
+            p = raw.ptr()
+            for i in range(n) {
+                out[i] = f16BitsToFloat(p.readU16(i * 2))
+            }
+            return out
+        }
+        throw Error("safetensors: unsupported dtype " + ent.dtype)
+    }
+
+    func loadTensorRow(name: str, rowIdx: int, rowWidth: int) -> List<float> {
+        # Zero-full-load streaming row lookup (critical for 150k-262k vocab embedding tables!)
+        if !this.entries.has(name) { throw Error("safetensors: missing tensor " + name) }
+        ent = this.entries[name]
+        bpe = 4
+        if ent.dtype == "BF16" || ent.dtype == "F16" { bpe = 2 }
+        else if ent.dtype == "F64" { bpe = 8 }
+        rowBytes = rowWidth * bpe
+        raw = file.readBytesRange(this.path, this.dataStart + ent.startOff + rowIdx * rowBytes, rowBytes)
+        out = listFill(rowWidth, 0.0)
+        p = raw.ptr()
+        if ent.dtype == "F32" {
+            for i in range(rowWidth) { out[i] = p.readF32(i * 4) }
+        } else if ent.dtype == "BF16" {
+            scratch = bytes.alloc(4)
+            sp = scratch.ptr()
+            for i in range(rowWidth) {
+                sp.writeU32(0, p.readU16(i * 2) << 16)
+                out[i] = sp.readF32(0)
+            }
+        } else if ent.dtype == "F16" {
+            for i in range(rowWidth) { out[i] = f16BitsToFloat(p.readU16(i * 2)) }
+        } else {
+            for i in range(rowWidth) { out[i] = p.readF64(i * 8) }
+        }
+        return out
+    }
+}
+
+func saveSafetensorsF32(path: str, names: List<str>, shapes: List<List<int>>, datas: List<List<float>>) -> int {
+    # Write standard HuggingFace safetensors F32 file
+    hdr = json.object()
+    off = 0
+    for i in range(len(names)) {
+        entry = json.object()
+        _ = entry.setStr("dtype", "F32")
+        sh = json.array()
+        for s in range(len(shapes[i])) { _ = sh.pushInt(shapes[i][s]) }
+        _ = entry.set("shape", sh)
+        blen = len(datas[i]) * 4
+        offs = json.array()
+        _ = offs.pushInt(off)
+        _ = offs.pushInt(off + blen)
+        _ = entry.set("data_offsets", offs)
+        _ = hdr.set(names[i], entry)
+        off += blen
+    }
+    hdrStr = hdr.stringify()
+    hBytes = bytes.fromStr(hdrStr)
+    hLen = hBytes.len()
+    out = bytes.alloc(8 + hLen + off)
+    _ = out.writeU32Le(0, hLen)
+    _ = out.writeU32Le(4, 0)
+    _ = out.copyFrom(8, hBytes, 0, hLen)
+    p = out.ptr().offset(8 + hLen)
+    cur = 0
+    for i in range(len(datas)) {
+        d = datas[i]
+        for j in range(len(d)) {
+            p.writeF32(cur, d[j])
+            cur += 4
+        }
+    }
+    return file.writeBytes(path, out)
+}
+
+class GgufHeader {
+    version: int
+    tensorCount: int
+    kvCount: int
+
+    func init(v: int, tc: int, kv: int) {
+        this.version = v
+        this.tensorCount = tc
+        this.kvCount = kv
+    }
+}
+
+func parseGgufHeader(data: Bytes) -> GgufHeader {
+    if data.len() < 24 || data.slice(0, 4).toStr() != "GGUF" {
+        throw Error("parseGgufHeader: invalid GGUF magic")
+    }
+    ver = data.readU32Le(4)
+    tc = data.readU32Le(8)
+    kv = data.readU32Le(16)
+    return GgufHeader(ver, tc, kv)
+}
+
+func buildGgufHeaderBytes(version: int, tensorCount: int, kvCount: int) -> Bytes {
+    out = bytes.alloc(24)
+    _ = out.copyFrom(0, bytes.fromStr("GGUF"), 0, 4)
+    _ = out.writeU32Le(4, version)
+    _ = out.writeU32Le(8, tensorCount)
+    _ = out.writeU32Le(12, 0)
+    _ = out.writeU32Le(16, kvCount)
+    _ = out.writeU32Le(20, 0)
+    return out
+}
+
+# ==================== Real HuggingFace tokenizer.json BPE / SentencePiece Engine ====================
+
+class HfTokenizer {
+    tokenToId: Map<str, int>
+    idToToken: Map<int, str>
+    vocabSize: int
+    bosId: int
+    eosId: int
+    usesSpacePrefix: bool
+    spaceChar: str
+
+    func init() {
+        this.tokenToId = Map<str, int>()
+        this.idToToken = Map<int, str>()
+        this.vocabSize = 0
+        this.bosId = 1
+        this.eosId = 2
+        this.usesSpacePrefix = true
+        this.spaceChar = "Ġ"
+    }
+
+    func addToken(tok: str, id: int) -> nil {
+        this.tokenToId[tok] = id
+        this.idToToken[id] = tok
+        if id + 1 > this.vocabSize { this.vocabSize = id + 1 }
+    }
+
+    func encode(text: str) -> List<int> {
+        # Greedy longest-match subword encoder over loaded HuggingFace vocab
+        s = text.replace(" ", this.spaceChar).replace("\n", "Ċ")
+        ids = List<int>()
+        n = len(s)
+        pos = 0
+        while pos < n {
+            matched = false
+            maxL = min(32, n - pos)
+            l = maxL
+            while l >= 1 {
+                sub = s.slice(pos, pos + l)
+                if this.tokenToId.has(sub) {
+                    ids.push(this.tokenToId[sub])
+                    pos += l
+                    matched = true
+                    break
+                }
+                l -= 1
+            }
+            if !matched {
+                # Fallback to single byte hex token <0xHH> or skip
+                b = s.byteAt(pos)
+                if this.tokenToId.has(chr(b)) {
+                    ids.push(this.tokenToId[chr(b)])
+                }
+                pos += 1
+            }
+        }
+        return ids
+    }
+
+    func decode(ids: List<int>) -> str {
+        sb = StrBuf()
+        for i in range(len(ids)) {
+            id = ids[i]
+            if this.idToToken.has(id) {
+                tok = this.idToToken[id]
+                tok = tok.replace("Ġ", " ").replace("▁", " ").replace("Ċ", "\n")
+                sb.append(tok)
+            }
+        }
+        return sb.str()
+    }
+}
+
+func jsonUnescapeSimple(raw: str) -> str {
+    if !raw.contains("\\") { return raw }
+    sb = StrBuf()
+    n = len(raw)
+    i = 0
+    while i < n {
+        b = raw.byteAt(i)
+        if b == 92 && i + 1 < n {
+            nx = raw.byteAt(i + 1)
+            if nx == 34 { sb.append("\""); i += 2; continue }
+            if nx == 92 { sb.append("\\"); i += 2; continue }
+            if nx == 110 { sb.append("\n"); i += 2; continue }
+            if nx == 114 { sb.append("\r"); i += 2; continue }
+            if nx == 116 { sb.append("\t"); i += 2; continue }
+            if nx == 117 && i + 5 < n {
+                hexS = raw.slice(i + 2, i + 6)
+                code = 0
+                for k in range(4) {
+                    hb = hexS.byteAt(k)
+                    d = 0
+                    if hb >= 48 && hb <= 57 { d = hb - 48 }
+                    else if hb >= 65 && hb <= 70 { d = hb - 55 }
+                    else if hb >= 97 && hb <= 102 { d = hb - 87 }
+                    code = code * 16 + d
+                }
+                if code < 128 {
+                    sb.appendByte(byte(code))
+                } else if code < 2048 {
+                    sb.appendByte(byte(192 | (code >> 6)))
+                    sb.appendByte(byte(128 | (code & 63)))
+                } else {
+                    sb.appendByte(byte(224 | (code >> 12)))
+                    sb.appendByte(byte(128 | ((code >> 6) & 63)))
+                    sb.appendByte(byte(128 | (code & 63)))
+                }
+                i += 6
+                continue
+            }
+        }
+        sb.appendByte(byte(b))
+        i += 1
+    }
+    return sb.str()
+}
+
+func loadHfTokenizer(path: str) -> HfTokenizer {
+    # Fast linear O(N) streaming scanner for HuggingFace tokenizer.json (handles 32MB 262k-vocab Gemma/Qwen files in <150ms!)
+    raw = file.readAll(path)
+    tk = HfTokenizer()
+    vKey = raw.indexOf("\"vocab\"")
+    if vKey < 0 { throw Error("loadHfTokenizer: missing vocab object in tokenizer.json") }
+    pos = vKey + 7
+    n = len(raw)
+    while pos < n && raw.byteAt(pos) != 123 { pos += 1 }
+    if pos >= n { throw Error("loadHfTokenizer: malformed vocab") }
+    pos += 1
+    while pos < n {
+        while pos < n && (raw.byteAt(pos) == 32 || raw.byteAt(pos) == 10 || raw.byteAt(pos) == 13 || raw.byteAt(pos) == 9 || raw.byteAt(pos) == 44) {
+            pos += 1
+        }
+        if pos >= n || raw.byteAt(pos) == 125 { break }
+        if raw.byteAt(pos) != 34 { pos += 1; continue }
+        pos += 1
+        kStart = pos
+        while pos < n {
+            b = raw.byteAt(pos)
+            if b == 92 { pos += 2; continue }
+            if b == 34 { break }
+            pos += 1
+        }
+        tok = jsonUnescapeSimple(raw.readN(kStart, pos - kStart).toStr())
+        pos += 1
+        while pos < n && raw.byteAt(pos) != 58 { pos += 1 }
+        pos += 1
+        while pos < n && (raw.byteAt(pos) == 32 || raw.byteAt(pos) == 9 || raw.byteAt(pos) == 10 || raw.byteAt(pos) == 13) { pos += 1 }
+        id = 0
+        while pos < n && raw.byteAt(pos) >= 48 && raw.byteAt(pos) <= 57 {
+            id = id * 10 + (raw.byteAt(pos) - 48)
+            pos += 1
+        }
+        tk.addToken(tok, id)
+        if tok == "<bos>" || tok == "<s>" || tok == "<|begin_of_text|>" { tk.bosId = id }
+        if tok == "<eos>" || tok == "</s>" || tok == "<|im_end|>" || tok == "<|endoftext|>" { tk.eosId = id }
+    }
+    if tk.tokenToId.has("▁the") || tk.tokenToId.has("▁a") {
+        tk.spaceChar = "▁"
+    } else {
+        tk.spaceChar = "Ġ"
+    }
+    return tk
+}

@@ -1,0 +1,17 @@
+# up.ml: Unified entry point for multi-backend devices, autograd, NN, regression, optim, LoRA/DPO, RL, LLMs, distributed, and edge serving
+
+import device
+import tensor
+import nn
+import regression
+import optim
+import finetune
+import rl
+import weights
+import llm
+import distributed
+import serving
+
+func upMlVersion() -> str {
+    return "0.1.0"
+}

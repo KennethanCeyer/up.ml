@@ -1,0 +1,33 @@
+# Edge Serving & Quantization
+
+`up.ml` compiles ahead-of-time to small native binaries (5–10 MB RSS for inference harnesses, zero Python interpreter) and includes post-training quantization plus OpenAI-compatible HTTP/SSE payload formatters.
+
+## INT8 & INT4 Post-Training Quantization
+
+- `QuantizedLinearInt8(weights, outDim, inDim)` — per-channel symmetric INT8 quantization (`~4×` weight memory reduction).
+- `QuantizedLinearInt4(weights, outDim, inDim, groupSize)` — group-wise symmetric INT4 quantization (`~8×` weight memory reduction) for edge devices and mobile NPU/CPU targets.
+
+```up
+import up.ml
+
+q8 = QuantizedLinearInt8(fp32Weights, 512, 512)
+out = q8.matvec(hiddenState)
+print("compression ratio:", q8.compressionRatio())
+```
+
+## OpenAI-Compatible Serving & SSE Streaming
+
+Combine `EdgeServingEngine` with `up`'s built-in `http` / `tcp` stdlib or `uplift` to serve `/v1/chat/completions` and Server-Sent Events (`text/event-stream`) token streams:
+
+```up
+srv = EdgeServingEngine("smollm2-135m", 8192)
+jsonBody = srv.formatCompletionResponse("chatcmpl-01", generatedText, len(promptIds), len(outIds))
+sseEvent = srv.formatSseDelta("chatcmpl-01", nextTokenStr)
+```
+
+## Deployment Targets
+
+- **Linux / macOS / Windows native binaries**: `up build -O3 -o ml-server server.up`
+- **Alpine / musl static containers**: `up build -O3 --target x86_64-linux-musl`
+- **WebAssembly (`wasm32-wasi`)**: `up build -O3 --target wasm32-wasi`
+- **Mobile (Android JNI / iOS Mach-O)**: cross-compile via `up build --target aarch64-linux-android` or `--target aarch64-apple-ios`

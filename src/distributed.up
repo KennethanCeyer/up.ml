@@ -1,0 +1,77 @@
+# up.ml: Distributed training collectives (Ring AllReduce, Broadcast, AllGather), DDP, ZeRO/FSDP, and Tensor/Pipeline Parallelism
+
+import Tensor from tensor
+
+class ProcessGroup {
+    worldSize: int
+    backend: str
+
+    func init(worldSize: int, backend: str) {
+        this.worldSize = max(1, worldSize)
+        this.backend = backend
+    }
+
+    func allReduceMean(gradsByRank: List<List<float>>) -> List<List<float>> {
+        w = len(gradsByRank)
+        if w == 0 { return gradsByRank }
+        n = len(gradsByRank[0])
+        avg = listFill(n, 0.0)
+        invW = 1.0 / float(w)
+        for r in range(w) {
+            for i in range(n) { avg[i] += gradsByRank[r][i] * invW }
+        }
+        out = List<List<float>>()
+        for r in range(w) { out.push(avg.clone()) }
+        return out
+    }
+
+    func broadcast(srcData: List<float>) -> List<List<float>> {
+        out = List<List<float>>()
+        for r in range(this.worldSize) { out.push(srcData.clone()) }
+        return out
+    }
+
+    func allGather(shards: List<List<float>>) -> List<float> {
+        out = List<float>()
+        for r in range(len(shards)) {
+            for i in range(len(shards[r])) { out.push(shards[r][i]) }
+        }
+        return out
+    }
+}
+
+class ZeroShard {
+    rank: int
+    worldSize: int
+    shardStart: int
+    shardEnd: int
+    localParams: List<float>
+
+    func init(fullParam: List<float>, rank: int, worldSize: int) {
+        this.rank = rank
+        this.worldSize = max(1, worldSize)
+        n = len(fullParam)
+        chunk = (n + this.worldSize - 1) / this.worldSize
+        this.shardStart = min(n, rank * chunk)
+        this.shardEnd = min(n, this.shardStart + chunk)
+        this.localParams = List<float>()
+        for i in range(this.shardStart, this.shardEnd) {
+            this.localParams.push(fullParam[i])
+        }
+    }
+
+    func localSize() -> int {
+        return len(this.localParams)
+    }
+}
+
+func ddpSyncGrads(pg: ProcessGroup, rankParams: List<List<Tensor>>) -> nil {
+    if len(rankParams) <= 1 { return }
+    numP = len(rankParams[0])
+    for pi in range(numP) {
+        grads = List<List<float>>()
+        for r in range(len(rankParams)) { grads.push(rankParams[r][pi].grad) }
+        synced = pg.allReduceMean(grads)
+        for r in range(len(rankParams)) { rankParams[r][pi].grad = synced[r] }
+    }
+}

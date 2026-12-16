@@ -1,0 +1,102 @@
+name: Deploy Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - ".github/workflows/deploy-web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: deploy-web-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        working-directory: website
+        run: npm install --no-audit --no-fund
+
+      - name: Install uptrans compiler
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.1.0/uptrans-linux-x86_64" \
+            -o "$HOME/.local/bin/uptrans"
+          chmod +x "$HOME/.local/bin/uptrans"
+          echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
+          echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
+
+      - name: Build static SSR site
+        working-directory: website
+        run: |
+          npm run build
+          test -f dist/index.html
+          cp dist/index.html dist/404.html
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/dist
+
+      - name: Sync dist/ to uplang.dev GCS site bucket (subdomain staging)
+        continue-on-error: true
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: "projects/273130293226/locations/global/workloadIdentityPools/github-actions-pool/providers/github-oidc"
+          service_account: "github-web-deploy@uplang-web-prod.iam.gserviceaccount.com"
+
+      - name: Set up Google Cloud SDK
+        continue-on-error: true
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Rsync to gs://uplang-web-prod-sites/ml
+        continue-on-error: true
+        run: |
+          gcloud storage rsync -r --delete-unmatched-destination-objects \
+            --project="uplang-web-prod" \
+            "website/dist" \
+            "gs://uplang-web-prod-sites/ml"
+          FILE_COUNT=$(find "website/dist" -type f | wc -l | tr -d ' ')
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          DEPLOYED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          cat <<MANIFEST > /tmp/manifest.json
+          {
+            "id": "ml",
+            "domain": "ml.uplang.dev",
+            "project": "uplang-web-prod",
+            "bucket": "uplang-web-prod-sites",
+            "commit": "${SHORT_SHA}",
+            "files": ${FILE_COUNT},
+            "deployedAt": "${DEPLOYED_AT}",
+            "source": "github-actions"
+          }
+          MANIFEST
+          gcloud storage cp /tmp/manifest.json \
+            "gs://uplang-web-prod-sites/manifests/ml.json" \
+            --project="uplang-web-prod" \
+            --cache-control="no-cache"
+
+  deploy-pages:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

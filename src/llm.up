@@ -1,0 +1,741 @@
+# up.ml: Production LLM architectures (Llama, Qwen2/2.5/3, Gemma2/3) with RoPE, GQA, SwiGLU/GeGLU, KV-Cache, and HuggingFace weight loading
+
+import file
+import bytes
+import json
+import math
+import c
+import Device, deviceCpu from device
+import SafetensorsFile from weights
+
+class LlmConfig {
+    arch: str
+    vocabSize: int
+    hiddenSize: int
+    intermediateSize: int
+    numLayers: int
+    numHeads: int
+    numKvHeads: int
+    headDim: int
+    rmsNormEps: float
+    ropeTheta: float
+    tieEmbeddings: bool
+    hasQkvBias: bool
+    hasQkNorm: bool
+    gemmaNormPlusOne: bool
+    embedScale: float
+    useGeglu: bool
+    hasPostNorms: bool
+    ropeLocalTheta: float
+    slidingPattern: int
+    bosTokenId: int
+    eosTokenId: int
+
+    func init(arch: str, vocabSize: int, hiddenSize: int, intermediateSize: int, numLayers: int, numHeads: int, numKvHeads: int) {
+        this.arch = arch
+        this.vocabSize = vocabSize
+        this.hiddenSize = hiddenSize
+        this.intermediateSize = intermediateSize
+        this.numLayers = numLayers
+        this.numHeads = numHeads
+        this.numKvHeads = numKvHeads
+        this.headDim = hiddenSize / max(1, numHeads)
+        this.rmsNormEps = 1e-5
+        this.ropeTheta = 10000.0
+        this.tieEmbeddings = true
+        this.hasQkvBias = false
+        this.hasQkNorm = false
+        this.gemmaNormPlusOne = false
+        this.embedScale = 1.0
+        this.useGeglu = false
+        this.hasPostNorms = false
+        this.ropeLocalTheta = 10000.0
+        this.slidingPattern = 0
+        this.bosTokenId = 1
+        this.eosTokenId = 2
+    }
+}
+
+func llamaConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, kvHeads: int) -> LlmConfig {
+    c = LlmConfig("llama", vocab, hidden, inter, layers, heads, kvHeads)
+    c.ropeTheta = 500000.0
+    c.rmsNormEps = 1e-5
+    return c
+}
+
+func qwenConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, kvHeads: int, isQwen3: bool) -> LlmConfig {
+    nm = "qwen2"
+    if isQwen3 { nm = "qwen3" }
+    c = LlmConfig(nm, vocab, hidden, inter, layers, heads, kvHeads)
+    c.ropeTheta = 1000000.0
+    c.rmsNormEps = 1e-6
+    c.hasQkvBias = !isQwen3
+    c.hasQkNorm = isQwen3
+    return c
+}
+
+func gemmaConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, kvHeads: int) -> LlmConfig {
+    c = LlmConfig("gemma3", vocab, hidden, inter, layers, heads, kvHeads)
+    c.ropeTheta = 1000000.0
+    c.rmsNormEps = 1e-6
+    c.gemmaNormPlusOne = true
+    c.embedScale = sqrt(float(hidden))
+    c.useGeglu = true
+    c.hasQkNorm = true
+    c.hasPostNorms = true
+    return c
+}
+
+func loadLlmConfig(path: str) -> LlmConfig {
+    doc = json.parse(file.readAll(path))
+    if !doc.isValid() { throw Error("loadLlmConfig: invalid config.json") }
+    mType = doc.get("model_type").asStr().toLower()
+    vocab = doc.get("vocab_size").asInt()
+    hid = doc.get("hidden_size").asInt()
+    inter = doc.get("intermediate_size").asInt()
+    nl = doc.get("num_hidden_layers").asInt()
+    nh = doc.get("num_attention_heads").asInt()
+    nkv = nh
+    if doc.has("num_key_value_heads") { nkv = doc.get("num_key_value_heads").asInt() }
+    cfg = LlmConfig(mType, vocab, hid, inter, nl, nh, nkv)
+    if doc.has("head_dim") && doc.get("head_dim").asInt() > 0 {
+        cfg.headDim = doc.get("head_dim").asInt()
+    }
+    if doc.has("rms_norm_eps") { cfg.rmsNormEps = doc.get("rms_norm_eps").asFloat() }
+    if doc.has("rope_theta") { cfg.ropeTheta = doc.get("rope_theta").asFloat() }
+    if doc.has("tie_word_embeddings") { cfg.tieEmbeddings = doc.get("tie_word_embeddings").asBool() }
+    if doc.has("bos_token_id") && doc.get("bos_token_id").kind() == "number" { cfg.bosTokenId = doc.get("bos_token_id").asInt() }
+    if doc.has("eos_token_id") && doc.get("eos_token_id").kind() == "number" { cfg.eosTokenId = doc.get("eos_token_id").asInt() }
+    if mType.contains("qwen2") {
+        cfg.arch = "qwen2"
+        cfg.hasQkvBias = true
+    } else if mType.contains("qwen3") {
+        cfg.arch = "qwen3"
+        cfg.hasQkNorm = true
+    } else if mType.contains("gemma") {
+        cfg.arch = mType
+        cfg.gemmaNormPlusOne = true
+        cfg.embedScale = sqrt(float(hid))
+        cfg.useGeglu = true
+        cfg.hasPostNorms = true
+        if doc.has("rope_local_base_freq") { cfg.ropeLocalTheta = doc.get("rope_local_base_freq").asFloat() }
+        if doc.has("_sliding_window_pattern") { cfg.slidingPattern = doc.get("_sliding_window_pattern").asInt() }
+        if mType.contains("gemma3") { cfg.hasQkNorm = true }
+    } else {
+        cfg.arch = "llama"
+    }
+    return cfg
+}
+
+func rmsNormVec(x: List<float>, w: List<float>, eps: float, plusOne: bool) -> List<float> {
+    n = len(x)
+    sq = 0.0
+    for i in range(n) { sq += x[i] * x[i] }
+    inv = 1.0 / sqrt(sq / float(n) + eps)
+    out = listFill(n, 0.0)
+    if plusOne {
+        for i in range(n) { out[i] = x[i] * inv * (1.0 + w[i]) }
+    } else {
+        for i in range(n) { out[i] = x[i] * inv * w[i] }
+    }
+    return out
+}
+
+func linearVec(w: List<float>, x: List<float>, outDim: int, inDim: int, bias: List<float>) -> List<float> {
+    out = listFill(outDim, 0.0)
+    hasBias = len(bias) == outDim
+    for o in range(outDim) {
+        base = o * inDim
+        acc0 = 0.0; acc1 = 0.0; acc2 = 0.0; acc3 = 0.0
+        i = 0
+        while i + 3 < inDim {
+            acc0 += w[base + i] * x[i]
+            acc1 += w[base + i + 1] * x[i + 1]
+            acc2 += w[base + i + 2] * x[i + 2]
+            acc3 += w[base + i + 3] * x[i + 3]
+            i += 4
+        }
+        acc = (acc0 + acc1) + (acc2 + acc3)
+        while i < inDim { acc += w[base + i] * x[i]; i += 1 }
+        if hasBias { acc += bias[o] }
+        out[o] = acc
+    }
+    return out
+}
+
+func applyRopeInPlace(vec: List<float>, numHeads: int, headDim: int, pos: int, theta: float) -> nil {
+    half = headDim / 2
+    for h in range(numHeads) {
+        base = h * headDim
+        for i in range(half) {
+            freq = 1.0 / pow(theta, float(2 * i) / float(headDim))
+            ang = float(pos) * freq
+            c = math.cos(ang)
+            s = math.sin(ang)
+            x0 = vec[base + i]
+            x1 = vec[base + i + half]
+            vec[base + i] = x0 * c - x1 * s
+            vec[base + i + half] = x0 * s + x1 * c
+        }
+    }
+}
+
+class LlmLayer {
+    inNorm: List<float>
+    postAttnNorm: List<float>
+    preFfnNorm: List<float>
+    postFfnNorm: List<float>
+    wq: List<float>; bq: List<float>
+    wk: List<float>; bk: List<float>
+    wv: List<float>; bv: List<float>
+    wo: List<float>
+    qNorm: List<float>; kNorm: List<float>
+    wGate: List<float>
+    wUp: List<float>
+    wDown: List<float>
+
+    func init(cfg: LlmConfig, seed: int) {
+        h = cfg.hiddenSize
+        inter = cfg.intermediateSize
+        qDim = cfg.numHeads * cfg.headDim
+        kvDim = cfg.numKvHeads * cfg.headDim
+        initNormVal = 1.0
+        if cfg.gemmaNormPlusOne { initNormVal = 0.0 }
+        this.inNorm = listFill(h, initNormVal)
+        this.postAttnNorm = listFill(h, initNormVal)
+        this.preFfnNorm = listFill(h, initNormVal)
+        this.postFfnNorm = listFill(h, initNormVal)
+        this.wq = llmInitWeights(qDim * h, seed + 1)
+        this.wk = llmInitWeights(kvDim * h, seed + 2)
+        this.wv = llmInitWeights(kvDim * h, seed + 3)
+        this.wo = llmInitWeights(h * qDim, seed + 4)
+        this.bq = List<float>()
+        this.bk = List<float>()
+        this.bv = List<float>()
+        if cfg.hasQkvBias {
+            this.bq = listFill(qDim, 0.0)
+            this.bk = listFill(kvDim, 0.0)
+            this.bv = listFill(kvDim, 0.0)
+        }
+        this.qNorm = List<float>()
+        this.kNorm = List<float>()
+        if cfg.hasQkNorm {
+            this.qNorm = listFill(cfg.headDim, initNormVal)
+            this.kNorm = listFill(cfg.headDim, initNormVal)
+        }
+        this.wGate = llmInitWeights(inter * h, seed + 5)
+        this.wUp = llmInitWeights(inter * h, seed + 6)
+        this.wDown = llmInitWeights(h * inter, seed + 7)
+    }
+}
+
+func llmInitWeights(n: int, seed: int) -> List<float> {
+    out = listFill(n, 0.0)
+    st = seed * 1103515245 + 12345
+    sc = 0.02
+    for i in range(n) {
+        st = (st * 1103515245 + 12345) & 2147483647
+        out[i] = (float(st) / 1073741824.0 - 1.0) * sc
+    }
+    return out
+}
+
+class KvCache {
+    keys: List<List<List<float>>>
+    vals: List<List<List<float>>>
+
+    func init(numLayers: int) {
+        this.keys = List<List<List<float>>>()
+        this.vals = List<List<List<float>>>()
+        for l in range(numLayers) {
+            this.keys.push(List<List<float>>())
+            this.vals.push(List<List<float>>())
+        }
+    }
+
+    func seqLen() -> int {
+        if len(this.keys) == 0 { return 0 }
+        return len(this.keys[0])
+    }
+}
+
+class LlmModel {
+    cfg: LlmConfig
+    device: Device
+    embedTokens: List<float>
+    finalNorm: List<float>
+    lmHead: List<float>
+    layers: List<LlmLayer>
+
+    func init(cfg: LlmConfig, dev: Device, seed: int) {
+        this.cfg = cfg
+        this.device = dev
+        this.embedTokens = llmInitWeights(cfg.vocabSize * cfg.hiddenSize, seed)
+        initNormVal = 1.0
+        if cfg.gemmaNormPlusOne { initNormVal = 0.0 }
+        this.finalNorm = listFill(cfg.hiddenSize, initNormVal)
+        this.lmHead = List<float>()
+        if !cfg.tieEmbeddings {
+            this.lmHead = llmInitWeights(cfg.vocabSize * cfg.hiddenSize, seed + 99)
+        }
+        this.layers = List<LlmLayer>()
+        for l in range(cfg.numLayers) {
+            this.layers.push(LlmLayer(cfg, seed + (l + 1) * 17))
+        }
+    }
+
+    func forwardToken(tokenId: int, pos: int, cache: KvCache) -> List<float> {
+        c = this.cfg
+        h = c.hiddenSize
+        x = listFill(h, 0.0)
+        eOff = tokenId * h
+        for i in range(h) { x[i] = this.embedTokens[eOff + i] * c.embedScale }
+
+        qDim = c.numHeads * c.headDim
+        kvDim = c.numKvHeads * c.headDim
+        kvGroups = max(1, c.numHeads / max(1, c.numKvHeads))
+        invSqrtD = 1.0 / sqrt(float(c.headDim))
+        geluC = sqrt(2.0 / 3.14159265358979323846)
+
+        for li in range(c.numLayers) {
+            ly = this.layers[li]
+            xn = rmsNormVec(x, ly.inNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+            q = linearVec(ly.wq, xn, qDim, h, ly.bq)
+            k = linearVec(ly.wk, xn, kvDim, h, ly.bk)
+            v = linearVec(ly.wv, xn, kvDim, h, ly.bv)
+
+            if c.hasQkNorm && len(ly.qNorm) == c.headDim {
+                for hd in range(c.numHeads) {
+                    subQ = q.slice(hd * c.headDim, (hd + 1) * c.headDim)
+                    nq = rmsNormVec(subQ, ly.qNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+                    for d in range(c.headDim) { q[hd * c.headDim + d] = nq[d] }
+                }
+                for hd in range(c.numKvHeads) {
+                    subK = k.slice(hd * c.headDim, (hd + 1) * c.headDim)
+                    nk = rmsNormVec(subK, ly.kNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+                    for d in range(c.headDim) { k[hd * c.headDim + d] = nk[d] }
+                }
+            }
+
+            applyRopeInPlace(q, c.numHeads, c.headDim, pos, c.ropeTheta)
+            applyRopeInPlace(k, c.numKvHeads, c.headDim, pos, c.ropeTheta)
+
+            cache.keys[li].push(k)
+            cache.vals[li].push(v)
+            tLen = len(cache.keys[li])
+
+            attnOut = listFill(qDim, 0.0)
+            for hd in range(c.numHeads) {
+                kvH = hd / kvGroups
+                qOff = hd * c.headDim
+                kvOff = kvH * c.headDim
+                scores = listFill(tLen, 0.0)
+                mx = -1e30
+                for t in range(tLen) {
+                    kt = cache.keys[li][t]
+                    dot = 0.0
+                    for d in range(c.headDim) { dot += q[qOff + d] * kt[kvOff + d] }
+                    sc = dot * invSqrtD
+                    scores[t] = sc
+                    if sc > mx { mx = sc }
+                }
+                sExp = 0.0
+                for t in range(tLen) {
+                    e = math.exp(scores[t] - mx)
+                    scores[t] = e
+                    sExp += e
+                }
+                invS = 1.0 / sExp
+                for t in range(tLen) {
+                    wt = scores[t] * invS
+                    vt = cache.vals[li][t]
+                    for d in range(c.headDim) { attnOut[qOff + d] += wt * vt[kvOff + d] }
+                }
+            }
+
+            proj = linearVec(ly.wo, attnOut, h, qDim, List<float>())
+            if c.hasPostNorms {
+                proj = rmsNormVec(proj, ly.postAttnNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+            }
+            for i in range(h) { x[i] += proj[i] }
+
+            # MLP: SwiGLU (Llama/Qwen) or GeGLU (Gemma)
+            fnIn = rmsNormVec(x, ly.preFfnNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+            gate = linearVec(ly.wGate, fnIn, c.intermediateSize, h, List<float>())
+            upV = linearVec(ly.wUp, fnIn, c.intermediateSize, h, List<float>())
+            act = listFill(c.intermediateSize, 0.0)
+            if c.useGeglu {
+                for i in range(c.intermediateSize) {
+                    g = gate[i]
+                    u = geluC * (g + 0.044715 * g * g * g)
+                    e2 = math.exp(2.0 * clamp(u, -15.0, 15.0))
+                    th = (e2 - 1.0) / (e2 + 1.0)
+                    act[i] = 0.5 * g * (1.0 + th) * upV[i]
+                }
+            } else {
+                for i in range(c.intermediateSize) {
+                    g = gate[i]
+                    sig = 1.0 / (1.0 + math.exp(-clamp(g, -20.0, 20.0)))
+                    act[i] = g * sig * upV[i]
+                }
+            }
+            downV = linearVec(ly.wDown, act, h, c.intermediateSize, List<float>())
+            if c.hasPostNorms {
+                downV = rmsNormVec(downV, ly.postFfnNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+            }
+            for i in range(h) { x[i] += downV[i] }
+        }
+
+        hNorm = rmsNormVec(x, this.finalNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+        if c.tieEmbeddings || len(this.lmHead) == 0 {
+            return linearVec(this.embedTokens, hNorm, c.vocabSize, h, List<float>())
+        }
+        return linearVec(this.lmHead, hNorm, c.vocabSize, h, List<float>())
+    }
+}
+
+func loadLlmFromSafetensors(modelDir: str, dev: Device) -> LlmModel {
+    cfg = loadLlmConfig(modelDir + "/config.json")
+    sf = SafetensorsFile(modelDir + "/model.safetensors")
+    m = LlmModel(cfg, dev, 1)
+    m.embedTokens = sf.loadTensorData("model.embed_tokens.weight")
+    m.finalNorm = sf.loadTensorData("model.norm.weight")
+    if !cfg.tieEmbeddings && sf.has("lm_head.weight") {
+        m.lmHead = sf.loadTensorData("lm_head.weight")
+    }
+    for li in range(cfg.numLayers) {
+        p = "model.layers." + str(li) + "."
+        ly = m.layers[li]
+        ly.inNorm = sf.loadTensorData(p + "input_layernorm.weight")
+        if sf.has(p + "post_attention_layernorm.weight") {
+            if cfg.hasPostNorms {
+                ly.postAttnNorm = sf.loadTensorData(p + "post_attention_layernorm.weight")
+                ly.preFfnNorm = sf.loadTensorData(p + "pre_feedforward_layernorm.weight")
+                ly.postFfnNorm = sf.loadTensorData(p + "post_feedforward_layernorm.weight")
+            } else {
+                ly.preFfnNorm = sf.loadTensorData(p + "post_attention_layernorm.weight")
+            }
+        }
+        ly.wq = sf.loadTensorData(p + "self_attn.q_proj.weight")
+        ly.wk = sf.loadTensorData(p + "self_attn.k_proj.weight")
+        ly.wv = sf.loadTensorData(p + "self_attn.v_proj.weight")
+        ly.wo = sf.loadTensorData(p + "self_attn.o_proj.weight")
+        if sf.has(p + "self_attn.q_proj.bias") { ly.bq = sf.loadTensorData(p + "self_attn.q_proj.bias") }
+        if sf.has(p + "self_attn.k_proj.bias") { ly.bk = sf.loadTensorData(p + "self_attn.k_proj.bias") }
+        if sf.has(p + "self_attn.v_proj.bias") { ly.bv = sf.loadTensorData(p + "self_attn.v_proj.bias") }
+        if sf.has(p + "self_attn.q_norm.weight") { ly.qNorm = sf.loadTensorData(p + "self_attn.q_norm.weight") }
+        if sf.has(p + "self_attn.k_norm.weight") { ly.kNorm = sf.loadTensorData(p + "self_attn.k_norm.weight") }
+        ly.wGate = sf.loadTensorData(p + "mlp.gate_proj.weight")
+        ly.wUp = sf.loadTensorData(p + "mlp.up_proj.weight")
+        ly.wDown = sf.loadTensorData(p + "mlp.down_proj.weight")
+    }
+    return m
+}
+
+func sampleGreedy(logits: List<float>) -> int {
+    best = 0
+    bv = logits[0]
+    for i in range(1, len(logits)) {
+        if logits[i] > bv { bv = logits[i]; best = i }
+    }
+    return best
+}
+
+func llmGenerateGreedy(model: LlmModel, promptIds: List<int>, maxNewTokens: int) -> List<int> {
+    cache = KvCache(model.cfg.numLayers)
+    generated = List<int>()
+    logits = List<float>()
+    pos = 0
+    for i in range(len(promptIds)) {
+        logits = model.forwardToken(promptIds[i], pos, cache)
+        pos += 1
+    }
+    for step in range(maxNewTokens) {
+        nxt = sampleGreedy(logits)
+        generated.push(nxt)
+        if nxt == model.cfg.eosTokenId { break }
+        if step + 1 < maxNewTokens {
+            logits = model.forwardToken(nxt, pos, cache)
+            pos += 1
+        }
+    }
+    return generated
+}
+
+# ==================== Compact BF16/F32 Production HuggingFace LLM Runner ====================
+
+func buildBf16Lut() -> List<float> {
+    lut = listFill(65536, 0.0)
+    tmp = bytes.alloc(4)
+    tp = tmp.ptr()
+    for i in range(65536) {
+        tp.writeU32(0, i << 16)
+        lut[i] = tp.readF32(0)
+    }
+    return lut
+}
+
+func rawMatvec(wBytes: Bytes, isBf16: bool, lut: List<float>, x: List<float>, outDim: int, inDim: int, bias: List<float>) -> List<float> {
+    out = listFill(outDim, 0.0)
+    hasBias = len(bias) == outDim
+    wp = wBytes.ptr()
+    if isBf16 {
+        for o in range(outDim) {
+            base = o * inDim * 2
+            acc0 = 0.0; acc1 = 0.0; acc2 = 0.0; acc3 = 0.0
+            i = 0
+            while i + 3 < inDim {
+                acc0 += lut[wp.readU16(base + i * 2)] * x[i]
+                acc1 += lut[wp.readU16(base + (i + 1) * 2)] * x[i + 1]
+                acc2 += lut[wp.readU16(base + (i + 2) * 2)] * x[i + 2]
+                acc3 += lut[wp.readU16(base + (i + 3) * 2)] * x[i + 3]
+                i += 4
+            }
+            acc = (acc0 + acc1) + (acc2 + acc3)
+            while i < inDim {
+                acc += lut[wp.readU16(base + i * 2)] * x[i]
+                i += 1
+            }
+            if hasBias { acc += bias[o] }
+            out[o] = acc
+        }
+    } else {
+        for o in range(outDim) {
+            base = o * inDim * 4
+            acc = 0.0
+            for i in range(inDim) { acc += wp.readF32(base + i * 4) * x[i] }
+            if hasBias { acc += bias[o] }
+            out[o] = acc
+        }
+    }
+    return out
+}
+
+class CompactLlmLayer {
+    inNorm: List<float>
+    postAttnNorm: List<float>
+    preFfnNorm: List<float>
+    postFfnNorm: List<float>
+    wq: Bytes; bq: List<float>
+    wk: Bytes; bk: List<float>
+    wv: Bytes; bv: List<float>
+    wo: Bytes
+    qNorm: List<float>; kNorm: List<float>
+    wGate: Bytes
+    wUp: Bytes
+    wDown: Bytes
+
+    func init(inNorm: List<float>, postAttnNorm: List<float>, preFfnNorm: List<float>, postFfnNorm: List<float>, wq: Bytes, bq: List<float>, wk: Bytes, bk: List<float>, wv: Bytes, bv: List<float>, wo: Bytes, qNorm: List<float>, kNorm: List<float>, wGate: Bytes, wUp: Bytes, wDown: Bytes) {
+        this.inNorm = inNorm; this.postAttnNorm = postAttnNorm
+        this.preFfnNorm = preFfnNorm; this.postFfnNorm = postFfnNorm
+        this.wq = wq; this.bq = bq; this.wk = wk; this.bk = bk
+        this.wv = wv; this.bv = bv; this.wo = wo
+        this.qNorm = qNorm; this.kNorm = kNorm
+        this.wGate = wGate; this.wUp = wUp; this.wDown = wDown
+    }
+}
+
+class CompactLlmModel {
+    cfg: LlmConfig
+    device: Device
+    isBf16: bool
+    lut: List<float>
+    embedBytes: Bytes
+    finalNorm: List<float>
+    lmHeadBytes: Bytes
+    hasLmHead: bool
+    layers: List<CompactLlmLayer>
+
+    func init(cfg: LlmConfig, dev: Device, isBf16: bool, embedBytes: Bytes, finalNorm: List<float>, lmHeadBytes: Bytes, hasLmHead: bool, layers: List<CompactLlmLayer>) {
+        this.cfg = cfg
+        this.device = dev
+        this.isBf16 = isBf16
+        this.lut = buildBf16Lut()
+        this.embedBytes = embedBytes
+        this.finalNorm = finalNorm
+        this.lmHeadBytes = lmHeadBytes
+        this.hasLmHead = hasLmHead
+        this.layers = layers
+    }
+
+    func forwardToken(tokenId: int, pos: int, cache: KvCache) -> List<float> {
+        c = this.cfg
+        h = c.hiddenSize
+        x = listFill(h, 0.0)
+        ep = this.embedBytes.ptr()
+        if this.isBf16 {
+            eOff = tokenId * h * 2
+            for i in range(h) { x[i] = this.lut[ep.readU16(eOff + i * 2)] * c.embedScale }
+        } else {
+            eOff = tokenId * h * 4
+            for i in range(h) { x[i] = ep.readF32(eOff + i * 4) * c.embedScale }
+        }
+        qDim = c.numHeads * c.headDim
+        kvDim = c.numKvHeads * c.headDim
+        kvGroups = max(1, c.numHeads / max(1, c.numKvHeads))
+        invSqrtD = 1.0 / sqrt(float(c.headDim))
+        geluC = sqrt(2.0 / 3.14159265358979323846)
+
+        for li in range(c.numLayers) {
+            ly = this.layers[li]
+            xn = rmsNormVec(x, ly.inNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+            q = rawMatvec(ly.wq, this.isBf16, this.lut, xn, qDim, h, ly.bq)
+            k = rawMatvec(ly.wk, this.isBf16, this.lut, xn, kvDim, h, ly.bk)
+            v = rawMatvec(ly.wv, this.isBf16, this.lut, xn, kvDim, h, ly.bv)
+
+            if c.hasQkNorm && len(ly.qNorm) == c.headDim {
+                for hd in range(c.numHeads) {
+                    subQ = q.slice(hd * c.headDim, (hd + 1) * c.headDim)
+                    nq = rmsNormVec(subQ, ly.qNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+                    for d in range(c.headDim) { q[hd * c.headDim + d] = nq[d] }
+                }
+                for hd in range(c.numKvHeads) {
+                    subK = k.slice(hd * c.headDim, (hd + 1) * c.headDim)
+                    nk = rmsNormVec(subK, ly.kNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+                    for d in range(c.headDim) { k[hd * c.headDim + d] = nk[d] }
+                }
+            }
+
+            layerTheta = c.ropeTheta
+            if c.slidingPattern > 0 && ((li + 1) % c.slidingPattern != 0) {
+                layerTheta = c.ropeLocalTheta
+            }
+            applyRopeInPlace(q, c.numHeads, c.headDim, pos, layerTheta)
+            applyRopeInPlace(k, c.numKvHeads, c.headDim, pos, layerTheta)
+
+            cache.keys[li].push(k)
+            cache.vals[li].push(v)
+            tLen = len(cache.keys[li])
+
+            attnOut = listFill(qDim, 0.0)
+            for hd in range(c.numHeads) {
+                kvH = hd / kvGroups
+                qOff = hd * c.headDim
+                kvOff = kvH * c.headDim
+                scores = listFill(tLen, 0.0)
+                mx = -1e30
+                for t in range(tLen) {
+                    kt = cache.keys[li][t]
+                    dot = 0.0
+                    for d in range(c.headDim) { dot += q[qOff + d] * kt[kvOff + d] }
+                    sc = dot * invSqrtD
+                    scores[t] = sc
+                    if sc > mx { mx = sc }
+                }
+                sExp = 0.0
+                for t in range(tLen) {
+                    e = math.exp(scores[t] - mx)
+                    scores[t] = e
+                    sExp += e
+                }
+                invS = 1.0 / sExp
+                for t in range(tLen) {
+                    wt = scores[t] * invS
+                    vt = cache.vals[li][t]
+                    for d in range(c.headDim) { attnOut[qOff + d] += wt * vt[kvOff + d] }
+                }
+            }
+
+            proj = rawMatvec(ly.wo, this.isBf16, this.lut, attnOut, h, qDim, List<float>())
+            if c.hasPostNorms {
+                proj = rmsNormVec(proj, ly.postAttnNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+            }
+            for i in range(h) { x[i] += proj[i] }
+
+            fnIn = rmsNormVec(x, ly.preFfnNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+            gate = rawMatvec(ly.wGate, this.isBf16, this.lut, fnIn, c.intermediateSize, h, List<float>())
+            upV = rawMatvec(ly.wUp, this.isBf16, this.lut, fnIn, c.intermediateSize, h, List<float>())
+            act = listFill(c.intermediateSize, 0.0)
+            if c.useGeglu {
+                for i in range(c.intermediateSize) {
+                    g = gate[i]
+                    u = geluC * (g + 0.044715 * g * g * g)
+                    e2 = math.exp(2.0 * clamp(u, -15.0, 15.0))
+                    th = (e2 - 1.0) / (e2 + 1.0)
+                    act[i] = 0.5 * g * (1.0 + th) * upV[i]
+                }
+            } else {
+                for i in range(c.intermediateSize) {
+                    g = gate[i]
+                    sig = 1.0 / (1.0 + math.exp(-clamp(g, -20.0, 20.0)))
+                    act[i] = g * sig * upV[i]
+                }
+            }
+            downV = rawMatvec(ly.wDown, this.isBf16, this.lut, act, h, c.intermediateSize, List<float>())
+            if c.hasPostNorms {
+                downV = rmsNormVec(downV, ly.postFfnNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+            }
+            for i in range(h) { x[i] += downV[i] }
+        }
+
+        hNorm = rmsNormVec(x, this.finalNorm, c.rmsNormEps, c.gemmaNormPlusOne)
+        if this.hasLmHead {
+            return rawMatvec(this.lmHeadBytes, this.isBf16, this.lut, hNorm, c.vocabSize, h, List<float>())
+        }
+        return rawMatvec(this.embedBytes, this.isBf16, this.lut, hNorm, c.vocabSize, h, List<float>())
+    }
+}
+
+func loadCompactLlm(modelDir: str, dev: Device) -> CompactLlmModel {
+    cfg = loadLlmConfig(modelDir + "/config.json")
+    sf = SafetensorsFile(modelDir + "/model.safetensors")
+    isBf16 = sf.dtypeOf("model.embed_tokens.weight") == "BF16"
+    embB = sf.loadTensorBytes("model.embed_tokens.weight")
+    fnorm = sf.loadTensorData("model.norm.weight")
+    hasHead = !cfg.tieEmbeddings && sf.has("lm_head.weight")
+    lmHeadB = bytes.alloc(0)
+    if hasHead { lmHeadB = sf.loadTensorBytes("lm_head.weight") }
+    layers = List<CompactLlmLayer>()
+    for li in range(cfg.numLayers) {
+        p = "model.layers." + str(li) + "."
+        inN = sf.loadTensorData(p + "input_layernorm.weight")
+        postA = List<float>()
+        preF = List<float>()
+        postF = List<float>()
+        if cfg.hasPostNorms {
+            postA = sf.loadTensorData(p + "post_attention_layernorm.weight")
+            preF = sf.loadTensorData(p + "pre_feedforward_layernorm.weight")
+            postF = sf.loadTensorData(p + "post_feedforward_layernorm.weight")
+        } else {
+            preF = sf.loadTensorData(p + "post_attention_layernorm.weight")
+        }
+        wq = sf.loadTensorBytes(p + "self_attn.q_proj.weight")
+        wk = sf.loadTensorBytes(p + "self_attn.k_proj.weight")
+        wv = sf.loadTensorBytes(p + "self_attn.v_proj.weight")
+        wo = sf.loadTensorBytes(p + "self_attn.o_proj.weight")
+        bq = List<float>(); bk = List<float>(); bv = List<float>()
+        if sf.has(p + "self_attn.q_proj.bias") { bq = sf.loadTensorData(p + "self_attn.q_proj.bias") }
+        if sf.has(p + "self_attn.k_proj.bias") { bk = sf.loadTensorData(p + "self_attn.k_proj.bias") }
+        if sf.has(p + "self_attn.v_proj.bias") { bv = sf.loadTensorData(p + "self_attn.v_proj.bias") }
+        qn = List<float>(); kn = List<float>()
+        if sf.has(p + "self_attn.q_norm.weight") { qn = sf.loadTensorData(p + "self_attn.q_norm.weight") }
+        if sf.has(p + "self_attn.k_norm.weight") { kn = sf.loadTensorData(p + "self_attn.k_norm.weight") }
+        wg = sf.loadTensorBytes(p + "mlp.gate_proj.weight")
+        wu = sf.loadTensorBytes(p + "mlp.up_proj.weight")
+        wd = sf.loadTensorBytes(p + "mlp.down_proj.weight")
+        layers.push(CompactLlmLayer(inN, postA, preF, postF, wq, bq, wk, bk, wv, bv, wo, qn, kn, wg, wu, wd))
+    }
+    return CompactLlmModel(cfg, dev, isBf16, embB, fnorm, lmHeadB, hasHead, layers)
+}
+
+func compactGenerateGreedy(model: CompactLlmModel, promptIds: List<int>, maxNewTokens: int) -> List<int> {
+    cache = KvCache(model.cfg.numLayers)
+    generated = List<int>()
+    logits = List<float>()
+    pos = 0
+    for i in range(len(promptIds)) {
+        logits = model.forwardToken(promptIds[i], pos, cache)
+        pos += 1
+    }
+    for step in range(maxNewTokens) {
+        nxt = sampleGreedy(logits)
+        generated.push(nxt)
+        if nxt == model.cfg.eosTokenId { break }
+        if step + 1 < maxNewTokens {
+            logits = model.forwardToken(nxt, pos, cache)
+            pos += 1
+        }
+    }
+    return generated
+}
+
