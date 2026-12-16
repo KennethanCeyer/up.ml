@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CodeBlock } from 'wrapup'
+import { CodeBlock, highlightCode } from 'wrapup'
 import { referenceModules, referenceStats } from '../data/reference.upx'
 
 export func ReferencePage() {
@@ -79,7 +79,7 @@ export func ReferencePage() {
                   <span>{sym.kind}</span>
                   <span className="tnum">{sym.file}:{sym.line}</span>
                 </div>
-                <div className="ml-symbol-sig">{sym.signature}</div>
+                <div className="ml-symbol-sig">{highlightCode(sym.signature, "up")}</div>
                 <p className="ml-muted">{sym.summary}</p>
                 {sym.params && sym.params.length > 0 && (
                   <div className="ml-member-list">
@@ -105,7 +105,7 @@ export func ReferencePage() {
                     {sym.members.map((mem) => (
                       <div key={mem.id} className="ml-member-item">
                         <div className="ml-symbol-sig" style={{ fontSize: 12, marginBottom: 4 }}>
-                          {sym.kind === "enum" ? mem.signature : `${sym.name}.${mem.signature.replace(/^func\s+/, "")}`}
+                          {highlightCode(sym.kind === "enum" ? mem.signature : `${sym.name}.${mem.signature.replace(/^func\s+/, "")}`, "up")}
                         </div>
                         {mem.summary && <p className="ml-muted">{mem.summary}</p>}
                       </div>
