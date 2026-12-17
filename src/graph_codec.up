@@ -260,6 +260,16 @@ class UpBinReader {
         this.pos += n
         return s
     }
+
+    ## Read and advance past a fixed-length Bytes sub-slice.
+    ## @param n Number of bytes to read from the current cursor.
+    ## @return Bytes buffer of length n.
+    func readBytesSlice(n: int) -> Bytes {
+        if this.pos + n > this.total { throw Error("UpBinReader: EOF reading bytes slice") }
+        sub = this.data.slice(this.pos, this.pos + n)
+        this.pos += n
+        return sub
+    }
 }
 
 ## String interning table for compact symbol-ID encoding inside .upgraph archives.

@@ -275,11 +275,11 @@ class CheckpointManager {
             ent = sf.entries[key]
             vals = sf.loadTensorData(key)
             if key.startsWith("model::") {
-                bundle.modelNames.push(key.slice(7, len(key)))
+                bundle.modelNames.push(key.readN(7, len(key) - 7).toStr())
                 bundle.modelShapes.push(ent.shape)
                 bundle.modelDatas.push(vals)
             } else if key.startsWith("optim::") {
-                bundle.optimNames.push(key.slice(7, len(key)))
+                bundle.optimNames.push(key.readN(7, len(key) - 7).toStr())
                 bundle.optimShapes.push(ent.shape)
                 bundle.optimDatas.push(vals)
             }

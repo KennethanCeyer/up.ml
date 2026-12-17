@@ -6213,6 +6213,19 @@ Parameters:
 
 Returns: Normalized vector.
 
+### `func rmsNormSliceInPlace(vec: List<float>, offset: int, dim: int, w: List<float>, eps: float, plusOne: bool) -> nil`
+
+Apply RMSNorm in-place to a contiguous head slice of a vector without intermediate allocation.
+
+Parameters:
+
+- `vec`: Target vector modified in-place at [offset, offset + dim).
+- `offset`: Starting element offset inside vec.
+- `dim`: Slice length to normalize.
+- `w`: Scale weight vector of length dim.
+- `eps`: Numerical stability epsilon.
+- `plusOne`: When true, scales by (1 + w[i]) as used by Gemma.
+
 ### `func linearVec(w: List<float>, x: List<float>, outDim: int, inDim: int, bias: List<float>) -> List<float>`
 
 Compute a 4 way unrolled FP32 matrix-vector product W * x + bias.
@@ -10237,6 +10250,16 @@ Returns: Decoded float value.
 Read a varint length-prefixed UTF-8 string.
 
 Returns: Decoded string.
+
+#### `UpBinReader.readBytesSlice(n: int) -> Bytes`
+
+Read and advance past a fixed-length Bytes sub-slice.
+
+Parameters:
+
+- `n`: Number of bytes to read from the current cursor.
+
+Returns: Bytes buffer of length n.
 
 ### `class UpStringTable`
 

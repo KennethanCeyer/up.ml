@@ -522,8 +522,8 @@ test "up.ml: extended NN blocks, schedulers, classical ML, sampling, RL replay, 
     opt5.step()
 
     qw5 = listFill(5 * 5, 0.25)
-    qi8_5 = QuantizedLinearInt8(qw5, 5, 5)
-    y5 = qi8_5.matvec([1.0, 2.0, 3.0, 4.0, 5.0])
+    qi8Five = QuantizedLinearInt8(qw5, 5, 5)
+    y5 = qi8Five.matvec([1.0, 2.0, 3.0, 4.0, 5.0])
     assertEq(len(y5), 5)
     assertTrue(abs(y5[0] - 3.75) < 0.05)
 }

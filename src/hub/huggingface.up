@@ -36,7 +36,9 @@ func hfDefaultCacheDir() -> str {
 func hfDefaultEndpoint() -> str {
     ep = os.env("HF_ENDPOINT").trim()
     if ep != "" {
-        while ep.endsWith("/") { ep = ep.slice(0, len(ep) - 1) }
+        end = len(ep)
+        while end > 0 && ep.byteAt(end - 1) == 47 { end -= 1 }
+        if end < len(ep) { return ep.readN(0, end).toStr() }
         return ep
     }
     return "https://huggingface.co"
@@ -64,7 +66,9 @@ func hfSanitizeRepoId(repoId: str) -> str {
 func hfResolveUrl(repoId: str, filename: str, revision: str = "main", endpoint: str = "") -> str {
     ep = endpoint
     if ep == "" { ep = hfDefaultEndpoint() }
-    while ep.endsWith("/") { ep = ep.slice(0, len(ep) - 1) }
+    end = len(ep)
+    while end > 0 && ep.byteAt(end - 1) == 47 { end -= 1 }
+    if end < len(ep) { ep = ep.readN(0, end).toStr() }
     rev = revision
     if rev == "" { rev = "main" }
     return ep + "/" + repoId + "/resolve/" + rev + "/" + filename

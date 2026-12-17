@@ -252,25 +252,32 @@ func generateTrainingReportHtml(art: ModelArtifact) -> str {
     valPts = buildSvgPolylinePoints(art.valCurve, minV, maxV, 48.0, 20.0, 580.0, 180.0)
 
     sb = StrBuf()
-    sb.append("<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n")
-    sb.append("<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n")
-    sb.append("<title>" + htmlEscape(art.card.modelName) + " | up.ml Training Report</title>\n")
-    sb.append("<style>\n")
-    sb.append(":root{--bg:#ffffff;--sub:#f4f4f5;--fg:#09090b;--muted:#52525b;--bd:#e4e4e7;--acc:#09090b;--acc-fg:#ffffff;}\n")
-    sb.append("[data-theme=\"dark\"]{--bg:#000000;--sub:#111111;--fg:#ffffff;--muted:#a1a1aa;--bd:#27272a;--acc:#ffffff;--acc-fg:#000000;}\n")
-    sb.append("*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 'Gilroy','Pretendard',-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;transition:background .18s,color .18s}\n")
-    sb.append(".wrap{max-width:1040px;margin:0 auto;padding:32px 20px 64px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--bd)}\n")
-    sb.append(".badge{display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--bd);background:var(--sub);font:600 12px monospace;color:var(--muted)}\n")
-    sb.append(".btn{padding:8px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--sub);color:var(--fg);font:600 13px monospace;cursor:pointer}\n")
-    sb.append(".btn.active{background:var(--acc);color:var(--acc-fg);border-color:var(--acc)}\n")
-    sb.append(".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:24px 0}\n")
-    sb.append(".card{padding:16px;border-radius:12px;border:1px solid var(--bd);background:var(--sub)}\n")
-    sb.append(".k{font:600 11px monospace;text-transform:uppercase;color:var(--muted)}.v{font:700 22px monospace;margin-top:4px}\n")
-    sb.append(".panel{margin-top:20px;padding:20px;border-radius:16px;border:1px solid var(--bd);background:var(--sub)}\n")
-    sb.append(".tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}.pane{display:none}.pane.show{display:block}\n")
-    sb.append("table{width:100%;border-collapse:collapse;font:13px monospace}th,td{padding:10px 12px;border-bottom:1px solid var(--bd);text-align:left}th{color:var(--muted)}\n")
-    sb.append(".curve{stroke-dasharray:1400;stroke-dashoffset:1400;animation:draw 1.1s ease forwards}@keyframes draw{to{stroke-dashoffset:0}}\n")
-    sb.append("</style>\n</head>\n<body>\n<div class=\"wrap\">\n")
+    sb.append("""<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>""" + htmlEscape(art.card.modelName) + """ | up.ml Training Report</title>
+<style>
+:root{--bg:#ffffff;--sub:#f4f4f5;--fg:#09090b;--muted:#52525b;--bd:#e4e4e7;--acc:#09090b;--acc-fg:#ffffff;}
+[data-theme="dark"]{--bg:#000000;--sub:#111111;--fg:#ffffff;--muted:#a1a1aa;--bd:#27272a;--acc:#ffffff;--acc-fg:#000000;}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 'Gilroy','Pretendard',-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;transition:background .18s,color .18s}
+.wrap{max-width:1040px;margin:0 auto;padding:32px 20px 64px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--bd)}
+.badge{display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--bd);background:var(--sub);font:600 12px monospace;color:var(--muted)}
+.btn{padding:8px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--sub);color:var(--fg);font:600 13px monospace;cursor:pointer}
+.btn.active{background:var(--acc);color:var(--acc-fg);border-color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:24px 0}
+.card{padding:16px;border-radius:12px;border:1px solid var(--bd);background:var(--sub)}
+.k{font:600 11px monospace;text-transform:uppercase;color:var(--muted)}.v{font:700 22px monospace;margin-top:4px}
+.panel{margin-top:20px;padding:20px;border-radius:16px;border:1px solid var(--bd);background:var(--sub)}
+.tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}.pane{display:none}.pane.show{display:block}
+table{width:100%;border-collapse:collapse;font:13px monospace}th,td{padding:10px 12px;border-bottom:1px solid var(--bd);text-align:left}th{color:var(--muted)}
+.curve{stroke-dasharray:1400;stroke-dashoffset:1400;animation:draw 1.1s ease forwards}@keyframes draw{to{stroke-dashoffset:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+""")
 
     sb.append("<div class=\"top\"><div><span class=\"badge\">up.ml Artifact Report | " + htmlEscape(art.card.version) + "</span>")
     sb.append("<h1 style=\"margin:8px 0 4px;font-size:26px\">" + htmlEscape(art.card.modelName) + "</h1>")
@@ -278,25 +285,21 @@ func generateTrainingReportHtml(art: ModelArtifact) -> str {
     sb.append("<button class=\"btn\" id=\"themeBtn\" onclick=\"toggleTheme()\">Toggle Theme</button></div>\n")
 
     # KPI cards
-    sb.append("<div class=\"grid\">\n")
-    sb.append("<div class=\"card\"><div class=\"k\">Artifact ID</div><div class=\"v\" style=\"font-size:16px\">" + htmlEscape(art.artifactId) + "</div></div>\n")
-    sb.append("<div class=\"card\"><div class=\"k\">Parameters</div><div class=\"v\">" + str(art.card.paramCount) + "</div></div>\n")
-    sb.append("<div class=\"card\"><div class=\"k\">Graph Nodes</div><div class=\"v\">" + str(art.graphNodeCount) + "</div></div>\n")
-    sb.append("<div class=\"card\"><div class=\"k\">Files Verified</div><div class=\"v\">" + str(len(art.files)) + "</div></div>\n")
-    sb.append("</div>\n")
+    sb.append("""<div class="grid">
+<div class="card"><div class="k">Artifact ID</div><div class="v" style="font-size:16px">""" + htmlEscape(art.artifactId) + """</div></div>
+<div class="card"><div class="k">Parameters</div><div class="v">""" + str(art.card.paramCount) + """</div></div>
+<div class="card"><div class="k">Graph Nodes</div><div class="v">""" + str(art.graphNodeCount) + """</div></div>
+<div class="card"><div class="k">Files Verified</div><div class="v">""" + str(len(art.files)) + """</div></div>
+</div>
+""")
 
     # Interactive tabs
-    sb.append("<div class=\"panel\"><div class=\"tabs\">")
-    sb.append("<button class=\"btn active\" onclick=\"showTab('curves',this)\">Training Curves</button>")
-    sb.append("<button class=\"btn\" onclick=\"showTab('metrics',this)\">Metrics &amp; Params</button>")
-    sb.append("<button class=\"btn\" onclick=\"showTab('files',this)\">Artifact Files &amp; Digests</button>")
-    sb.append("</div>\n")
-
-    # Pane 1: SVG training curve
-    sb.append("<div id=\"pane-curves\" class=\"pane show\">\n")
-    sb.append("<svg viewBox=\"0 0 660 230\" width=\"100%\" style=\"display:block;border-radius:12px;border:1px solid var(--bd);background:var(--bg)\">\n")
-    sb.append("<line x1=\"48\" y1=\"20\" x2=\"48\" y2=\"200\" stroke=\"currentColor\" stroke-opacity=\"0.35\"/>\n")
-    sb.append("<line x1=\"48\" y1=\"200\" x2=\"628\" y2=\"200\" stroke=\"currentColor\" stroke-opacity=\"0.35\"/>\n")
+    sb.append("""<div class="panel"><div class="tabs"><button class="btn active" onclick="showTab('curves',this)">Training Curves</button><button class="btn" onclick="showTab('metrics',this)">Metrics &amp; Params</button><button class="btn" onclick="showTab('files',this)">Artifact Files &amp; Digests</button></div>
+<div id="pane-curves" class="pane show">
+<svg viewBox="0 0 660 230" width="100%" style="display:block;border-radius:12px;border:1px solid var(--bd);background:var(--bg)">
+<line x1="48" y1="20" x2="48" y2="200" stroke="currentColor" stroke-opacity="0.35"/>
+<line x1="48" y1="200" x2="628" y2="200" stroke="currentColor" stroke-opacity="0.35"/>
+""")
     if len(trainPts) > 0 {
         sb.append("<polyline class=\"curve\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" points=\"" + trainPts + "\"/>\n")
     }
@@ -330,12 +333,16 @@ func generateTrainingReportHtml(art: ModelArtifact) -> str {
         f = art.files[i]
         sb.append("<tr><td>" + htmlEscape(f.role) + "</td><td>" + htmlEscape(f.format) + "</td><td>" + str(f.sizeBytes) + "</td><td>" + str(f.checksum) + "</td><td>" + htmlEscape(f.path) + "</td></tr>\n")
     }
-    sb.append("</tbody></table></div>\n</div>\n</div>\n")
-
-    sb.append("<script>\n")
-    sb.append("function toggleTheme(){const h=document.documentElement;h.setAttribute('data-theme',h.getAttribute('data-theme')==='dark'?'light':'dark');}\n")
-    sb.append("function showTab(id,btn){document.querySelectorAll('.pane').forEach(p=>p.classList.remove('show'));document.getElementById('pane-'+id).classList.add('show');document.querySelectorAll('.tabs .btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');}\n")
-    sb.append("</script>\n</body>\n</html>\n")
+    sb.append("""</tbody></table></div>
+</div>
+</div>
+<script>
+function toggleTheme(){const h=document.documentElement;h.setAttribute('data-theme',h.getAttribute('data-theme')==='dark'?'light':'dark');}
+function showTab(id,btn){document.querySelectorAll('.pane').forEach(p=>p.classList.remove('show'));document.getElementById('pane-'+id).classList.add('show');document.querySelectorAll('.tabs .btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');}
+</script>
+</body>
+</html>
+""")
     return sb.str()
 }
 

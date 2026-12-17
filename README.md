@@ -31,9 +31,12 @@ Add `up.ml` to your project with [upkg](https://upkg.uplang.dev):
 up pkg add up.ml
 ```
 
-Or declare it in `upkg.toml` and run `up pkg install`:
+Or declare it in `upkg.toml` (requires `up` v0.3.0+) and run `up pkg install`:
 
 ```toml
+[toolchain]
+up = "0.3.0"
+
 [dependencies]
 "up.ml" = "0.1.0"
 ```

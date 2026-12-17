@@ -274,12 +274,14 @@ func exportLossCurveSvg(trainVals: List<float>, valVals: List<float>, title: str
     h = 216.0
 
     sb = StrBuf()
-    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-label=\"" + title + "\">\n")
-    sb.append("<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\n")
-    sb.append("<rect width=\"640\" height=\"400\" fill=\"" + bg + "\"/>\n")
-    sb.append("<rect x=\"20\" y=\"20\" width=\"600\" height=\"360\" rx=\"8\" fill=\"" + panel + "\" stroke=\"" + border + "\"/>\n")
-    sb.append("<text x=\"40\" y=\"54\" fill=\"" + ink + "\" font-size=\"15\" font-weight=\"700\">" + title + "</text>\n")
-    sb.append("<text x=\"40\" y=\"76\" fill=\"" + muted + "\" font-size=\"11\">" + subtitle + "</text>\n")
+    q = "\""
+    sb.append("<svg xmlns=" + q + "http://www.w3.org/2000/svg" + q + " viewBox=" + q + "0 0 640 400" + q + " width=" + q + "640" + q + " height=" + q + "400" + q + " role=" + q + "img" + q + " aria-label=" + q + title + q + """>
+<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>
+<rect width="640" height="400" fill=""" + q + bg + q + """/>
+<rect x="20" y="20" width="600" height="360" rx="8" fill=""" + q + panel + q + " stroke=" + q + border + q + """/>
+<text x="40" y="54" fill=""" + q + ink + q + """ font-size="15" font-weight="700">""" + title + """</text>
+<text x="40" y="76" fill=""" + q + muted + q + """ font-size="11">""" + subtitle + """</text>
+""")
     for g in range(5) {
         gy = y0 + h * float(g) / 4.0
         sb.append("<line x1=\"52\" y1=\"" + formatFloat(gy, 1) + "\" x2=\"592\" y2=\"" + formatFloat(gy, 1) + "\" stroke=\"" + grid + "\"/>\n")

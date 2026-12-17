@@ -341,7 +341,7 @@ class HfTokenizer {
             maxL = min(32, n - pos)
             l = maxL
             while l >= 1 {
-                sub = s.slice(pos, pos + l)
+                sub = s.readN(pos, l).toStr()
                 if this.tokenToId.has(sub) {
                     ids.push(this.tokenToId[sub])
                     pos += l
@@ -397,10 +397,9 @@ func jsonUnescapeSimple(raw: str) -> str {
             if nx == 114 { sb.append("\r"); i += 2; continue }
             if nx == 116 { sb.append("\t"); i += 2; continue }
             if nx == 117 && i + 5 < n {
-                hexS = raw.slice(i + 2, i + 6)
                 code = 0
                 for k in range(4) {
-                    hb = hexS.byteAt(k)
+                    hb = raw.byteAt(i + 2 + k)
                     d = 0
                     if hb >= 48 && hb <= 57 { d = hb - 48 }
                     else if hb >= 65 && hb <= 70 { d = hb - 55 }

@@ -136,13 +136,16 @@ func main() {
       {
         id: "upkg-manifest",
         heading: "Declare in upkg.toml",
-        body: "You can also declare up.ml directly in your project's upkg.toml manifest to pin the version across builds.",
+        body: "Declare up.ml and pin the up v0.3.0 toolchain in your project's upkg.toml manifest.",
         codeTitle: "upkg.toml",
         codeLang: "toml",
         code: `[package]
 name = "my-ml-app"
 version = "0.1.0"
 entry = "src/main.up"
+
+[toolchain]
+up = "0.3.0"
 
 [dependencies]
 "up.ml" = "0.1.0"`,

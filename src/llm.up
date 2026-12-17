@@ -184,6 +184,27 @@ func rmsNormVec(x: List<float>, w: List<float>, eps: float, plusOne: bool) -> Li
     return out
 }
 
+## Apply RMSNorm in-place to a contiguous head slice of a vector without intermediate allocation.
+## @param vec Target vector modified in-place at [offset, offset + dim).
+## @param offset Starting element offset inside vec.
+## @param dim Slice length to normalize.
+## @param w Scale weight vector of length dim.
+## @param eps Numerical stability epsilon.
+## @param plusOne When true, scales by (1 + w[i]) as used by Gemma.
+func rmsNormSliceInPlace(vec: List<float>, offset: int, dim: int, w: List<float>, eps: float, plusOne: bool) -> nil {
+    sq = 0.0
+    for d in range(dim) {
+        v = vec[offset + d]
+        sq += v * v
+    }
+    inv = 1.0 / sqrt(sq / float(dim) + eps)
+    if plusOne {
+        for d in range(dim) { vec[offset + d] = vec[offset + d] * inv * (1.0 + w[d]) }
+    } else {
+        for d in range(dim) { vec[offset + d] = vec[offset + d] * inv * w[d] }
+    }
+}
+
 ## Compute a 4 way unrolled FP32 matrix-vector product W * x + bias.
 ## @param w Row-major weight matrix of size outDim * inDim.
 ## @param x Input vector of length inDim.
@@ -385,14 +406,10 @@ class LlmModel {
 
             if c.hasQkNorm && len(ly.qNorm) == c.headDim {
                 for hd in range(c.numHeads) {
-                    subQ = q.slice(hd * c.headDim, (hd + 1) * c.headDim)
-                    nq = rmsNormVec(subQ, ly.qNorm, c.rmsNormEps, c.gemmaNormPlusOne)
-                    for d in range(c.headDim) { q[hd * c.headDim + d] = nq[d] }
+                    rmsNormSliceInPlace(q, hd * c.headDim, c.headDim, ly.qNorm, c.rmsNormEps, c.gemmaNormPlusOne)
                 }
                 for hd in range(c.numKvHeads) {
-                    subK = k.slice(hd * c.headDim, (hd + 1) * c.headDim)
-                    nk = rmsNormVec(subK, ly.kNorm, c.rmsNormEps, c.gemmaNormPlusOne)
-                    for d in range(c.headDim) { k[hd * c.headDim + d] = nk[d] }
+                    rmsNormSliceInPlace(k, hd * c.headDim, c.headDim, ly.kNorm, c.rmsNormEps, c.gemmaNormPlusOne)
                 }
             }
 
@@ -817,14 +834,10 @@ class CompactLlmModel {
 
             if c.hasQkNorm && len(ly.qNorm) == c.headDim {
                 for hd in range(c.numHeads) {
-                    subQ = q.slice(hd * c.headDim, (hd + 1) * c.headDim)
-                    nq = rmsNormVec(subQ, ly.qNorm, c.rmsNormEps, c.gemmaNormPlusOne)
-                    for d in range(c.headDim) { q[hd * c.headDim + d] = nq[d] }
+                    rmsNormSliceInPlace(q, hd * c.headDim, c.headDim, ly.qNorm, c.rmsNormEps, c.gemmaNormPlusOne)
                 }
                 for hd in range(c.numKvHeads) {
-                    subK = k.slice(hd * c.headDim, (hd + 1) * c.headDim)
-                    nk = rmsNormVec(subK, ly.kNorm, c.rmsNormEps, c.gemmaNormPlusOne)
-                    for d in range(c.headDim) { k[hd * c.headDim + d] = nk[d] }
+                    rmsNormSliceInPlace(k, hd * c.headDim, c.headDim, ly.kNorm, c.rmsNormEps, c.gemmaNormPlusOne)
                 }
             }
 

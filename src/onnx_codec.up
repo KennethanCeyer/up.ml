@@ -348,8 +348,7 @@ func onnxDecodeNode(data: Bytes) -> GraphNode {
         else if fn == 4 && wt == 2 { opType = r.readStr() }
         else if fn == 5 && wt == 2 {
             blen = r.readVarUInt()
-            attrs.push(onnxDecodeAttr(data.slice(r.pos, r.pos + blen)))
-            r.pos += blen
+            attrs.push(onnxDecodeAttr(r.readBytesSlice(blen)))
         } else { pbSkipField(r, wt) }
     }
     if opType == "RMSNormalization" { opType = "RMSNorm" }
@@ -374,28 +373,24 @@ func onnxDecodeValueInfo(data: Bytes) -> GraphTensorSpec {
         if fn == 1 && wt == 2 { name = r.readStr() }
         else if fn == 2 && wt == 2 {
             tLen = r.readVarUInt()
-            tr = UpBinReader(data.slice(r.pos, r.pos + tLen))
-            r.pos += tLen
+            tr = UpBinReader(r.readBytesSlice(tLen))
             while tr.pos < tr.total {
                 tt = tr.readVarUInt()
                 if (tt >> 3) == 1 && (tt & 7) == 2 {
                     ttLen = tr.readVarUInt()
-                    ttr = UpBinReader(tr.data.slice(tr.pos, tr.pos + ttLen))
-                    tr.pos += ttLen
+                    ttr = UpBinReader(tr.readBytesSlice(ttLen))
                     while ttr.pos < ttr.total {
                         ft = ttr.readVarUInt()
                         if (ft >> 3) == 1 && (ft & 7) == 0 {
                             dt = onnxToGraphDType(ttr.readVarUInt())
                         } else if (ft >> 3) == 2 && (ft & 7) == 2 {
                             sLen = ttr.readVarUInt()
-                            sr = UpBinReader(ttr.data.slice(ttr.pos, ttr.pos + sLen))
-                            ttr.pos += sLen
+                            sr = UpBinReader(ttr.readBytesSlice(sLen))
                             while sr.pos < sr.total {
                                 dtg = sr.readVarUInt()
                                 if (dtg >> 3) == 1 && (dtg & 7) == 2 {
                                     dLen = sr.readVarUInt()
-                                    dr = UpBinReader(sr.data.slice(sr.pos, sr.pos + dLen))
-                                    sr.pos += dLen
+                                    dr = UpBinReader(sr.readBytesSlice(dLen))
                                     dVal = -1
                                     dSym = ""
                                     while dr.pos < dr.total {
@@ -431,39 +426,33 @@ func importFromOnnxBytes(data: Bytes) -> ModelGraph {
             g.producer = r.readStr()
         } else if fn == 7 && wt == 2 {
             gLen = r.readVarUInt()
-            gr = UpBinReader(data.slice(r.pos, r.pos + gLen))
-            r.pos += gLen
+            gr = UpBinReader(r.readBytesSlice(gLen))
             while gr.pos < gr.total {
                 gt = gr.readVarUInt()
                 gfn = gt >> 3
                 gwt = gt & 7
                 if gfn == 1 && gwt == 2 {
                     nLen = gr.readVarUInt()
-                    _ = g.addNode(onnxDecodeNode(gr.data.slice(gr.pos, gr.pos + nLen)))
-                    gr.pos += nLen
+                    _ = g.addNode(onnxDecodeNode(gr.readBytesSlice(nLen)))
                 } else if gfn == 2 && gwt == 2 {
                     g.name = gr.readStr()
                 } else if gfn == 5 && gwt == 2 {
                     tLen = gr.readVarUInt()
-                    wtObj = onnxDecodeTensor(gr.data.slice(gr.pos, gr.pos + tLen))
+                    wtObj = onnxDecodeTensor(gr.readBytesSlice(tLen))
                     _ = g.addWeight(wtObj.name, wtObj.shape, wtObj.data, wtObj.encoding)
-                    gr.pos += tLen
                 } else if gfn == 11 && gwt == 2 {
                     vLen = gr.readVarUInt()
-                    sp = onnxDecodeValueInfo(gr.data.slice(gr.pos, gr.pos + vLen))
+                    sp = onnxDecodeValueInfo(gr.readBytesSlice(vLen))
                     _ = g.addInput(sp.name, sp.dtype, sp.dims, sp.symDims)
-                    gr.pos += vLen
                 } else if gfn == 12 && gwt == 2 {
                     vLen = gr.readVarUInt()
-                    sp = onnxDecodeValueInfo(gr.data.slice(gr.pos, gr.pos + vLen))
+                    sp = onnxDecodeValueInfo(gr.readBytesSlice(vLen))
                     _ = g.addOutput(sp.name, sp.dtype, sp.dims, sp.symDims)
-                    gr.pos += vLen
                 } else { pbSkipField(gr, gwt) }
             }
         } else if fn == 8 && wt == 2 {
             oLen = r.readVarUInt()
-            or2 = UpBinReader(data.slice(r.pos, r.pos + oLen))
-            r.pos += oLen
+            or2 = UpBinReader(r.readBytesSlice(oLen))
             while or2.pos < or2.total {
                 ot = or2.readVarUInt()
                 if (ot >> 3) == 2 && (ot & 7) == 0 { g.opsetVersion = or2.readVarUInt() }

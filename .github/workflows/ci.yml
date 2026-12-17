@@ -35,23 +35,27 @@ jobs:
         with:
           path: pkg
 
-      - name: Checkout up leak-check harness & musl builder (Linux only)
+      - name: Checkout up v0.3.0 leak-check harness & musl builder (Linux only)
         if: matrix.coverage_gate
         uses: actions/checkout@v4
         with:
           repository: KennethanCeyer/up
+          ref: v0.3.0
           path: up
 
-      - name: Install standalone up v0.2.0+ toolchain (Unix)
+      - name: Install standalone up v0.3.0 toolchain (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
+          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | UP_VERSION=0.3.0 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "UP_NO_AUTO_DISPATCH=1" >> "$GITHUB_ENV"
           export PATH="$HOME/.local/bin:$PATH"
+          export UP_NO_AUTO_DISPATCH=1
           VER_OUT="$(up version --verbose)"
           echo "$VER_OUT"
+          echo "$VER_OUT" | grep -q "up 0.3.0"
           if echo "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
             echo "UP_TEST_BACKEND=embedded" >> "$GITHUB_ENV"
           elif [ "${RUNNER_OS}" = "macOS" ]; then
@@ -67,11 +71,12 @@ jobs:
             exit 1
           fi
 
-      - name: Install standalone up v0.2.0+ toolchain (Windows, zero Zig required)
+      - name: Install standalone up v0.3.0 toolchain (Windows, zero Zig required)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UP_VERSION: "0.3.0"
         run: |
           $ErrorActionPreference = "Stop"
           $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
@@ -79,11 +84,24 @@ jobs:
           pwsh -NoProfile -File $Script
           $UpBinDir = Join-Path $env:LOCALAPPDATA "up\bin"
           Add-Content -Path $env:GITHUB_PATH -Value $UpBinDir
+          Add-Content -Path $env:GITHUB_ENV -Value "UP_NO_AUTO_DISPATCH=1"
+          $env:UP_NO_AUTO_DISPATCH = "1"
           $ver = & (Join-Path $UpBinDir "up.exe") version --verbose
           Write-Host ($ver -join "`n")
+          if (($ver -join "`n") -notmatch "up 0\.3\.0") {
+            throw "Expected up 0.3.0 on Windows"
+          }
           if (($ver -join "`n") -notmatch "libLLVM 18 in-process") {
             throw "Expected embedded libLLVM 18 backend on Windows"
           }
+
+      - name: Run up lint across src/, tests/, examples/, and benchmarks/
+        if: matrix.coverage_gate
+        working-directory: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          UP_NO_AUTO_DISPATCH=1 up lint src/ tests/ examples/ benchmarks/
 
       - name: Verify 100% docstring coverage and generated API reference sync
         if: matrix.coverage_gate
@@ -99,7 +117,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/check-snippets.mjs
+          UP_NO_AUTO_DISPATCH=1 node scripts/check-snippets.mjs
 
       - name: Verify all 14 up.ml + up.plot examples (-O3), zero raw <svg>, and website sync
         if: matrix.coverage_gate
@@ -107,10 +125,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Bootstrap up HEAD with embedded LLVM (-O2) for dotted package import resolution
-          UP_BACKEND=embedded UP_RUNTIME_DIR="$PWD/../up/runtime" up build -O2 --no-cache -o "${RUNNER_TEMP:-/tmp}/up-head" ../up/src/main.up
-          chmod +x "${RUNNER_TEMP:-/tmp}/up-head"
-          UP_DISPATCHED_VERSION=head UP_BIN="${RUNNER_TEMP:-/tmp}/up-head" UP_BACKEND=embedded UP_RUNTIME_DIR="$PWD/../up/runtime" node scripts/sync-examples.mjs --run --check
+          UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded node scripts/sync-examples.mjs --run --check
 
       - name: Run full test suite with coverage gate (>= 95%) (Linux standalone)
         if: matrix.coverage_gate
@@ -118,7 +133,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
+          UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
 
       - name: Install Zig 0.13.0 for Linux 0-byte malloc leak wrapper & Alpine musl artifact
         if: matrix.coverage_gate
@@ -137,7 +152,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          OPT=0 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/ml_test.up
+          OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/ml_test.up
 
       - name: Run full test suite with coverage gate (>= 95%) (macOS)
         if: runner.os == 'macOS'
@@ -146,9 +161,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${UP_TEST_BACKEND:-}" = "embedded" ]; then
-            UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
+            UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
           else
-            up test --coverage --min-coverage 95 --no-cache tests/
+            UP_NO_AUTO_DISPATCH=1 up test --coverage --min-coverage 95 --no-cache tests/
           fi
 
       - name: Run full test suite with coverage gate (>= 95%) (Windows standalone)
@@ -157,17 +172,19 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $env:UP_NO_AUTO_DISPATCH = "1"
           $env:UP_BACKEND = "embedded"
           & up.exe test --coverage --min-coverage 95 --no-cache tests/
           if ($LASTEXITCODE -ne 0) { throw "up.ml test suite failed on Windows (exit $LASTEXITCODE)" }
 
-      - name: Build native musl up compiler artifact for Alpine Linux CI
+      - name: Build native musl up v0.3.0 compiler artifact for Alpine Linux CI
         if: matrix.coverage_gate
         working-directory: up
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP:-/tmp}/up-musl-art"
+          export UP_NO_AUTO_DISPATCH=1
           export UP_RUNTIME_DIR="$PWD/runtime"
           "$HOME/.local/bin/up" build -O2 --no-cache --target x86_64-linux-musl -o "${RUNNER_TEMP:-/tmp}/up-musl-art/up-musl" src/main.up
           chmod +x "${RUNNER_TEMP:-/tmp}/up-musl-art/up-musl"
@@ -237,11 +254,12 @@ jobs:
         with:
           path: pkg
 
-      - name: Checkout up runtime (Alpine musl only)
+      - name: Checkout up v0.3.0 runtime (Alpine musl only)
         if: matrix.musl
         uses: actions/checkout@v4
         with:
           repository: KennethanCeyer/up
+          ref: v0.3.0
           path: up
 
       - name: Download musl up compiler (Alpine)
@@ -267,14 +285,16 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$PATH"
+          export UP_NO_AUTO_DISPATCH=1
           if [ "${{ matrix.musl }}" = "true" ]; then
             export UP_RUNTIME_DIR="$PWD/up/runtime"
             chmod +x /tmp/up-musl-boot/up-musl
             cp -f /tmp/up-musl-boot/up-musl "$HOME/.local/bin/up"
           else
-            curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
+            curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | UP_VERSION=0.3.0 sh
             VER_OUT="$(up version --verbose)"
             echo "$VER_OUT"
+            echo "$VER_OUT" | grep -q "up 0.3.0"
             if echo "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
               export UP_BACKEND=embedded
             else
