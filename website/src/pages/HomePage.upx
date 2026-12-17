@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { mountTermrecPlayer } from '@kennethanceyer/termrec-player'
 import { AsciiHeroCanvas, CodeBlock, CopyButton, ImageLightbox, ShowcaseMarquee, TermrecPlayer } from 'wrapup'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { GraphFormatVisualizer } from '../components/GraphFormatVisualizer.upx'
+import { LiveArtifactPreview } from '../components/LiveArtifactPreview.upx'
 import { SponsorSection } from '../components/SponsorSection.upx'
 import { ML_DEMO_CAST } from '../data/demoCast.upx'
 import { SHOWCASE_EXAMPLES } from '../data/examples.upx'
@@ -110,10 +112,48 @@ export func HomePage({ navigate, theme }) {
             projects={SHOWCASE_EXAMPLES}
             theme={theme}
             eyebrow="Showcase Gallery"
-            title="11 end-to-end ML, LLM Hub, RL, HPO, and Distributed workflows."
-            lead="Inspect live termrec recordings, loss curves, HF/Kaggle open-weight LLMs, RL & Alignment, 3D parallelism memory, and HPO convergence under examples/."
+            title="14 end-to-end ML, Graph/ONNX, Checkpointing, Artifacts, and Distributed workflows."
+            lead="Inspect live termrec recordings, loss curves, atomic checkpointing, .upgraph vs ONNX compression, remote telemetry web reports, HF/Kaggle LLMs, RL, and HPO under examples/."
             hint="Drag or pause to inspect each workflow"
         />
+
+        <section className="eco-section eco-section-muted">
+            <div className="eco-container">
+                <div className="eco-section-head">
+                    <div>
+                        <p className="eco-eyebrow">Native Model Graph (.upgraph) &amp; Bidirectional ONNX</p>
+                        <h2 className="eco-h2">Up to 7.76x smaller than ONNX with live operator fusion.</h2>
+                        <p className="eco-sub">
+                            Interned varint symbols, adaptive FP16/INT8/INT4/SparseCSR packing, symbolic dynamic shapes, If/Loop control flow, and pure-up ONNX IR v9 import/export.
+                        </p>
+                    </div>
+                    <a href="/docs/model-graph-and-onnx" onClick={go("/docs/model-graph-and-onnx")} className="eco-btn-secondary">
+                        <span>Graph &amp; ONNX Guide</span>
+                        <i className="ri-arrow-right-line" aria-hidden="true" />
+                    </a>
+                </div>
+                <GraphFormatVisualizer />
+            </div>
+        </section>
+
+        <section className="eco-section">
+            <div className="eco-container">
+                <div className="eco-section-head">
+                    <div>
+                        <p className="eco-eyebrow">Checkpointing, Remote Telemetry &amp; Model Artifacts</p>
+                        <h2 className="eco-h2">Atomic resume, remote sinks, and standalone HTML5 training reports.</h2>
+                        <p className="eco-sub">
+                            Stream metrics to JSONL, HTTP webhooks, MLflow, or W&amp;B with automatic offline fallback, rotate verified checkpoints, and publish interactive web reports.
+                        </p>
+                    </div>
+                    <a href="/docs/experiment-tracking-and-artifacts" onClick={go("/docs/experiment-tracking-and-artifacts")} className="eco-btn-secondary">
+                        <span>Tracking &amp; Reports Guide</span>
+                        <i className="ri-arrow-right-line" aria-hidden="true" />
+                    </a>
+                </div>
+                <LiveArtifactPreview />
+            </div>
+        </section>
 
         <section className="eco-section">
             <div className="eco-container">
@@ -123,7 +163,7 @@ export func HomePage({ navigate, theme }) {
                         <h2 className="eco-h2">Inspect real metrics and runnable source code.</h2>
                     </div>
                     <a href="/examples" onClick={go("/examples")} className="eco-btn-secondary">
-                        <span>All 11 Examples</span>
+                        <span>All 14 Examples</span>
                         <i className="ri-arrow-right-line" aria-hidden="true" />
                     </a>
                 </div>
@@ -171,7 +211,7 @@ export func HomePage({ navigate, theme }) {
                         <p className="eco-eyebrow">Standard Hardware Benchmarks</p>
                         <h2 className="eco-h2">Measured on isolated GCP n2-standard-8.</h2>
                         <p className="eco-sub">
-                            Intel Ice Lake 8 vCPU VM with identical FP64 checksums across up.ml, PyTorch 2.16.0+cpu, C++20, Rust, Go, and Java 21.
+                            Intel Ice Lake 8 vCPU VM with identical verified checksums across up.ml (-O3), PyTorch CPU, JAX CPU, TensorFlow CPU, ONNX Runtime, and C++20 Eigen 3.4.
                         </p>
                     </div>
                     <a href="/benchmarks" onClick={go("/benchmarks")} className="eco-btn-secondary">

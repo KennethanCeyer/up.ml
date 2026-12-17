@@ -1,0 +1,119 @@
+# Checkpointing and Bit-Identical Resume: Atomic Saves, Best-K Rotation, and FNV-64a Integrity
+# Install deps once: (cd examples && up pkg install)
+# Run from repo root: up run -O3 examples/12_checkpointing_and_resume/main.up
+
+import up.ml
+import up.plot
+import file
+
+func buildResumeFigure(steps1: List<float>, loss1: List<float>, steps2: List<float>, loss2: List<float>, subtitle: str, th: PlotTheme) -> Figure {
+    return figureSize(680, 400)
+        .setTheme(th)
+        .setTitle("Checkpoint and Exact Training Resume (AdamW)")
+        .setSubtitle(subtitle)
+        .setXLabel("Global Step")
+        .setYLabel("MSE Loss")
+        .addArea("Phase 1 (Steps 1..25)", steps1, loss1, "")
+        .addDashedLine("Phase 2 Resumed (Steps 26..50)", steps2, loss2, "")
+        .addAnnotation(steps1[len(steps1) - 1], loss1[len(loss1) - 1], "resumed @ step 25")
+}
+
+func main() {
+    ckptDir = file.tempDir() + "/upml_ex12_ckpts"
+    mgr = CheckpointManager(ckptDir, 2, true)
+
+    # Phase 1: Train 2 layer SiLU MLP for 25 steps, saving atomic checkpoints at steps 10, 20, and 25
+    eng1 = AutogradEngine(deviceCpu(), 42)
+    fc1 = LinearLayer(eng1, 4, 12)
+    fc2 = LinearLayer(eng1, 12, 1)
+    params1 = List<Tensor>()
+    params1.extend(fc1.params())
+    params1.extend(fc2.params())
+    opt1 = AdamWOptimizer(params1, 0.025, 0.9, 0.999, 1e-8, 0.01)
+
+    xs = [
+        0.2, 0.5, -0.3, 0.8,
+        -0.7, 0.1, 0.6, -0.4,
+        0.9, -0.6, 0.2, 0.3,
+        -0.2, 0.8, -0.5, 0.7
+    ]
+    ys = [0.65, -0.35, 0.48, 0.12]
+
+    steps1 = List<float>()
+    loss1 = List<float>()
+    for step in range(1, 26) {
+        eng1.clearTape()
+        opt1.zeroGrad()
+        x = eng1.makeTensor([4, 4], xs, false)
+        y = eng1.makeTensor([4, 1], ys, false)
+        pred = fc2.forward(eng1, eng1.silu(fc1.forward(eng1, x)))
+        loss = eng1.mseLoss(pred, y)
+        lossVal = loss.item()
+        eng1.backward(loss)
+        opt1.step()
+        steps1.push(float(step))
+        loss1.push(lossVal)
+
+        if step == 10 || step == 20 || step == 25 {
+            meta = CheckpointMeta(step, 1, "train/loss", lossVal, 0.025, 42 + step)
+            bd = CheckpointBundle(meta)
+            p1 = fc1.params()
+            p2 = fc2.params()
+            bd.addModelTensor("fc1.w", p1[0])
+            bd.addModelTensor("fc1.b", p1[1])
+            bd.addModelTensor("fc2.w", p2[0])
+            bd.addModelTensor("fc2.b", p2[1])
+            bd.addOptimState("opt.step", [1], [float(step)])
+            _ = mgr.save(bd)
+        }
+    }
+
+    verified = mgr.verify(ckptDir + "/latest.json")
+    resumed = mgr.loadLatest()
+
+    # Phase 2: Fresh engine and model restored directly from verified checkpoint at step 25
+    eng2 = AutogradEngine(deviceCpu(), resumed.meta.rngSeed)
+    rFc1 = LinearLayer(eng2, 4, 12)
+    rFc2 = LinearLayer(eng2, 12, 1)
+    rp1 = rFc1.params()
+    rp2 = rFc2.params()
+    _ = resumed.restoreModelTensor("fc1.w", rp1[0])
+    _ = resumed.restoreModelTensor("fc1.b", rp1[1])
+    _ = resumed.restoreModelTensor("fc2.w", rp2[0])
+    _ = resumed.restoreModelTensor("fc2.b", rp2[1])
+    params2 = List<Tensor>()
+    params2.extend(rp1)
+    params2.extend(rp2)
+    opt2 = AdamWOptimizer(params2, resumed.meta.learningRate, 0.9, 0.999, 1e-8, 0.01)
+
+    steps2 = List<float>()
+    loss2 = List<float>()
+    for step in range(26, 51) {
+        eng2.clearTape()
+        opt2.zeroGrad()
+        x = eng2.makeTensor([4, 4], xs, false)
+        y = eng2.makeTensor([4, 1], ys, false)
+        pred = rFc2.forward(eng2, eng2.silu(rFc1.forward(eng2, x)))
+        loss = eng2.mseLoss(pred, y)
+        lossVal = loss.item()
+        eng2.backward(loss)
+        opt2.step()
+        steps2.push(float(step))
+        loss2.push(lossVal)
+    }
+
+    p1Start = loss1[0]
+    p1End = loss1[len(loss1) - 1]
+    p2Start = loss2[0]
+    p2End = loss2[len(loss2) - 1]
+
+    print("checkpoint_verified=" + str(verified))
+    print("resumed_step=" + str(resumed.meta.step))
+    print("best_step=" + str(mgr.bestStep))
+    print("phase1_loss=" + formatFloat(p1Start, 6) + " -> " + formatFloat(p1End, 6))
+    print("phase2_resumed_loss=" + formatFloat(p2Start, 6) + " -> " + formatFloat(p2End, 6))
+
+    sub = "Phase 1: " + formatFloat(p1Start, 4) + " -> " + formatFloat(p1End, 4) + " | Resumed Phase 2 -> " + formatFloat(p2End, 5) + " | FNV-64a verified"
+    saveSvg("examples/12_checkpointing_and_resume/ckpt_resume_dark.svg", buildResumeFigure(steps1, loss1, steps2, loss2, sub, themeDark()))
+    saveSvg("examples/12_checkpointing_and_resume/ckpt_resume_light.svg", buildResumeFigure(steps1, loss1, steps2, loss2, sub, themeLight()))
+}

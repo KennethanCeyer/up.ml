@@ -26,7 +26,7 @@ export func getRouteMeta(route) {
   if (p === "/examples") {
     return {
       title: "Examples | up.ml",
-      description: "11 runnable ML, LLM, Model Hub, LoRA, RL, HPO, distributed, and edge serving examples rendered with up.plot.",
+      description: "14 runnable ML, LLM, Checkpointing, .upgraph/ONNX, Tracking/Artifacts, Model Hub, LoRA, RL, HPO, distributed, and edge serving examples rendered with up.plot.",
     };
   }
   if (p === "/playground") {
@@ -38,7 +38,7 @@ export func getRouteMeta(route) {
   if (p === "/reference") {
     return {
       title: "API Reference | up.ml",
-      description: "Complete API reference across all 19 up.ml modules covering autograd, neural networks, LLMs, LoRA, RL, HPO, distributed training, and edge serving.",
+      description: "Complete API reference across all 40 up.ml modules covering autograd, .upgraph/ONNX, checkpointing, tracking, artifacts, neural networks, LLMs, LoRA, RL, HPO, distributed training, and edge serving.",
     };
   }
   if (p === "/benchmarks") {

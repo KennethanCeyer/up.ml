@@ -1,0 +1,257 @@
+import file
+import math
+import mod
+
+func buildDemoMlpGraph() -> ModelGraph {
+    g = ModelGraph("demo_mlp_graph", 18)
+    _ = g.addInput("x", GraphDType.F32, [-1, 4], ["batch", ""])
+    _ = g.addOutput("y", GraphDType.F32, [-1, 2], ["batch", ""])
+
+    w1 = [
+        0.5, -0.3, 0.2, 0.4, 0.1, -0.2, 0.6, 0.0,
+        -0.4, 0.7, 0.1, -0.5, 0.3, 0.2, -0.1, 0.5,
+        0.2, 0.1, -0.6, 0.3, -0.2, 0.4, 0.3, -0.3,
+        -0.1, 0.4, 0.5, -0.2, 0.6, -0.1, 0.2, 0.4
+    ]
+    b1 = [0.1, -0.1, 0.05, 0.0, 0.2, -0.05, 0.1, 0.0]
+    w2 = [
+        0.4, -0.2, 0.3, 0.5, -0.1, 0.6, 0.2, -0.3,
+        -0.5, 0.4, 0.1, -0.2, 0.7, -0.1, 0.3, 0.2
+    ]
+    b2 = [0.05, -0.05]
+    deadW = [1.0, 2.0, 3.0, 4.0]
+
+    _ = g.addWeight("w1", [4, 8], w1)
+    _ = g.addWeight("b1", [8], b1)
+    _ = g.addWeight("w2", [8, 2], w2)
+    _ = g.addWeight("b2", [2], b2)
+    _ = g.addWeight("dead_w", [4], deadW)
+
+    _ = g.addNode(GraphNode("mm1", "MatMul", ["x", "w1"], ["h1_raw"]))
+    _ = g.addNode(GraphNode("add1", "Add", ["h1_raw", "b1"], ["h1_bias"]))
+    _ = g.addNode(GraphNode("act1", "Gelu", ["h1_bias"], ["h1"]))
+    _ = g.addNode(GraphNode("dead_nd", "Relu", ["dead_w"], ["dead_out"]))
+    n2 = GraphNode("gemm2", "Gemm", ["h1", "w2", "b2"], ["y_raw"])
+    _ = n2.addAttr(graphAttrInt("transB", 0))
+    _ = g.addNode(n2)
+    _ = g.addNode(GraphNode("act2", "Relu", ["y_raw"], ["y"]))
+
+    _ = g.setMeta("author", "up.ml")
+    _ = g.setMeta("task", "classification")
+    g.trainingMeta.hasTrainingInfo = true
+    g.trainingMeta.lossName = "CrossEntropyLoss"
+    g.trainingMeta.optimizerName = "AdamW"
+    g.trainingMeta.learningRate = 0.003
+    g.trainingMeta.stepCount = 250
+    g.trainingMeta.loraRank = 4
+    g.trainingMeta.trainableParams = ["w1", "w2"]
+    return g
+}
+
+test "up.ml graph IR, all WeightEncodings, .upgraph round-trip, and integrity verification" {
+    # Exercise dtype & encoding helpers
+    dtypes = [GraphDType.F64, GraphDType.F32, GraphDType.F16, GraphDType.BF16, GraphDType.I64, GraphDType.I32, GraphDType.I8, GraphDType.I4, GraphDType.Bool]
+    for i in range(len(dtypes)) {
+        nm = graphDTypeName(dtypes[i])
+        parsed = parseGraphDType(nm)
+        assertEq(graphDTypeTag(parsed), graphDTypeTag(dtypes[i]))
+        assertEq(graphDTypeTag(graphDTypeFromTag(graphDTypeTag(dtypes[i]))), graphDTypeTag(dtypes[i]))
+        _ = onnxToGraphDType(graphDTypeToOnnx(dtypes[i]))
+    }
+    encs = [WeightEncoding.RawF32, WeightEncoding.Fp16Packed, WeightEncoding.Bf16Packed, WeightEncoding.Int8Symmetric, WeightEncoding.Int4Symmetric, WeightEncoding.SparseCsrF32, WeightEncoding.DeltaRleF32]
+    for i in range(len(encs)) {
+        tag = weightEncodingTag(encs[i])
+        assertEq(weightEncodingTag(weightEncodingFromTag(tag)), tag)
+    }
+
+    # Test FP16 & BF16 bit conversion edge cases
+    assertEq(floatToF16Bits(0.0), 0)
+    assertTrue(abs(f16BitsToFloat(floatToF16Bits(-3.25)) - (-3.25)) < 1e-2)
+    assertTrue(abs(f16BitsToFloat(floatToF16Bits(0.00001)) - 0.00001) < 1e-4)
+    assertTrue(f16BitsToFloat(floatToF16Bits(100000.0)) > 60000.0)
+    assertTrue(abs(bf16BitsToFloat(floatToBf16Bits(1.5)) - 1.5) < 1e-2)
+
+    g = buildDemoMlpGraph()
+    assertTrue(g.validate())
+    assertEq(g.findWeightIndex("w1"), 0)
+    assertEq(g.findWeightIndex("missing"), -1)
+    assertEq(g.findSubgraphIndex("missing"), -1)
+
+    # Add a control-flow subgraph and If node to verify subgraph serialization & expressivity
+    sgThen = GraphSubgraph("branch_pos", ["x"], ["cf_out"])
+    sgThen.nodes.push(GraphNode("pos_relu", "Relu", ["x"], ["cf_out"]))
+    sgElse = GraphSubgraph("branch_neg", ["x"], ["cf_out"])
+    sgElse.nodes.push(GraphNode("neg_sig", "Sigmoid", ["x"], ["cf_out"]))
+    _ = g.addSubgraph(sgThen)
+    _ = g.addSubgraph(sgElse)
+
+    # Verify all WeightEncoding variants round-trip cleanly
+    gEnc = ModelGraph("all_encodings", 18)
+    _ = gEnc.addInput("x", GraphDType.F32, [1, 4])
+    _ = gEnc.addOutput("x", GraphDType.F32, [1, 4])
+    dense = listFill(64, 0.0)
+    for i in range(64) { dense[i] = math.sin(float(i) * 0.25) * 0.8 }
+    sparse = listFill(64, 0.0)
+    sparse[3] = 1.25
+    sparse[19] = -0.75
+    sparse[44] = 2.5
+    repeated = listFill(64, 0.5)
+    for i in range(32, 64) { repeated[i] = -0.25 }
+
+    _ = gEnc.addWeight("w_f32", [64], dense, WeightEncoding.RawF32)
+    _ = gEnc.addWeight("w_f16", [64], dense, WeightEncoding.Fp16Packed)
+    _ = gEnc.addWeight("w_bf16", [64], dense, WeightEncoding.Bf16Packed)
+    _ = gEnc.addWeight("w_i8", [64], dense, WeightEncoding.Int8Symmetric)
+    _ = gEnc.addWeight("w_i4", [64], dense, WeightEncoding.Int4Symmetric)
+    _ = gEnc.addWeight("w_csr", [64], sparse, WeightEncoding.SparseCsrF32)
+    _ = gEnc.addWeight("w_rle", [64], repeated, WeightEncoding.DeltaRleF32)
+    nAttrTest = GraphNode("attr_test", "Identity", ["x"], ["x"])
+    _ = nAttrTest.addAttr(graphAttrInt("k_int", -7))
+    _ = nAttrTest.addAttr(graphAttrFloat("k_flt", 1.25))
+    _ = nAttrTest.addAttr(graphAttrStr("k_str", "hello"))
+    _ = nAttrTest.addAttr(graphAttrInts("k_ints", [1, -2, 3]))
+    _ = gEnc.addNode(nAttrTest)
+
+    tmpPath = file.tempDir() + "/upml_all_enc.upgraph"
+    written = saveUpGraph(tmpPath, gEnc)
+    assertTrue(written > 0)
+    reloaded = loadUpGraph(tmpPath)
+    assertEq(len(reloaded.weights), 7)
+    assertEq(reloaded.nodes[0].getIntAttr("k_int", 0), -7)
+    assertTrue(abs(reloaded.nodes[0].getFloatAttr("k_flt", 0.0) - 1.25) < 1e-4)
+    assertEq(reloaded.nodes[0].getStrAttr("k_str", ""), "hello")
+    assertEq(reloaded.nodes[0].getIntAttr("missing", 99), 99)
+    assertEq(reloaded.nodes[0].getFloatAttr("missing", 2.5), 2.5)
+    assertEq(reloaded.nodes[0].getStrAttr("missing", "def"), "def")
+    # Verify exact lossless recovery on SparseCSR & DeltaRLE
+    for i in range(64) {
+        assertTrue(abs(reloaded.weights[5].data[i] - sparse[i]) < 1e-6)
+        assertTrue(abs(reloaded.weights[6].data[i] - repeated[i]) < 1e-6)
+    }
+    stats = inspectUpGraph(encodeUpGraph(gEnc))
+    assertTrue(stats.checksumValid)
+    assertTrue(stats.compressionRatio > 1.2)
+    _ = file.remove(tmpPath)
+
+    # Verify expressivity score on full graph
+    rep = g.expressivityReport()
+    assertTrue(rep.hasDynamicShapes)
+    assertTrue(rep.hasControlFlow)
+    assertTrue(rep.hasTrainingMetadata)
+    assertTrue(rep.featureScore >= 76)
+}
+
+test "up.ml graph optimization passes, GraphInferenceSession, ONNX round-trip, and format benchmarks" {
+    g = buildDemoMlpGraph()
+    sessOrig = GraphInferenceSession(g)
+    feed = Map<str, List<float>>()
+    feed["x"] = [0.5, -0.2, 0.8, 0.1]
+    outOrig = sessOrig.run(feed)["y"]
+    assertEq(len(outOrig), 2)
+    assertTrue(sessOrig.avgLatencyUs() >= 0.0)
+
+    # Optimize: DNE removes dead_nd & dead_w; Fusion turns MatMul+Add+Gelu -> FusedLinearBiasAct and Gemm+Relu -> FusedLinearBiasAct
+    gOpt = optimizeModelGraph(g, "lossless")
+    assertEq(len(gOpt.nodes), 2)
+    assertEq(gOpt.nodes[0].opType, "FusedLinearBiasAct")
+    assertEq(gOpt.nodes[1].opType, "FusedLinearBiasAct")
+    assertEq(gOpt.findWeightIndex("dead_w"), -1)
+    assertTrue(gOpt.expressivityReport().hasFusedLlmOps)
+
+    # Verify numerical parity between original 6-node graph and fused 2-node graph
+    sessOpt = GraphInferenceSession(gOpt)
+    outOpt = sessOpt.run(feed)["y"]
+    for i in range(2) {
+        assertTrue(abs(outOrig[i] - outOpt[i]) < 1e-6)
+    }
+
+    # Test save/load inference session directly from .upgraph
+    upPath = file.tempDir() + "/upml_opt_demo.upgraph"
+    _ = saveUpGraph(upPath, gOpt)
+    sessLoaded = loadInferenceSession(upPath)
+    outLoaded = sessLoaded.run(feed)["y"]
+    for i in range(2) {
+        assertTrue(abs(outOrig[i] - outLoaded[i]) < 1e-5)
+    }
+    _ = file.remove(upPath)
+
+    # Test bidirectional ONNX Protobuf export (including FusedLinearBiasAct lowering!) and import
+    onnxPath = file.tempDir() + "/upml_opt_demo.onnx"
+    onnxWritten = saveOnnx(onnxPath, gOpt)
+    assertTrue(onnxWritten > 0)
+    gFromOnnx = loadOnnx(onnxPath)
+    assertEq(gFromOnnx.name, "demo_mlp_graph")
+    assertEq(len(gFromOnnx.nodes), 4) # 2 fused ops lowered to Gemm+Gelu + Gemm+Relu
+    sessOnnx = GraphInferenceSession(gFromOnnx)
+    outOnnx = sessOnnx.run(feed)["y"]
+    for i in range(2) {
+        assertTrue(abs(outOrig[i] - outOnnx[i]) < 1e-5)
+    }
+    _ = file.remove(onnxPath)
+
+    # Exercise Add+RMSNorm fusion, Silu lowering, Softmax, Sub, Mul, Tanh, Sigmoid, and If control flow
+    gExtra = ModelGraph("extra_ops", 18)
+    _ = gExtra.addInput("x", GraphDType.F32, [1, 4])
+    _ = gExtra.addInput("cond", GraphDType.F32, [1])
+    _ = gExtra.addOutput("out", GraphDType.F32, [1, 4])
+    _ = gExtra.addWeight("res", [4], [0.1, 0.2, 0.3, 0.4])
+    _ = gExtra.addWeight("scale", [4], [1.0, 1.0, 1.0, 1.0])
+    _ = gExtra.addNode(GraphNode("radd", "Add", ["x", "res"], ["x_res"]))
+    rn = GraphNode("rn1", "RMSNorm", ["x_res", "scale"], ["x_norm"])
+    _ = rn.addAttr(graphAttrFloat("eps", 1e-5))
+    _ = gExtra.addNode(rn)
+    _ = gExtra.addNode(GraphNode("sub1", "Sub", ["x_norm", "res"], ["x_sub"]))
+    _ = gExtra.addNode(GraphNode("mul1", "Mul", ["x_sub", "scale"], ["x_mul"]))
+    _ = gExtra.addNode(GraphNode("silu1", "Silu", ["x_mul"], ["x_silu"]))
+    _ = gExtra.addNode(GraphNode("tanh1", "Tanh", ["x_silu"], ["x_tanh"]))
+    _ = gExtra.addNode(GraphNode("sm1", "Softmax", ["x_tanh"], ["x_sm"]))
+
+    sgT = GraphSubgraph("sg_t", ["x_sm"], ["out"])
+    sgT.nodes.push(GraphNode("t_id", "Identity", ["x_sm"], ["out"]))
+    sgF = GraphSubgraph("sg_f", ["x_sm"], ["out"])
+    sgF.nodes.push(GraphNode("f_sig", "Sigmoid", ["x_sm"], ["out"]))
+    _ = gExtra.addSubgraph(sgT)
+    _ = gExtra.addSubgraph(sgF)
+    ifNd = GraphNode("if1", "If", ["cond"], ["out"])
+    ifNd.subgraphIds = ["sg_t", "sg_f"]
+    _ = gExtra.addNode(ifNd)
+
+    gExtraFused = fuseGraphOperators(gExtra)
+    assertEq(gExtraFused.nodes[0].opType, "FusedResidualRMSNorm")
+    _ = exportToOnnxBytes(gExtraFused)
+    sessEx = GraphInferenceSession(gExtraFused)
+    fEx = Map<str, List<float>>()
+    fEx["x"] = [0.2, -0.4, 0.6, 0.8]
+    fEx["cond"] = [1.0]
+    yTrue = sessEx.run(fEx)["out"]
+    fEx["cond"] = [-1.0]
+    yFalse = sessEx.run(fEx)["out"]
+    assertEq(len(yTrue), 4)
+    assertTrue(abs(yTrue[0] - yFalse[0]) > 1e-4)
+
+    # Benchmark .upgraph vs ONNX Protobuf vs Safetensors+JSON on a larger realistic weight tensor
+    gBench = ModelGraph("bench_mlp", 18)
+    _ = gBench.addInput("x", GraphDType.F32, [1, 64])
+    _ = gBench.addOutput("y", GraphDType.F32, [1, 32])
+    bigW = listFill(64 * 32, 0.0)
+    for i in range(len(bigW)) { bigW[i] = math.sin(float(i) * 0.13) * 0.25 }
+    bigB = listFill(32, 0.0)
+    _ = gBench.addWeight("fc.w", [64, 32], bigW)
+    _ = gBench.addWeight("fc.b", [32], bigB)
+    _ = gBench.addNode(GraphNode("mm", "MatMul", ["x", "fc.w"], ["h"]))
+    _ = gBench.addNode(GraphNode("ad", "Add", ["h", "fc.b"], ["hb"]))
+    _ = gBench.addNode(GraphNode("ac", "Silu", ["hb"], ["y"]))
+
+    cmp = benchmarkGraphFormats(gBench)
+    assertTrue(cmp.upGraphFp16Bytes < cmp.onnxBytes)
+    assertTrue(cmp.upGraphInt8Bytes < cmp.upGraphFp16Bytes)
+    assertTrue(cmp.upGraphInt4Bytes < cmp.upGraphInt8Bytes)
+    assertTrue(cmp.fp16RatioVsOnnx > 1.8)
+    assertTrue(cmp.int8RatioVsOnnx > 3.5)
+    assertTrue(cmp.int4RatioVsOnnx > 6.5)
+    _ = compressGraphWeights(gBench, "bf16")
+    _ = compressGraphWeights(gBench, "auto")
+    # Also verify Silu fused lowering to ONNX
+    gSiluFused = fuseGraphOperators(gBench)
+    _ = importFromOnnxBytes(exportToOnnxBytes(gSiluFused))
+}

@@ -1,0 +1,5 @@
+checkpoint_verified=true
+resumed_step=25
+best_step=25
+phase1_loss=0.401340 -> 0.018045
+phase2_resumed_loss=0.017787 -> 0.001013

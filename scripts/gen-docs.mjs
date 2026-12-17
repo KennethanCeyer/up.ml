@@ -43,6 +43,13 @@ const MODULE_META = [
   { file: 'hpo.up', id: 'hpo', title: 'Hyperparameter Optimization (HPO)', summary: 'SearchSpace, Grid, Random, TPE Bayesian, GP-UCB/EI, MedianPruner, Successive Halving/ASHA, Hyperband, and PBT.' },
   { file: 'viz.up', id: 'viz', title: 'Visualization & Live Progress', summary: 'In-place animated for-loop ProgressBar, Unicode sparklines, terminal ASCII line charts, confusion matrices, SVG/CSV exporters, and up.num interop.' },
   { file: 'serving.up', id: 'serving', title: 'Edge Serving & Quantization', summary: 'INT8/INT4 post-training linear quantization, dynamic batching, latency telemetry, and OpenAI JSON/SSE serving.' },
+  { file: 'graph_ir.up', id: 'graph-ir', title: 'Native Model Graph IR (.upgraph)', summary: 'Symbolic-shape N-D ModelGraph IR supporting static/dynamic shapes, control-flow subgraphs (If/Loop/Scan), fused LLM ops, quantization, and training metadata.' },
+  { file: 'graph_codec.up', id: 'graph-codec', title: 'High-Compression .upgraph Codec', summary: 'Binary UPGR v1 container with string interning, varint encoding, FP16/BF16/INT8/INT4/SparseCSR/DeltaRLE adaptive compression, and FNV-64a integrity verification.' },
+  { file: 'graph_opt.up', id: 'graph-opt', title: 'Graph Optimizer & InferenceSession', summary: 'Dead-node elimination, operator fusion (FusedLinearBiasAct, FusedResidualRMSNorm), adaptive weight compression, and standalone zero-tape GraphInferenceSession.' },
+  { file: 'onnx_codec.up', id: 'onnx-codec', title: 'Bidirectional ONNX Protobuf Codec', summary: 'Pure-up ONNX IR v9 / Opset 18 binary Protobuf encoder and decoder with automatic fused-op lowering and cross-format compression benchmarks.' },
+  { file: 'checkpoint.up', id: 'checkpoint', title: 'Production Checkpointing Manager', summary: 'Atomic safetensors+JSON checkpoint bundles (model weights, optimizer moments, LR, RNG seed), FNV-64a integrity checks, best-metric tracking, and keep-last-K rotation.' },
+  { file: 'tracking.up', id: 'tracking', title: 'Experiment Tracking & Remote Telemetry', summary: 'Structured local JSONL and remote HTTP Webhook / MLflow / W&B-compatible metric, hyperparameter, and system telemetry tracking with offline queue fallback.' },
+  { file: 'artifacts.up', id: 'artifacts', title: 'Model Artifacts & Web Training Reports', summary: 'Versioned ModelArtifact registry, ModelCard provenance, FNV-64a file manifests, and self-contained interactive HTML5 monochrome training report dashboards.' },
 ];
 
 function parseDocBlock(lines) {

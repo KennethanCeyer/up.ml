@@ -1,0 +1,804 @@
+# up.ml: High-compression binary .upgraph (UPGR v1) model graph serializer & deserializer
+
+import bytes
+import file
+import math
+import graph_ir
+import bf16BitsToFloat, f16BitsToFloat from weights
+
+## Compute a deterministic FNV-1a 64 bit integrity hash (masked to positive 62 bit int) over raw bytes.
+## @param data Raw binary buffer.
+## @return Positive integer checksum digest.
+func upGraphChecksum(data: Bytes) -> int {
+    h = 1469598103934665603
+    n = data.len()
+    p = data.ptr()
+    for i in range(n) {
+        b = p.readU8(i)
+        h = (h ^ b) * 1099511628211
+        h = h & 4611686018427387903
+    }
+    return h
+}
+
+## Encode a float value into its 16 bit IEEE 754 binary16 (FP16) bit pattern.
+## @param val Input floating-point value.
+## @return Unsigned 16 bit FP16 integer.
+func floatToF16Bits(val: float) -> int {
+    sign = 0
+    v = val
+    if v < 0.0 {
+        sign = 1
+        v = -v
+    }
+    if v == 0.0 { return sign << 15 }
+    if v > 65504.0 { v = 65504.0 }
+    exp = 15
+    mant = v
+    while mant >= 2.0 && exp < 30 {
+        mant = mant * 0.5
+        exp += 1
+    }
+    while mant < 1.0 && exp > 0 {
+        mant = mant * 2.0
+        exp -= 1
+    }
+    if exp == 0 {
+        mSub = int(round(mant * 512.0))
+        if mSub > 1023 { mSub = 1023 }
+        return (sign << 15) | mSub
+    }
+    mBits = int(round((mant - 1.0) * 1024.0))
+    if mBits >= 1024 {
+        mBits = 0
+        exp += 1
+    }
+    if exp > 30 {
+        exp = 30
+        mBits = 1023
+    }
+    return (sign << 15) | (exp << 10) | mBits
+}
+
+## Encode a float value into its 16 bit bfloat16 bit pattern (upper 16 bits of IEEE 754 F32).
+## @param val Input floating-point value.
+## @return Unsigned 16 bit BF16 integer.
+func floatToBf16Bits(val: float) -> int {
+    tmp = bytes.alloc(4)
+    tmp.ptr().writeF32(0, val)
+    u = tmp.readU32Le(0)
+    return (u >> 16) & 65535
+}
+
+## Growable binary writer supporting varints, zigzag signed ints, F32, F64, and length-prefixed strings.
+class UpBinWriter {
+    buf: List<int>
+
+    ## Initialize an empty UpBinWriter.
+    func init() {
+        this.buf = List<int>()
+    }
+
+    ## Append a single unsigned byte (0..255).
+    ## @param b Byte value.
+    func writeU8(b: int) -> nil {
+        this.buf.push(b & 255)
+    }
+
+    ## Append a little-endian unsigned 16 bit integer.
+    ## @param v 16 bit value.
+    func writeU16Le(v: int) -> nil {
+        this.buf.push(v & 255)
+        this.buf.push((v >> 8) & 255)
+    }
+
+    ## Append a little-endian unsigned 32 bit integer.
+    ## @param v 32 bit value.
+    func writeU32Le(v: int) -> nil {
+        this.buf.push(v & 255)
+        this.buf.push((v >> 8) & 255)
+        this.buf.push((v >> 16) & 255)
+        this.buf.push((v >> 24) & 255)
+    }
+
+    ## Append an unsigned LEB128 varint (1 to 9 bytes).
+    ## @param val Non-negative integer.
+    func writeVarUInt(val: int) -> nil {
+        v = val
+        if v < 0 { v = 0 }
+        while v >= 128 {
+            this.buf.push((v & 127) | 128)
+            v = v >> 7
+        }
+        this.buf.push(v & 127)
+    }
+
+    ## Append a ZigZag-encoded signed LEB128 varint.
+    ## @param val Signed integer.
+    func writeVarSInt(val: int) -> nil {
+        zz = 0
+        if val >= 0 { zz = val * 2 }
+        else { zz = (-val) * 2 - 1 }
+        this.writeVarUInt(zz)
+    }
+
+    ## Append a little-endian IEEE 754 float32 (4 bytes).
+    ## @param v Floating-point value.
+    func writeF32(v: float) -> nil {
+        tmp = bytes.alloc(4)
+        tmp.ptr().writeF32(0, v)
+        p = tmp.ptr()
+        for i in range(4) { this.buf.push(p.readU8(i)) }
+    }
+
+    ## Append a little-endian IEEE 754 float64 (8 bytes).
+    ## @param v Floating-point value.
+    func writeF64(v: float) -> nil {
+        tmp = bytes.alloc(8)
+        tmp.ptr().writeF64(0, v)
+        p = tmp.ptr()
+        for i in range(8) { this.buf.push(p.readU8(i)) }
+    }
+
+    ## Append a varint length-prefixed UTF-8 string.
+    ## @param s String payload.
+    func writeStr(s: str) -> nil {
+        sb = bytes.fromStr(s)
+        n = sb.len()
+        this.writeVarUInt(n)
+        p = sb.ptr()
+        for i in range(n) { this.buf.push(p.readU8(i)) }
+    }
+
+    ## Append raw bytes directly without a length prefix.
+    ## @param raw Byte buffer to append.
+    func writeRawBytes(raw: Bytes) -> nil {
+        n = raw.len()
+        p = raw.ptr()
+        for i in range(n) { this.buf.push(p.readU8(i)) }
+    }
+
+    ## Materialize the accumulated stream into an immutable Bytes buffer.
+    ## @return Finalized Bytes object.
+    func toBytes() -> Bytes {
+        n = len(this.buf)
+        out = bytes.alloc(n)
+        p = out.ptr()
+        for i in range(n) { p.writeU8(i, this.buf[i]) }
+        return out
+    }
+}
+
+## Cursor-based binary reader paired with UpBinWriter.
+class UpBinReader {
+    data: Bytes
+    pos: int
+    total: int
+
+    ## Construct an UpBinReader positioned at byte 0.
+    ## @param data Binary buffer to read.
+    func init(data: Bytes) {
+        this.data = data
+        this.pos = 0
+        this.total = data.len()
+    }
+
+    ## Read a single unsigned byte.
+    ## @return Byte value in 0..255.
+    func readU8() -> int {
+        if this.pos >= this.total { throw Error("UpBinReader: unexpected EOF") }
+        v = this.data.ptr().readU8(this.pos)
+        this.pos += 1
+        return v
+    }
+
+    ## Read a little-endian unsigned 16 bit integer.
+    ## @return 16 bit integer value.
+    func readU16Le() -> int {
+        b0 = this.readU8()
+        b1 = this.readU8()
+        return b0 | (b1 << 8)
+    }
+
+    ## Read a little-endian unsigned 32 bit integer.
+    ## @return 32 bit integer value.
+    func readU32Le() -> int {
+        b0 = this.readU8()
+        b1 = this.readU8()
+        b2 = this.readU8()
+        b3 = this.readU8()
+        return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+    }
+
+    ## Read an unsigned LEB128 varint.
+    ## @return Decoded non-negative integer.
+    func readVarUInt() -> int {
+        res = 0
+        shift = 0
+        while true {
+            b = this.readU8()
+            res = res | ((b & 127) << shift)
+            if (b & 128) == 0 { break }
+            shift += 7
+            if shift > 63 { throw Error("UpBinReader: varint overflow") }
+        }
+        return res
+    }
+
+    ## Read a ZigZag-encoded signed LEB128 varint.
+    ## @return Decoded signed integer.
+    func readVarSInt() -> int {
+        zz = this.readVarUInt()
+        if (zz & 1) == 0 { return zz >> 1 }
+        return -((zz + 1) >> 1)
+    }
+
+    ## Read a little-endian IEEE 754 float32.
+    ## @return Decoded float value.
+    func readF32() -> float {
+        if this.pos + 4 > this.total { throw Error("UpBinReader: EOF reading F32") }
+        v = this.data.ptr().readF32(this.pos)
+        this.pos += 4
+        return v
+    }
+
+    ## Read a little-endian IEEE 754 float64.
+    ## @return Decoded float value.
+    func readF64() -> float {
+        if this.pos + 8 > this.total { throw Error("UpBinReader: EOF reading F64") }
+        v = this.data.ptr().readF64(this.pos)
+        this.pos += 8
+        return v
+    }
+
+    ## Read a varint length-prefixed UTF-8 string.
+    ## @return Decoded string.
+    func readStr() -> str {
+        n = this.readVarUInt()
+        if this.pos + n > this.total { throw Error("UpBinReader: EOF reading str") }
+        s = this.data.slice(this.pos, this.pos + n).toStr()
+        this.pos += n
+        return s
+    }
+}
+
+## String interning table for compact symbol-ID encoding inside .upgraph archives.
+class UpStringTable {
+    items: List<str>
+    index: Map<str, int>
+
+    ## Construct an empty UpStringTable.
+    func init() {
+        this.items = List<str>()
+        this.index = Map<str, int>()
+    }
+
+    ## Intern a string and return its compact integer symbol ID.
+    ## @param s String to intern.
+    ## @return Zero-based integer ID.
+    func intern(s: str) -> int {
+        if this.index.has(s) { return this.index[s] }
+        id = len(this.items)
+        this.items.push(s)
+        this.index[s] = id
+        return id
+    }
+}
+
+## Summary statistics of an encoded .upgraph archive.
+class UpGraphStats {
+    magic: str
+    version: int
+    totalBytes: int
+    rawF32Bytes: int
+    compressionRatio: float
+    nodeCount: int
+    weightCount: int
+    paramCount: int
+    stringTableCount: int
+    checksumValid: bool
+
+    ## Construct an UpGraphStats summary.
+    ## @param totalBytes Encoded .upgraph file size in bytes.
+    ## @param rawF32Bytes Equivalent uncompressed FP32 payload size in bytes.
+    func init(totalBytes: int, rawF32Bytes: int) {
+        this.magic = "UPGR"
+        this.version = 1
+        this.totalBytes = totalBytes
+        this.rawF32Bytes = rawF32Bytes
+        this.compressionRatio = float(max(1, rawF32Bytes)) / float(max(1, totalBytes))
+        this.nodeCount = 0
+        this.weightCount = 0
+        this.paramCount = 0
+        this.stringTableCount = 0
+        this.checksumValid = true
+    }
+}
+
+## Encode a single GraphWeight payload using its selected WeightEncoding strategy.
+## @param w Target UpBinWriter.
+## @param wt GraphWeight to encode.
+func encodeWeightPayload(w: UpBinWriter, wt: GraphWeight) -> nil {
+    n = len(wt.data)
+    w.writeVarUInt(n)
+    enc = wt.encoding
+    if enc == WeightEncoding.RawF32 {
+        for i in range(n) { w.writeF32(wt.data[i]) }
+        return
+    }
+    if enc == WeightEncoding.Fp16Packed {
+        for i in range(n) { w.writeU16Le(floatToF16Bits(wt.data[i])) }
+        return
+    }
+    if enc == WeightEncoding.Bf16Packed {
+        for i in range(n) { w.writeU16Le(floatToBf16Bits(wt.data[i])) }
+        return
+    }
+    if enc == WeightEncoding.Int8Symmetric {
+        maxAbs = 1e-12
+        for i in range(n) {
+            av = abs(wt.data[i])
+            if av > maxAbs { maxAbs = av }
+        }
+        scale = maxAbs / 127.0
+        w.writeF32(scale)
+        inv = 1.0 / scale
+        for i in range(n) {
+            q = int(round(wt.data[i] * inv))
+            if q < -127 { q = -127 }
+            if q > 127 { q = 127 }
+            w.writeU8(q + 128)
+        }
+        return
+    }
+    if enc == WeightEncoding.Int4Symmetric {
+        maxAbs = 1e-12
+        for i in range(n) {
+            av = abs(wt.data[i])
+            if av > maxAbs { maxAbs = av }
+        }
+        scale = maxAbs / 7.0
+        w.writeF32(scale)
+        inv = 1.0 / scale
+        i = 0
+        while i < n {
+            q0 = int(round(wt.data[i] * inv))
+            if q0 < -7 { q0 = -7 }
+            if q0 > 7 { q0 = 7 }
+            q1 = 0
+            if i + 1 < n {
+                q1 = int(round(wt.data[i + 1] * inv))
+                if q1 < -7 { q1 = -7 }
+                if q1 > 7 { q1 = 7 }
+            }
+            packed = ((q0 + 8) & 15) | (((q1 + 8) & 15) << 4)
+            w.writeU8(packed)
+            i += 2
+        }
+        return
+    }
+    if enc == WeightEncoding.SparseCsrF32 {
+        nzIdx = List<int>()
+        nzVal = List<float>()
+        for i in range(n) {
+            if abs(wt.data[i]) > 1e-12 {
+                nzIdx.push(i)
+                nzVal.push(wt.data[i])
+            }
+        }
+        w.writeVarUInt(len(nzIdx))
+        prev = 0
+        for i in range(len(nzIdx)) {
+            w.writeVarUInt(nzIdx[i] - prev)
+            prev = nzIdx[i]
+            w.writeF32(nzVal[i])
+        }
+        return
+    }
+    # DeltaRleF32: lossless run-length encoding for repeated/constant F32 spans
+    i = 0
+    runsVal = List<float>()
+    runsCnt = List<int>()
+    while i < n {
+        cur = wt.data[i]
+        cnt = 1
+        while i + cnt < n && wt.data[i + cnt] == cur && cnt < 65535 {
+            cnt += 1
+        }
+        runsVal.push(cur)
+        runsCnt.push(cnt)
+        i += cnt
+    }
+    w.writeVarUInt(len(runsVal))
+    for r in range(len(runsVal)) {
+        w.writeVarUInt(runsCnt[r])
+        w.writeF32(runsVal[r])
+    }
+}
+
+## Decode a single GraphWeight payload according to its WeightEncoding tag.
+## @param r Source UpBinReader.
+## @param enc WeightEncoding variant.
+## @return Decoded flat List<float> tensor values.
+func decodeWeightPayload(r: UpBinReader, enc: WeightEncoding) -> List<float> {
+    n = r.readVarUInt()
+    out = listFill(n, 0.0)
+    if enc == WeightEncoding.RawF32 {
+        for i in range(n) { out[i] = r.readF32() }
+        return out
+    }
+    if enc == WeightEncoding.Fp16Packed {
+        for i in range(n) { out[i] = f16BitsToFloat(r.readU16Le()) }
+        return out
+    }
+    if enc == WeightEncoding.Bf16Packed {
+        for i in range(n) { out[i] = bf16BitsToFloat(r.readU16Le()) }
+        return out
+    }
+    if enc == WeightEncoding.Int8Symmetric {
+        scale = r.readF32()
+        for i in range(n) {
+            q = r.readU8() - 128
+            out[i] = float(q) * scale
+        }
+        return out
+    }
+    if enc == WeightEncoding.Int4Symmetric {
+        scale = r.readF32()
+        i = 0
+        while i < n {
+            pk = r.readU8()
+            q0 = (pk & 15) - 8
+            q1 = ((pk >> 4) & 15) - 8
+            out[i] = float(q0) * scale
+            if i + 1 < n { out[i + 1] = float(q1) * scale }
+            i += 2
+        }
+        return out
+    }
+    if enc == WeightEncoding.SparseCsrF32 {
+        nnz = r.readVarUInt()
+        idx = 0
+        for _ in range(nnz) {
+            idx += r.readVarUInt()
+            val = r.readF32()
+            if idx < n { out[idx] = val }
+        }
+        return out
+    }
+    # DeltaRleF32
+    nRuns = r.readVarUInt()
+    pos = 0
+    for _ in range(nRuns) {
+        cnt = r.readVarUInt()
+        val = r.readF32()
+        for _ in range(cnt) {
+            if pos < n { out[pos] = val }
+            pos += 1
+        }
+    }
+    return out
+}
+
+## Helper to encode a single GraphNode using interned symbol IDs.
+## @param w Target UpBinWriter.
+## @param st String interning table.
+## @param nd GraphNode to serialize.
+func encodeGraphNode(w: UpBinWriter, st: UpStringTable, nd: GraphNode) -> nil {
+    w.writeVarUInt(st.intern(nd.name))
+    w.writeVarUInt(st.intern(nd.opType))
+    w.writeVarUInt(len(nd.inputs))
+    for k in range(len(nd.inputs)) { w.writeVarUInt(st.intern(nd.inputs[k])) }
+    w.writeVarUInt(len(nd.outputs))
+    for k in range(len(nd.outputs)) { w.writeVarUInt(st.intern(nd.outputs[k])) }
+    w.writeVarUInt(len(nd.attrs))
+    for k in range(len(nd.attrs)) {
+        a = nd.attrs[k]
+        w.writeVarUInt(st.intern(a.key))
+        if a.kind == "int" {
+            w.writeU8(1)
+            w.writeVarSInt(a.iVal)
+        } else if a.kind == "float" {
+            w.writeU8(2)
+            w.writeF32(a.fVal)
+        } else if a.kind == "str" {
+            w.writeU8(3)
+            w.writeVarUInt(st.intern(a.sVal))
+        } else {
+            w.writeU8(4)
+            w.writeVarUInt(len(a.intsVal))
+            for j in range(len(a.intsVal)) { w.writeVarSInt(a.intsVal[j]) }
+        }
+    }
+    w.writeVarUInt(len(nd.subgraphIds))
+    for k in range(len(nd.subgraphIds)) { w.writeVarUInt(st.intern(nd.subgraphIds[k])) }
+}
+
+## Helper to decode a single GraphNode from an UpBinReader and string table.
+## @param r Source UpBinReader.
+## @param strTab Decoded string table.
+## @return Reconstructed GraphNode.
+func decodeGraphNode(r: UpBinReader, strTab: List<str>) -> GraphNode {
+    name = strTab[r.readVarUInt()]
+    opType = strTab[r.readVarUInt()]
+    nIn = r.readVarUInt()
+    inps = List<str>()
+    for _ in range(nIn) { inps.push(strTab[r.readVarUInt()]) }
+    nOut = r.readVarUInt()
+    outs = List<str>()
+    for _ in range(nOut) { outs.push(strTab[r.readVarUInt()]) }
+    nd = GraphNode(name, opType, inps, outs)
+    nAttr = r.readVarUInt()
+    for _ in range(nAttr) {
+        key = strTab[r.readVarUInt()]
+        tag = r.readU8()
+        if tag == 1 { _ = nd.addAttr(graphAttrInt(key, r.readVarSInt())) }
+        else if tag == 2 { _ = nd.addAttr(graphAttrFloat(key, r.readF32())) }
+        else if tag == 3 { _ = nd.addAttr(graphAttrStr(key, strTab[r.readVarUInt()])) }
+        else {
+            cnt = r.readVarUInt()
+            iv = List<int>()
+            for _ in range(cnt) { iv.push(r.readVarSInt()) }
+            _ = nd.addAttr(graphAttrInts(key, iv))
+        }
+    }
+    nSub = r.readVarUInt()
+    for _ in range(nSub) { nd.subgraphIds.push(strTab[r.readVarUInt()]) }
+    return nd
+}
+
+## Serialize a ModelGraph into compact binary .upgraph (UPGR v1) bytes with string interning and FNV-64a integrity trailer.
+## @param g Source ModelGraph.
+## @return Encoded .upgraph binary Bytes buffer.
+func encodeUpGraph(g: ModelGraph) -> Bytes {
+    st = UpStringTable()
+    body = UpBinWriter()
+
+    body.writeVarUInt(st.intern(g.name))
+    body.writeVarUInt(st.intern(g.producer))
+    body.writeVarUInt(g.opsetVersion)
+
+    # Inputs
+    body.writeVarUInt(len(g.inputs))
+    for i in range(len(g.inputs)) {
+        sp = g.inputs[i]
+        body.writeVarUInt(st.intern(sp.name))
+        body.writeU8(graphDTypeTag(sp.dtype))
+        body.writeVarUInt(len(sp.dims))
+        for d in range(len(sp.dims)) {
+            body.writeVarSInt(sp.dims[d])
+            body.writeVarUInt(st.intern(sp.symDims[d]))
+        }
+    }
+
+    # Outputs
+    body.writeVarUInt(len(g.outputs))
+    for i in range(len(g.outputs)) {
+        sp = g.outputs[i]
+        body.writeVarUInt(st.intern(sp.name))
+        body.writeU8(graphDTypeTag(sp.dtype))
+        body.writeVarUInt(len(sp.dims))
+        for d in range(len(sp.dims)) {
+            body.writeVarSInt(sp.dims[d])
+            body.writeVarUInt(st.intern(sp.symDims[d]))
+        }
+    }
+
+    # Nodes
+    body.writeVarUInt(len(g.nodes))
+    for i in range(len(g.nodes)) {
+        encodeGraphNode(body, st, g.nodes[i])
+    }
+
+    # Control-flow Subgraphs
+    body.writeVarUInt(len(g.subgraphs))
+    for i in range(len(g.subgraphs)) {
+        sg = g.subgraphs[i]
+        body.writeVarUInt(st.intern(sg.id))
+        body.writeVarUInt(len(sg.inputs))
+        for k in range(len(sg.inputs)) { body.writeVarUInt(st.intern(sg.inputs[k])) }
+        body.writeVarUInt(len(sg.outputs))
+        for k in range(len(sg.outputs)) { body.writeVarUInt(st.intern(sg.outputs[k])) }
+        body.writeVarUInt(len(sg.nodes))
+        for k in range(len(sg.nodes)) { encodeGraphNode(body, st, sg.nodes[k]) }
+    }
+
+    # Weights
+    body.writeVarUInt(len(g.weights))
+    for i in range(len(g.weights)) {
+        wt = g.weights[i]
+        body.writeVarUInt(st.intern(wt.name))
+        body.writeU8(weightEncodingTag(wt.encoding))
+        body.writeVarUInt(len(wt.shape))
+        for d in range(len(wt.shape)) { body.writeVarUInt(wt.shape[d]) }
+        encodeWeightPayload(body, wt)
+    }
+
+    # Metadata KV
+    mKeys = g.metadata.keys()
+    body.writeVarUInt(len(mKeys))
+    for i in range(len(mKeys)) {
+        mk = mKeys[i]
+        body.writeVarUInt(st.intern(mk))
+        body.writeVarUInt(st.intern(g.metadata[mk]))
+    }
+
+    # Training metadata
+    if g.trainingMeta.hasTrainingInfo {
+        body.writeU8(1)
+        body.writeVarUInt(st.intern(g.trainingMeta.lossName))
+        body.writeVarUInt(st.intern(g.trainingMeta.optimizerName))
+        body.writeF32(g.trainingMeta.learningRate)
+        body.writeVarUInt(g.trainingMeta.stepCount)
+        body.writeVarUInt(g.trainingMeta.loraRank)
+        body.writeVarUInt(len(g.trainingMeta.trainableParams))
+        for i in range(len(g.trainingMeta.trainableParams)) {
+            body.writeVarUInt(st.intern(g.trainingMeta.trainableParams[i]))
+        }
+    } else {
+        body.writeU8(0)
+    }
+
+    # Assemble final container: Magic(4) + Version(u16) + Flags(u16) + StringTable + Body + Checksum(u64)
+    finalW = UpBinWriter()
+    finalW.writeRawBytes(bytes.fromStr("UPGR"))
+    finalW.writeU16Le(1)
+    flags = 1
+    if len(g.subgraphs) > 0 { flags = flags | 2 }
+    if g.trainingMeta.hasTrainingInfo { flags = flags | 4 }
+    finalW.writeU16Le(flags)
+    finalW.writeVarUInt(len(st.items))
+    for i in range(len(st.items)) { finalW.writeStr(st.items[i]) }
+    finalW.writeRawBytes(body.toBytes())
+
+    payloadBytes = finalW.toBytes()
+    chk = upGraphChecksum(payloadBytes)
+    finalW.writeU32Le(chk & 4294967295)
+    finalW.writeU32Le((chk >> 32) & 4294967295)
+    return finalW.toBytes()
+}
+
+## Decode and verify a binary .upgraph (UPGR v1) buffer back into a ModelGraph.
+## @param data Raw .upgraph binary bytes.
+## @return Decoded and checksum-verified ModelGraph.
+func decodeUpGraph(data: Bytes) -> ModelGraph {
+    if data.len() < 16 { throw Error("decodeUpGraph: buffer too small") }
+    if data.slice(0, 4).toStr() != "UPGR" { throw Error("decodeUpGraph: invalid UPGR magic") }
+    payloadLen = data.len() - 8
+    payload = data.slice(0, payloadLen)
+    expectedChk = upGraphChecksum(payload)
+    lo = data.readU32Le(payloadLen)
+    hi = data.readU32Le(payloadLen + 4)
+    storedChk = lo + hi * 4294967296
+    if storedChk != expectedChk {
+        throw Error("decodeUpGraph: FNV-64a integrity checksum mismatch")
+    }
+
+    r = UpBinReader(payload)
+    r.pos = 4
+    ver = r.readU16Le()
+    if ver != 1 { throw Error("decodeUpGraph: unsupported version " + str(ver)) }
+    _ = r.readU16Le()
+
+    nStr = r.readVarUInt()
+    strTab = List<str>()
+    for _ in range(nStr) { strTab.push(r.readStr()) }
+
+    gName = strTab[r.readVarUInt()]
+    gProd = strTab[r.readVarUInt()]
+    opset = r.readVarUInt()
+    g = ModelGraph(gName, opset)
+    g.producer = gProd
+
+    nIn = r.readVarUInt()
+    for _ in range(nIn) {
+        nm = strTab[r.readVarUInt()]
+        dt = graphDTypeFromTag(r.readU8())
+        nD = r.readVarUInt()
+        dims = List<int>()
+        sdims = List<str>()
+        for _ in range(nD) {
+            dims.push(r.readVarSInt())
+            sdims.push(strTab[r.readVarUInt()])
+        }
+        _ = g.addInput(nm, dt, dims, sdims)
+    }
+
+    nOut = r.readVarUInt()
+    for _ in range(nOut) {
+        nm = strTab[r.readVarUInt()]
+        dt = graphDTypeFromTag(r.readU8())
+        nD = r.readVarUInt()
+        dims = List<int>()
+        sdims = List<str>()
+        for _ in range(nD) {
+            dims.push(r.readVarSInt())
+            sdims.push(strTab[r.readVarUInt()])
+        }
+        _ = g.addOutput(nm, dt, dims, sdims)
+    }
+
+    nNodes = r.readVarUInt()
+    for _ in range(nNodes) { _ = g.addNode(decodeGraphNode(r, strTab)) }
+
+    nSubs = r.readVarUInt()
+    for _ in range(nSubs) {
+        sid = strTab[r.readVarUInt()]
+        sInCnt = r.readVarUInt()
+        sIns = List<str>()
+        for _ in range(sInCnt) { sIns.push(strTab[r.readVarUInt()]) }
+        sOutCnt = r.readVarUInt()
+        sOuts = List<str>()
+        for _ in range(sOutCnt) { sOuts.push(strTab[r.readVarUInt()]) }
+        sg = GraphSubgraph(sid, sIns, sOuts)
+        sNdCnt = r.readVarUInt()
+        for _ in range(sNdCnt) { sg.nodes.push(decodeGraphNode(r, strTab)) }
+        _ = g.addSubgraph(sg)
+    }
+
+    nWts = r.readVarUInt()
+    for _ in range(nWts) {
+        wName = strTab[r.readVarUInt()]
+        enc = weightEncodingFromTag(r.readU8())
+        nD = r.readVarUInt()
+        sh = List<int>()
+        for _ in range(nD) { sh.push(r.readVarUInt()) }
+        vals = decodeWeightPayload(r, enc)
+        _ = g.addWeight(wName, sh, vals, enc)
+    }
+
+    nMeta = r.readVarUInt()
+    for _ in range(nMeta) {
+        mk = strTab[r.readVarUInt()]
+        mv = strTab[r.readVarUInt()]
+        _ = g.setMeta(mk, mv)
+    }
+
+    hasTrain = r.readU8()
+    if hasTrain == 1 {
+        g.trainingMeta.hasTrainingInfo = true
+        g.trainingMeta.lossName = strTab[r.readVarUInt()]
+        g.trainingMeta.optimizerName = strTab[r.readVarUInt()]
+        g.trainingMeta.learningRate = r.readF32()
+        g.trainingMeta.stepCount = r.readVarUInt()
+        g.trainingMeta.loraRank = r.readVarUInt()
+        nTp = r.readVarUInt()
+        for _ in range(nTp) { g.trainingMeta.trainableParams.push(strTab[r.readVarUInt()]) }
+    }
+
+    return g
+}
+
+## Save a ModelGraph to disk in native .upgraph format.
+## @param path Destination .upgraph path.
+## @param g ModelGraph to save.
+## @return Number of bytes written to disk.
+func saveUpGraph(path: str, g: ModelGraph) -> int {
+    raw = encodeUpGraph(g)
+    return file.writeBytes(path, raw)
+}
+
+## Load and verify a ModelGraph from a .upgraph file on disk.
+## @param path Source .upgraph path.
+## @return Decoded ModelGraph.
+func loadUpGraph(path: str) -> ModelGraph {
+    raw = file.readBytes(path)
+    return decodeUpGraph(raw)
+}
+
+## Inspect an encoded .upgraph byte buffer and report compression ratio, sizes, and integrity status.
+## @param data Encoded .upgraph bytes.
+## @return UpGraphStats report.
+func inspectUpGraph(data: Bytes) -> UpGraphStats {
+    g = decodeUpGraph(data)
+    rawF32 = g.paramCount() * 4 + len(g.nodes) * 64 + 128
+    st = UpGraphStats(data.len(), rawF32)
+    st.nodeCount = len(g.nodes)
+    st.weightCount = len(g.weights)
+    st.paramCount = g.paramCount()
+    r = UpBinReader(data)
+    r.pos = 8
+    st.stringTableCount = r.readVarUInt()
+    st.checksumValid = true
+    return st
+}

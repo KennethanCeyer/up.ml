@@ -1,0 +1,4 @@
+run_id=silu_mlp_v1_619512 status=completed total_steps=20
+final_train_loss=0.03523 final_val_loss=0.05769
+artifact_verified=true files_attached=3
+web_report_html_bytes=5885

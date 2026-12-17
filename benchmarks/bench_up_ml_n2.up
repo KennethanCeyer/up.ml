@@ -303,6 +303,34 @@ func main() {
     for s in range(16) { _ = mGemma.forwardToken((s * 3 + 5) % 2048, s + 4, kvG) }
     gemmaMsTok = float(time.nowUs() - tG0) / 16000.0
 
+    # =========================================================================
+    # 8. Native Model Graph (.upgraph) vs ONNX Protobuf vs Safetensors+JSON
+    # =========================================================================
+    gFmt = ModelGraph("edge_classifier_n2", 18)
+    _ = gFmt.addInput("x", GraphDType.F32, [-1, 128], ["batch", ""])
+    _ = gFmt.addOutput("logits", GraphDType.F32, [-1, 16], ["batch", ""])
+    gw1 = listFill(128 * 128, 0.0)
+    for gi in range(len(gw1)) { gw1[gi] = math.sin(float(gi) * 0.07) * 0.15 }
+    gw2 = listFill(128 * 16, 0.0)
+    for gi in range(len(gw2)) { gw2[gi] = math.cos(float(gi) * 0.11) * 0.12 }
+    _ = gFmt.addWeight("fc1.w", [128, 128], gw1)
+    _ = gFmt.addWeight("fc1.b", [128], listFill(128, 0.01))
+    _ = gFmt.addWeight("norm.s", [128], listFill(128, 1.0))
+    _ = gFmt.addWeight("fc2.w", [128, 16], gw2)
+    _ = gFmt.addWeight("fc2.b", [16], listFill(16, 0.0))
+    _ = gFmt.addNode(GraphNode("mm1", "MatMul", ["x", "fc1.w"], ["h1_raw"]))
+    _ = gFmt.addNode(GraphNode("add1", "Add", ["h1_raw", "fc1.b"], ["h1_b"]))
+    _ = gFmt.addNode(GraphNode("gelu1", "Gelu", ["h1_b"], ["h1"]))
+    _ = gFmt.addNode(GraphNode("rn1", "RMSNorm", ["h1", "norm.s"], ["h1_n"]))
+    _ = gFmt.addNode(GraphNode("mm2", "MatMul", ["h1_n", "fc2.w"], ["y_raw"]))
+    _ = gFmt.addNode(GraphNode("add2", "Add", ["y_raw", "fc2.b"], ["logits"]))
+    gFmt.trainingMeta.hasTrainingInfo = true
+    gFmt.trainingMeta.lossName = "CrossEntropyLoss"
+    gFmt.trainingMeta.optimizerName = "AdamW"
+    gFmt.trainingMeta.learningRate = 0.001
+    gFmt.trainingMeta.stepCount = 1200
+    gCmp = benchmarkGraphFormats(gFmt)
+
     rssMb = readRssMb()
     print("mlp_step_us=" + str(mlpUs))
     print("matmul_gelu_eager_us=" + str(eagerGeluUs))
@@ -320,6 +348,14 @@ func main() {
     print("llama_ms_tok=" + str(llamaMsTok))
     print("qwen3_ms_tok=" + str(qwenMsTok))
     print("gemma3_ms_tok=" + str(gemmaMsTok))
+    print("graph_onnx_bytes=" + str(gCmp.onnxBytes))
+    print("graph_safetensors_bytes=" + str(gCmp.safetensorsJsonBytes))
+    print("graph_upgraph_lossless_bytes=" + str(gCmp.upGraphLosslessBytes))
+    print("graph_upgraph_fp16_bytes=" + str(gCmp.upGraphFp16Bytes))
+    print("graph_upgraph_int8_bytes=" + str(gCmp.upGraphInt8Bytes))
+    print("graph_upgraph_int4_bytes=" + str(gCmp.upGraphInt4Bytes))
+    print("graph_upgraph_decode_us=" + str(gCmp.upGraphDecodeUs))
+    print("graph_onnx_decode_us=" + str(gCmp.onnxDecodeUs))
     print("rss_mb=" + str(rssMb))
     print("parity_mlp_loss=" + formatFloat(parityMlpLoss, 8))
     print("parity_mlp_w1_sum=" + formatFloat(parityMlpW1Sum, 6))

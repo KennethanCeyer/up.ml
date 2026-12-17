@@ -1,6 +1,6 @@
 # up.ml API Reference
 
-Complete API reference across all 33 modules in `up.ml`.
+Complete API reference across all 40 modules in `up.ml`.
 
 ## Modules
 
@@ -37,6 +37,13 @@ Complete API reference across all 33 modules in `up.ml`.
 - [Hyperparameter Optimization (HPO) (`src/hpo.up`)](#hpo): SearchSpace, Grid, Random, TPE Bayesian, GP-UCB/EI, MedianPruner, Successive Halving/ASHA, Hyperband, and PBT.
 - [Visualization & Live Progress (`src/viz.up`)](#viz): In-place animated for-loop ProgressBar, Unicode sparklines, terminal ASCII line charts, confusion matrices, SVG/CSV exporters, and up.num interop.
 - [Edge Serving & Quantization (`src/serving.up`)](#serving): INT8/INT4 post-training linear quantization, dynamic batching, latency telemetry, and OpenAI JSON/SSE serving.
+- [Native Model Graph IR (.upgraph) (`src/graph_ir.up`)](#graph-ir): Symbolic-shape N-D ModelGraph IR supporting static/dynamic shapes, control-flow subgraphs (If/Loop/Scan), fused LLM ops, quantization, and training metadata.
+- [High-Compression .upgraph Codec (`src/graph_codec.up`)](#graph-codec): Binary UPGR v1 container with string interning, varint encoding, FP16/BF16/INT8/INT4/SparseCSR/DeltaRLE adaptive compression, and FNV-64a integrity verification.
+- [Graph Optimizer & InferenceSession (`src/graph_opt.up`)](#graph-opt): Dead-node elimination, operator fusion (FusedLinearBiasAct, FusedResidualRMSNorm), adaptive weight compression, and standalone zero-tape GraphInferenceSession.
+- [Bidirectional ONNX Protobuf Codec (`src/onnx_codec.up`)](#onnx-codec): Pure-up ONNX IR v9 / Opset 18 binary Protobuf encoder and decoder with automatic fused-op lowering and cross-format compression benchmarks.
+- [Production Checkpointing Manager (`src/checkpoint.up`)](#checkpoint): Atomic safetensors+JSON checkpoint bundles (model weights, optimizer moments, LR, RNG seed), FNV-64a integrity checks, best-metric tracking, and keep-last-K rotation.
+- [Experiment Tracking & Remote Telemetry (`src/tracking.up`)](#tracking): Structured local JSONL and remote HTTP Webhook / MLflow / W&B-compatible metric, hyperparameter, and system telemetry tracking with offline queue fallback.
+- [Model Artifacts & Web Training Reports (`src/artifacts.up`)](#artifacts): Versioned ModelArtifact registry, ModelCard provenance, FNV-64a file manifests, and self-contained interactive HTML5 monochrome training report dashboards.
 
 ## Entry Point {#mod}
 
@@ -9666,3 +9673,1532 @@ Parameters:
 - `latencyUsPerItem`: Simulated or measured per-item serving latency in microseconds.
 
 Returns: List of formatted JSON response strings for the flushed batch.
+
+## Native Model Graph IR (.upgraph) {#graph-ir}
+
+Source: `src/graph_ir.up`. Symbolic-shape N-D ModelGraph IR supporting static/dynamic shapes, control-flow subgraphs (If/Loop/Scan), fused LLM ops, quantization, and training metadata.
+
+### `enum GraphDType`
+
+Data type identifier for tensors and weights inside a ModelGraph.
+
+Variants: `F64`, `F32`, `F16`, `BF16`, `I64`, `I32`, `I8`, `I4`, `Bool`
+
+### `enum WeightEncoding`
+
+Weight storage encoding strategy inside a serialized .upgraph archive.
+
+Variants: `RawF32`, `Fp16Packed`, `Bf16Packed`, `Int8Symmetric`, `Int4Symmetric`, `SparseCsrF32`, `DeltaRleF32`
+
+### `func graphDTypeName(dt: GraphDType) -> str`
+
+Convert a GraphDType enum variant to its canonical string name.
+
+Parameters:
+
+- `dt`: GraphDType variant.
+
+Returns: Canonical uppercase type name string.
+
+### `func parseGraphDType(name: str) -> GraphDType`
+
+Parse a canonical uppercase dtype string into a GraphDType variant.
+
+Parameters:
+
+- `name`: Canonical dtype name string.
+
+Returns: Matching GraphDType variant (defaults to F32).
+
+### `func graphDTypeTag(dt: GraphDType) -> int`
+
+Convert a GraphDType variant to its integer tag for compact binary encoding.
+
+Parameters:
+
+- `dt`: GraphDType variant.
+
+Returns: Integer tag in 0..8.
+
+### `func graphDTypeFromTag(tag: int) -> GraphDType`
+
+Decode an integer tag back into a GraphDType variant.
+
+Parameters:
+
+- `tag`: Integer tag in 0..8.
+
+Returns: Decoded GraphDType variant.
+
+### `func weightEncodingTag(enc: WeightEncoding) -> int`
+
+Convert a WeightEncoding variant to its integer tag for binary serialization.
+
+Parameters:
+
+- `enc`: WeightEncoding variant.
+
+Returns: Integer tag in 0..6.
+
+### `func weightEncodingFromTag(tag: int) -> WeightEncoding`
+
+Decode an integer tag into a WeightEncoding variant.
+
+Parameters:
+
+- `tag`: Integer tag in 0..6.
+
+Returns: Decoded WeightEncoding variant.
+
+### `class GraphTensorSpec`
+
+Named tensor specification supporting both static integers and symbolic dynamic dimensions.
+
+#### `GraphTensorSpec.init(name: str, dtype: GraphDType, dims: List<int>, symDims: List<str> = List<str>())`
+
+Construct a GraphTensorSpec with static integer dimensions (use -1 for dynamic dims).
+
+Parameters:
+
+- `name`: Tensor name inside the graph.
+- `dtype`: Element data type.
+- `dims`: Static integer shape (-1 denotes a dynamic dimension).
+- `symDims`: Optional symbolic dimension names (empty string for static dims).
+
+#### `GraphTensorSpec.isDynamic() -> bool`
+
+Return true when any dimension in this tensor spec is dynamic or symbolic.
+
+Returns: True if symbolic or negative dimensions exist.
+
+### `class GraphAttr`
+
+Typed key-value attribute attached to a GraphNode.
+
+#### `GraphAttr.init(key: str, kind: str)`
+
+Construct a GraphAttr with explicit kind ("int", "float", "str", "ints", "floats").
+
+Parameters:
+
+- `key`: Attribute key name.
+- `kind`: Attribute payload kind.
+
+### `func graphAttrInt(key: str, val: int) -> GraphAttr`
+
+Create an integer GraphAttr.
+
+Parameters:
+
+- `key`: Attribute name.
+- `val`: Integer value.
+
+Returns: Configured GraphAttr instance.
+
+### `func graphAttrFloat(key: str, val: float) -> GraphAttr`
+
+Create a floating-point GraphAttr.
+
+Parameters:
+
+- `key`: Attribute name.
+- `val`: Float value.
+
+Returns: Configured GraphAttr instance.
+
+### `func graphAttrStr(key: str, val: str) -> GraphAttr`
+
+Create a string GraphAttr.
+
+Parameters:
+
+- `key`: Attribute name.
+- `val`: String value.
+
+Returns: Configured GraphAttr instance.
+
+### `func graphAttrInts(key: str, vals: List<int>) -> GraphAttr`
+
+Create an integer-list GraphAttr.
+
+Parameters:
+
+- `key`: Attribute name.
+- `vals`: Integer list value.
+
+Returns: Configured GraphAttr instance.
+
+### `class GraphWeight`
+
+Weight tensor stored inside a ModelGraph with selectable compression encoding.
+
+#### `GraphWeight.init(name: str, shape: List<int>, data: List<float>, encoding: WeightEncoding = WeightEncoding.RawF32)`
+
+Construct a GraphWeight with float values and target storage encoding.
+
+Parameters:
+
+- `name`: Unique initializer name.
+- `shape`: Tensor dimensions.
+- `data`: Flat floating-point values.
+- `encoding`: Binary storage encoding strategy.
+
+### `class GraphNode`
+
+Single computation operator node inside a ModelGraph DAG or control-flow subgraph.
+
+#### `GraphNode.init(name: str, opType: str, inputs: List<str>, outputs: List<str>)`
+
+Construct a GraphNode with op type, input tensor names, and output tensor names.
+
+Parameters:
+
+- `name`: Unique node identifier.
+- `opType`: Canonical operator name (for example, "Gemm", "RMSNorm", "FusedLinearBiasAct", "If").
+- `inputs`: Ordered input tensor names.
+- `outputs`: Ordered output tensor names.
+
+#### `GraphNode.addAttr(attr: GraphAttr) -> GraphNode`
+
+Attach a typed attribute to this node.
+
+Parameters:
+
+- `attr`: GraphAttr instance to append.
+
+Returns: Self for fluent chaining.
+
+#### `GraphNode.getIntAttr(key: str, fallback: int) -> int`
+
+Look up an integer attribute by key with a fallback default.
+
+Parameters:
+
+- `key`: Attribute key.
+- `fallback`: Default value when absent.
+
+Returns: Integer attribute value or fallback.
+
+#### `GraphNode.getFloatAttr(key: str, fallback: float) -> float`
+
+Look up a float attribute by key with a fallback default.
+
+Parameters:
+
+- `key`: Attribute key.
+- `fallback`: Default value when absent.
+
+Returns: Float attribute value or fallback.
+
+#### `GraphNode.getStrAttr(key: str, fallback: str) -> str`
+
+Look up a string attribute by key with a fallback default.
+
+Parameters:
+
+- `key`: Attribute key.
+- `fallback`: Default value when absent.
+
+Returns: String attribute value or fallback.
+
+### `class GraphSubgraph`
+
+Embedded subgraph for structured control flow (If branches, Loop bodies, Scan steps).
+
+#### `GraphSubgraph.init(id: str, inputs: List<str>, outputs: List<str>)`
+
+Construct a named control-flow GraphSubgraph.
+
+Parameters:
+
+- `id`: Unique subgraph identifier referenced by parent control-flow nodes.
+- `inputs`: Subgraph input tensor names.
+- `outputs`: Subgraph output tensor names.
+
+### `class GraphTrainingMeta`
+
+Optional training, LoRA, and provenance metadata embedded directly in a .upgraph file.
+
+#### `GraphTrainingMeta.init()`
+
+Construct empty GraphTrainingMeta.
+
+### `class GraphExpressivityReport`
+
+Expressivity audit comparing a ModelGraph against standard static inference formats.
+
+#### `GraphExpressivityReport.init(opCount: int, uniqueOps: int, paramCount: int)`
+
+Construct a GraphExpressivityReport summary.
+
+Parameters:
+
+- `opCount`: Total number of operator nodes.
+- `uniqueOps`: Number of distinct operator types.
+- `paramCount`: Total scalar weight parameters.
+
+### `class ModelGraph`
+
+Native up.ml computation graph container supporting inference, training, control flow, and quantization.
+
+#### `ModelGraph.init(name: str, opsetVersion: int = 18)`
+
+Create an empty ModelGraph with producer and opset metadata.
+
+Parameters:
+
+- `name`: Human-readable model graph name.
+- `opsetVersion`: Target ONNX-compatible opset version (default 18).
+
+#### `ModelGraph.addInput(name: str, dtype: GraphDType, dims: List<int>, symDims: List<str> = List<str>()) -> ModelGraph`
+
+Declare a graph input tensor specification.
+
+Parameters:
+
+- `name`: Input tensor name.
+- `dtype`: Element data type.
+- `dims`: Static dimensions (-1 for dynamic).
+- `symDims`: Optional symbolic dimension labels.
+
+Returns: Self for fluent chaining.
+
+#### `ModelGraph.addOutput(name: str, dtype: GraphDType, dims: List<int>, symDims: List<str> = List<str>()) -> ModelGraph`
+
+Declare a graph output tensor specification.
+
+Parameters:
+
+- `name`: Output tensor name.
+- `dtype`: Element data type.
+- `dims`: Static dimensions (-1 for dynamic).
+- `symDims`: Optional symbolic dimension labels.
+
+Returns: Self for fluent chaining.
+
+#### `ModelGraph.addWeight(name: str, shape: List<int>, data: List<float>, encoding: WeightEncoding = WeightEncoding.RawF32) -> ModelGraph`
+
+Add a constant parameter/weight tensor to the graph.
+
+Parameters:
+
+- `name`: Weight tensor name.
+- `shape`: Tensor dimensions.
+- `data`: Flat float payload.
+- `encoding`: Storage encoding strategy.
+
+Returns: Self for fluent chaining.
+
+#### `ModelGraph.addNode(node: GraphNode) -> ModelGraph`
+
+Append an operator node to the graph.
+
+Parameters:
+
+- `node`: GraphNode instance.
+
+Returns: Self for fluent chaining.
+
+#### `ModelGraph.addSubgraph(sub: GraphSubgraph) -> ModelGraph`
+
+Register an embedded control-flow subgraph (for If, Loop, or Scan nodes).
+
+Parameters:
+
+- `sub`: GraphSubgraph instance.
+
+Returns: Self for fluent chaining.
+
+#### `ModelGraph.setMeta(key: str, val: str) -> ModelGraph`
+
+Attach a string key-value metadata pair to the graph header.
+
+Parameters:
+
+- `key`: Metadata key.
+- `val`: Metadata value.
+
+Returns: Self for fluent chaining.
+
+#### `ModelGraph.paramCount() -> int`
+
+Count the total number of scalar parameters stored in all weights.
+
+Returns: Total scalar parameter count.
+
+#### `ModelGraph.findWeightIndex(name: str) -> int`
+
+Find a weight tensor index by name, or return -1 if not found.
+
+Parameters:
+
+- `name`: Weight tensor name.
+
+Returns: Zero-based index into this.weights, or -1.
+
+#### `ModelGraph.findSubgraphIndex(id: str) -> int`
+
+Find a control-flow subgraph index by ID, or return -1 if absent.
+
+Parameters:
+
+- `id`: Subgraph identifier.
+
+Returns: Zero-based index into this.subgraphs, or -1.
+
+#### `ModelGraph.validate() -> bool`
+
+Validate graph topological soundness, ensuring every node input is produced before use.
+
+Returns: True if all node inputs and graph outputs resolve cleanly without cycles.
+
+#### `ModelGraph.expressivityReport() -> GraphExpressivityReport`
+
+Compute an expressivity audit report summarizing symbolic shapes, control flow, fused ops, quantization, and training metadata.
+
+Returns: Populated GraphExpressivityReport instance.
+
+## High-Compression .upgraph Codec {#graph-codec}
+
+Source: `src/graph_codec.up`. Binary UPGR v1 container with string interning, varint encoding, FP16/BF16/INT8/INT4/SparseCSR/DeltaRLE adaptive compression, and FNV-64a integrity verification.
+
+### `func upGraphChecksum(data: Bytes) -> int`
+
+Compute a deterministic FNV-1a 64 bit integrity hash (masked to positive 62 bit int) over raw bytes.
+
+Parameters:
+
+- `data`: Raw binary buffer.
+
+Returns: Positive integer checksum digest.
+
+### `func floatToF16Bits(val: float) -> int`
+
+Encode a float value into its 16 bit IEEE 754 binary16 (FP16) bit pattern.
+
+Parameters:
+
+- `val`: Input floating-point value.
+
+Returns: Unsigned 16 bit FP16 integer.
+
+### `func floatToBf16Bits(val: float) -> int`
+
+Encode a float value into its 16 bit bfloat16 bit pattern (upper 16 bits of IEEE 754 F32).
+
+Parameters:
+
+- `val`: Input floating-point value.
+
+Returns: Unsigned 16 bit BF16 integer.
+
+### `class UpBinWriter`
+
+Growable binary writer supporting varints, zigzag signed ints, F32, F64, and length-prefixed strings.
+
+#### `UpBinWriter.init()`
+
+Initialize an empty UpBinWriter.
+
+#### `UpBinWriter.writeU8(b: int) -> nil`
+
+Append a single unsigned byte (0..255).
+
+Parameters:
+
+- `b`: Byte value.
+
+#### `UpBinWriter.writeU16Le(v: int) -> nil`
+
+Append a little-endian unsigned 16 bit integer.
+
+Parameters:
+
+- `v`: 16 bit value.
+
+#### `UpBinWriter.writeU32Le(v: int) -> nil`
+
+Append a little-endian unsigned 32 bit integer.
+
+Parameters:
+
+- `v`: 32 bit value.
+
+#### `UpBinWriter.writeVarUInt(val: int) -> nil`
+
+Append an unsigned LEB128 varint (1 to 9 bytes).
+
+Parameters:
+
+- `val`: Non-negative integer.
+
+#### `UpBinWriter.writeVarSInt(val: int) -> nil`
+
+Append a ZigZag-encoded signed LEB128 varint.
+
+Parameters:
+
+- `val`: Signed integer.
+
+#### `UpBinWriter.writeF32(v: float) -> nil`
+
+Append a little-endian IEEE 754 float32 (4 bytes).
+
+Parameters:
+
+- `v`: Floating-point value.
+
+#### `UpBinWriter.writeF64(v: float) -> nil`
+
+Append a little-endian IEEE 754 float64 (8 bytes).
+
+Parameters:
+
+- `v`: Floating-point value.
+
+#### `UpBinWriter.writeStr(s: str) -> nil`
+
+Append a varint length-prefixed UTF-8 string.
+
+Parameters:
+
+- `s`: String payload.
+
+#### `UpBinWriter.writeRawBytes(raw: Bytes) -> nil`
+
+Append raw bytes directly without a length prefix.
+
+Parameters:
+
+- `raw`: Byte buffer to append.
+
+#### `UpBinWriter.toBytes() -> Bytes`
+
+Materialize the accumulated stream into an immutable Bytes buffer.
+
+Returns: Finalized Bytes object.
+
+### `class UpBinReader`
+
+Cursor-based binary reader paired with UpBinWriter.
+
+#### `UpBinReader.init(data: Bytes)`
+
+Construct an UpBinReader positioned at byte 0.
+
+Parameters:
+
+- `data`: Binary buffer to read.
+
+#### `UpBinReader.readU8() -> int`
+
+Read a single unsigned byte.
+
+Returns: Byte value in 0..255.
+
+#### `UpBinReader.readU16Le() -> int`
+
+Read a little-endian unsigned 16 bit integer.
+
+Returns: 16 bit integer value.
+
+#### `UpBinReader.readU32Le() -> int`
+
+Read a little-endian unsigned 32 bit integer.
+
+Returns: 32 bit integer value.
+
+#### `UpBinReader.readVarUInt() -> int`
+
+Read an unsigned LEB128 varint.
+
+Returns: Decoded non-negative integer.
+
+#### `UpBinReader.readVarSInt() -> int`
+
+Read a ZigZag-encoded signed LEB128 varint.
+
+Returns: Decoded signed integer.
+
+#### `UpBinReader.readF32() -> float`
+
+Read a little-endian IEEE 754 float32.
+
+Returns: Decoded float value.
+
+#### `UpBinReader.readF64() -> float`
+
+Read a little-endian IEEE 754 float64.
+
+Returns: Decoded float value.
+
+#### `UpBinReader.readStr() -> str`
+
+Read a varint length-prefixed UTF-8 string.
+
+Returns: Decoded string.
+
+### `class UpStringTable`
+
+String interning table for compact symbol-ID encoding inside .upgraph archives.
+
+#### `UpStringTable.init()`
+
+Construct an empty UpStringTable.
+
+#### `UpStringTable.intern(s: str) -> int`
+
+Intern a string and return its compact integer symbol ID.
+
+Parameters:
+
+- `s`: String to intern.
+
+Returns: Zero-based integer ID.
+
+### `class UpGraphStats`
+
+Summary statistics of an encoded .upgraph archive.
+
+#### `UpGraphStats.init(totalBytes: int, rawF32Bytes: int)`
+
+Construct an UpGraphStats summary.
+
+Parameters:
+
+- `totalBytes`: Encoded .upgraph file size in bytes.
+- `rawF32Bytes`: Equivalent uncompressed FP32 payload size in bytes.
+
+### `func encodeWeightPayload(w: UpBinWriter, wt: GraphWeight) -> nil`
+
+Encode a single GraphWeight payload using its selected WeightEncoding strategy.
+
+Parameters:
+
+- `w`: Target UpBinWriter.
+- `wt`: GraphWeight to encode.
+
+### `func decodeWeightPayload(r: UpBinReader, enc: WeightEncoding) -> List<float>`
+
+Decode a single GraphWeight payload according to its WeightEncoding tag.
+
+Parameters:
+
+- `r`: Source UpBinReader.
+- `enc`: WeightEncoding variant.
+
+Returns: Decoded flat List<float> tensor values.
+
+### `func encodeGraphNode(w: UpBinWriter, st: UpStringTable, nd: GraphNode) -> nil`
+
+Helper to encode a single GraphNode using interned symbol IDs.
+
+Parameters:
+
+- `w`: Target UpBinWriter.
+- `st`: String interning table.
+- `nd`: GraphNode to serialize.
+
+### `func decodeGraphNode(r: UpBinReader, strTab: List<str>) -> GraphNode`
+
+Helper to decode a single GraphNode from an UpBinReader and string table.
+
+Parameters:
+
+- `r`: Source UpBinReader.
+- `strTab`: Decoded string table.
+
+Returns: Reconstructed GraphNode.
+
+### `func encodeUpGraph(g: ModelGraph) -> Bytes`
+
+Serialize a ModelGraph into compact binary .upgraph (UPGR v1) bytes with string interning and FNV-64a integrity trailer.
+
+Parameters:
+
+- `g`: Source ModelGraph.
+
+Returns: Encoded .upgraph binary Bytes buffer.
+
+### `func decodeUpGraph(data: Bytes) -> ModelGraph`
+
+Decode and verify a binary .upgraph (UPGR v1) buffer back into a ModelGraph.
+
+Parameters:
+
+- `data`: Raw .upgraph binary bytes.
+
+Returns: Decoded and checksum-verified ModelGraph.
+
+### `func saveUpGraph(path: str, g: ModelGraph) -> int`
+
+Save a ModelGraph to disk in native .upgraph format.
+
+Parameters:
+
+- `path`: Destination .upgraph path.
+- `g`: ModelGraph to save.
+
+Returns: Number of bytes written to disk.
+
+### `func loadUpGraph(path: str) -> ModelGraph`
+
+Load and verify a ModelGraph from a .upgraph file on disk.
+
+Parameters:
+
+- `path`: Source .upgraph path.
+
+Returns: Decoded ModelGraph.
+
+### `func inspectUpGraph(data: Bytes) -> UpGraphStats`
+
+Inspect an encoded .upgraph byte buffer and report compression ratio, sizes, and integrity status.
+
+Parameters:
+
+- `data`: Encoded .upgraph bytes.
+
+Returns: UpGraphStats report.
+
+## Graph Optimizer & InferenceSession {#graph-opt}
+
+Source: `src/graph_opt.up`. Dead-node elimination, operator fusion (FusedLinearBiasAct, FusedResidualRMSNorm), adaptive weight compression, and standalone zero-tape GraphInferenceSession.
+
+### `class GraphOptReport`
+
+Result summary of running optimization passes on a ModelGraph.
+
+#### `GraphOptReport.init(origNodes: int, optNodes: int)`
+
+Construct a GraphOptReport summary.
+
+Parameters:
+
+- `origNodes`: Node count before optimization.
+- `optNodes`: Node count after optimization.
+
+### `func cloneModelGraph(g: ModelGraph) -> ModelGraph`
+
+Deep-clone a ModelGraph so optimization passes remain pure and non-destructive.
+
+Parameters:
+
+- `g`: Source ModelGraph.
+
+Returns: Independent copy of the ModelGraph.
+
+### `func eliminateDeadNodes(g: ModelGraph) -> ModelGraph`
+
+Eliminate unreachable dead nodes whose outputs never feed any graph output.
+
+Parameters:
+
+- `g`: Input ModelGraph.
+
+Returns: New ModelGraph with dead nodes removed.
+
+### `func fuseGraphOperators(g: ModelGraph) -> ModelGraph`
+
+Fuse adjacent operator patterns (MatMul+Add -> Gemm, Gemm+Act -> FusedLinearBiasAct, Add+RMSNorm -> FusedResidualRMSNorm).
+
+Parameters:
+
+- `g`: Input ModelGraph.
+
+Returns: Optimized ModelGraph with fused nodes.
+
+### `func compressGraphWeights(g: ModelGraph, mode: str = "auto") -> ModelGraph`
+
+Apply an adaptive weight storage compression policy across weights in a ModelGraph. Modes: "auto" (sparse CSR if >=55% zero, DeltaRle if repeated, else FP16), "fp16", "bf16", "int8", "int4", "lossless".
+
+Parameters:
+
+- `g`: Input ModelGraph.
+- `mode`: Compression mode string.
+
+Returns: ModelGraph with updated WeightEncoding fields.
+
+### `func optimizeModelGraph(g: ModelGraph, weightMode: str = "auto") -> ModelGraph`
+
+Run the full optimization pipeline (Dead Node Elimination, Operator Fusion, and Weight Compression).
+
+Parameters:
+
+- `g`: Input ModelGraph.
+- `weightMode`: Target weight compression mode ("lossless", "auto", "fp16", "int8", "int4").
+
+Returns: Optimized ModelGraph.
+
+### `func graphTanhScalar(x: float) -> float`
+
+Compute scalar hyperbolic tangent tanh(x) numerically stably using math.exp.
+
+Parameters:
+
+- `x`: Input scalar.
+
+Returns: Hyperbolic tangent value in [-1, 1].
+
+### `func graphApplyAct(x: float, actName: str) -> float`
+
+Apply an elementwise activation function by canonical name.
+
+Parameters:
+
+- `x`: Input scalar.
+- `actName`: Activation name ("Relu", "Gelu", "Silu", "Sigmoid", "Tanh").
+
+Returns: Activated scalar value.
+
+### `class GraphInferenceSession`
+
+Standalone zero-autograd-overhead inference runtime for ModelGraph and .upgraph archives.
+
+#### `GraphInferenceSession.init(g: ModelGraph)`
+
+Initialize a GraphInferenceSession from a ModelGraph.
+
+Parameters:
+
+- `g`: ModelGraph to execute.
+
+#### `GraphInferenceSession.evalNodes(nodes: List<GraphNode>, tensors: Map<str, List<float>>) -> nil`
+
+Execute a list of GraphNodes against a live tensor map.
+
+Parameters:
+
+- `nodes`: Nodes in topological order.
+- `tensors`: Mutable tensor activation map.
+
+#### `GraphInferenceSession.run(feedMap: Map<str, List<float>>) -> Map<str, List<float>>`
+
+Run forward inference given a named input tensor map and return named output tensors.
+
+Parameters:
+
+- `feedMap`: Map of input tensor name to flat List<float>.
+
+Returns: Map of graph output tensor name to flat List<float>.
+
+#### `GraphInferenceSession.avgLatencyUs() -> float`
+
+Return the average inference latency in microseconds across all run() invocations.
+
+Returns: Mean latency in microseconds.
+
+### `func loadInferenceSession(path: str) -> GraphInferenceSession`
+
+Load a .upgraph file directly into an executable GraphInferenceSession.
+
+Parameters:
+
+- `path`: Filesystem path to a .upgraph file.
+
+Returns: Ready-to-run GraphInferenceSession.
+
+## Bidirectional ONNX Protobuf Codec {#onnx-codec}
+
+Source: `src/onnx_codec.up`. Pure-up ONNX IR v9 / Opset 18 binary Protobuf encoder and decoder with automatic fused-op lowering and cross-format compression benchmarks.
+
+### `func graphDTypeToOnnx(dt: GraphDType) -> int`
+
+Convert a GraphDType to its official ONNX TensorProto.DataType integer code.
+
+Parameters:
+
+- `dt`: GraphDType variant.
+
+Returns: ONNX TensorProto DataType enum integer (1=FLOAT, 11=DOUBLE, 10=FLOAT16, 16=BFLOAT16, 7=INT64, 6=INT32, 3=INT8, 9=BOOL).
+
+### `func onnxToGraphDType(code: int) -> GraphDType`
+
+Convert an ONNX TensorProto.DataType integer code into a GraphDType variant.
+
+Parameters:
+
+- `code`: ONNX DataType integer.
+
+Returns: Corresponding GraphDType variant.
+
+### `func pbWriteVarintField(w: UpBinWriter, fieldNum: int, val: int) -> nil`
+
+Append a Protobuf field tag and varint value to an UpBinWriter.
+
+Parameters:
+
+- `w`: Target writer.
+- `fieldNum`: Protobuf field number.
+- `val`: Non-negative integer value.
+
+### `func pbWriteBytesField(w: UpBinWriter, fieldNum: int, payload: Bytes) -> nil`
+
+Append a Protobuf length-delimited byte field to an UpBinWriter.
+
+Parameters:
+
+- `w`: Target writer.
+- `fieldNum`: Protobuf field number.
+- `payload`: Embedded bytes payload.
+
+### `func pbWriteStrField(w: UpBinWriter, fieldNum: int, s: str) -> nil`
+
+Append a Protobuf UTF-8 string field to an UpBinWriter.
+
+Parameters:
+
+- `w`: Target writer.
+- `fieldNum`: Protobuf field number.
+- `s`: String payload.
+
+### `func pbWriteFloatField(w: UpBinWriter, fieldNum: int, v: float) -> nil`
+
+Append a Protobuf 32 bit float field (wire type 5) to an UpBinWriter.
+
+Parameters:
+
+- `w`: Target writer.
+- `fieldNum`: Protobuf field number.
+- `v`: Float value.
+
+### `func onnxEncodeValueInfo(sp: GraphTensorSpec) -> Bytes`
+
+Encode an ONNX ValueInfoProto (tensor name, dtype, and static/symbolic shape).
+
+Parameters:
+
+- `sp`: GraphTensorSpec to encode.
+
+Returns: Serialized ValueInfoProto bytes.
+
+### `func onnxEncodeTensor(wt: GraphWeight) -> Bytes`
+
+Encode an ONNX TensorProto (initializer weight tensor in standard IEEE 754 F32 raw_data).
+
+Parameters:
+
+- `wt`: GraphWeight to encode.
+
+Returns: Serialized TensorProto bytes.
+
+### `func onnxEncodeAttr(a: GraphAttr) -> Bytes`
+
+Encode an ONNX AttributeProto (INT=2, FLOAT=1, STRING=3, INTS=7).
+
+Parameters:
+
+- `a`: GraphAttr to encode.
+
+Returns: Serialized AttributeProto bytes.
+
+### `func onnxEncodeNode(nd: GraphNode) -> Bytes`
+
+Encode a single ONNX NodeProto.
+
+Parameters:
+
+- `nd`: GraphNode to encode.
+
+Returns: Serialized NodeProto bytes.
+
+### `func lowerNodeToStandardOnnx(nd: GraphNode) -> List<GraphNode>`
+
+Lower up.ml native fused operators into standard ONNX Opset 18 operators for universal runtime compatibility.
+
+Parameters:
+
+- `nd`: Input GraphNode.
+
+Returns: One or more standard ONNX-compatible GraphNodes.
+
+### `func exportToOnnxBytes(g: ModelGraph) -> Bytes`
+
+Export a ModelGraph to standards-compliant ONNX Protobuf binary bytes (IR v9, Opset 18). Automatically lowers up.ml fused ops into standard ONNX operators.
+
+Parameters:
+
+- `g`: Source ModelGraph.
+
+Returns: Serialized .onnx ModelProto binary bytes.
+
+### `func pbSkipField(r: UpBinReader, wireType: int) -> nil`
+
+Skip an unknown Protobuf field according to its wire type.
+
+Parameters:
+
+- `r`: UpBinReader positioned immediately after the field tag.
+- `wireType`: Protobuf wire type (0, 1, 2, 5).
+
+### `func onnxDecodeTensor(data: Bytes) -> GraphWeight`
+
+Decode an ONNX TensorProto binary slice into a GraphWeight.
+
+Parameters:
+
+- `data`: Serialized TensorProto bytes.
+
+Returns: Decoded GraphWeight.
+
+### `func onnxDecodeAttr(data: Bytes) -> GraphAttr`
+
+Decode an ONNX AttributeProto binary slice into a GraphAttr.
+
+Parameters:
+
+- `data`: Serialized AttributeProto bytes.
+
+Returns: Decoded GraphAttr.
+
+### `func onnxDecodeNode(data: Bytes) -> GraphNode`
+
+Decode an ONNX NodeProto binary slice into a GraphNode.
+
+Parameters:
+
+- `data`: Serialized NodeProto bytes.
+
+Returns: Decoded GraphNode.
+
+### `func onnxDecodeValueInfo(data: Bytes) -> GraphTensorSpec`
+
+Decode an ONNX ValueInfoProto binary slice into a GraphTensorSpec.
+
+Parameters:
+
+- `data`: Serialized ValueInfoProto bytes.
+
+Returns: Decoded GraphTensorSpec.
+
+### `func importFromOnnxBytes(data: Bytes) -> ModelGraph`
+
+Import a standard ONNX ModelProto binary buffer into an up.ml ModelGraph.
+
+Parameters:
+
+- `data`: Raw .onnx Protobuf bytes.
+
+Returns: Parsed ModelGraph.
+
+### `func saveOnnx(path: str, g: ModelGraph) -> int`
+
+Save a ModelGraph as a standards-compliant .onnx file on disk.
+
+Parameters:
+
+- `path`: Destination .onnx file path.
+- `g`: ModelGraph to export.
+
+Returns: Number of bytes written.
+
+### `func loadOnnx(path: str) -> ModelGraph`
+
+Load a standard .onnx file from disk into a ModelGraph.
+
+Parameters:
+
+- `path`: Source .onnx file path.
+
+Returns: Imported ModelGraph.
+
+### `class GraphFormatComparison`
+
+Comparative metrics across .upgraph (Lossless, FP16, INT8, INT4) vs standard ONNX Protobuf and Safetensors+JSON.
+
+#### `GraphFormatComparison.init()`
+
+Construct an empty GraphFormatComparison result.
+
+### `func benchmarkGraphFormats(g: ModelGraph) -> GraphFormatComparison`
+
+Benchmark .upgraph storage modes against ONNX Protobuf and Safetensors+JSON on a given ModelGraph.
+
+Parameters:
+
+- `g`: ModelGraph to benchmark.
+
+Returns: Populated GraphFormatComparison report.
+
+## Production Checkpointing Manager {#checkpoint}
+
+Source: `src/checkpoint.up`. Atomic safetensors+JSON checkpoint bundles (model weights, optimizer moments, LR, RNG seed), FNV-64a integrity checks, best-metric tracking, and keep-last-K rotation.
+
+### `class CheckpointMeta`
+
+Metadata header describing a saved training checkpoint.
+
+#### `CheckpointMeta.init(step: int, epoch: int, metricName: str, metricValue: float, learningRate: float, rngSeed: int)`
+
+Construct a CheckpointMeta record.
+
+Parameters:
+
+- `step`: Global optimizer step count.
+- `epoch`: Current training epoch index.
+- `metricName`: Monitored validation or loss metric name.
+- `metricValue`: Monitored metric scalar value.
+- `learningRate`: Active learning rate at checkpoint time.
+- `rngSeed`: Deterministic RNG seed for reproducible resume.
+
+### `class CheckpointBundle`
+
+Full training state bundle containing model parameters, optimizer states, and CheckpointMeta.
+
+#### `CheckpointBundle.init(meta: CheckpointMeta)`
+
+Initialize an empty CheckpointBundle attached to metadata.
+
+Parameters:
+
+- `meta`: CheckpointMeta header.
+
+#### `CheckpointBundle.addModelTensor(name: str, t: Tensor) -> nil`
+
+Register a model parameter tensor into the checkpoint bundle.
+
+Parameters:
+
+- `name`: Unique parameter key (for example, "fc1.weight").
+- `t`: Tensor containing current parameter values.
+
+#### `CheckpointBundle.addOptimState(name: str, shape: List<int>, data: List<float>) -> nil`
+
+Register an optimizer state buffer (for example, AdamW first/second moments).
+
+Parameters:
+
+- `name`: Unique state key (for example, "optim.m.fc1.weight").
+- `shape`: Buffer shape.
+- `data`: Flat float values.
+
+#### `CheckpointBundle.restoreModelTensor(name: str, dst: Tensor) -> bool`
+
+Restore a named model parameter tensor in place from this bundle.
+
+Parameters:
+
+- `name`: Parameter key.
+- `dst`: Target Tensor whose data buffer will be overwritten.
+
+Returns: True if restored, false if key was missing.
+
+#### `CheckpointBundle.getOptimState(name: str) -> List<float>`
+
+Retrieve a named optimizer state buffer from this bundle.
+
+Parameters:
+
+- `name`: Optimizer state key.
+
+Returns: Stored List<float> buffer, or empty list if absent.
+
+### `class CheckpointManager`
+
+Production checkpoint manager with atomic safetensors+JSON persistence, integrity checks, best-metric tracking, and keep-last-K rotation.
+
+#### `CheckpointManager.init(dir: str, keepLastK: int = 3, lowerIsBetter: bool = true)`
+
+Create a CheckpointManager rooted at a directory with rotation and best-metric policy.
+
+Parameters:
+
+- `dir`: Directory path where checkpoint folders/files are written.
+- `keepLastK`: Maximum number of recent step checkpoints to retain (minimum 1).
+- `lowerIsBetter`: True when lower metric values are better (for example, loss).
+
+#### `CheckpointManager.weightsPathFor(step: int) -> str`
+
+Compute the weights file path for a given step.
+
+Parameters:
+
+- `step`: Step integer.
+
+Returns: Path to the .safetensors weights archive.
+
+#### `CheckpointManager.metaPathFor(step: int) -> str`
+
+Compute the metadata manifest file path for a given step.
+
+Parameters:
+
+- `step`: Step integer.
+
+Returns: Path to the .json manifest file.
+
+#### `CheckpointManager.save(bundle: CheckpointBundle) -> int`
+
+Atomically persist a CheckpointBundle to disk with FNV-64a integrity checksum, updating best pointer and pruning old checkpoints.
+
+Parameters:
+
+- `bundle`: Complete CheckpointBundle containing model and optimizer state.
+
+Returns: Total bytes written for the weights archive.
+
+#### `CheckpointManager.pruneOld() -> nil`
+
+Prune older checkpoints beyond keepLastK while always preserving the current best checkpoint.
+
+#### `CheckpointManager.verify(metaPath: str) -> bool`
+
+Verify the FNV-64a integrity checksum of a saved checkpoint manifest and its safetensors weights file.
+
+Parameters:
+
+- `metaPath`: Path to a checkpoint JSON manifest (for example, latest.json or best.json).
+
+Returns: True when the manifest and weights bytes match their recorded checksum.
+
+#### `CheckpointManager.loadFromManifest(metaPath: str) -> CheckpointBundle`
+
+Load and integrity-verify a CheckpointBundle from a manifest JSON path.
+
+Parameters:
+
+- `metaPath`: Path to checkpoint JSON manifest.
+
+Returns: Restored CheckpointBundle with model and optimizer state.
+
+#### `CheckpointManager.loadLatest() -> CheckpointBundle`
+
+Load the most recently saved checkpoint in this manager's directory.
+
+Returns: Restored latest CheckpointBundle.
+
+#### `CheckpointManager.loadBest() -> CheckpointBundle`
+
+Load the highest-scoring (best metric) checkpoint in this manager's directory.
+
+Returns: Restored best CheckpointBundle.
+
+## Experiment Tracking & Remote Telemetry {#tracking}
+
+Source: `src/tracking.up`. Structured local JSONL and remote HTTP Webhook / MLflow / W&B-compatible metric, hyperparameter, and system telemetry tracking with offline queue fallback.
+
+### `enum TrackerSinkKind`
+
+Remote or local telemetry backend target for ExperimentTracker.
+
+Variants: `LocalJsonl`, `HttpWebhook`, `MlflowRest`, `WandbCompatible`
+
+### `class MetricPoint`
+
+Single timestamped scalar metric observation recorded during a training run.
+
+#### `MetricPoint.init(step: int, name: str, value: float)`
+
+Construct a MetricPoint for a named metric at a given step.
+
+Parameters:
+
+- `step`: Optimizer or epoch step index.
+- `name`: Metric key (for example, "train/loss" or "val/accuracy").
+- `value`: Observed scalar value.
+
+### `class TrackerConfig`
+
+Configuration for an ExperimentTracker instance including local log directory and optional remote endpoint.
+
+#### `TrackerConfig.init(project: str, runName: str, logDir: str)`
+
+Construct a TrackerConfig defaulting to local JSONL logging with optional remote sync.
+
+Parameters:
+
+- `project`: Project or experiment group name.
+- `runName`: Unique human-readable run name.
+- `logDir`: Local directory for run manifests and NDJSON telemetry.
+
+#### `TrackerConfig.withRemote(kind: TrackerSinkKind, endpoint: str, apiToken: str = "") -> TrackerConfig`
+
+Configure a remote HTTP webhook, MLflow REST, or W&B-compatible endpoint with optional bearer token.
+
+Parameters:
+
+- `kind`: Remote sink protocol variant.
+- `endpoint`: Full HTTP/HTTPS endpoint URL.
+- `apiToken`: Optional API bearer token.
+
+Returns: Self for fluent chaining.
+
+### `class ExperimentRunSummary`
+
+Compact summary of a completed or in-progress experiment run for multi-run comparison.
+
+#### `ExperimentRunSummary.init(runId: str, project: str, runName: str)`
+
+Construct an ExperimentRunSummary.
+
+Parameters:
+
+- `runId`: Unique run identifier.
+- `project`: Project name.
+- `runName`: Run display name.
+
+### `class ExperimentTracker`
+
+Full-featured experiment tracker supporting local JSONL, batched remote HTTP/MLflow/W&B delivery, and offline fallback queues.
+
+#### `ExperimentTracker.init(config: TrackerConfig)`
+
+Create and start a new ExperimentTracker run, preparing its local log directory.
+
+Parameters:
+
+- `config`: TrackerConfig specifying project, run name, log directory, and optional remote sink.
+
+#### `ExperimentTracker.logParam(key: str, val: str) -> nil`
+
+Record a hyperparameter key-value pair for this run.
+
+Parameters:
+
+- `key`: Hyperparameter name (for example, "lr" or "batch_size").
+- `val`: Stringified hyperparameter value.
+
+#### `ExperimentTracker.logTag(key: str, val: str) -> nil`
+
+Attach a metadata tag to this run (for example, "arch": "llama-3").
+
+Parameters:
+
+- `key`: Tag key.
+- `val`: Tag value.
+
+#### `ExperimentTracker.logMetric(step: int, name: str, value: float) -> nil`
+
+Log a single scalar metric at a given step and auto-flush when batchSize is reached.
+
+Parameters:
+
+- `step`: Global training step.
+- `name`: Metric name.
+- `value`: Scalar float observation.
+
+#### `ExperimentTracker.logMetrics(step: int, metrics: Map<str, float>) -> nil`
+
+Log a batch of named metrics recorded at the same training step.
+
+Parameters:
+
+- `step`: Global training step.
+- `metrics`: Map of metric name to float value.
+
+#### `ExperimentTracker.logSystemTelemetry(step: int, stepMs: float, throughput: float, rssMb: float) -> nil`
+
+Log system performance telemetry (step latency, throughput samples/sec, and peak RSS MB).
+
+Parameters:
+
+- `step`: Global step.
+- `stepMs`: Step duration in milliseconds.
+- `throughput`: Samples or tokens processed per second.
+- `rssMb`: Process resident memory in megabytes.
+
+#### `ExperimentTracker.logArtifactRef(refPath: str) -> nil`
+
+Register an external artifact path or URI (checkpoint, .upgraph, .onnx, or HTML report) with this run.
+
+Parameters:
+
+- `refPath`: Artifact path or URI.
+
+#### `ExperimentTracker.buildRemotePayload() -> str`
+
+Format the pending telemetry batch as a protocol-specific JSON payload for HTTP/MLflow/W&B delivery.
+
+Returns: Serialized JSON batch string.
+
+#### `ExperimentTracker.flush() -> int`
+
+Flush pending events to the local NDJSON log and attempt remote HTTP delivery when a remoteEndpoint is set. Falls back cleanly to a local offline replay queue if the remote endpoint is unreachable.
+
+Returns: Number of events flushed.
+
+#### `ExperimentTracker.metricSeries(name: str) -> List<float>`
+
+Retrieve the chronological list of float values for a named metric.
+
+Parameters:
+
+- `name`: Metric key.
+
+Returns: Ordered List<float> of recorded values.
+
+#### `ExperimentTracker.metricSteps(name: str) -> List<int>`
+
+Retrieve the chronological step indices for a named metric.
+
+Parameters:
+
+- `name`: Metric key.
+
+Returns: Ordered List<int> of step numbers.
+
+#### `ExperimentTracker.summarize() -> ExperimentRunSummary`
+
+Build an ExperimentRunSummary capturing final and best (minimum) values per metric.
+
+Returns: Populated ExperimentRunSummary.
+
+#### `ExperimentTracker.exportCsv(path: str) -> int`
+
+Export all recorded metrics to a flat CSV file (step,metric,value,timestamp_ms).
+
+Parameters:
+
+- `path`: Destination CSV file path.
+
+Returns: Number of bytes written.
+
+#### `ExperimentTracker.finish(finalStatus: str = "completed") -> ExperimentRunSummary`
+
+Finalize the run, flush remaining buffered telemetry, and write a summary JSON manifest.
+
+Parameters:
+
+- `finalStatus`: Final status string ("completed", "failed", or "cancelled").
+
+Returns: Final ExperimentRunSummary.
+
+### `func selectBestRun(runs: List<ExperimentRunSummary>, metricName: str, lowerIsBetter: bool = true) -> str`
+
+Compare multiple ExperimentRunSummary records on a target metric and return the winning runId.
+
+Parameters:
+
+- `runs`: List of ExperimentRunSummary objects.
+- `metricName`: Metric key to rank by.
+- `lowerIsBetter`: True when lower values win (for example, loss).
+
+Returns: Winning runId, or empty string if no run recorded the metric.
+
+## Model Artifacts & Web Training Reports {#artifacts}
+
+Source: `src/artifacts.up`. Versioned ModelArtifact registry, ModelCard provenance, FNV-64a file manifests, and self-contained interactive HTML5 monochrome training report dashboards.
+
+### `class ArtifactFileRef`
+
+Reference to a single serialized file belonging to a ModelArtifact (weights, graph, ONNX, or report).
+
+#### `ArtifactFileRef.init(role: str, path: str, format: str, sizeBytes: int, checksum: int)`
+
+Construct an ArtifactFileRef by recording role, path, format, byte size, and FNV-64a digest.
+
+Parameters:
+
+- `role`: Logical artifact role (for example, "graph", "onnx", "checkpoint", "report").
+- `path`: Filesystem path.
+- `format`: File format tag (for example, "upgraph", "onnx", "safetensors", "html").
+- `sizeBytes`: File size in bytes.
+- `checksum`: FNV-64a integrity checksum.
+
+### `class ModelCard`
+
+Structured Model Card metadata describing architecture, dataset, license, and hardware provenance.
+
+#### `ModelCard.init(modelName: str, version: str, architecture: str, dataset: str)`
+
+Construct a ModelCard with core model identity fields.
+
+Parameters:
+
+- `modelName`: Model display name.
+- `version`: Semantic version tag (for example, "v1.0.0").
+- `architecture`: Architecture summary (for example, "2 Layer SiLU MLP" or "Llama-3 4L").
+- `dataset`: Dataset description.
+
+### `class ModelArtifact`
+
+Complete versioned model artifact bundling ModelCard, hyperparameters, evaluation metrics, training curves, and file manifests.
+
+#### `ModelArtifact.init(artifactId: str, card: ModelCard)`
+
+Construct a ModelArtifact around a ModelCard.
+
+Parameters:
+
+- `artifactId`: Unique artifact identifier.
+- `card`: ModelCard metadata.
+
+#### `ModelArtifact.attachFile(role: str, path: str, format: str) -> nil`
+
+Attach an existing file on disk to this artifact and automatically compute its byte size and FNV-64a digest.
+
+Parameters:
+
+- `role`: Logical role (for example, "graph", "onnx", "checkpoint").
+- `path`: Path to an existing file on disk.
+- `format`: File format tag.
+
+#### `ModelArtifact.populateFromTracker(tracker: ExperimentTracker, trainKey: str = "train/loss", valKey: str = "val/loss") -> nil`
+
+Populate hyperparameters and training/validation curves directly from an ExperimentTracker run.
+
+Parameters:
+
+- `tracker`: Completed or active ExperimentTracker.
+- `trainKey`: Metric key for the primary training curve (default "train/loss").
+- `valKey`: Metric key for the validation curve (default "val/loss").
+
+#### `ModelArtifact.attachGraphSummary(g: ModelGraph) -> nil`
+
+Attach topology statistics from a ModelGraph into this artifact.
+
+Parameters:
+
+- `g`: ModelGraph instance.
+
+#### `ModelArtifact.toJson() -> str`
+
+Serialize this ModelArtifact into a portable JSON manifest string.
+
+Returns: JSON string representation.
+
+### `func htmlEscape(s: str) -> str`
+
+Escape HTML special characters for safe interpolation in generated web training reports.
+
+Parameters:
+
+- `s`: Raw text string.
+
+Returns: HTML-escaped string.
+
+### `func fmtReportFloat(v: float) -> str`
+
+Format a float compactly to 4 decimal places for web report cards and tooltips.
+
+Parameters:
+
+- `v`: Floating-point number.
+
+Returns: Formatted decimal string.
+
+### `func buildSvgPolylinePoints(vals: List<float>, minV: float, maxV: float, x0: float, y0: float, w: float, h: float) -> str`
+
+Build an inline polyline points attribute for an SVG chart inside the HTML training report.
+
+Parameters:
+
+- `vals`: Metric series.
+- `minV`: Minimum Y value.
+- `maxV`: Maximum Y value.
+- `x0`: Left plot offset.
+- `y0`: Top plot offset.
+- `w`: Plot width.
+- `h`: Plot height.
+
+Returns: SVG polyline points string.
+
+### `func generateTrainingReportHtml(art: ModelArtifact) -> str`
+
+Generate a self-contained, interactive single-file HTML web training report for a ModelArtifact. Features monochrome light/dark theme toggle, interactive metric tabs, animated SVG curves, model card, and file digests.
+
+Parameters:
+
+- `art`: Populated ModelArtifact.
+
+Returns: Complete standalone HTML5 document string.

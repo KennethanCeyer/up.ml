@@ -801,6 +801,133 @@ def run_ort():
     }
 
 
+def run_tensorflow():
+    os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    import tensorflow as tf
+
+    tf.config.threading.set_intra_op_parallelism_threads(1)
+    tf.config.threading.set_inter_op_parallelism_threads(1)
+
+    # 1. 2-Layer MLP Train Step (Fwd + Bwd + bias-corrected AdamW)
+    w1 = tf.Variable(det_array((64, 128), 1, 0.08))
+    b1 = tf.Variable(np.zeros((128,), dtype=np.float32))
+    w2 = tf.Variable(det_array((128, 64), 2, 0.08))
+    b2 = tf.Variable(np.zeros((64,), dtype=np.float32))
+    tx = tf.constant(det_array((16, 64), 3, 0.5))
+    ty = tf.constant(det_array((16, 64), 4, 0.5))
+    params = [w1, b1, w2, b2]
+    m_st = [tf.Variable(tf.zeros_like(p)) for p in params]
+    v_st = [tf.Variable(tf.zeros_like(p)) for p in params]
+    step_v = tf.Variable(1.0, dtype=tf.float32)
+
+    @tf.function
+    def mlp_step_fn():
+        with tf.GradientTape() as tape:
+            h = tf.nn.relu(tf.matmul(tx, w1) + b1)
+            pred = tf.matmul(h, w2) + b2
+            loss = tf.reduce_mean(tf.square(pred - ty))
+        grads = tape.gradient(loss, params)
+        s = step_v.read_value()
+        bc1 = 1.0 - tf.pow(0.9, s)
+        bc2 = 1.0 - tf.pow(0.999, s)
+        eff_step = 1e-3 * tf.sqrt(bc2) / bc1
+        eff_eps = 1e-8 * tf.sqrt(bc2)
+        for p, g, m, v in zip(params, grads, m_st, v_st):
+            m.assign(0.9 * m + 0.1 * g)
+            v.assign(0.999 * v + 0.001 * tf.square(g))
+            p.assign(p * (1.0 - 1e-3 * 0.01) - eff_step * m / (tf.sqrt(v) + eff_eps))
+        step_v.assign_add(1.0)
+        return loss
+
+    parity_mlp_loss = float(mlp_step_fn().numpy())
+    parity_mlp_w1_sum = float(tf.reduce_sum(w1).numpy())
+
+    # 2. Matmul + Bias + tanh-GELU (128x128)
+    a128 = tf.constant(det_array((128, 128), 11, 0.08))
+    w128 = tf.constant(det_array((128, 128), 13, 0.08))
+    b128 = tf.constant(det_array((128,), 15, 0.02))
+
+    @tf.function
+    def matmul_gelu_fn():
+        return tf.nn.gelu(tf.matmul(a128, w128) + b128, approximate=True)
+
+    parity_matmul_gelu_sum = float(tf.reduce_sum(matmul_gelu_fn()).numpy())
+
+    # 3. RMSNorm + Causal MHA (seq=32, dim=64, heads=4)
+    seq_x = tf.constant(det_array((32, 64), 21, 0.2))
+    wq = tf.constant(det_array((64, 64), 23, 0.1))
+    wk = tf.constant(det_array((64, 64), 25, 0.1))
+    wv = tf.constant(det_array((64, 64), 27, 0.1))
+    cmask = tf.constant(np.where(np.tril(np.ones((32, 32), dtype=bool)), 0.0, -1e9).astype(np.float32)[None, :, :])
+
+    @tf.function
+    def rmsnorm_mha_fn():
+        rms = tf.math.rsqrt(tf.reduce_mean(tf.square(seq_x), axis=-1, keepdims=True) + 1e-5)
+        xn = seq_x * rms
+        q = tf.transpose(tf.reshape(tf.matmul(xn, wq), (32, 4, 16)), (1, 0, 2))
+        k = tf.transpose(tf.reshape(tf.matmul(xn, wk), (32, 4, 16)), (1, 0, 2))
+        v = tf.transpose(tf.reshape(tf.matmul(xn, wv), (32, 4, 16)), (1, 0, 2))
+        sc = tf.matmul(q, k, transpose_b=True) * np.float32(1.0 / math.sqrt(16.0)) + cmask
+        attn = tf.nn.softmax(sc, axis=-1)
+        return tf.matmul(attn, v)
+
+    parity_rmsnorm_mha_sum = float(tf.reduce_sum(rmsnorm_mha_fn()).numpy())
+
+    # 4. INT8 Quantized GEMV (4x 512x512)
+    qw = tf.constant(det_int8_weights())
+    xv = tf.constant(det_int8_input_i8().astype(np.float32).reshape(512, 1) * 0.125)
+
+    @tf.function
+    def int8_gemv_fn():
+        acc = tf.matmul(tf.cast(qw[0], tf.float32), xv) * 0.001
+        for i in range(1, 4):
+            acc = acc + tf.matmul(tf.cast(qw[i], tf.float32), xv) * 0.001
+        return acc
+
+    parity_int8_gemv_sum = float(tf.reduce_sum(int8_gemv_fn()).numpy())
+
+    # 5. AdamW Parameter Sweep (65,536 weights)
+    pw = tf.Variable(det_array((65536,), 55, 0.1))
+    pg = tf.constant(det_adamw_grad(65536, np.float32))
+    pm = tf.Variable(tf.zeros((65536,), dtype=tf.float32))
+    pv = tf.Variable(tf.zeros((65536,), dtype=tf.float32))
+    aw_s = tf.Variable(1.0, dtype=tf.float32)
+
+    @tf.function
+    def adamw_fn():
+        s = aw_s.read_value()
+        bc1 = 1.0 - tf.pow(0.9, s)
+        bc2 = 1.0 - tf.pow(0.999, s)
+        eff_step = 1e-3 * tf.sqrt(bc2) / bc1
+        eff_eps = 1e-8 * tf.sqrt(bc2)
+        pm.assign(0.9 * pm + 0.1 * pg)
+        pv.assign(0.999 * pv + 0.001 * tf.square(pg))
+        pw.assign(pw * (1.0 - 1e-3 * 0.01) - eff_step * pm / (tf.sqrt(pv) + eff_eps))
+        aw_s.assign_add(1.0)
+
+    adamw_fn()
+    parity_adamw_sum = float(tf.reduce_sum(pw).numpy())
+
+    return {
+        "version": f"TensorFlow {tf.__version__} (CPU graph, 1 thread)",
+        "mlp_step_us": median_us(lambda: mlp_step_fn().numpy(), warmup=5, iters=19),
+        "matmul_gelu_128_us": median_us(lambda: matmul_gelu_fn().numpy(), warmup=5, iters=19),
+        "rmsnorm_mha_us": median_us(lambda: rmsnorm_mha_fn().numpy(), warmup=5, iters=19),
+        "int8_gemv_us": median_us(lambda: int8_gemv_fn().numpy(), warmup=5, iters=19),
+        "adamw_sweep_us": median_us(lambda: adamw_fn(), warmup=5, iters=19),
+        "rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0, 2),
+        "parity": {
+            "mlp_loss": round(parity_mlp_loss, 8),
+            "mlp_w1_sum": round(parity_mlp_w1_sum, 6),
+            "matmul_gelu_sum": round(parity_matmul_gelu_sum, 6),
+            "rmsnorm_mha_sum": round(parity_rmsnorm_mha_sum, 6),
+            "int8_gemv_sum": round(parity_int8_gemv_sum, 6),
+            "adamw_sum": round(parity_adamw_sum, 6),
+        },
+    }
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "all"
     if mode == "--verify-math":
@@ -811,6 +938,8 @@ if __name__ == "__main__":
         print(json.dumps(run_jax()))
     elif mode == "ort":
         print(json.dumps(run_ort()))
+    elif mode == "tf":
+        print(json.dumps(run_tensorflow()))
     else:
         # Isolate each peer library into its own subprocess for clean RSS & thread isolation!
         out = {}
@@ -820,4 +949,10 @@ if __name__ == "__main__":
                 print(f"ERROR running {peer}: {r.stderr}", file=sys.stderr)
                 sys.exit(1)
             out[peer] = json.loads(r.stdout.strip().splitlines()[-1])
+        # Optional TensorFlow CPU peer (included automatically when installed in bench-venv)
+        r_tf = subprocess.run([sys.executable, __file__, "tf"], capture_output=True, text=True)
+        if r_tf.returncode == 0:
+            lines = [ln for ln in r_tf.stdout.strip().splitlines() if ln.strip().startswith("{")]
+            if lines:
+                out["tf"] = json.loads(lines[-1])
         print(json.dumps(out, indent=2))

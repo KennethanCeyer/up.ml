@@ -617,7 +617,204 @@
     padding-top: 8px;
 }
 
+/* Kinetic monochrome Graph & Live Artifact components (zero shadows, strict wrapup v0.2.4 tokens) */
+.eco-live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-canvas);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.eco-pulse-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: ecoPulse 1.6s ease-in-out infinite;
+}
+
+.eco-pulse-dot.is-paused {
+    animation: none;
+    opacity: 0.4;
+}
+
+@keyframes ecoPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.28; transform: scale(0.75); }
+}
+
+.eco-graph-stage {
+    padding: 14px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-canvas);
+}
+
+.eco-graph-node {
+    fill: var(--bg-subtle);
+    stroke: var(--border-strong);
+    stroke-width: 1.2;
+}
+
+.eco-graph-node.is-accent {
+    fill: var(--accent);
+    stroke: var(--accent);
+}
+
+.eco-graph-lbl {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    fill: var(--text-primary);
+}
+
+.eco-graph-lbl.is-accent {
+    fill: var(--accent-contrast);
+}
+
+.eco-graph-sub {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    fill: var(--text-tertiary);
+}
+
+.eco-graph-sub.is-accent {
+    fill: var(--accent-contrast);
+    opacity: 0.85;
+}
+
+.eco-flow-edge {
+    stroke: var(--text-primary);
+    stroke-width: 1.8;
+    stroke-dasharray: 6 5;
+    animation: ecoFlow 1.2s linear infinite;
+}
+
+@keyframes ecoFlow {
+    to { stroke-dashoffset: -22; }
+}
+
+.eco-row-btn {
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.eco-row-btn:hover {
+    background: var(--bg-canvas);
+    border-color: var(--border-subtle);
+}
+
+.eco-row-btn.is-highlight {
+    background: var(--bg-canvas);
+    border-color: var(--border-strong);
+}
+
+.eco-cap-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+}
+
+.eco-mini-pill {
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-canvas);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.eco-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.eco-kpi-box {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-canvas);
+}
+
+.eco-kpi-lbl {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+}
+
+.eco-kpi-num {
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+    font-feature-settings: "tnum";
+}
+
+.eco-axis-line {
+    stroke: var(--border-strong);
+    stroke-width: 1.2;
+}
+
+.eco-grid-line {
+    stroke: var(--border-subtle);
+    stroke-width: 1;
+    stroke-dasharray: 3 4;
+}
+
+.eco-curve-train {
+    stroke: var(--text-primary);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.eco-curve-val {
+    stroke: var(--text-tertiary);
+    stroke-width: 1.8;
+    stroke-dasharray: 5 4;
+}
+
+.eco-ckpt-dot {
+    fill: var(--bg-canvas);
+    stroke: var(--text-primary);
+    stroke-width: 1.8;
+}
+
+.eco-head-dot {
+    fill: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .eco-pulse-dot,
+    .eco-flow-edge {
+        animation: none;
+    }
+}
+
 @media (max-width: 960px) {
+    .eco-kpi-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
     .eco-hero-inner,
     .eco-examples-grid,
     .eco-split-2,

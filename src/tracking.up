@@ -1,0 +1,370 @@
+# up.ml: Experiment tracking & remote telemetry logging (local JSONL, HTTP Webhook, MLflow & W&B compatible sinks)
+
+import file
+import json
+import math
+import process
+import time
+import hfShellQuote from hub.huggingface
+
+## Remote or local telemetry backend target for ExperimentTracker.
+enum TrackerSinkKind {
+    LocalJsonl
+    HttpWebhook
+    MlflowRest
+    WandbCompatible
+}
+
+## Single timestamped scalar metric observation recorded during a training run.
+class MetricPoint {
+    step: int
+    name: str
+    value: float
+    timestampMs: int
+
+    ## Construct a MetricPoint for a named metric at a given step.
+    ## @param step Optimizer or epoch step index.
+    ## @param name Metric key (for example, "train/loss" or "val/accuracy").
+    ## @param value Observed scalar value.
+    func init(step: int, name: str, value: float) {
+        this.step = step
+        this.name = name
+        this.value = value
+        this.timestampMs = time.nowMs()
+    }
+}
+
+## Configuration for an ExperimentTracker instance including local log directory and optional remote endpoint.
+class TrackerConfig {
+    project: str
+    runName: str
+    logDir: str
+    sinkKind: TrackerSinkKind
+    remoteEndpoint: str
+    apiToken: str
+    batchSize: int
+    offlineFallback: bool
+
+    ## Construct a TrackerConfig defaulting to local JSONL logging with optional remote sync.
+    ## @param project Project or experiment group name.
+    ## @param runName Unique human-readable run name.
+    ## @param logDir Local directory for run manifests and NDJSON telemetry.
+    func init(project: str, runName: str, logDir: str) {
+        this.project = project
+        this.runName = runName
+        this.logDir = logDir
+        this.sinkKind = TrackerSinkKind.LocalJsonl
+        this.remoteEndpoint = ""
+        this.apiToken = ""
+        this.batchSize = 16
+        this.offlineFallback = true
+    }
+
+    ## Configure a remote HTTP webhook, MLflow REST, or W&B-compatible endpoint with optional bearer token.
+    ## @param kind Remote sink protocol variant.
+    ## @param endpoint Full HTTP/HTTPS endpoint URL.
+    ## @param apiToken Optional API bearer token.
+    ## @return Self for fluent chaining.
+    func withRemote(kind: TrackerSinkKind, endpoint: str, apiToken: str = "") -> TrackerConfig {
+        this.sinkKind = kind
+        this.remoteEndpoint = endpoint
+        this.apiToken = apiToken
+        return this
+    }
+}
+
+## Compact summary of a completed or in-progress experiment run for multi-run comparison.
+class ExperimentRunSummary {
+    runId: str
+    project: str
+    runName: str
+    status: str
+    totalSteps: int
+    durationMs: int
+    finalMetrics: Map<str, float>
+    bestMetrics: Map<str, float>
+
+    ## Construct an ExperimentRunSummary.
+    ## @param runId Unique run identifier.
+    ## @param project Project name.
+    ## @param runName Run display name.
+    func init(runId: str, project: str, runName: str) {
+        this.runId = runId
+        this.project = project
+        this.runName = runName
+        this.status = "running"
+        this.totalSteps = 0
+        this.durationMs = 0
+        this.finalMetrics = Map<str, float>()
+        this.bestMetrics = Map<str, float>()
+    }
+}
+
+## Full-featured experiment tracker supporting local JSONL, batched remote HTTP/MLflow/W&B delivery, and offline fallback queues.
+class ExperimentTracker {
+    config: TrackerConfig
+    runId: str
+    startedAtMs: int
+    finishedAtMs: int
+    status: str
+    params: Map<str, str>
+    tags: Map<str, str>
+    history: List<MetricPoint>
+    pendingBatch: List<str>
+    artifactRefs: List<str>
+    deliveredRemoteBatches: int
+    offlineQueuedBatches: int
+
+    ## Create and start a new ExperimentTracker run, preparing its local log directory.
+    ## @param config TrackerConfig specifying project, run name, log directory, and optional remote sink.
+    func init(config: TrackerConfig) {
+        this.config = config
+        this.startedAtMs = time.nowMs()
+        this.finishedAtMs = 0
+        this.runId = config.runName + "_" + str(this.startedAtMs % 1000000)
+        this.status = "running"
+        this.params = Map<str, str>()
+        this.tags = Map<str, str>()
+        this.history = List<MetricPoint>()
+        this.pendingBatch = List<str>()
+        this.artifactRefs = List<str>()
+        this.deliveredRemoteBatches = 0
+        this.offlineQueuedBatches = 0
+        _ = file.mkdirAll(config.logDir)
+    }
+
+    ## Record a hyperparameter key-value pair for this run.
+    ## @param key Hyperparameter name (for example, "lr" or "batch_size").
+    ## @param val Stringified hyperparameter value.
+    func logParam(key: str, val: str) -> nil {
+        this.params[key] = val
+        ev = json.object()
+        _ = ev.setStr("type", "param")
+        _ = ev.setStr("run_id", this.runId)
+        _ = ev.setStr("key", key)
+        _ = ev.setStr("value", val)
+        this.pendingBatch.push(ev.stringify())
+    }
+
+    ## Attach a metadata tag to this run (for example, "arch": "llama-3").
+    ## @param key Tag key.
+    ## @param val Tag value.
+    func logTag(key: str, val: str) -> nil {
+        this.tags[key] = val
+    }
+
+    ## Log a single scalar metric at a given step and auto-flush when batchSize is reached.
+    ## @param step Global training step.
+    ## @param name Metric name.
+    ## @param value Scalar float observation.
+    func logMetric(step: int, name: str, value: float) -> nil {
+        pt = MetricPoint(step, name, value)
+        this.history.push(pt)
+        ev = json.object()
+        _ = ev.setStr("type", "metric")
+        _ = ev.setStr("run_id", this.runId)
+        _ = ev.setStr("project", this.config.project)
+        _ = ev.setInt("step", step)
+        _ = ev.setStr("name", name)
+        _ = ev.setFloat("value", value)
+        _ = ev.setInt("timestamp_ms", pt.timestampMs)
+        this.pendingBatch.push(ev.stringify())
+        if len(this.pendingBatch) >= this.config.batchSize {
+            _ = this.flush()
+        }
+    }
+
+    ## Log a batch of named metrics recorded at the same training step.
+    ## @param step Global training step.
+    ## @param metrics Map of metric name to float value.
+    func logMetrics(step: int, metrics: Map<str, float>) -> nil {
+        ks = metrics.keys()
+        for i in range(len(ks)) {
+            this.logMetric(step, ks[i], metrics[ks[i]])
+        }
+    }
+
+    ## Log system performance telemetry (step latency, throughput samples/sec, and peak RSS MB).
+    ## @param step Global step.
+    ## @param stepMs Step duration in milliseconds.
+    ## @param throughput Samples or tokens processed per second.
+    ## @param rssMb Process resident memory in megabytes.
+    func logSystemTelemetry(step: int, stepMs: float, throughput: float, rssMb: float) -> nil {
+        this.logMetric(step, "sys/step_ms", stepMs)
+        this.logMetric(step, "sys/throughput", throughput)
+        this.logMetric(step, "sys/rss_mb", rssMb)
+    }
+
+    ## Register an external artifact path or URI (checkpoint, .upgraph, .onnx, or HTML report) with this run.
+    ## @param refPath Artifact path or URI.
+    func logArtifactRef(refPath: str) -> nil {
+        this.artifactRefs.push(refPath)
+        ev = json.object()
+        _ = ev.setStr("type", "artifact")
+        _ = ev.setStr("run_id", this.runId)
+        _ = ev.setStr("path", refPath)
+        this.pendingBatch.push(ev.stringify())
+    }
+
+    ## Format the pending telemetry batch as a protocol-specific JSON payload for HTTP/MLflow/W&B delivery.
+    ## @return Serialized JSON batch string.
+    func buildRemotePayload() -> str {
+        root = json.object()
+        _ = root.setStr("project", this.config.project)
+        _ = root.setStr("run_id", this.runId)
+        _ = root.setStr("run_name", this.config.runName)
+        if this.config.sinkKind == TrackerSinkKind.MlflowRest {
+            _ = root.setStr("protocol", "mlflow-rest-v2")
+        } else if this.config.sinkKind == TrackerSinkKind.WandbCompatible {
+            _ = root.setStr("protocol", "wandb-compat-v1")
+        } else {
+            _ = root.setStr("protocol", "upml-webhook-v1")
+        }
+        arr = json.array()
+        for i in range(len(this.pendingBatch)) {
+            _ = arr.pushStr(this.pendingBatch[i])
+        }
+        _ = root.set("events", arr)
+        return root.stringify()
+    }
+
+    ## Flush pending events to the local NDJSON log and attempt remote HTTP delivery when a remoteEndpoint is set.
+    ## Falls back cleanly to a local offline replay queue if the remote endpoint is unreachable.
+    ## @return Number of events flushed.
+    func flush() -> int {
+        cnt = len(this.pendingBatch)
+        if cnt == 0 { return 0 }
+        ndjsonPath = this.config.logDir + "/" + this.runId + ".jsonl"
+        sb = StrBuf()
+        if file.exists(ndjsonPath) {
+            sb.append(file.readAll(ndjsonPath))
+        }
+        for i in range(cnt) {
+            sb.append(this.pendingBatch[i])
+            sb.append("\n")
+        }
+        _ = file.writeAll(ndjsonPath, sb.str())
+
+        if this.config.sinkKind != TrackerSinkKind.LocalJsonl && len(this.config.remoteEndpoint) > 0 {
+            payload = this.buildRemotePayload()
+            payloadFile = this.config.logDir + "/" + this.runId + ".remote_batch.json"
+            _ = file.writeAll(payloadFile, payload)
+            authArg = ""
+            if len(this.config.apiToken) > 0 {
+                authArg = " -H " + hfShellQuote("Authorization: Bearer " + this.config.apiToken)
+            }
+            cmd = "curl -fsS --max-time 3 -X POST -H 'Content-Type: application/json'" + authArg + " --data-binary @" + hfShellQuote(payloadFile) + " " + hfShellQuote(this.config.remoteEndpoint) + " >/dev/null 2>&1"
+            rc = process.exec(cmd)
+            if rc == 0 {
+                this.deliveredRemoteBatches += 1
+            } else if this.config.offlineFallback {
+                qPath = this.config.logDir + "/" + this.runId + ".offline_queue.jsonl"
+                qPrev = ""
+                if file.exists(qPath) { qPrev = file.readAll(qPath) }
+                _ = file.writeAll(qPath, qPrev + payload + "\n")
+                this.offlineQueuedBatches += 1
+            }
+        }
+
+        this.pendingBatch = List<str>()
+        return cnt
+    }
+
+    ## Retrieve the chronological list of float values for a named metric.
+    ## @param name Metric key.
+    ## @return Ordered List<float> of recorded values.
+    func metricSeries(name: str) -> List<float> {
+        out = List<float>()
+        for i in range(len(this.history)) {
+            if this.history[i].name == name { out.push(this.history[i].value) }
+        }
+        return out
+    }
+
+    ## Retrieve the chronological step indices for a named metric.
+    ## @param name Metric key.
+    ## @return Ordered List<int> of step numbers.
+    func metricSteps(name: str) -> List<int> {
+        out = List<int>()
+        for i in range(len(this.history)) {
+            if this.history[i].name == name { out.push(this.history[i].step) }
+        }
+        return out
+    }
+
+    ## Build an ExperimentRunSummary capturing final and best (minimum) values per metric.
+    ## @return Populated ExperimentRunSummary.
+    func summarize() -> ExperimentRunSummary {
+        s = ExperimentRunSummary(this.runId, this.config.project, this.config.runName)
+        s.status = this.status
+        endMs = this.finishedAtMs
+        if endMs == 0 { endMs = time.nowMs() }
+        s.durationMs = max(0, endMs - this.startedAtMs)
+        maxStep = 0
+        for i in range(len(this.history)) {
+            pt = this.history[i]
+            if pt.step > maxStep { maxStep = pt.step }
+            s.finalMetrics[pt.name] = pt.value
+            if !s.bestMetrics.has(pt.name) || pt.value < s.bestMetrics[pt.name] {
+                s.bestMetrics[pt.name] = pt.value
+            }
+        }
+        s.totalSteps = maxStep
+        return s
+    }
+
+    ## Export all recorded metrics to a flat CSV file (step,metric,value,timestamp_ms).
+    ## @param path Destination CSV file path.
+    ## @return Number of bytes written.
+    func exportCsv(path: str) -> int {
+        sb = StrBuf()
+        sb.append("step,metric,value,timestamp_ms\n")
+        for i in range(len(this.history)) {
+            pt = this.history[i]
+            sb.append(str(pt.step) + "," + pt.name + "," + str(pt.value) + "," + str(pt.timestampMs) + "\n")
+        }
+        return file.writeAll(path, sb.str())
+    }
+
+    ## Finalize the run, flush remaining buffered telemetry, and write a summary JSON manifest.
+    ## @param finalStatus Final status string ("completed", "failed", or "cancelled").
+    ## @return Final ExperimentRunSummary.
+    func finish(finalStatus: str = "completed") -> ExperimentRunSummary {
+        this.status = finalStatus
+        this.finishedAtMs = time.nowMs()
+        _ = this.flush()
+        s = this.summarize()
+        doc = json.object()
+        _ = doc.setStr("run_id", s.runId)
+        _ = doc.setStr("project", s.project)
+        _ = doc.setStr("run_name", s.runName)
+        _ = doc.setStr("status", s.status)
+        _ = doc.setInt("total_steps", s.totalSteps)
+        _ = doc.setInt("duration_ms", s.durationMs)
+        _ = file.writeAll(this.config.logDir + "/" + this.runId + ".summary.json", doc.stringify())
+        return s
+    }
+}
+
+## Compare multiple ExperimentRunSummary records on a target metric and return the winning runId.
+## @param runs List of ExperimentRunSummary objects.
+## @param metricName Metric key to rank by.
+## @param lowerIsBetter True when lower values win (for example, loss).
+## @return Winning runId, or empty string if no run recorded the metric.
+func selectBestRun(runs: List<ExperimentRunSummary>, metricName: str, lowerIsBetter: bool = true) -> str {
+    bestId = ""
+    bestVal = 0.0
+    found = false
+    for i in range(len(runs)) {
+        r = runs[i]
+        if r.finalMetrics.has(metricName) {
+            v = r.finalMetrics[metricName]
+            if !found || (lowerIsBetter && v < bestVal) || (!lowerIsBetter && v > bestVal) {
+                found = true
+                bestVal = v
+                bestId = r.runId
+            }
+        }
+    }
+    return bestId
+}

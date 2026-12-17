@@ -128,6 +128,36 @@ const EXAMPLES = [
     thumbBase: "hpo_convergence",
     extraSvgs: ["termrec_hpo"],
   },
+  {
+    id: "12_checkpointing_and_resume",
+    category: "Checkpointing",
+    name: "Atomic Checkpoints, Best-K Rotation & Exact Resume",
+    summary: "Persist model weights, optimizer state, LR, and RNG seed with FNV-64a verification, keep-last-K rotation, and seamless phase 2 resume.",
+    platforms: ["Checkpoint", "Safetensors", "Resume", "up.plot"],
+    chartBase: "ckpt_resume",
+    thumbBase: "ckpt_resume",
+    extraSvgs: [],
+  },
+  {
+    id: "13_inference_and_graph_export",
+    category: "Graph & ONNX",
+    name: "Native .upgraph Fusion, Compression & ONNX Export",
+    summary: "Fuse operators into FusedLinearBiasAct, export .upgraph and ONNX IR v9, run zero-tape GraphInferenceSession, and compare compression ratios.",
+    platforms: [".upgraph", "ONNX", "Inference", "up.plot"],
+    chartBase: "graph_formats",
+    thumbBase: "graph_formats",
+    extraSvgs: [],
+  },
+  {
+    id: "14_experiment_tracking_and_report",
+    category: "Artifacts & Web Report",
+    name: "Remote Telemetry & Interactive HTML Model Report",
+    summary: "Track metrics and system telemetry via JSONL/HTTP/MLflow/W&B sinks, publish verified ModelArtifacts, and generate an interactive HTML5 web report.",
+    platforms: ["Tracking", "Artifacts", "HTML Report", "up.plot"],
+    chartBase: "tracking_report",
+    thumbBase: "tracking_report",
+    extraSvgs: [],
+  },
 ];
 
 function collectUpFiles(dir) {

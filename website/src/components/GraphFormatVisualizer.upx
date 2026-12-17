@@ -1,0 +1,205 @@
+import { useState } from 'react'
+
+const FORMAT_MODES = [
+    {
+        id: "int4",
+        label: ".upgraph (INT4)",
+        kb: 9.47,
+        ratio: "7.76x smaller",
+        highlight: true,
+        desc: "Nibble-packed symmetric INT4 weights, interned varint symbols, fused ops, and FNV-64a trailer.",
+        caps: ["Symbolic Shapes", "Control Flow (If/Loop)", "Fused LLM Ops", "INT4 Nibble Pack", "Training Meta", "FNV-64a Digest"],
+    },
+    {
+        id: "int8",
+        label: ".upgraph (INT8)",
+        kb: 18.58,
+        ratio: "3.95x smaller",
+        highlight: true,
+        desc: "Symmetric INT8 quantization with sub-percent error and instant zero-tape GraphInferenceSession loading.",
+        caps: ["Symbolic Shapes", "Control Flow (If/Loop)", "Fused LLM Ops", "INT8 Quant", "Training Meta", "FNV-64a Digest"],
+    },
+    {
+        id: "fp16",
+        label: ".upgraph (FP16)",
+        kb: 36.83,
+        ratio: "2.00x smaller",
+        highlight: true,
+        desc: "IEEE 754 binary16 packing with 0.0028 max diff and automatic lowering to standard ONNX Opset 18.",
+        caps: ["Symbolic Shapes", "Control Flow (If/Loop)", "Fused LLM Ops", "FP16 Pack", "Training Meta", "FNV-64a Digest"],
+    },
+    {
+        id: "lossless",
+        label: ".upgraph (Lossless)",
+        kb: 72.31,
+        ratio: "1.02x smaller",
+        highlight: false,
+        desc: "Bit-exact FP32 with string interning, automatic Sparse CSR (>=55% zeros), and Delta-RLE spans.",
+        caps: ["Symbolic Shapes", "Control Flow (If/Loop)", "Fused LLM Ops", "Sparse CSR / RLE", "Training Meta", "FNV-64a Digest"],
+    },
+    {
+        id: "onnx",
+        label: "ONNX Protobuf (IR9)",
+        kb: 73.48,
+        ratio: "1.00x baseline",
+        highlight: false,
+        desc: "Bidirectional import/export via pure-up Protobuf codec. Lowered automatically for ONNX Runtime.",
+        caps: ["Symbolic Shapes", "Standard Opset 18"],
+    },
+    {
+        id: "safetensors",
+        label: "Safetensors + JSON",
+        kb: 74.41,
+        ratio: "0.99x baseline",
+        highlight: false,
+        desc: "Flat weight archive paired with external JSON topology manifest; no fused graph or control flow.",
+        caps: ["Weights Only"],
+    },
+]
+
+export func GraphFormatVisualizer() {
+    const [fused, setFused] = useState(true)
+    const [activeFmt, setActiveFmt] = useState("int4")
+
+    let selected = FORMAT_MODES[0]
+    for (let i = 0; i < FORMAT_MODES.length; i = i + 1) {
+        if FORMAT_MODES[i].id === activeFmt {
+            selected = FORMAT_MODES[i]
+            break
+        }
+    }
+    const maxKb = 74.41
+
+    return <div className="eco-split-2">
+        <div className="eco-chart-panel">
+            <div className="eco-chart-meta">
+                <div>
+                    <h3 className="eco-chart-heading">Live Graph Fusion Pipeline</h3>
+                    <span className="eco-chart-unit">
+                        {fused ? "3 fused nodes (-50% dispatches, zero intermediates)" : "6 unfused ONNX-style nodes"}
+                    </span>
+                </div>
+                <div className="eco-tab-strip">
+                    <button
+                        type="button"
+                        className={!fused ? "eco-tab-btn is-active" : "eco-tab-btn"}
+                        onClick={() => setFused(false)}
+                    >
+                        Unfused (6)
+                    </button>
+                    <button
+                        type="button"
+                        className={fused ? "eco-tab-btn is-active" : "eco-tab-btn"}
+                        onClick={() => setFused(true)}
+                    >
+                        Fused .upgraph (3)
+                    </button>
+                </div>
+            </div>
+
+            <div className="eco-graph-stage">
+                {fused ? <svg viewBox="0 0 560 190" width="100%" role="img" aria-label="Fused .upgraph pipeline">
+                    <line x1="94" y1="95" x2="146" y2="95" className="eco-flow-edge" />
+                    <line x1="296" y1="95" x2="346" y2="95" className="eco-flow-edge" />
+                    <line x1="428" y1="95" x2="466" y2="95" className="eco-flow-edge" />
+                    <g transform="translate(12,68)">
+                        <rect width="82" height="54" rx="10" className="eco-graph-node" />
+                        <text x="41" y="24" textAnchor="middle" className="eco-graph-lbl">Input x</text>
+                        <text x="41" y="40" textAnchor="middle" className="eco-graph-sub">[batch, 128]</text>
+                    </g>
+                    <g transform="translate(146,60)">
+                        <rect width="150" height="70" rx="12" className="eco-graph-node is-accent" />
+                        <text x="75" y="29" textAnchor="middle" className="eco-graph-lbl is-accent">FusedLinearBiasAct</text>
+                        <text x="75" y="48" textAnchor="middle" className="eco-graph-sub is-accent">MatMul + Add + GELU</text>
+                    </g>
+                    <g transform="translate(346,68)">
+                        <rect width="82" height="54" rx="10" className="eco-graph-node" />
+                        <text x="41" y="24" textAnchor="middle" className="eco-graph-lbl">RMSNorm</text>
+                        <text x="41" y="40" textAnchor="middle" className="eco-graph-sub">eps=1e-5</text>
+                    </g>
+                    <g transform="translate(466,68)">
+                        <rect width="82" height="54" rx="10" className="eco-graph-node" />
+                        <text x="41" y="24" textAnchor="middle" className="eco-graph-lbl">Gemm</text>
+                        <text x="41" y="40" textAnchor="middle" className="eco-graph-sub">[batch, 16]</text>
+                    </g>
+                </svg> : <svg viewBox="0 0 560 190" width="100%" role="img" aria-label="Unfused 6 node computation graph">
+                    <line x1="78" y1="55" x2="112" y2="55" className="eco-flow-edge" />
+                    <line x1="186" y1="55" x2="220" y2="55" className="eco-flow-edge" />
+                    <line x1="294" y1="55" x2="328" y2="55" className="eco-flow-edge" />
+                    <line x1="402" y1="55" x2="436" y2="55" className="eco-flow-edge" />
+                    <path d="M 476 80 L 476 106 L 150 106 L 150 122" fill="none" className="eco-flow-edge" />
+                    <line x1="224" y1="145" x2="274" y2="145" className="eco-flow-edge" />
+                    <g transform="translate(10,32)">
+                        <rect width="68" height="46" rx="8" className="eco-graph-node" />
+                        <text x="34" y="28" textAnchor="middle" className="eco-graph-lbl">Input x</text>
+                    </g>
+                    <g transform="translate(112,32)">
+                        <rect width="74" height="46" rx="8" className="eco-graph-node" />
+                        <text x="37" y="28" textAnchor="middle" className="eco-graph-lbl">MatMul</text>
+                    </g>
+                    <g transform="translate(220,32)">
+                        <rect width="74" height="46" rx="8" className="eco-graph-node" />
+                        <text x="37" y="28" textAnchor="middle" className="eco-graph-lbl">Add</text>
+                    </g>
+                    <g transform="translate(328,32)">
+                        <rect width="74" height="46" rx="8" className="eco-graph-node" />
+                        <text x="37" y="28" textAnchor="middle" className="eco-graph-lbl">GELU</text>
+                    </g>
+                    <g transform="translate(436,32)">
+                        <rect width="84" height="46" rx="8" className="eco-graph-node" />
+                        <text x="42" y="28" textAnchor="middle" className="eco-graph-lbl">RMSNorm</text>
+                    </g>
+                    <g transform="translate(112,122)">
+                        <rect width="112" height="46" rx="8" className="eco-graph-node" />
+                        <text x="56" y="28" textAnchor="middle" className="eco-graph-lbl">MatMul (fc2)</text>
+                    </g>
+                    <g transform="translate(274,122)">
+                        <rect width="112" height="46" rx="8" className="eco-graph-node" />
+                        <text x="56" y="28" textAnchor="middle" className="eco-graph-lbl">Add (bias2)</text>
+                    </g>
+                </svg>}
+            </div>
+
+            <div className="eco-env-box" style={{ marginTop: 14 }}>
+                <div><strong>Bidirectional ONNX Interop:</strong> saveOnnx() lowers FusedLinearBiasAct back to standard Opset 18 Gemm + Gelu automatically (parity diff 0.000001).</div>
+            </div>
+        </div>
+
+        <div className="eco-chart-panel">
+            <div className="eco-chart-meta">
+                <div>
+                    <h3 className="eco-chart-heading">.upgraph vs ONNX vs Safetensors Size</h3>
+                    <span className="eco-chart-unit">Click any format bar to inspect compression and expressivity</span>
+                </div>
+                <span className="eco-live-pill">
+                    <span className="eco-pulse-dot" />
+                    <span>{selected.ratio}</span>
+                </span>
+            </div>
+
+            <div className="eco-chart-rows">
+                {FORMAT_MODES.map((m) => {
+                    const pct = Math.max(8, (m.kb / maxKb) * 100)
+                    const isSel = m.id === selected.id
+                    return <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setActiveFmt(m.id)}
+                        className={isSel ? "eco-chart-row eco-row-btn is-highlight" : "eco-chart-row eco-row-btn"}
+                    >
+                        <span className="eco-chart-lang">{m.label}</span>
+                        <div className="eco-chart-track">
+                            <div className="eco-chart-fill" style={{ width: pct.toFixed(1) + "%" }} />
+                        </div>
+                        <span className="eco-chart-val">{m.kb.toFixed(2) + " KB"}</span>
+                    </button>
+                })}
+            </div>
+
+            <p className="eco-chart-note">{selected.desc}</p>
+            <div className="eco-cap-pills">
+                {selected.caps.map((cap) => <span key={cap} className="eco-mini-pill">{cap}</span>)}
+            </div>
+        </div>
+    </div>
+}

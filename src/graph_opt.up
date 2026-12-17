@@ -1,0 +1,450 @@
+# up.ml: ModelGraph optimization passes (DNE, operator fusion, adaptive weight compression) and standalone GraphInferenceSession
+
+import math
+import time
+import graph_ir
+import graph_codec
+
+## Result summary of running optimization passes on a ModelGraph.
+class GraphOptReport {
+    originalNodes: int
+    optimizedNodes: int
+    eliminatedDeadNodes: int
+    fusedPatterns: int
+    originalBytesEst: int
+    optimizedBytesEst: int
+
+    ## Construct a GraphOptReport summary.
+    ## @param origNodes Node count before optimization.
+    ## @param optNodes Node count after optimization.
+    func init(origNodes: int, optNodes: int) {
+        this.originalNodes = origNodes
+        this.optimizedNodes = optNodes
+        this.eliminatedDeadNodes = 0
+        this.fusedPatterns = 0
+        this.originalBytesEst = 0
+        this.optimizedBytesEst = 0
+    }
+}
+
+## Deep-clone a ModelGraph so optimization passes remain pure and non-destructive.
+## @param g Source ModelGraph.
+## @return Independent copy of the ModelGraph.
+func cloneModelGraph(g: ModelGraph) -> ModelGraph {
+    raw = encodeUpGraph(g)
+    return decodeUpGraph(raw)
+}
+
+## Eliminate unreachable dead nodes whose outputs never feed any graph output.
+## @param g Input ModelGraph.
+## @return New ModelGraph with dead nodes removed.
+func eliminateDeadNodes(g: ModelGraph) -> ModelGraph {
+    live = Map<str, bool>()
+    for i in range(len(g.outputs)) { live[g.outputs[i].name] = true }
+
+    # Backward reachability sweep in reverse topological order
+    keepFlags = listFill(len(g.nodes), 0)
+    idx = len(g.nodes) - 1
+    while idx >= 0 {
+        nd = g.nodes[idx]
+        used = false
+        for k in range(len(nd.outputs)) {
+            if live.has(nd.outputs[k]) {
+                used = true
+                break
+            }
+        }
+        if used {
+            keepFlags[idx] = 1
+            for k in range(len(nd.inputs)) {
+                live[nd.inputs[k]] = true
+            }
+        }
+        idx -= 1
+    }
+
+    out = ModelGraph(g.name, g.opsetVersion)
+    out.producer = g.producer
+    out.inputs = g.inputs
+    out.outputs = g.outputs
+    out.subgraphs = g.subgraphs
+    out.metadata = g.metadata
+    out.trainingMeta = g.trainingMeta
+
+    for i in range(len(g.nodes)) {
+        if keepFlags[i] == 1 { _ = out.addNode(g.nodes[i]) }
+    }
+    for i in range(len(g.weights)) {
+        if live.has(g.weights[i].name) { _ = out.addWeight(g.weights[i].name, g.weights[i].shape, g.weights[i].data, g.weights[i].encoding) }
+    }
+    return out
+}
+
+## Fuse adjacent operator patterns (MatMul+Add -> Gemm, Gemm+Act -> FusedLinearBiasAct, Add+RMSNorm -> FusedResidualRMSNorm).
+## @param g Input ModelGraph.
+## @return Optimized ModelGraph with fused nodes.
+func fuseGraphOperators(g: ModelGraph) -> ModelGraph {
+    # Count consumer fan-out of every intermediate tensor
+    useCount = Map<str, int>()
+    for i in range(len(g.nodes)) {
+        nd = g.nodes[i]
+        for k in range(len(nd.inputs)) {
+            t = nd.inputs[k]
+            if useCount.has(t) { useCount[t] = useCount[t] + 1 }
+            else { useCount[t] = 1 }
+        }
+    }
+    for i in range(len(g.outputs)) {
+        t = g.outputs[i].name
+        if useCount.has(t) { useCount[t] = useCount[t] + 1 }
+        else { useCount[t] = 1 }
+    }
+
+    out = ModelGraph(g.name, g.opsetVersion)
+    out.producer = g.producer
+    out.inputs = g.inputs
+    out.outputs = g.outputs
+    out.weights = g.weights
+    out.subgraphs = g.subgraphs
+    out.metadata = g.metadata
+    out.trainingMeta = g.trainingMeta
+
+    i = 0
+    n = len(g.nodes)
+    while i < n {
+        cur = g.nodes[i]
+        # Pattern 1: MatMul(x, w) -> t1; Add(t1, b) -> t2 [; Relu/Gelu/Silu(t2) -> t3]
+        if cur.opType == "MatMul" && i + 1 < n && len(cur.outputs) == 1 {
+            t1 = cur.outputs[0]
+            nxt = g.nodes[i + 1]
+            if nxt.opType == "Add" && useCount[t1] == 1 && len(nxt.inputs) == 2 && nxt.inputs[0] == t1 && len(nxt.outputs) == 1 {
+                t2 = nxt.outputs[0]
+                if i + 2 < n {
+                    act = g.nodes[i + 2]
+                    if (act.opType == "Relu" || act.opType == "Gelu" || act.opType == "Silu") && useCount[t2] == 1 && len(act.inputs) == 1 && act.inputs[0] == t2 {
+                        fused = GraphNode(cur.name + "_fused", "FusedLinearBiasAct", [cur.inputs[0], cur.inputs[1], nxt.inputs[1]], act.outputs)
+                        _ = fused.addAttr(graphAttrStr("activation", act.opType))
+                        _ = out.addNode(fused)
+                        i += 3
+                        continue
+                    }
+                }
+                gemm = GraphNode(cur.name + "_gemm", "Gemm", [cur.inputs[0], cur.inputs[1], nxt.inputs[1]], nxt.outputs)
+                _ = gemm.addAttr(graphAttrInt("transB", 0))
+                _ = out.addNode(gemm)
+                i += 2
+                continue
+            }
+        }
+        # Pattern 2: Gemm(x, w, b) -> t1; Relu/Gelu/Silu(t1) -> t2
+        if cur.opType == "Gemm" && i + 1 < n && len(cur.outputs) == 1 {
+            t1 = cur.outputs[0]
+            act = g.nodes[i + 1]
+            if (act.opType == "Relu" || act.opType == "Gelu" || act.opType == "Silu") && useCount[t1] == 1 && len(act.inputs) == 1 && act.inputs[0] == t1 {
+                fused = GraphNode(cur.name + "_fused", "FusedLinearBiasAct", cur.inputs, act.outputs)
+                _ = fused.addAttr(graphAttrStr("activation", act.opType))
+                _ = fused.addAttr(graphAttrInt("transB", cur.getIntAttr("transB", 0)))
+                _ = out.addNode(fused)
+                i += 2
+                continue
+            }
+        }
+        # Pattern 3: Add(x, res) -> t1; RMSNorm(t1, scale) -> t2
+        if cur.opType == "Add" && i + 1 < n && len(cur.outputs) == 1 {
+            t1 = cur.outputs[0]
+            rn = g.nodes[i + 1]
+            if rn.opType == "RMSNorm" && useCount[t1] == 1 && len(rn.inputs) >= 2 && rn.inputs[0] == t1 {
+                fused = GraphNode(cur.name + "_res_rmsnorm", "FusedResidualRMSNorm", [cur.inputs[0], cur.inputs[1], rn.inputs[1]], rn.outputs)
+                _ = fused.addAttr(graphAttrFloat("eps", rn.getFloatAttr("eps", 1e-5)))
+                _ = out.addNode(fused)
+                i += 2
+                continue
+            }
+        }
+        _ = out.addNode(cur)
+        i += 1
+    }
+    return out
+}
+
+## Apply an adaptive weight storage compression policy across weights in a ModelGraph.
+## Modes: "auto" (sparse CSR if >=55% zero, DeltaRle if repeated, else FP16), "fp16", "bf16", "int8", "int4", "lossless".
+## @param g Input ModelGraph.
+## @param mode Compression mode string.
+## @return ModelGraph with updated WeightEncoding fields.
+func compressGraphWeights(g: ModelGraph, mode: str = "auto") -> ModelGraph {
+    out = cloneModelGraph(g)
+    for i in range(len(out.weights)) {
+        wt = out.weights[i]
+        n = len(wt.data)
+        if mode == "lossless" {
+            zeros = 0
+            for k in range(n) {
+                if abs(wt.data[k]) <= 1e-12 { zeros += 1 }
+            }
+            if n >= 16 && float(zeros) / float(n) >= 0.55 {
+                wt.encoding = WeightEncoding.SparseCsrF32
+            } else {
+                # Check run-length compressibility
+                runs = 1
+                for k in range(1, n) {
+                    if wt.data[k] != wt.data[k - 1] { runs += 1 }
+                }
+                if n >= 16 && float(runs) / float(n) <= 0.45 {
+                    wt.encoding = WeightEncoding.DeltaRleF32
+                } else {
+                    wt.encoding = WeightEncoding.RawF32
+                }
+            }
+        } else if mode == "fp16" {
+            wt.encoding = WeightEncoding.Fp16Packed
+        } else if mode == "bf16" {
+            wt.encoding = WeightEncoding.Bf16Packed
+        } else if mode == "int8" {
+            if n >= 16 { wt.encoding = WeightEncoding.Int8Symmetric }
+            else { wt.encoding = WeightEncoding.Fp16Packed }
+        } else if mode == "int4" {
+            if n >= 32 { wt.encoding = WeightEncoding.Int4Symmetric }
+            else { wt.encoding = WeightEncoding.Fp16Packed }
+        } else {
+            # auto: lossless sparse/RLE where effective, else FP16 for 2x reduction with <1e-3 error
+            zeros = 0
+            for k in range(n) {
+                if abs(wt.data[k]) <= 1e-12 { zeros += 1 }
+            }
+            if n >= 16 && float(zeros) / float(n) >= 0.55 {
+                wt.encoding = WeightEncoding.SparseCsrF32
+            } else {
+                wt.encoding = WeightEncoding.Fp16Packed
+            }
+        }
+    }
+    return out
+}
+
+## Run the full optimization pipeline (Dead Node Elimination, Operator Fusion, and Weight Compression).
+## @param g Input ModelGraph.
+## @param weightMode Target weight compression mode ("lossless", "auto", "fp16", "int8", "int4").
+## @return Optimized ModelGraph.
+func optimizeModelGraph(g: ModelGraph, weightMode: str = "auto") -> ModelGraph {
+    g1 = eliminateDeadNodes(g)
+    g2 = fuseGraphOperators(g1)
+    g3 = compressGraphWeights(g2, weightMode)
+    return g3
+}
+
+## Compute scalar hyperbolic tangent tanh(x) numerically stably using math.exp.
+## @param x Input scalar.
+## @return Hyperbolic tangent value in [-1, 1].
+func graphTanhScalar(x: float) -> float {
+    if x > 20.0 { return 1.0 }
+    if x < -20.0 { return -1.0 }
+    ep = math.exp(2.0 * x)
+    return (ep - 1.0) / (ep + 1.0)
+}
+
+## Apply an elementwise activation function by canonical name.
+## @param x Input scalar.
+## @param actName Activation name ("Relu", "Gelu", "Silu", "Sigmoid", "Tanh").
+## @return Activated scalar value.
+func graphApplyAct(x: float, actName: str) -> float {
+    if actName == "Relu" {
+        if x > 0.0 { return x }
+        return 0.0
+    }
+    if actName == "Sigmoid" {
+        return 1.0 / (1.0 + math.exp(-x))
+    }
+    if actName == "Tanh" {
+        return graphTanhScalar(x)
+    }
+    if actName == "Silu" {
+        return x / (1.0 + math.exp(-x))
+    }
+    if actName == "Gelu" {
+        c = 0.7978845608028654 * (x + 0.044715 * x * x * x)
+        return 0.5 * x * (1.0 + graphTanhScalar(c))
+    }
+    return x
+}
+
+## Standalone zero-autograd-overhead inference runtime for ModelGraph and .upgraph archives.
+class GraphInferenceSession {
+    graph: ModelGraph
+    weightMap: Map<str, List<float>>
+    weightShapes: Map<str, List<int>>
+    runCount: int
+    totalLatencyUs: float
+
+    ## Initialize a GraphInferenceSession from a ModelGraph.
+    ## @param g ModelGraph to execute.
+    func init(g: ModelGraph) {
+        this.graph = g
+        this.weightMap = Map<str, List<float>>()
+        this.weightShapes = Map<str, List<int>>()
+        this.runCount = 0
+        this.totalLatencyUs = 0.0
+        for i in range(len(g.weights)) {
+            wt = g.weights[i]
+            this.weightMap[wt.name] = wt.data
+            this.weightShapes[wt.name] = wt.shape
+        }
+    }
+
+    ## Execute a list of GraphNodes against a live tensor map.
+    ## @param nodes Nodes in topological order.
+    ## @param tensors Mutable tensor activation map.
+    func evalNodes(nodes: List<GraphNode>, tensors: Map<str, List<float>>) -> nil {
+        for i in range(len(nodes)) {
+            nd = nodes[i]
+            op = nd.opType
+            if op == "MatMul" || op == "Gemm" || op == "FusedLinearBiasAct" {
+                x = tensors[nd.inputs[0]]
+                w = tensors[nd.inputs[1]]
+                wShape = this.weightShapes[nd.inputs[1]]
+                transB = nd.getIntAttr("transB", 0)
+                inDim = wShape[0]
+                outDim = wShape[1]
+                if transB == 1 {
+                    outDim = wShape[0]
+                    inDim = wShape[1]
+                }
+                rows = len(x) / max(1, inDim)
+                hasBias = len(nd.inputs) >= 3 && len(nd.inputs[2]) > 0
+                b = List<float>()
+                if hasBias { b = tensors[nd.inputs[2]] }
+                act = ""
+                if op == "FusedLinearBiasAct" { act = nd.getStrAttr("activation", "") }
+                y = listFill(rows * outDim, 0.0)
+                for r in range(rows) {
+                    rOff = r * inDim
+                    yOff = r * outDim
+                    for c in range(outDim) {
+                        acc = 0.0
+                        if hasBias { acc = b[c] }
+                        if transB == 1 {
+                            wRow = c * inDim
+                            for k in range(inDim) { acc += x[rOff + k] * w[wRow + k] }
+                        } else {
+                            for k in range(inDim) { acc += x[rOff + k] * w[k * outDim + c] }
+                        }
+                        if len(act) > 0 { acc = graphApplyAct(acc, act) }
+                        y[yOff + c] = acc
+                    }
+                }
+                tensors[nd.outputs[0]] = y
+            } else if op == "Add" || op == "Sub" || op == "Mul" {
+                a = tensors[nd.inputs[0]]
+                b = tensors[nd.inputs[1]]
+                na = len(a)
+                nb = len(b)
+                y = listFill(na, 0.0)
+                for k in range(na) {
+                    bv = b[k % nb]
+                    if op == "Add" { y[k] = a[k] + bv }
+                    else if op == "Sub" { y[k] = a[k] - bv }
+                    else { y[k] = a[k] * bv }
+                }
+                tensors[nd.outputs[0]] = y
+            } else if op == "Relu" || op == "Gelu" || op == "Silu" || op == "Sigmoid" || op == "Tanh" {
+                a = tensors[nd.inputs[0]]
+                y = listFill(len(a), 0.0)
+                for k in range(len(a)) { y[k] = graphApplyAct(a[k], op) }
+                tensors[nd.outputs[0]] = y
+            } else if op == "RMSNorm" || op == "FusedResidualRMSNorm" {
+                x = tensors[nd.inputs[0]]
+                scaleIdx = 1
+                work = listFill(len(x), 0.0)
+                if op == "FusedResidualRMSNorm" {
+                    res = tensors[nd.inputs[1]]
+                    scaleIdx = 2
+                    for k in range(len(x)) { work[k] = x[k] + res[k % len(res)] }
+                } else {
+                    for k in range(len(x)) { work[k] = x[k] }
+                }
+                gScale = tensors[nd.inputs[scaleIdx]]
+                dim = len(gScale)
+                eps = nd.getFloatAttr("eps", 1e-5)
+                rows = len(work) / max(1, dim)
+                y = listFill(len(work), 0.0)
+                for r in range(rows) {
+                    off = r * dim
+                    ss = 0.0
+                    for k in range(dim) { ss += work[off + k] * work[off + k] }
+                    invRms = 1.0 / sqrt(ss / float(dim) + eps)
+                    for k in range(dim) { y[off + k] = work[off + k] * invRms * gScale[k] }
+                }
+                tensors[nd.outputs[0]] = y
+            } else if op == "Softmax" {
+                a = tensors[nd.inputs[0]]
+                n = len(a)
+                mx = a[0]
+                for k in range(1, n) {
+                    if a[k] > mx { mx = a[k] }
+                }
+                y = listFill(n, 0.0)
+                sm = 0.0
+                for k in range(n) {
+                    e = math.exp(a[k] - mx)
+                    y[k] = e
+                    sm += e
+                }
+                for k in range(n) { y[k] = y[k] / sm }
+                tensors[nd.outputs[0]] = y
+            } else if op == "If" {
+                cond = tensors[nd.inputs[0]]
+                branchIdx = 0
+                if len(cond) > 0 && cond[0] <= 0.0 && len(nd.subgraphIds) > 1 { branchIdx = 1 }
+                sgIdx = this.graph.findSubgraphIndex(nd.subgraphIds[branchIdx])
+                if sgIdx >= 0 {
+                    sg = this.graph.subgraphs[sgIdx]
+                    this.evalNodes(sg.nodes, tensors)
+                    if len(sg.outputs) > 0 && len(nd.outputs) > 0 {
+                        tensors[nd.outputs[0]] = tensors[sg.outputs[0]]
+                    }
+                }
+            } else if op == "Identity" {
+                tensors[nd.outputs[0]] = tensors[nd.inputs[0]]
+            }
+        }
+    }
+
+    ## Run forward inference given a named input tensor map and return named output tensors.
+    ## @param feedMap Map of input tensor name to flat List<float>.
+    ## @return Map of graph output tensor name to flat List<float>.
+    func run(feedMap: Map<str, List<float>>) -> Map<str, List<float>> {
+        t0 = time.nowUs()
+        tensors = Map<str, List<float>>()
+        wKeys = this.weightMap.keys()
+        for i in range(len(wKeys)) { tensors[wKeys[i]] = this.weightMap[wKeys[i]] }
+        fKeys = feedMap.keys()
+        for i in range(len(fKeys)) { tensors[fKeys[i]] = feedMap[fKeys[i]] }
+
+        this.evalNodes(this.graph.nodes, tensors)
+
+        out = Map<str, List<float>>()
+        for i in range(len(this.graph.outputs)) {
+            oname = this.graph.outputs[i].name
+            if tensors.has(oname) { out[oname] = tensors[oname] }
+        }
+        dtUs = float(time.nowUs() - t0)
+        this.runCount += 1
+        this.totalLatencyUs += dtUs
+        return out
+    }
+
+    ## Return the average inference latency in microseconds across all run() invocations.
+    ## @return Mean latency in microseconds.
+    func avgLatencyUs() -> float {
+        if this.runCount == 0 { return 0.0 }
+        return this.totalLatencyUs / float(this.runCount)
+    }
+}
+
+## Load a .upgraph file directly into an executable GraphInferenceSession.
+## @param path Filesystem path to a .upgraph file.
+## @return Ready-to-run GraphInferenceSession.
+func loadInferenceSession(path: str) -> GraphInferenceSession {
+    g = loadUpGraph(path)
+    return GraphInferenceSession(g)
+}

@@ -29,6 +29,13 @@ import viz
 import training
 import parallel
 import reactive
+import graph_ir
+import graph_codec
+import graph_opt
+import onnx_codec
+import checkpoint
+import tracking
+import artifacts
 import hub.mod
 
 ## Return the semantic version string of the up.ml package.

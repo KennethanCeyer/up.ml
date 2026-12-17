@@ -970,6 +970,129 @@ func main() {
     ],
   },
   {
+    slug: "model-graph-and-onnx",
+    group: "Systems & Deployment",
+    title: "Native Model Graph (.upgraph) & ONNX",
+    description: "Build symbolic-shape graphs with control flow, fuse operators, compress up to 7.76x smaller than ONNX, and convert bidirectionally with ONNX IR v9.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/model_graph_and_onnx.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
+      {
+        id: "upgraph-compression-fusion",
+        heading: "Operator Fusion, Adaptive Compression, and ONNX Interop",
+        body: "Native .upgraph (UPGR v1) uses interned varint symbols, adaptive FP16/BF16/INT8/INT4/SparseCSR/DeltaRLE weight packing, symbolic dimensions, control-flow subgraphs, and FNV-64a integrity trailers. saveOnnx() lowers fused nodes back to standard ONNX Opset 18 operators automatically.",
+        table: {
+          headers: ["Format", "3 Layer MLP Size", "Ratio vs ONNX", "Expressivity"],
+          rows: [
+            [".upgraph (INT4)", "9.47 KB", "7.76x smaller", "Dynamic shapes + Control flow + Fused ops + Training meta"],
+            [".upgraph (INT8)", "18.58 KB", "3.95x smaller", "Dynamic shapes + Control flow + Fused ops + Training meta"],
+            [".upgraph (FP16)", "36.83 KB", "2.00x smaller", "Dynamic shapes + Control flow + Fused ops + Training meta"],
+            [".upgraph (Lossless)", "72.31 KB", "1.02x smaller", "Bit-exact FP32 + Sparse CSR / RLE + FNV-64a checksum"],
+            ["ONNX Protobuf (IR9)", "73.48 KB", "1.00x baseline", "Standard Opset 18 static/inference graph"],
+            ["Safetensors + JSON", "74.41 KB", "0.99x baseline", "Weights archive + external JSON manifest"],
+          ],
+        },
+        codeTitle: "graph_onnx.up",
+        codeLang: "up",
+        code: `import up.ml
+import file
+
+func main() {
+    g = ModelGraph("edge_classifier", 18)
+    _ = g.addInput("x", GraphDType.F32, [-1, 4], ["batch", ""])
+    _ = g.addOutput("y", GraphDType.F32, [-1, 2], ["batch", ""])
+    _ = g.addWeight("w", [4, 2], [0.2, -0.1, 0.3, 0.4, -0.2, 0.5, 0.1, -0.3])
+    _ = g.addWeight("b", [2], [0.05, -0.05])
+    _ = g.addNode(GraphNode("mm", "MatMul", ["x", "w"], ["h"]))
+    _ = g.addNode(GraphNode("ad", "Add", ["h", "b"], ["hb"]))
+    _ = g.addNode(GraphNode("ac", "Gelu", ["hb"], ["y"]))
+
+    gOpt = optimizeModelGraph(g, "fp16")
+    pUp = file.tempDir() + "/doc_edge.upgraph"
+    pOnnx = file.tempDir() + "/doc_edge.onnx"
+    _ = saveUpGraph(pUp, gOpt)
+    _ = saveOnnx(pOnnx, gOpt)
+
+    sess = loadInferenceSession(pUp)
+    feed = Map<str, List<float>>()
+    feed["x"] = [0.5, -0.2, 0.8, 0.1]
+    print("fused_nodes=" + str(len(gOpt.nodes)) + " out_len=" + str(len(sess.run(feed)["y"])))
+}`,
+      },
+    ],
+  },
+  {
+    slug: "checkpointing-and-inference",
+    group: "Systems & Deployment",
+    title: "Checkpointing & Standalone Inference",
+    description: "Atomic safetensors+JSON checkpoint bundles with FNV-64a verification, best-K rotation, exact training resume, and zero-tape GraphInferenceSession.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/checkpointing_and_inference.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
+      {
+        id: "atomic-checkpoints",
+        heading: "Atomic CheckpointManager and Exact Resume",
+        body: "CheckpointManager persists model tensors, optimizer moments, learning rate, step/epoch metadata, and RNG seed atomically with FNV-64a checksums while keeping the best checkpoint and rotating older snapshots.",
+        codeTitle: "checkpoint_resume.up",
+        codeLang: "up",
+        code: `import up.ml
+import file
+
+func main() {
+    dir = file.tempDir() + "/upml_doc_ckpt"
+    mgr = CheckpointManager(dir, 2, true)
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc = LinearLayer(eng, 4, 2)
+    ps = fc.params()
+
+    bd = CheckpointBundle(CheckpointMeta(25, 1, "val/loss", 0.018, 0.002, 67))
+    bd.addModelTensor("fc.weight", ps[0])
+    bd.addModelTensor("fc.bias", ps[1])
+    _ = mgr.save(bd)
+
+    resumed = mgr.loadBest()
+    print("verified=" + str(mgr.verify(dir + "/best.json")) + " step=" + str(resumed.meta.step))
+}`,
+      },
+    ],
+  },
+  {
+    slug: "experiment-tracking-and-artifacts",
+    group: "Systems & Deployment",
+    title: "Experiment Tracking & Model Artifacts",
+    description: "Log metrics to local JSONL and remote HTTP/MLflow/W&B sinks with offline fallback, verify ModelArtifacts, and generate interactive HTML5 web training reports.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/experiment_tracking_and_artifacts.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
+      {
+        id: "remote-tracking-html-reports",
+        heading: "Remote Telemetry Sinks and Standalone HTML5 Reports",
+        body: "ExperimentTracker streams hyperparameters, metrics, and system telemetry to JSONL and remote HTTP/MLflow/W&B endpoints with automatic offline replay queuing. ArtifactRegistry packages verified digests and generates a standalone interactive monochrome HTML5 report.",
+        codeTitle: "tracking_artifact.up",
+        codeLang: "up",
+        code: `import up.ml
+import file
+
+func main() {
+    dir = file.tempDir() + "/upml_doc_track"
+    tr = ExperimentTracker(TrackerConfig("demo", "run_1", dir + "/logs"))
+    tr.logParam("lr", "0.015")
+    for s in range(1, 5) {
+        tr.logMetric(s, "train/loss", 0.8 / float(s))
+        tr.logMetric(s, "val/loss", 0.9 / float(s))
+    }
+    _ = tr.finish("completed")
+
+    art = ModelArtifact("demo_v1", ModelCard("Demo MLP", "v1.0.0", "2 Layer MLP", "Synthetic"))
+    art.populateFromTracker(tr, "train/loss", "val/loss")
+    reg = ArtifactRegistry(dir + "/registry")
+    htmlPath = reg.publish(art)
+    print("report_ok=" + str(reg.verifyArtifact("demo_v1")) + " bytes=" + str(len(file.readAll(htmlPath))))
+}`,
+      },
+    ],
+  },
+  {
     slug: "edge-serving",
     group: "Systems & Deployment",
     title: "Edge Serving, Quantization, and Telemetry",

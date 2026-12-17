@@ -1,0 +1,112 @@
+# Standalone Inference, .upgraph Fusion & Compression, and Bidirectional ONNX Export
+# Install deps once: (cd examples && up pkg install)
+# Run from repo root: up run -O3 examples/13_inference_and_graph_export/main.up
+
+import up.ml
+import up.plot
+import file
+import math
+
+func buildFormatFigure(labels: List<str>, sizesKb: List<float>, subtitle: str, th: PlotTheme) -> Figure {
+    return figureSize(680, 400)
+        .setTheme(th)
+        .setTitle("Model Graph Size: .upgraph vs ONNX vs Safetensors")
+        .setSubtitle(subtitle)
+        .setXLabel("Serialized Size (KB, lower is better)")
+        .addHorizontalBar("Format Size (KB)", labels, sizesKb, "")
+}
+
+func main() {
+    # Build a 3 layer MLP + RMSNorm inference graph with symbolic batch dim and training metadata
+    g = ModelGraph("edge_classifier_v1", 18)
+    _ = g.addInput("x", GraphDType.F32, [-1, 128], ["batch", ""])
+    _ = g.addOutput("logits", GraphDType.F32, [-1, 16], ["batch", ""])
+
+    w1 = listFill(128 * 128, 0.0)
+    for i in range(len(w1)) { w1[i] = math.sin(float(i) * 0.07) * 0.15 }
+    b1 = listFill(128, 0.01)
+    scale = listFill(128, 1.0)
+    w2 = listFill(128 * 16, 0.0)
+    for i in range(len(w2)) { w2[i] = math.cos(float(i) * 0.11) * 0.12 }
+    b2 = listFill(16, 0.0)
+
+    _ = g.addWeight("fc1.w", [128, 128], w1)
+    _ = g.addWeight("fc1.b", [128], b1)
+    _ = g.addWeight("norm.s", [128], scale)
+    _ = g.addWeight("fc2.w", [128, 16], w2)
+    _ = g.addWeight("fc2.b", [16], b2)
+
+    _ = g.addNode(GraphNode("mm1", "MatMul", ["x", "fc1.w"], ["h1_raw"]))
+    _ = g.addNode(GraphNode("add1", "Add", ["h1_raw", "fc1.b"], ["h1_b"]))
+    _ = g.addNode(GraphNode("gelu1", "Gelu", ["h1_b"], ["h1"]))
+    _ = g.addNode(GraphNode("rn1", "RMSNorm", ["h1", "norm.s"], ["h1_n"]))
+    _ = g.addNode(GraphNode("mm2", "MatMul", ["h1_n", "fc2.w"], ["y_raw"]))
+    _ = g.addNode(GraphNode("add2", "Add", ["y_raw", "fc2.b"], ["logits"]))
+
+    g.trainingMeta.hasTrainingInfo = true
+    g.trainingMeta.lossName = "CrossEntropyLoss"
+    g.trainingMeta.optimizerName = "AdamW"
+    g.trainingMeta.learningRate = 0.001
+    g.trainingMeta.stepCount = 1200
+
+    # Optimize (DNE + Operator Fusion) and benchmark .upgraph vs ONNX Protobuf vs Safetensors+JSON
+    gOpt = optimizeModelGraph(g, "fp16")
+    cmp = benchmarkGraphFormats(g)
+
+    tmpDir = file.tempDir() + "/upml_ex13_export"
+    _ = file.mkdirAll(tmpDir)
+    upPath = tmpDir + "/model.upgraph"
+    onnxPath = tmpDir + "/model.onnx"
+    _ = saveUpGraph(upPath, gOpt)
+    _ = saveOnnx(onnxPath, gOpt)
+
+    # Run standalone zero-tape inference on original, .upgraph, and ONNX round-trip
+    feed = Map<str, List<float>>()
+    xIn = listFill(128, 0.0)
+    for i in range(128) { xIn[i] = math.sin(float(i) * 0.2) * 0.5 }
+    feed["x"] = xIn
+
+    sOrig = GraphInferenceSession(g)
+    sUp = loadInferenceSession(upPath)
+    sOnnx = GraphInferenceSession(loadOnnx(onnxPath))
+
+    yOrig = sOrig.run(feed)["logits"]
+    yUp = sUp.run(feed)["logits"]
+    yOnnx = sOnnx.run(feed)["logits"]
+
+    maxDiffUp = 0.0
+    maxDiffOnnx = 0.0
+    for i in range(len(yOrig)) {
+        d1 = abs(yOrig[i] - yUp[i])
+        d2 = abs(yOrig[i] - yOnnx[i])
+        if d1 > maxDiffUp { maxDiffUp = d1 }
+        if d2 > maxDiffOnnx { maxDiffOnnx = d2 }
+    }
+
+    print("nodes_before_opt=" + str(len(g.nodes)) + " nodes_after_fusion=" + str(len(gOpt.nodes)))
+    print("onnx_bytes=" + str(cmp.onnxBytes) + " safetensors_json_bytes=" + str(cmp.safetensorsJsonBytes))
+    print("upgraph_lossless_bytes=" + str(cmp.upGraphLosslessBytes) + " (" + formatFloat(cmp.losslessRatioVsOnnx, 2) + "x vs ONNX)")
+    print("upgraph_fp16_bytes=" + str(cmp.upGraphFp16Bytes) + " (" + formatFloat(cmp.fp16RatioVsOnnx, 2) + "x vs ONNX)")
+    print("upgraph_int8_bytes=" + str(cmp.upGraphInt8Bytes) + " (" + formatFloat(cmp.int8RatioVsOnnx, 2) + "x vs ONNX)")
+    print("upgraph_int4_bytes=" + str(cmp.upGraphInt4Bytes) + " (" + formatFloat(cmp.int4RatioVsOnnx, 2) + "x vs ONNX)")
+    print("parity_max_diff_upgraph=" + formatFloat(maxDiffUp, 6) + " parity_max_diff_onnx=" + formatFloat(maxDiffOnnx, 6))
+    print("expressivity_score_upgraph=" + str(cmp.upGraphExpressivityScore) + " vs_onnx=" + str(cmp.onnxExpressivityScore))
+
+    labels = [
+        "Safetensors + JSON",
+        "ONNX Protobuf (IR9)",
+        ".upgraph (FP16)",
+        ".upgraph (INT8)",
+        ".upgraph (INT4)"
+    ]
+    sizesKb = [
+        float(cmp.safetensorsJsonBytes) / 1024.0,
+        float(cmp.onnxBytes) / 1024.0,
+        float(cmp.upGraphFp16Bytes) / 1024.0,
+        float(cmp.upGraphInt8Bytes) / 1024.0,
+        float(cmp.upGraphInt4Bytes) / 1024.0
+    ]
+    sub = "FP16 " + formatFloat(cmp.fp16RatioVsOnnx, 2) + "x | INT8 " + formatFloat(cmp.int8RatioVsOnnx, 2) + "x | INT4 " + formatFloat(cmp.int4RatioVsOnnx, 2) + "x smaller than ONNX"
+    saveSvg("examples/13_inference_and_graph_export/graph_formats_dark.svg", buildFormatFigure(labels, sizesKb, sub, themeDark()))
+    saveSvg("examples/13_inference_and_graph_export/graph_formats_light.svg", buildFormatFigure(labels, sizesKb, sub, themeLight()))
+}

@@ -1,0 +1,396 @@
+# up.ml: Model artifact registry, model cards, integrity manifests, and self-contained interactive HTML web training reports
+
+import file
+import json
+import math
+import time
+import graph_ir
+import graph_codec
+import tracking
+
+## Reference to a single serialized file belonging to a ModelArtifact (weights, graph, ONNX, or report).
+class ArtifactFileRef {
+    role: str
+    path: str
+    format: str
+    sizeBytes: int
+    checksum: int
+
+    ## Construct an ArtifactFileRef by recording role, path, format, byte size, and FNV-64a digest.
+    ## @param role Logical artifact role (for example, "graph", "onnx", "checkpoint", "report").
+    ## @param path Filesystem path.
+    ## @param format File format tag (for example, "upgraph", "onnx", "safetensors", "html").
+    ## @param sizeBytes File size in bytes.
+    ## @param checksum FNV-64a integrity checksum.
+    func init(role: str, path: str, format: str, sizeBytes: int, checksum: int) {
+        this.role = role
+        this.path = path
+        this.format = format
+        this.sizeBytes = sizeBytes
+        this.checksum = checksum
+    }
+}
+
+## Structured Model Card metadata describing architecture, dataset, license, and hardware provenance.
+class ModelCard {
+    modelName: str
+    version: str
+    architecture: str
+    dataset: str
+    license: str
+    author: str
+    paramCount: int
+    hardware: str
+    summary: str
+
+    ## Construct a ModelCard with core model identity fields.
+    ## @param modelName Model display name.
+    ## @param version Semantic version tag (for example, "v1.0.0").
+    ## @param architecture Architecture summary (for example, "2 Layer SiLU MLP" or "Llama-3 4L").
+    ## @param dataset Dataset description.
+    func init(modelName: str, version: str, architecture: str, dataset: str) {
+        this.modelName = modelName
+        this.version = version
+        this.architecture = architecture
+        this.dataset = dataset
+        this.license = "Apache-2.0"
+        this.author = "up.ml"
+        this.paramCount = 0
+        this.hardware = "CPU (-O3 native)"
+        this.summary = ""
+    }
+}
+
+## Complete versioned model artifact bundling ModelCard, hyperparameters, evaluation metrics, training curves, and file manifests.
+class ModelArtifact {
+    artifactId: str
+    card: ModelCard
+    createdAtMs: int
+    hyperparams: Map<str, str>
+    evalMetrics: Map<str, float>
+    trainCurve: List<float>
+    valCurve: List<float>
+    lrCurve: List<float>
+    files: List<ArtifactFileRef>
+    graphNodeCount: int
+    graphOpsSummary: str
+
+    ## Construct a ModelArtifact around a ModelCard.
+    ## @param artifactId Unique artifact identifier.
+    ## @param card ModelCard metadata.
+    func init(artifactId: str, card: ModelCard) {
+        this.artifactId = artifactId
+        this.card = card
+        this.createdAtMs = time.nowMs()
+        this.hyperparams = Map<str, str>()
+        this.evalMetrics = Map<str, float>()
+        this.trainCurve = List<float>()
+        this.valCurve = List<float>()
+        this.lrCurve = List<float>()
+        this.files = List<ArtifactFileRef>()
+        this.graphNodeCount = 0
+        this.graphOpsSummary = ""
+    }
+
+    ## Attach an existing file on disk to this artifact and automatically compute its byte size and FNV-64a digest.
+    ## @param role Logical role (for example, "graph", "onnx", "checkpoint").
+    ## @param path Path to an existing file on disk.
+    ## @param format File format tag.
+    func attachFile(role: str, path: str, format: str) -> nil {
+        raw = file.readBytes(path)
+        chk = upGraphChecksum(raw)
+        this.files.push(ArtifactFileRef(role, path, format, raw.len(), chk))
+    }
+
+    ## Populate hyperparameters and training/validation curves directly from an ExperimentTracker run.
+    ## @param tracker Completed or active ExperimentTracker.
+    ## @param trainKey Metric key for the primary training curve (default "train/loss").
+    ## @param valKey Metric key for the validation curve (default "val/loss").
+    func populateFromTracker(tracker: ExperimentTracker, trainKey: str = "train/loss", valKey: str = "val/loss") -> nil {
+        pKeys = tracker.params.keys()
+        for i in range(len(pKeys)) {
+            this.hyperparams[pKeys[i]] = tracker.params[pKeys[i]]
+        }
+        this.trainCurve = tracker.metricSeries(trainKey)
+        this.valCurve = tracker.metricSeries(valKey)
+        this.lrCurve = tracker.metricSeries("train/lr")
+        summ = tracker.summarize()
+        mKeys = summ.finalMetrics.keys()
+        for i in range(len(mKeys)) {
+            this.evalMetrics[mKeys[i]] = summ.finalMetrics[mKeys[i]]
+        }
+    }
+
+    ## Attach topology statistics from a ModelGraph into this artifact.
+    ## @param g ModelGraph instance.
+    func attachGraphSummary(g: ModelGraph) -> nil {
+        this.graphNodeCount = len(g.nodes)
+        this.card.paramCount = g.paramCount()
+        sb = StrBuf()
+        for i in range(len(g.nodes)) {
+            if i > 0 { sb.append(" -> ") }
+            sb.append(g.nodes[i].opType)
+        }
+        this.graphOpsSummary = sb.str()
+    }
+
+    ## Serialize this ModelArtifact into a portable JSON manifest string.
+    ## @return JSON string representation.
+    func toJson() -> str {
+        root = json.object()
+        _ = root.setStr("artifact_id", this.artifactId)
+        _ = root.setInt("created_at_ms", this.createdAtMs)
+        _ = root.setInt("graph_nodes", this.graphNodeCount)
+        _ = root.setStr("graph_ops", this.graphOpsSummary)
+
+        cardObj = json.object()
+        _ = cardObj.setStr("model_name", this.card.modelName)
+        _ = cardObj.setStr("version", this.card.version)
+        _ = cardObj.setStr("architecture", this.card.architecture)
+        _ = cardObj.setStr("dataset", this.card.dataset)
+        _ = cardObj.setStr("license", this.card.license)
+        _ = cardObj.setInt("param_count", this.card.paramCount)
+        _ = cardObj.setStr("hardware", this.card.hardware)
+        _ = root.set("card", cardObj)
+
+        hpObj = json.object()
+        hks = this.hyperparams.keys()
+        for i in range(len(hks)) { _ = hpObj.setStr(hks[i], this.hyperparams[hks[i]]) }
+        _ = root.set("hyperparams", hpObj)
+
+        emObj = json.object()
+        eks = this.evalMetrics.keys()
+        for i in range(len(eks)) { _ = emObj.setFloat(eks[i], this.evalMetrics[eks[i]]) }
+        _ = root.set("eval_metrics", emObj)
+
+        fArr = json.array()
+        for i in range(len(this.files)) {
+            f = this.files[i]
+            fo = json.object()
+            _ = fo.setStr("role", f.role)
+            _ = fo.setStr("path", f.path)
+            _ = fo.setStr("format", f.format)
+            _ = fo.setInt("size_bytes", f.sizeBytes)
+            _ = fo.setInt("checksum", f.checksum)
+            _ = fArr.push(fo)
+        }
+        _ = root.set("files", fArr)
+        return root.stringify()
+    }
+}
+
+## Escape HTML special characters for safe interpolation in generated web training reports.
+## @param s Raw text string.
+## @return HTML-escaped string.
+func htmlEscape(s: str) -> str {
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+## Format a float compactly to 4 decimal places for web report cards and tooltips.
+## @param v Floating-point number.
+## @return Formatted decimal string.
+func fmtReportFloat(v: float) -> str {
+    neg = v < 0.0
+    av = abs(v)
+    scaled = int(round(av * 10000.0))
+    whole = scaled / 10000
+    frac = scaled % 10000
+    fStr = str(frac)
+    while len(fStr) < 4 { fStr = "0" + fStr }
+    if neg { return "-" + str(whole) + "." + fStr }
+    return str(whole) + "." + fStr
+}
+
+## Build an inline polyline points attribute for an SVG chart inside the HTML training report.
+## @param vals Metric series.
+## @param minV Minimum Y value.
+## @param maxV Maximum Y value.
+## @param x0 Left plot offset.
+## @param y0 Top plot offset.
+## @param w Plot width.
+## @param h Plot height.
+## @return SVG polyline points string.
+func buildSvgPolylinePoints(vals: List<float>, minV: float, maxV: float, x0: float, y0: float, w: float, h: float) -> str {
+    n = len(vals)
+    if n == 0 { return "" }
+    span = max(1e-9, maxV - minV)
+    sb = StrBuf()
+    for i in range(n) {
+        t = 0.0
+        if n > 1 { t = float(i) / float(n - 1) }
+        px = x0 + t * w
+        py = y0 + h - ((vals[i] - minV) / span) * h
+        if i > 0 { sb.append(" ") }
+        sb.append(str(int(round(px))) + "," + str(int(round(py))))
+    }
+    return sb.str()
+}
+
+## Generate a self-contained, interactive single-file HTML web training report for a ModelArtifact.
+## Features monochrome light/dark theme toggle, interactive metric tabs, animated SVG curves, model card, and file digests.
+## @param art Populated ModelArtifact.
+## @return Complete standalone HTML5 document string.
+func generateTrainingReportHtml(art: ModelArtifact) -> str {
+    # Compute Y range across train & val curves
+    minV = 0.0
+    maxV = 1.0
+    hasCurve = len(art.trainCurve) > 0
+    if hasCurve {
+        minV = art.trainCurve[0]
+        maxV = art.trainCurve[0]
+        for i in range(len(art.trainCurve)) {
+            if art.trainCurve[i] < minV { minV = art.trainCurve[i] }
+            if art.trainCurve[i] > maxV { maxV = art.trainCurve[i] }
+        }
+        for i in range(len(art.valCurve)) {
+            if art.valCurve[i] < minV { minV = art.valCurve[i] }
+            if art.valCurve[i] > maxV { maxV = art.valCurve[i] }
+        }
+    }
+
+    trainPts = buildSvgPolylinePoints(art.trainCurve, minV, maxV, 48.0, 20.0, 580.0, 180.0)
+    valPts = buildSvgPolylinePoints(art.valCurve, minV, maxV, 48.0, 20.0, 580.0, 180.0)
+
+    sb = StrBuf()
+    sb.append("<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n")
+    sb.append("<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n")
+    sb.append("<title>" + htmlEscape(art.card.modelName) + " | up.ml Training Report</title>\n")
+    sb.append("<style>\n")
+    sb.append(":root{--bg:#ffffff;--sub:#f4f4f5;--fg:#09090b;--muted:#52525b;--bd:#e4e4e7;--acc:#09090b;--acc-fg:#ffffff;}\n")
+    sb.append("[data-theme=\"dark\"]{--bg:#000000;--sub:#111111;--fg:#ffffff;--muted:#a1a1aa;--bd:#27272a;--acc:#ffffff;--acc-fg:#000000;}\n")
+    sb.append("*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;transition:background .18s,color .18s}\n")
+    sb.append(".wrap{max-width:1040px;margin:0 auto;padding:32px 20px 64px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--bd)}\n")
+    sb.append(".badge{display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--bd);background:var(--sub);font:600 12px monospace;color:var(--muted)}\n")
+    sb.append(".btn{padding:8px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--sub);color:var(--fg);font:600 13px monospace;cursor:pointer}\n")
+    sb.append(".btn.active{background:var(--acc);color:var(--acc-fg);border-color:var(--acc)}\n")
+    sb.append(".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:24px 0}\n")
+    sb.append(".card{padding:16px;border-radius:12px;border:1px solid var(--bd);background:var(--sub)}\n")
+    sb.append(".k{font:600 11px monospace;text-transform:uppercase;color:var(--muted)}.v{font:700 22px monospace;margin-top:4px}\n")
+    sb.append(".panel{margin-top:20px;padding:20px;border-radius:16px;border:1px solid var(--bd);background:var(--sub)}\n")
+    sb.append(".tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}.pane{display:none}.pane.show{display:block}\n")
+    sb.append("table{width:100%;border-collapse:collapse;font:13px monospace}th,td{padding:10px 12px;border-bottom:1px solid var(--bd);text-align:left}th{color:var(--muted)}\n")
+    sb.append(".curve{stroke-dasharray:1400;stroke-dashoffset:1400;animation:draw 1.1s ease forwards}@keyframes draw{to{stroke-dashoffset:0}}\n")
+    sb.append("</style>\n</head>\n<body>\n<div class=\"wrap\">\n")
+
+    sb.append("<div class=\"top\"><div><span class=\"badge\">up.ml Artifact Report | " + htmlEscape(art.card.version) + "</span>")
+    sb.append("<h1 style=\"margin:8px 0 4px;font-size:26px\">" + htmlEscape(art.card.modelName) + "</h1>")
+    sb.append("<div style=\"color:var(--muted)\">" + htmlEscape(art.card.architecture) + " | Dataset: " + htmlEscape(art.card.dataset) + " | Hardware: " + htmlEscape(art.card.hardware) + "</div></div>")
+    sb.append("<button class=\"btn\" id=\"themeBtn\" onclick=\"toggleTheme()\">Toggle Theme</button></div>\n")
+
+    # KPI cards
+    sb.append("<div class=\"grid\">\n")
+    sb.append("<div class=\"card\"><div class=\"k\">Artifact ID</div><div class=\"v\" style=\"font-size:16px\">" + htmlEscape(art.artifactId) + "</div></div>\n")
+    sb.append("<div class=\"card\"><div class=\"k\">Parameters</div><div class=\"v\">" + str(art.card.paramCount) + "</div></div>\n")
+    sb.append("<div class=\"card\"><div class=\"k\">Graph Nodes</div><div class=\"v\">" + str(art.graphNodeCount) + "</div></div>\n")
+    sb.append("<div class=\"card\"><div class=\"k\">Files Verified</div><div class=\"v\">" + str(len(art.files)) + "</div></div>\n")
+    sb.append("</div>\n")
+
+    # Interactive tabs
+    sb.append("<div class=\"panel\"><div class=\"tabs\">")
+    sb.append("<button class=\"btn active\" onclick=\"showTab('curves',this)\">Training Curves</button>")
+    sb.append("<button class=\"btn\" onclick=\"showTab('metrics',this)\">Metrics &amp; Params</button>")
+    sb.append("<button class=\"btn\" onclick=\"showTab('files',this)\">Artifact Files &amp; Digests</button>")
+    sb.append("</div>\n")
+
+    # Pane 1: SVG training curve
+    sb.append("<div id=\"pane-curves\" class=\"pane show\">\n")
+    sb.append("<svg viewBox=\"0 0 660 230\" width=\"100%\" style=\"display:block;border-radius:12px;border:1px solid var(--bd);background:var(--bg)\">\n")
+    sb.append("<line x1=\"48\" y1=\"20\" x2=\"48\" y2=\"200\" stroke=\"currentColor\" stroke-opacity=\"0.35\"/>\n")
+    sb.append("<line x1=\"48\" y1=\"200\" x2=\"628\" y2=\"200\" stroke=\"currentColor\" stroke-opacity=\"0.35\"/>\n")
+    if len(trainPts) > 0 {
+        sb.append("<polyline class=\"curve\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" points=\"" + trainPts + "\"/>\n")
+    }
+    if len(valPts) > 0 {
+        sb.append("<polyline class=\"curve\" fill=\"none\" stroke=\"currentColor\" stroke-opacity=\"0.5\" stroke-dasharray=\"6,4\" stroke-width=\"2\" points=\"" + valPts + "\"/>\n")
+    }
+    sb.append("<text x=\"56\" y=\"36\" fill=\"currentColor\" font-family=\"monospace\" font-size=\"11\">max=" + fmtReportFloat(maxV) + " min=" + fmtReportFloat(minV) + "</text>\n")
+    sb.append("</svg>\n")
+    if len(art.graphOpsSummary) > 0 {
+        sb.append("<p style=\"font-family:monospace;font-size:12px;color:var(--muted);margin-top:12px\">Graph Pipeline: " + htmlEscape(art.graphOpsSummary) + "</p>\n")
+    }
+    sb.append("</div>\n")
+
+    # Pane 2: Eval metrics & Hyperparams
+    sb.append("<div id=\"pane-metrics\" class=\"pane\">\n")
+    sb.append("<table><thead><tr><th>Key</th><th>Category</th><th>Value</th></tr></thead><tbody>\n")
+    eks = art.evalMetrics.keys()
+    for i in range(len(eks)) {
+        sb.append("<tr><td>" + htmlEscape(eks[i]) + "</td><td>metric</td><td>" + fmtReportFloat(art.evalMetrics[eks[i]]) + "</td></tr>\n")
+    }
+    hks = art.hyperparams.keys()
+    for i in range(len(hks)) {
+        sb.append("<tr><td>" + htmlEscape(hks[i]) + "</td><td>hyperparam</td><td>" + htmlEscape(art.hyperparams[hks[i]]) + "</td></tr>\n")
+    }
+    sb.append("</tbody></table></div>\n")
+
+    # Pane 3: Files & FNV-64a digests
+    sb.append("<div id=\"pane-files\" class=\"pane\">\n")
+    sb.append("<table><thead><tr><th>Role</th><th>Format</th><th>Size (B)</th><th>FNV-64a Digest</th><th>Path</th></tr></thead><tbody>\n")
+    for i in range(len(art.files)) {
+        f = art.files[i]
+        sb.append("<tr><td>" + htmlEscape(f.role) + "</td><td>" + htmlEscape(f.format) + "</td><td>" + str(f.sizeBytes) + "</td><td>" + str(f.checksum) + "</td><td>" + htmlEscape(f.path) + "</td></tr>\n")
+    }
+    sb.append("</tbody></table></div>\n</div>\n</div>\n")
+
+    sb.append("<script>\n")
+    sb.append("function toggleTheme(){const h=document.documentElement;h.setAttribute('data-theme',h.getAttribute('data-theme')==='dark'?'light':'dark');}\n")
+    sb.append("function showTab(id,btn){document.querySelectorAll('.pane').forEach(p=>p.classList.remove('show'));document.getElementById('pane-'+id).classList.add('show');document.querySelectorAll('.tabs .btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');}\n")
+    sb.append("</script>\n</body>\n</html>\n")
+    return sb.str()
+}
+
+## Save a ModelArtifact's standalone interactive HTML web training report to disk.
+## @param path Destination .html file path.
+## @param art ModelArtifact to render.
+## @return Number of bytes written.
+func saveTrainingReportHtml(path: str, art: ModelArtifact) -> int {
+    return file.writeAll(path, generateTrainingReportHtml(art))
+}
+
+## Versioned local Model Artifact Registry storing JSON manifests, integrity digests, and generated HTML web reports.
+class ArtifactRegistry {
+    rootDir: str
+    artifactIds: List<str>
+
+    ## Create or open an ArtifactRegistry rooted at a directory.
+    ## @param rootDir Directory path for stored model artifact manifests and reports.
+    func init(rootDir: str) {
+        this.rootDir = rootDir
+        this.artifactIds = List<str>()
+        _ = file.mkdirAll(rootDir)
+    }
+
+    ## Publish a ModelArtifact to the registry, writing both its JSON manifest and interactive HTML web report.
+    ## @param art ModelArtifact to publish.
+    ## @return Path to the generated interactive HTML web report.
+    func publish(art: ModelArtifact) -> str {
+        artDir = this.rootDir + "/" + art.artifactId
+        _ = file.mkdirAll(artDir)
+        reportPath = artDir + "/report.html"
+        _ = saveTrainingReportHtml(reportPath, art)
+        art.attachFile("report", reportPath, "html")
+        manifestPath = artDir + "/artifact.json"
+        _ = file.writeAll(manifestPath, art.toJson())
+        this.artifactIds.push(art.artifactId)
+        return reportPath
+    }
+
+    ## Verify that every attached file in a published ModelArtifact still matches its recorded FNV-64a integrity checksum.
+    ## @param artifactId Published artifact identifier.
+    ## @return True when manifest parses cleanly and all referenced files match their digests.
+    func verifyArtifact(artifactId: str) -> bool {
+        manifestPath = this.rootDir + "/" + artifactId + "/artifact.json"
+        if !file.exists(manifestPath) { return false }
+        doc = json.parse(file.readAll(manifestPath))
+        if !doc.isValid() { return false }
+        filesArr = doc.get("files")
+        for i in range(filesArr.len()) {
+            fo = filesArr.at(i)
+            p = fo.get("path").asStr()
+            chk = fo.get("checksum").asInt()
+            if !file.exists(p) { return false }
+            if upGraphChecksum(file.readBytes(p)) != chk { return false }
+        }
+        return true
+    }
+}

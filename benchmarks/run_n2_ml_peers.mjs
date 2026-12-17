@@ -60,6 +60,8 @@ function shortPeerName(label) {
   return label
     .replace(/\+cpu/g, '')
     .replace(/ \(CPU jit, 1 thread\)/g, ' (jit)')
+    .replace(/ \(CPU graph, 1 thread\)/g, ' (CPU)')
+    .replace(/ \(-O3 native, 1 thread\)/g, ' (-O3)')
     .replace(/ \(CPU, 1 thread\)/g, ' (CPU)')
     .replace(/ \(1 thread\)/g, ' (CPU)');
 }
@@ -87,7 +89,7 @@ function renderMonochromeSvg(results, dark) {
   const padX = 24;
   const gapX = 24;
   const headerH = 78;
-  const panelH = 196;
+  const panelH = 236;
   const totalW = padX * 2 + cols * colW + gapX;
   const totalH = headerH + rows * panelH + 20;
 
@@ -146,7 +148,7 @@ function renderMonochromeSvg(results, dark) {
     .val-hi { font: 700 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: ${fg}; font-variant-numeric: tabular-nums; }
   </style>
   <rect width="${totalW}" height="${totalH}" rx="12" fill="${bg}" stroke="${border}" stroke-width="1"/>
-  <text x="24" y="34" class="title">up.ml vs PyTorch, JAX, and ONNX Runtime (GCP n2-standard-8)</text>
+  <text x="24" y="34" class="title">up.ml vs PyTorch, JAX, TensorFlow, ONNX Runtime, and C++ Eigen (GCP n2-standard-8)</text>
   <text x="24" y="54" class="sub">${escXml(subText)}</text>
 ${body}</svg>
 `;
@@ -167,25 +169,20 @@ function checkParity(up, peers) {
 
   for (const c of checks) {
     const upVal = up[c.upKey];
-    const tVal = peers.torch.parity[c.key];
-    const jVal = peers.jax.parity[c.key];
-    const oVal = peers.ort.parity[c.key];
-    const maxDiff = Math.max(
-      Math.abs(upVal - tVal),
-      Math.abs(upVal - jVal),
-      Math.abs(upVal - oVal),
-    );
+    const entry = { up: round(upVal, 6) };
+    let maxDiff = 0.0;
+    for (const [k, peerObj] of Object.entries(peers)) {
+      if (!peerObj || !peerObj.parity || typeof peerObj.parity[c.key] !== 'number') continue;
+      const pv = peerObj.parity[c.key];
+      entry[k] = round(pv, 6);
+      maxDiff = Math.max(maxDiff, Math.abs(upVal - pv));
+    }
     const pass = Number.isFinite(maxDiff) && maxDiff <= c.tol;
     if (!pass) allPassed = false;
-    report[c.key] = {
-      up: round(upVal, 6),
-      torch: round(tVal, 6),
-      jax: round(jVal, 6),
-      onnxruntime: round(oVal, 6),
-      maxAbsDiff: Number(maxDiff.toExponential(3)),
-      tolerance: c.tol,
-      passed: pass,
-    };
+    entry.maxAbsDiff = Number(maxDiff.toExponential(3));
+    entry.tolerance = c.tol;
+    entry.passed = pass;
+    report[c.key] = entry;
   }
 
   const fusedDiff = up.parity_matmul_gelu_fused_diff;
@@ -242,10 +239,24 @@ function main() {
   console.log(upStdout.trim());
   const up = parseKvBlock(upStdout);
 
-  console.log(`[n2-bench] Running real peer ML libraries (PyTorch CPU, JAX CPU, ONNX Runtime CPU) via ${pyBin}...`);
+  console.log(`[n2-bench] Running real peer ML libraries (PyTorch, JAX, TensorFlow, ONNX Runtime) via ${pyBin}...`);
   const peerStdout = execFileSync(pyBin, ['benchmarks/bench_peer_ml_n2.py'], { cwd: ROOT, encoding: 'utf8' });
   console.log(peerStdout.trim());
   const peers = JSON.parse(peerStdout.trim());
+
+  // Compile and run C++20 Eigen 3.4 (-O3 -march=native) ML peer when g++ & Eigen3 headers are available
+  const cppSrc = path.join(ROOT, 'benchmarks', 'bench_cpp_eigen_n2.cpp');
+  if (fs.existsSync(cppSrc) && fs.existsSync('/usr/include/eigen3/Eigen/Dense')) {
+    const cppBin = path.join(os.tmpdir(), 'bench_cpp_eigen_n2_o3');
+    console.log('[n2-bench] Compiling C++20 Eigen 3.4 (-O3 -march=native) ML peer...');
+    execFileSync('g++', ['-std=c++20', '-O3', '-march=native', '-I/usr/include/eigen3', cppSrc, '-o', cppBin], {
+      cwd: ROOT,
+      stdio: 'inherit',
+    });
+    const cppOut = execFileSync(cppBin, [], { cwd: ROOT, encoding: 'utf8' });
+    console.log(cppOut.trim());
+    peers.cpp_eigen = JSON.parse(cppOut.trim());
+  }
 
   const numericalParity = checkParity(up, peers);
   console.log('[n2-bench] Numerical parity report:', JSON.stringify(numericalParity, null, 2));
@@ -254,65 +265,48 @@ function main() {
     process.exit(1);
   }
 
-  const mlpRows = [
-    { lang: 'up.ml (-O3)', value: round(up.mlp_step_us, 1), highlight: true },
-    { lang: peers.torch.version, value: round(peers.torch.mlp_step_us, 1), peerLib: true },
-    { lang: peers.jax.version, value: round(peers.jax.mlp_step_us, 1), peerLib: true },
-    { lang: peers.ort.version, value: round(peers.ort.mlp_step_us, 1), peerLib: true },
+  const peerKeys = ['torch', 'jax', 'tf', 'ort', 'cpp_eigen'].filter((k) => Boolean(peers[k]));
+  const withPeers = (baseRows, metricKey) => [
+    ...baseRows,
+    ...peerKeys.map((k) => ({ lang: peers[k].version, value: round(peers[k][metricKey], 1), peerLib: true })),
   ].sort((a, b) => a.value - b.value);
 
-  const geluRows = [
+  const mlpRows = withPeers([{ lang: 'up.ml (-O3)', value: round(up.mlp_step_us, 1), highlight: true }], 'mlp_step_us');
+  const geluRows = withPeers([
     { lang: 'up.ml (-O3, lazy/jit)', value: round(up.matmul_gelu_fused_us, 1), highlight: true },
     { lang: 'up.ml (-O3, eager)', value: round(up.matmul_gelu_eager_us, 1) },
-    { lang: peers.torch.version, value: round(peers.torch.matmul_gelu_128_us, 1), peerLib: true },
-    { lang: peers.jax.version, value: round(peers.jax.matmul_gelu_128_us, 1), peerLib: true },
-    { lang: peers.ort.version, value: round(peers.ort.matmul_gelu_128_us, 1), peerLib: true },
-  ].sort((a, b) => a.value - b.value);
-
-  const mhaRows = [
+  ], 'matmul_gelu_128_us');
+  const mhaRows = withPeers([
     { lang: 'up.ml (-O3, 1 thread)', value: round(up.rmsnorm_mha_1t_us, 1), highlight: true },
     { lang: 'up.ml (-O3, upflow 4t)', value: round(up.rmsnorm_mha_4t_us, 1) },
-    { lang: peers.torch.version, value: round(peers.torch.rmsnorm_mha_us, 1), peerLib: true },
-    { lang: peers.jax.version, value: round(peers.jax.rmsnorm_mha_us, 1), peerLib: true },
-    { lang: peers.ort.version, value: round(peers.ort.rmsnorm_mha_us, 1), peerLib: true },
-  ].sort((a, b) => a.value - b.value);
+  ], 'rmsnorm_mha_us');
+  const int8Rows = withPeers([{ lang: 'up.ml (-O3)', value: round(up.int8_gemv_us, 1), highlight: true }], 'int8_gemv_us');
+  const adamwRows = withPeers([{ lang: 'up.ml (-O3)', value: round(up.adamw_sweep_us, 1), highlight: true }], 'adamw_sweep_us');
+  const rssRows = withPeers([{ lang: 'up.ml (-O3)', value: round(up.rss_mb, 1), highlight: true }], 'rss_mb');
 
-  const int8Rows = [
-    { lang: 'up.ml (-O3)', value: round(up.int8_gemv_us, 1), highlight: true },
-    { lang: peers.torch.version, value: round(peers.torch.int8_gemv_us, 1), peerLib: true },
-    { lang: peers.jax.version, value: round(peers.jax.int8_gemv_us, 1), peerLib: true },
-    { lang: peers.ort.version, value: round(peers.ort.int8_gemv_us, 1), peerLib: true },
-  ].sort((a, b) => a.value - b.value);
+  const peerLibrariesMeta = {};
+  for (const k of peerKeys) peerLibrariesMeta[k] = peers[k].version;
 
-  const adamwRows = [
-    { lang: 'up.ml (-O3)', value: round(up.adamw_sweep_us, 1), highlight: true },
-    { lang: peers.torch.version, value: round(peers.torch.adamw_sweep_us, 1), peerLib: true },
-    { lang: peers.jax.version, value: round(peers.jax.adamw_sweep_us, 1), peerLib: true },
-    { lang: peers.ort.version, value: round(peers.ort.adamw_sweep_us, 1), peerLib: true },
-  ].sort((a, b) => a.value - b.value);
-
-  const rssRows = [
-    { lang: 'up.ml (-O3)', value: round(up.rss_mb, 1), highlight: true },
-    { lang: peers.ort.version, value: round(peers.ort.rss_mb, 1), peerLib: true },
-    { lang: peers.torch.version, value: round(peers.torch.rss_mb, 1), peerLib: true },
-    { lang: peers.jax.version, value: round(peers.jax.rss_mb, 1), peerLib: true },
+  const graphFormatRows = [
+    { lang: '.upgraph (INT4)', value: round(up.graph_upgraph_int4_bytes / 1024.0, 2), highlight: true },
+    { lang: '.upgraph (INT8)', value: round(up.graph_upgraph_int8_bytes / 1024.0, 2) },
+    { lang: '.upgraph (FP16)', value: round(up.graph_upgraph_fp16_bytes / 1024.0, 2) },
+    { lang: '.upgraph (Lossless)', value: round(up.graph_upgraph_lossless_bytes / 1024.0, 2) },
+    { lang: 'ONNX Protobuf (IR9)', value: round(up.graph_onnx_bytes / 1024.0, 2), peerLib: true },
+    { lang: 'Safetensors + JSON', value: round(up.graph_safetensors_bytes / 1024.0, 2), peerLib: true },
   ].sort((a, b) => a.value - b.value);
 
   const results = {
     generatedAt: new Date().toISOString(),
     package: 'up.ml',
-    headline: 'Fair ML peer-library benchmarks on isolated GCP n2-standard-8',
+    headline: 'Fair ML peer benchmarks (PyTorch, JAX, TensorFlow, ONNX Runtime, C++ Eigen) on GCP n2-standard-8',
     sourceUrl: 'https://github.com/KennethanCeyer/up.ml/tree/main/benchmarks',
     environment: {
       ...envMeta,
       upVersion: upVer,
       methodology:
-        'Isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM, OS page caches dropped before timing, warmup >= 5 iterations, median of 15 to 19 runs, numerical parity verified across up.ml, PyTorch CPU, JAX CPU, and ONNX Runtime CPU.',
-      peerLibraries: {
-        torch: peers.torch.version,
-        jax: peers.jax.version,
-        onnxruntime: peers.ort.version,
-      },
+        'Isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM, OS page caches dropped before timing, warmup >= 5 iterations, median of 15 to 19 runs, numerical parity verified across up.ml, PyTorch CPU, JAX CPU, TensorFlow CPU, ONNX Runtime CPU, and C++20 Eigen 3.4.',
+      peerLibraries: peerLibrariesMeta,
     },
     numericalParity,
     upMetrics: up,
@@ -377,6 +371,16 @@ function main() {
         lowerIsBetter: true,
         note: buildNote(round(up.rss_mb, 1), rssRows, 'MB'),
         rows: rssRows,
+      },
+      {
+        id: 'graph_format',
+        label: 'Graph Format',
+        shortTitle: 'Model Graph File Size: .upgraph vs ONNX vs Safetensors',
+        title: 'Model Graph Format Serialization Size (KB, lower is better)',
+        unit: 'KB',
+        lowerIsBetter: true,
+        note: `.upgraph INT4 is ${(up.graph_onnx_bytes / Math.max(1, up.graph_upgraph_int4_bytes)).toFixed(2)}x smaller than ONNX Protobuf; INT8 is ${(up.graph_onnx_bytes / Math.max(1, up.graph_upgraph_int8_bytes)).toFixed(2)}x smaller; FP16 is ${(up.graph_onnx_bytes / Math.max(1, up.graph_upgraph_fp16_bytes)).toFixed(2)}x smaller.`,
+        rows: graphFormatRows,
       },
     ],
     pillarBenchmarks: {

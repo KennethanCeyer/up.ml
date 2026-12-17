@@ -1,0 +1,549 @@
+# up.ml: Native Model Graph IR (.upgraph) supporting symbolic shapes, control flow, quantization, and training metadata
+
+import math
+
+## Data type identifier for tensors and weights inside a ModelGraph.
+enum GraphDType {
+    F64
+    F32
+    F16
+    BF16
+    I64
+    I32
+    I8
+    I4
+    Bool
+}
+
+## Weight storage encoding strategy inside a serialized .upgraph archive.
+enum WeightEncoding {
+    RawF32
+    Fp16Packed
+    Bf16Packed
+    Int8Symmetric
+    Int4Symmetric
+    SparseCsrF32
+    DeltaRleF32
+}
+
+## Convert a GraphDType enum variant to its canonical string name.
+## @param dt GraphDType variant.
+## @return Canonical uppercase type name string.
+func graphDTypeName(dt: GraphDType) -> str {
+    if dt == GraphDType.F64 { return "F64" }
+    if dt == GraphDType.F32 { return "F32" }
+    if dt == GraphDType.F16 { return "F16" }
+    if dt == GraphDType.BF16 { return "BF16" }
+    if dt == GraphDType.I64 { return "I64" }
+    if dt == GraphDType.I32 { return "I32" }
+    if dt == GraphDType.I8 { return "I8" }
+    if dt == GraphDType.I4 { return "I4" }
+    return "BOOL"
+}
+
+## Parse a canonical uppercase dtype string into a GraphDType variant.
+## @param name Canonical dtype name string.
+## @return Matching GraphDType variant (defaults to F32).
+func parseGraphDType(name: str) -> GraphDType {
+    if name == "F64" { return GraphDType.F64 }
+    if name == "F16" { return GraphDType.F16 }
+    if name == "BF16" { return GraphDType.BF16 }
+    if name == "I64" { return GraphDType.I64 }
+    if name == "I32" { return GraphDType.I32 }
+    if name == "I8" { return GraphDType.I8 }
+    if name == "I4" { return GraphDType.I4 }
+    if name == "BOOL" { return GraphDType.Bool }
+    return GraphDType.F32
+}
+
+## Convert a GraphDType variant to its integer tag for compact binary encoding.
+## @param dt GraphDType variant.
+## @return Integer tag in 0..8.
+func graphDTypeTag(dt: GraphDType) -> int {
+    if dt == GraphDType.F64 { return 0 }
+    if dt == GraphDType.F32 { return 1 }
+    if dt == GraphDType.F16 { return 2 }
+    if dt == GraphDType.BF16 { return 3 }
+    if dt == GraphDType.I64 { return 4 }
+    if dt == GraphDType.I32 { return 5 }
+    if dt == GraphDType.I8 { return 6 }
+    if dt == GraphDType.I4 { return 7 }
+    return 8
+}
+
+## Decode an integer tag back into a GraphDType variant.
+## @param tag Integer tag in 0..8.
+## @return Decoded GraphDType variant.
+func graphDTypeFromTag(tag: int) -> GraphDType {
+    if tag == 0 { return GraphDType.F64 }
+    if tag == 2 { return GraphDType.F16 }
+    if tag == 3 { return GraphDType.BF16 }
+    if tag == 4 { return GraphDType.I64 }
+    if tag == 5 { return GraphDType.I32 }
+    if tag == 6 { return GraphDType.I8 }
+    if tag == 7 { return GraphDType.I4 }
+    if tag == 8 { return GraphDType.Bool }
+    return GraphDType.F32
+}
+
+## Convert a WeightEncoding variant to its integer tag for binary serialization.
+## @param enc WeightEncoding variant.
+## @return Integer tag in 0..6.
+func weightEncodingTag(enc: WeightEncoding) -> int {
+    if enc == WeightEncoding.RawF32 { return 0 }
+    if enc == WeightEncoding.Fp16Packed { return 1 }
+    if enc == WeightEncoding.Bf16Packed { return 2 }
+    if enc == WeightEncoding.Int8Symmetric { return 3 }
+    if enc == WeightEncoding.Int4Symmetric { return 4 }
+    if enc == WeightEncoding.SparseCsrF32 { return 5 }
+    return 6
+}
+
+## Decode an integer tag into a WeightEncoding variant.
+## @param tag Integer tag in 0..6.
+## @return Decoded WeightEncoding variant.
+func weightEncodingFromTag(tag: int) -> WeightEncoding {
+    if tag == 1 { return WeightEncoding.Fp16Packed }
+    if tag == 2 { return WeightEncoding.Bf16Packed }
+    if tag == 3 { return WeightEncoding.Int8Symmetric }
+    if tag == 4 { return WeightEncoding.Int4Symmetric }
+    if tag == 5 { return WeightEncoding.SparseCsrF32 }
+    if tag == 6 { return WeightEncoding.DeltaRleF32 }
+    return WeightEncoding.RawF32
+}
+
+## Named tensor specification supporting both static integers and symbolic dynamic dimensions.
+class GraphTensorSpec {
+    name: str
+    dtype: GraphDType
+    dims: List<int>
+    symDims: List<str>
+
+    ## Construct a GraphTensorSpec with static integer dimensions (use -1 for dynamic dims).
+    ## @param name Tensor name inside the graph.
+    ## @param dtype Element data type.
+    ## @param dims Static integer shape (-1 denotes a dynamic dimension).
+    ## @param symDims Optional symbolic dimension names (empty string for static dims).
+    func init(name: str, dtype: GraphDType, dims: List<int>, symDims: List<str> = List<str>()) {
+        this.name = name
+        this.dtype = dtype
+        this.dims = dims
+        this.symDims = symDims
+        while len(this.symDims) < len(dims) {
+            this.symDims.push("")
+        }
+    }
+
+    ## Return true when any dimension in this tensor spec is dynamic or symbolic.
+    ## @return True if symbolic or negative dimensions exist.
+    func isDynamic() -> bool {
+        for i in range(len(this.dims)) {
+            if this.dims[i] < 0 || len(this.symDims[i]) > 0 { return true }
+        }
+        return false
+    }
+}
+
+## Typed key-value attribute attached to a GraphNode.
+class GraphAttr {
+    key: str
+    kind: str
+    iVal: int
+    fVal: float
+    sVal: str
+    intsVal: List<int>
+    floatsVal: List<float>
+
+    ## Construct a GraphAttr with explicit kind ("int", "float", "str", "ints", "floats").
+    ## @param key Attribute key name.
+    ## @param kind Attribute payload kind.
+    func init(key: str, kind: str) {
+        this.key = key
+        this.kind = kind
+        this.iVal = 0
+        this.fVal = 0.0
+        this.sVal = ""
+        this.intsVal = List<int>()
+        this.floatsVal = List<float>()
+    }
+}
+
+## Create an integer GraphAttr.
+## @param key Attribute name.
+## @param val Integer value.
+## @return Configured GraphAttr instance.
+func graphAttrInt(key: str, val: int) -> GraphAttr {
+    a = GraphAttr(key, "int")
+    a.iVal = val
+    return a
+}
+
+## Create a floating-point GraphAttr.
+## @param key Attribute name.
+## @param val Float value.
+## @return Configured GraphAttr instance.
+func graphAttrFloat(key: str, val: float) -> GraphAttr {
+    a = GraphAttr(key, "float")
+    a.fVal = val
+    return a
+}
+
+## Create a string GraphAttr.
+## @param key Attribute name.
+## @param val String value.
+## @return Configured GraphAttr instance.
+func graphAttrStr(key: str, val: str) -> GraphAttr {
+    a = GraphAttr(key, "str")
+    a.sVal = val
+    return a
+}
+
+## Create an integer-list GraphAttr.
+## @param key Attribute name.
+## @param vals Integer list value.
+## @return Configured GraphAttr instance.
+func graphAttrInts(key: str, vals: List<int>) -> GraphAttr {
+    a = GraphAttr(key, "ints")
+    a.intsVal = vals
+    return a
+}
+
+## Weight tensor stored inside a ModelGraph with selectable compression encoding.
+class GraphWeight {
+    name: str
+    dtype: GraphDType
+    shape: List<int>
+    data: List<float>
+    encoding: WeightEncoding
+    quantScale: float
+
+    ## Construct a GraphWeight with float values and target storage encoding.
+    ## @param name Unique initializer name.
+    ## @param shape Tensor dimensions.
+    ## @param data Flat floating-point values.
+    ## @param encoding Binary storage encoding strategy.
+    func init(name: str, shape: List<int>, data: List<float>, encoding: WeightEncoding = WeightEncoding.RawF32) {
+        this.name = name
+        this.dtype = GraphDType.F32
+        this.shape = shape
+        this.data = data
+        this.encoding = encoding
+        this.quantScale = 1.0
+    }
+}
+
+## Single computation operator node inside a ModelGraph DAG or control-flow subgraph.
+class GraphNode {
+    name: str
+    opType: str
+    inputs: List<str>
+    outputs: List<str>
+    attrs: List<GraphAttr>
+    subgraphIds: List<str>
+
+    ## Construct a GraphNode with op type, input tensor names, and output tensor names.
+    ## @param name Unique node identifier.
+    ## @param opType Canonical operator name (for example, "Gemm", "RMSNorm", "FusedLinearBiasAct", "If").
+    ## @param inputs Ordered input tensor names.
+    ## @param outputs Ordered output tensor names.
+    func init(name: str, opType: str, inputs: List<str>, outputs: List<str>) {
+        this.name = name
+        this.opType = opType
+        this.inputs = inputs
+        this.outputs = outputs
+        this.attrs = List<GraphAttr>()
+        this.subgraphIds = List<str>()
+    }
+
+    ## Attach a typed attribute to this node.
+    ## @param attr GraphAttr instance to append.
+    ## @return Self for fluent chaining.
+    func addAttr(attr: GraphAttr) -> GraphNode {
+        this.attrs.push(attr)
+        return this
+    }
+
+    ## Look up an integer attribute by key with a fallback default.
+    ## @param key Attribute key.
+    ## @param fallback Default value when absent.
+    ## @return Integer attribute value or fallback.
+    func getIntAttr(key: str, fallback: int) -> int {
+        for i in range(len(this.attrs)) {
+            if this.attrs[i].key == key && this.attrs[i].kind == "int" { return this.attrs[i].iVal }
+        }
+        return fallback
+    }
+
+    ## Look up a float attribute by key with a fallback default.
+    ## @param key Attribute key.
+    ## @param fallback Default value when absent.
+    ## @return Float attribute value or fallback.
+    func getFloatAttr(key: str, fallback: float) -> float {
+        for i in range(len(this.attrs)) {
+            if this.attrs[i].key == key && this.attrs[i].kind == "float" { return this.attrs[i].fVal }
+        }
+        return fallback
+    }
+
+    ## Look up a string attribute by key with a fallback default.
+    ## @param key Attribute key.
+    ## @param fallback Default value when absent.
+    ## @return String attribute value or fallback.
+    func getStrAttr(key: str, fallback: str) -> str {
+        for i in range(len(this.attrs)) {
+            if this.attrs[i].key == key && this.attrs[i].kind == "str" { return this.attrs[i].sVal }
+        }
+        return fallback
+    }
+}
+
+## Embedded subgraph for structured control flow (If branches, Loop bodies, Scan steps).
+class GraphSubgraph {
+    id: str
+    inputs: List<str>
+    outputs: List<str>
+    nodes: List<GraphNode>
+
+    ## Construct a named control-flow GraphSubgraph.
+    ## @param id Unique subgraph identifier referenced by parent control-flow nodes.
+    ## @param inputs Subgraph input tensor names.
+    ## @param outputs Subgraph output tensor names.
+    func init(id: str, inputs: List<str>, outputs: List<str>) {
+        this.id = id
+        this.inputs = inputs
+        this.outputs = outputs
+        this.nodes = List<GraphNode>()
+    }
+}
+
+## Optional training, LoRA, and provenance metadata embedded directly in a .upgraph file.
+class GraphTrainingMeta {
+    hasTrainingInfo: bool
+    lossName: str
+    optimizerName: str
+    learningRate: float
+    stepCount: int
+    trainableParams: List<str>
+    loraRank: int
+
+    ## Construct empty GraphTrainingMeta.
+    func init() {
+        this.hasTrainingInfo = false
+        this.lossName = ""
+        this.optimizerName = ""
+        this.learningRate = 0.0
+        this.stepCount = 0
+        this.trainableParams = List<str>()
+        this.loraRank = 0
+    }
+}
+
+## Expressivity audit comparing a ModelGraph against standard static inference formats.
+class GraphExpressivityReport {
+    opCount: int
+    uniqueOps: int
+    paramCount: int
+    hasDynamicShapes: bool
+    hasControlFlow: bool
+    hasFusedLlmOps: bool
+    hasQuantizedWeights: bool
+    hasTrainingMetadata: bool
+    featureScore: int
+
+    ## Construct a GraphExpressivityReport summary.
+    ## @param opCount Total number of operator nodes.
+    ## @param uniqueOps Number of distinct operator types.
+    ## @param paramCount Total scalar weight parameters.
+    func init(opCount: int, uniqueOps: int, paramCount: int) {
+        this.opCount = opCount
+        this.uniqueOps = uniqueOps
+        this.paramCount = paramCount
+        this.hasDynamicShapes = false
+        this.hasControlFlow = false
+        this.hasFusedLlmOps = false
+        this.hasQuantizedWeights = false
+        this.hasTrainingMetadata = false
+        this.featureScore = 0
+    }
+}
+
+## Native up.ml computation graph container supporting inference, training, control flow, and quantization.
+class ModelGraph {
+    name: str
+    producer: str
+    opsetVersion: int
+    inputs: List<GraphTensorSpec>
+    outputs: List<GraphTensorSpec>
+    weights: List<GraphWeight>
+    nodes: List<GraphNode>
+    subgraphs: List<GraphSubgraph>
+    metadata: Map<str, str>
+    trainingMeta: GraphTrainingMeta
+
+    ## Create an empty ModelGraph with producer and opset metadata.
+    ## @param name Human-readable model graph name.
+    ## @param opsetVersion Target ONNX-compatible opset version (default 18).
+    func init(name: str, opsetVersion: int = 18) {
+        this.name = name
+        this.producer = "up.ml"
+        this.opsetVersion = opsetVersion
+        this.inputs = List<GraphTensorSpec>()
+        this.outputs = List<GraphTensorSpec>()
+        this.weights = List<GraphWeight>()
+        this.nodes = List<GraphNode>()
+        this.subgraphs = List<GraphSubgraph>()
+        this.metadata = Map<str, str>()
+        this.trainingMeta = GraphTrainingMeta()
+    }
+
+    ## Declare a graph input tensor specification.
+    ## @param name Input tensor name.
+    ## @param dtype Element data type.
+    ## @param dims Static dimensions (-1 for dynamic).
+    ## @param symDims Optional symbolic dimension labels.
+    ## @return Self for fluent chaining.
+    func addInput(name: str, dtype: GraphDType, dims: List<int>, symDims: List<str> = List<str>()) -> ModelGraph {
+        this.inputs.push(GraphTensorSpec(name, dtype, dims, symDims))
+        return this
+    }
+
+    ## Declare a graph output tensor specification.
+    ## @param name Output tensor name.
+    ## @param dtype Element data type.
+    ## @param dims Static dimensions (-1 for dynamic).
+    ## @param symDims Optional symbolic dimension labels.
+    ## @return Self for fluent chaining.
+    func addOutput(name: str, dtype: GraphDType, dims: List<int>, symDims: List<str> = List<str>()) -> ModelGraph {
+        this.outputs.push(GraphTensorSpec(name, dtype, dims, symDims))
+        return this
+    }
+
+    ## Add a constant parameter/weight tensor to the graph.
+    ## @param name Weight tensor name.
+    ## @param shape Tensor dimensions.
+    ## @param data Flat float payload.
+    ## @param encoding Storage encoding strategy.
+    ## @return Self for fluent chaining.
+    func addWeight(name: str, shape: List<int>, data: List<float>, encoding: WeightEncoding = WeightEncoding.RawF32) -> ModelGraph {
+        this.weights.push(GraphWeight(name, shape, data, encoding))
+        return this
+    }
+
+    ## Append an operator node to the graph.
+    ## @param node GraphNode instance.
+    ## @return Self for fluent chaining.
+    func addNode(node: GraphNode) -> ModelGraph {
+        this.nodes.push(node)
+        return this
+    }
+
+    ## Register an embedded control-flow subgraph (for If, Loop, or Scan nodes).
+    ## @param sub GraphSubgraph instance.
+    ## @return Self for fluent chaining.
+    func addSubgraph(sub: GraphSubgraph) -> ModelGraph {
+        this.subgraphs.push(sub)
+        return this
+    }
+
+    ## Attach a string key-value metadata pair to the graph header.
+    ## @param key Metadata key.
+    ## @param val Metadata value.
+    ## @return Self for fluent chaining.
+    func setMeta(key: str, val: str) -> ModelGraph {
+        this.metadata[key] = val
+        return this
+    }
+
+    ## Count the total number of scalar parameters stored in all weights.
+    ## @return Total scalar parameter count.
+    func paramCount() -> int {
+        total = 0
+        for i in range(len(this.weights)) {
+            total += len(this.weights[i].data)
+        }
+        return total
+    }
+
+    ## Find a weight tensor index by name, or return -1 if not found.
+    ## @param name Weight tensor name.
+    ## @return Zero-based index into this.weights, or -1.
+    func findWeightIndex(name: str) -> int {
+        for i in range(len(this.weights)) {
+            if this.weights[i].name == name { return i }
+        }
+        return -1
+    }
+
+    ## Find a control-flow subgraph index by ID, or return -1 if absent.
+    ## @param id Subgraph identifier.
+    ## @return Zero-based index into this.subgraphs, or -1.
+    func findSubgraphIndex(id: str) -> int {
+        for i in range(len(this.subgraphs)) {
+            if this.subgraphs[i].id == id { return i }
+        }
+        return -1
+    }
+
+    ## Validate graph topological soundness, ensuring every node input is produced before use.
+    ## @return True if all node inputs and graph outputs resolve cleanly without cycles.
+    func validate() -> bool {
+        avail = Map<str, bool>()
+        for i in range(len(this.inputs)) { avail[this.inputs[i].name] = true }
+        for i in range(len(this.weights)) { avail[this.weights[i].name] = true }
+        for i in range(len(this.nodes)) {
+            nd = this.nodes[i]
+            for k in range(len(nd.inputs)) {
+                inp = nd.inputs[k]
+                if len(inp) > 0 && !avail.has(inp) { return false }
+            }
+            for k in range(len(nd.outputs)) {
+                avail[nd.outputs[k]] = true
+            }
+        }
+        for i in range(len(this.outputs)) {
+            if !avail.has(this.outputs[i].name) { return false }
+        }
+        return true
+    }
+
+    ## Compute an expressivity audit report summarizing symbolic shapes, control flow, fused ops, quantization, and training metadata.
+    ## @return Populated GraphExpressivityReport instance.
+    func expressivityReport() -> GraphExpressivityReport {
+        ops = Map<str, bool>()
+        hasFused = false
+        hasCf = len(this.subgraphs) > 0
+        for i in range(len(this.nodes)) {
+            op = this.nodes[i].opType
+            ops[op] = true
+            if op == "If" || op == "Loop" || op == "Scan" { hasCf = true }
+            if op == "FusedLinearBiasAct" || op == "FusedResidualRMSNorm" || op == "RMSNorm" || op == "RoPE" || op == "SwiGLU" || op == "FlashAttention" || op == "GQA" {
+                hasFused = true
+            }
+        }
+        hasDyn = false
+        for i in range(len(this.inputs)) {
+            if this.inputs[i].isDynamic() { hasDyn = true }
+        }
+        hasQuant = false
+        for i in range(len(this.weights)) {
+            enc = this.weights[i].encoding
+            if enc == WeightEncoding.Int8Symmetric || enc == WeightEncoding.Int4Symmetric || enc == WeightEncoding.Fp16Packed || enc == WeightEncoding.Bf16Packed || enc == WeightEncoding.SparseCsrF32 {
+                hasQuant = true
+            }
+        }
+        rep = GraphExpressivityReport(len(this.nodes), len(ops.keys()), this.paramCount())
+        rep.hasDynamicShapes = hasDyn
+        rep.hasControlFlow = hasCf
+        rep.hasFusedLlmOps = hasFused
+        rep.hasQuantizedWeights = hasQuant
+        rep.hasTrainingMetadata = this.trainingMeta.hasTrainingInfo
+        score = 40
+        if hasDyn { score += 12 }
+        if hasCf { score += 12 }
+        if hasFused { score += 12 }
+        if hasQuant { score += 12 }
+        if rep.hasTrainingMetadata { score += 12 }
+        rep.featureScore = score
+        return rep
+    }
+}

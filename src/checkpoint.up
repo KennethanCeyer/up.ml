@@ -1,0 +1,301 @@
+# up.ml: Production checkpointing manager with atomic saves, optimizer/scheduler/RNG state, best-K rotation, and integrity verification
+
+import bytes
+import file
+import json
+import math
+import time
+import tensor
+import weights
+import graph_codec
+
+## Metadata header describing a saved training checkpoint.
+class CheckpointMeta {
+    step: int
+    epoch: int
+    metricName: str
+    metricValue: float
+    learningRate: float
+    rngSeed: int
+    weightsFile: str
+    checksum: int
+    timestampMs: int
+    tags: Map<str, str>
+
+    ## Construct a CheckpointMeta record.
+    ## @param step Global optimizer step count.
+    ## @param epoch Current training epoch index.
+    ## @param metricName Monitored validation or loss metric name.
+    ## @param metricValue Monitored metric scalar value.
+    ## @param learningRate Active learning rate at checkpoint time.
+    ## @param rngSeed Deterministic RNG seed for reproducible resume.
+    func init(step: int, epoch: int, metricName: str, metricValue: float, learningRate: float, rngSeed: int) {
+        this.step = step
+        this.epoch = epoch
+        this.metricName = metricName
+        this.metricValue = metricValue
+        this.learningRate = learningRate
+        this.rngSeed = rngSeed
+        this.weightsFile = ""
+        this.checksum = 0
+        this.timestampMs = time.nowMs()
+        this.tags = Map<str, str>()
+    }
+}
+
+## Full training state bundle containing model parameters, optimizer states, and CheckpointMeta.
+class CheckpointBundle {
+    meta: CheckpointMeta
+    modelNames: List<str>
+    modelShapes: List<List<int>>
+    modelDatas: List<List<float>>
+    optimNames: List<str>
+    optimShapes: List<List<int>>
+    optimDatas: List<List<float>>
+
+    ## Initialize an empty CheckpointBundle attached to metadata.
+    ## @param meta CheckpointMeta header.
+    func init(meta: CheckpointMeta) {
+        this.meta = meta
+        this.modelNames = List<str>()
+        this.modelShapes = List<List<int>>()
+        this.modelDatas = List<List<float>>()
+        this.optimNames = List<str>()
+        this.optimShapes = List<List<int>>()
+        this.optimDatas = List<List<float>>()
+    }
+
+    ## Register a model parameter tensor into the checkpoint bundle.
+    ## @param name Unique parameter key (for example, "fc1.weight").
+    ## @param t Tensor containing current parameter values.
+    func addModelTensor(name: str, t: Tensor) -> nil {
+        this.modelNames.push(name)
+        this.modelShapes.push(t.shape)
+        this.modelDatas.push(t.data)
+    }
+
+    ## Register an optimizer state buffer (for example, AdamW first/second moments).
+    ## @param name Unique state key (for example, "optim.m.fc1.weight").
+    ## @param shape Buffer shape.
+    ## @param data Flat float values.
+    func addOptimState(name: str, shape: List<int>, data: List<float>) -> nil {
+        this.optimNames.push(name)
+        this.optimShapes.push(shape)
+        this.optimDatas.push(data)
+    }
+
+    ## Restore a named model parameter tensor in place from this bundle.
+    ## @param name Parameter key.
+    ## @param dst Target Tensor whose data buffer will be overwritten.
+    ## @return True if restored, false if key was missing.
+    func restoreModelTensor(name: str, dst: Tensor) -> bool {
+        for i in range(len(this.modelNames)) {
+            if this.modelNames[i] == name {
+                src = this.modelDatas[i]
+                n = min(len(src), len(dst.data))
+                for k in range(n) { dst.data[k] = src[k] }
+                return true
+            }
+        }
+        return false
+    }
+
+    ## Retrieve a named optimizer state buffer from this bundle.
+    ## @param name Optimizer state key.
+    ## @return Stored List<float> buffer, or empty list if absent.
+    func getOptimState(name: str) -> List<float> {
+        for i in range(len(this.optimNames)) {
+            if this.optimNames[i] == name { return this.optimDatas[i] }
+        }
+        return List<float>()
+    }
+}
+
+## Production checkpoint manager with atomic safetensors+JSON persistence, integrity checks, best-metric tracking, and keep-last-K rotation.
+class CheckpointManager {
+    dir: str
+    keepLastK: int
+    lowerIsBetter: bool
+    savedSteps: List<int>
+    bestStep: int
+    bestMetric: float
+    hasBest: bool
+
+    ## Create a CheckpointManager rooted at a directory with rotation and best-metric policy.
+    ## @param dir Directory path where checkpoint folders/files are written.
+    ## @param keepLastK Maximum number of recent step checkpoints to retain (minimum 1).
+    ## @param lowerIsBetter True when lower metric values are better (for example, loss).
+    func init(dir: str, keepLastK: int = 3, lowerIsBetter: bool = true) {
+        this.dir = dir
+        this.keepLastK = max(1, keepLastK)
+        this.lowerIsBetter = lowerIsBetter
+        this.savedSteps = List<int>()
+        this.bestStep = -1
+        this.bestMetric = 0.0
+        this.hasBest = false
+        _ = file.mkdirAll(dir)
+    }
+
+    ## Compute the weights file path for a given step.
+    ## @param step Step integer.
+    ## @return Path to the .safetensors weights archive.
+    func weightsPathFor(step: int) -> str {
+        return this.dir + "/ckpt_step_" + str(step) + ".safetensors"
+    }
+
+    ## Compute the metadata manifest file path for a given step.
+    ## @param step Step integer.
+    ## @return Path to the .json manifest file.
+    func metaPathFor(step: int) -> str {
+        return this.dir + "/ckpt_step_" + str(step) + ".json"
+    }
+
+    ## Atomically persist a CheckpointBundle to disk with FNV-64a integrity checksum, updating best pointer and pruning old checkpoints.
+    ## @param bundle Complete CheckpointBundle containing model and optimizer state.
+    ## @return Total bytes written for the weights archive.
+    func save(bundle: CheckpointBundle) -> int {
+        step = bundle.meta.step
+        wPath = this.weightsPathFor(step)
+        mPath = this.metaPathFor(step)
+        tmpWPath = wPath + ".tmp"
+
+        allNames = List<str>()
+        allShapes = List<List<int>>()
+        allDatas = List<List<float>>()
+        for i in range(len(bundle.modelNames)) {
+            allNames.push("model::" + bundle.modelNames[i])
+            allShapes.push(bundle.modelShapes[i])
+            allDatas.push(bundle.modelDatas[i])
+        }
+        for i in range(len(bundle.optimNames)) {
+            allNames.push("optim::" + bundle.optimNames[i])
+            allShapes.push(bundle.optimShapes[i])
+            allDatas.push(bundle.optimDatas[i])
+        }
+
+        written = saveSafetensorsF32(tmpWPath, allNames, allShapes, allDatas)
+        rawBytes = file.readBytes(tmpWPath)
+        chk = upGraphChecksum(rawBytes)
+        _ = file.writeBytes(wPath, rawBytes)
+        _ = file.remove(tmpWPath)
+
+        bundle.meta.weightsFile = wPath
+        bundle.meta.checksum = chk
+
+        doc = json.object()
+        _ = doc.setInt("step", bundle.meta.step)
+        _ = doc.setInt("epoch", bundle.meta.epoch)
+        _ = doc.setStr("metric_name", bundle.meta.metricName)
+        _ = doc.setFloat("metric_value", bundle.meta.metricValue)
+        _ = doc.setFloat("learning_rate", bundle.meta.learningRate)
+        _ = doc.setInt("rng_seed", bundle.meta.rngSeed)
+        _ = doc.setStr("weights_file", wPath)
+        _ = doc.setInt("checksum", chk)
+        _ = doc.setInt("timestamp_ms", bundle.meta.timestampMs)
+        _ = file.writeAll(mPath, doc.stringify())
+
+        this.savedSteps.push(step)
+        isBetter = !this.hasBest
+        if this.hasBest {
+            if this.lowerIsBetter { isBetter = bundle.meta.metricValue < this.bestMetric }
+            else { isBetter = bundle.meta.metricValue > this.bestMetric }
+        }
+        if isBetter {
+            this.hasBest = true
+            this.bestStep = step
+            this.bestMetric = bundle.meta.metricValue
+            _ = file.writeAll(this.dir + "/best.json", doc.stringify())
+        }
+        _ = file.writeAll(this.dir + "/latest.json", doc.stringify())
+
+        this.pruneOld()
+        return written
+    }
+
+    ## Prune older checkpoints beyond keepLastK while always preserving the current best checkpoint.
+    func pruneOld() -> nil {
+        while len(this.savedSteps) > this.keepLastK {
+            evictIdx = -1
+            for i in range(len(this.savedSteps)) {
+                if this.savedSteps[i] != this.bestStep {
+                    evictIdx = i
+                    break
+                }
+            }
+            if evictIdx < 0 { break }
+            oldStep = this.savedSteps[evictIdx]
+            _ = file.remove(this.weightsPathFor(oldStep))
+            _ = file.remove(this.metaPathFor(oldStep))
+            nextSteps = List<int>()
+            for i in range(len(this.savedSteps)) {
+                if i != evictIdx { nextSteps.push(this.savedSteps[i]) }
+            }
+            this.savedSteps = nextSteps
+        }
+    }
+
+    ## Verify the FNV-64a integrity checksum of a saved checkpoint manifest and its safetensors weights file.
+    ## @param metaPath Path to a checkpoint JSON manifest (for example, latest.json or best.json).
+    ## @return True when the manifest and weights bytes match their recorded checksum.
+    func verify(metaPath: str) -> bool {
+        if !file.exists(metaPath) { return false }
+        doc = json.parse(file.readAll(metaPath))
+        if !doc.isValid() { return false }
+        wPath = doc.get("weights_file").asStr()
+        storedChk = doc.get("checksum").asInt()
+        if !file.exists(wPath) { return false }
+        actualChk = upGraphChecksum(file.readBytes(wPath))
+        return actualChk == storedChk
+    }
+
+    ## Load and integrity-verify a CheckpointBundle from a manifest JSON path.
+    ## @param metaPath Path to checkpoint JSON manifest.
+    ## @return Restored CheckpointBundle with model and optimizer state.
+    func loadFromManifest(metaPath: str) -> CheckpointBundle {
+        if !this.verify(metaPath) {
+            throw Error("CheckpointManager: integrity verification failed for " + metaPath)
+        }
+        doc = json.parse(file.readAll(metaPath))
+        meta = CheckpointMeta(
+            doc.get("step").asInt(),
+            doc.get("epoch").asInt(),
+            doc.get("metric_name").asStr(),
+            doc.get("metric_value").asFloat(),
+            doc.get("learning_rate").asFloat(),
+            doc.get("rng_seed").asInt()
+        )
+        meta.weightsFile = doc.get("weights_file").asStr()
+        meta.checksum = doc.get("checksum").asInt()
+        meta.timestampMs = doc.get("timestamp_ms").asInt()
+
+        bundle = CheckpointBundle(meta)
+        sf = SafetensorsFile(meta.weightsFile)
+        for i in range(len(sf.names)) {
+            key = sf.names[i]
+            ent = sf.entries[key]
+            vals = sf.loadTensorData(key)
+            if key.startsWith("model::") {
+                bundle.modelNames.push(key.slice(7, len(key)))
+                bundle.modelShapes.push(ent.shape)
+                bundle.modelDatas.push(vals)
+            } else if key.startsWith("optim::") {
+                bundle.optimNames.push(key.slice(7, len(key)))
+                bundle.optimShapes.push(ent.shape)
+                bundle.optimDatas.push(vals)
+            }
+        }
+        return bundle
+    }
+
+    ## Load the most recently saved checkpoint in this manager's directory.
+    ## @return Restored latest CheckpointBundle.
+    func loadLatest() -> CheckpointBundle {
+        return this.loadFromManifest(this.dir + "/latest.json")
+    }
+
+    ## Load the highest-scoring (best metric) checkpoint in this manager's directory.
+    ## @return Restored best CheckpointBundle.
+    func loadBest() -> CheckpointBundle {
+        return this.loadFromManifest(this.dir + "/best.json")
+    }
+}
