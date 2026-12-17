@@ -100,8 +100,7 @@ export func BenchmarksPage() {
                 lang="bash"
                 code={`# Run the isolated ephemeral GCP n2-standard-8 real ML peer benchmark (PyTorch CPU, JAX CPU, ONNX Runtime)
 gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main \\
-  -f suite=repo -f target_repo=up.ml -f bench_profile=ml-audio \\
-  -f bench_script=benchmarks/run_n2_ml_peers.mjs`}
+  -f ref=main -f suite=repo -f target_repo=up.ml -f target_ref=main -f bench_profile=ml-audio`}
             />
         </div>
     </div>

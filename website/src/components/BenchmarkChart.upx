@@ -38,7 +38,6 @@ export func BenchmarkChart({ compact }) {
     }
 
     const filtered = suite.rows.filter((r) => {
-        if scope === "langs" { return !r.peerLib }
         if scope === "peer" { return Boolean(r.highlight || r.peerLib) }
         return true
     })
@@ -78,21 +77,14 @@ export func BenchmarkChart({ compact }) {
                     className={scope === "all" ? "eco-tab-btn is-active" : "eco-tab-btn"}
                     onClick={() => setScope("all")}
                 >
-                    All
-                </button>
-                <button
-                    type="button"
-                    className={scope === "langs" ? "eco-tab-btn is-active" : "eco-tab-btn"}
-                    onClick={() => setScope("langs")}
-                >
-                    Languages
+                    All Variants
                 </button>
                 <button
                     type="button"
                     className={scope === "peer" ? "eco-tab-btn is-active" : "eco-tab-btn"}
                     onClick={() => setScope("peer")}
                 >
-                    Peer Library
+                    Primary Peers
                 </button>
             </div>
         </div>
@@ -153,7 +145,7 @@ export func BenchmarkChart({ compact }) {
                 <div>Machine: GCP {BENCH_ENV.machineType} ({BENCH_ENV.cpuPlatform}, {BENCH_ENV.vcpus} vCPU, {BENCH_ENV.memoryGb} GB RAM)</div>
                 <div>CPU: {BENCH_ENV.cpu} | OS: {BENCH_ENV.os}</div>
                 <div>Method: {BENCH_ENV.methodology}</div>
-                <div>Compilers: {BENCH_ENV.compilers.up}, {BENCH_ENV.compilers.cpp}, {BENCH_ENV.compilers.rust}, {BENCH_ENV.compilers.go}, {BENCH_ENV.compilers.java}</div>
+                {BENCH_ENV.peerLibraries && <div>Peers: {BENCH_ENV.upVersion || "up.ml (-O3)"} | {BENCH_ENV.peerLibraries.torch} | {BENCH_ENV.peerLibraries.jax || ""} | {BENCH_ENV.peerLibraries.onnxruntime || ""}</div>}
             </div>}
         </div>
     </div>

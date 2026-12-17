@@ -5219,7 +5219,7 @@ export const referenceModules = [
             "name": "init",
             "kind": "method",
             "line": 268,
-            "signature": "func init(value: Tensor, grad: Tensor)",
+            "signature": "func init(value: Tensor, gradVal: Tensor)",
             "summary": "Construct a ValueGradResult.",
             "params": [
               {
@@ -5227,7 +5227,7 @@ export const referenceModules = [
                 "desc": "Scalar output tensor."
               },
               {
-                "name": "grad",
+                "name": "gradVal",
                 "desc": "Analytic gradient tensor matching input shape."
               }
             ],
@@ -7750,7 +7750,7 @@ export const referenceModules = [
             "name": "init",
             "kind": "method",
             "line": 20,
-            "signature": "func init(name: str, tensor: Tensor)",
+            "signature": "func init(name: str, tensorVal: Tensor)",
             "summary": "Construct a NamedParam entry.",
             "params": [
               {
@@ -7758,7 +7758,7 @@ export const referenceModules = [
                 "desc": "Hierarchical parameter name (for example \"0.weight\")."
               },
               {
-                "name": "tensor",
+                "name": "tensorVal",
                 "desc": "Parameter Tensor reference."
               }
             ],

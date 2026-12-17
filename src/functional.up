@@ -264,10 +264,10 @@ class ValueGradResult {
 
     ## Construct a ValueGradResult.
     ## @param value Scalar output tensor.
-    ## @param grad Analytic gradient tensor matching input shape.
-    func init(value: Tensor, grad: Tensor) {
+    ## @param gradVal Analytic gradient tensor matching input shape.
+    func init(value: Tensor, gradVal: Tensor) {
         this.value = value
-        this.grad = grad
+        this.grad = gradVal
     }
 }
 

@@ -2055,14 +2055,14 @@ Returns: Total scalar parameter count.
 
 Result of valueAndGrad pairing scalar loss value with the analytic gradient Tensor.
 
-#### `ValueGradResult.init(value: Tensor, grad: Tensor)`
+#### `ValueGradResult.init(value: Tensor, gradVal: Tensor)`
 
 Construct a ValueGradResult.
 
 Parameters:
 
 - `value`: Scalar output tensor.
-- `grad`: Analytic gradient tensor matching input shape.
+- `gradVal`: Analytic gradient tensor matching input shape.
 
 ### `func valueAndGrad(fn: (Tensor) -> Tensor, x: Tensor) -> ValueGradResult`
 
@@ -3135,14 +3135,14 @@ Source: `src/nn_modules.up`. Module, Sequential (trailing-block sequential { ...
 
 Named parameter pair returned by Module.namedParameters().
 
-#### `NamedParam.init(name: str, tensor: Tensor)`
+#### `NamedParam.init(name: str, tensorVal: Tensor)`
 
 Construct a NamedParam entry.
 
 Parameters:
 
 - `name`: Hierarchical parameter name (for example "0.weight").
-- `tensor`: Parameter Tensor reference.
+- `tensorVal`: Parameter Tensor reference.
 
 ### `class Module`
 

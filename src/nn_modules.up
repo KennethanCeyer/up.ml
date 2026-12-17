@@ -16,10 +16,10 @@ class NamedParam {
 
     ## Construct a NamedParam entry.
     ## @param name Hierarchical parameter name (for example "0.weight").
-    ## @param tensor Parameter Tensor reference.
-    func init(name: str, tensor: Tensor) {
+    ## @param tensorVal Parameter Tensor reference.
+    func init(name: str, tensorVal: Tensor) {
         this.name = name
-        this.tensor = tensor
+        this.tensor = tensorVal
     }
 }
 
