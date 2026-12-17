@@ -35,12 +35,12 @@ jobs:
         with:
           path: pkg
 
-      - name: Checkout up v0.3.0 leak-check harness & musl builder (Linux only)
+      - name: Checkout up leak-check harness & musl builder (Linux only)
         if: matrix.coverage_gate
         uses: actions/checkout@v4
         with:
           repository: KennethanCeyer/up
-          ref: v0.3.0
+          ref: main
           path: up
 
       - name: Install standalone up v0.3.0 toolchain (Unix)
@@ -254,12 +254,12 @@ jobs:
         with:
           path: pkg
 
-      - name: Checkout up v0.3.0 runtime (Alpine musl only)
+      - name: Checkout up runtime (Alpine musl only)
         if: matrix.musl
         uses: actions/checkout@v4
         with:
           repository: KennethanCeyer/up
-          ref: v0.3.0
+          ref: main
           path: up
 
       - name: Download musl up compiler (Alpine)
