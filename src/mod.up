@@ -1,11 +1,23 @@
-# up.ml: Unified entry point for devices, scoped runtime, autograd, NN, regression, optim, PEFT & LLM alignment, RL, HPO, Hub (HuggingFace/Kaggle), LLMs, distributed parallelism, visualization, and edge serving
+# up.ml: Unified entry point for N-D dynamic autograd, receiver extensions, JAX transforms, lazy fusion/jit, upflow parallelism, reactive watch streams, PyTorch nn modules, optimizers, LLMs, PEFT, RL, HPO, Hub, distributed parallelism, visualization, and edge serving
 
 import device
 import tensor
 import context
+import autograd_core
+import autograd_ops
+import autograd_reduce
+import autograd_bwd_nn
+import autograd_bwd
+import functional
+import lazy
 import nn
+import nn_modules
+import nn_conv
+import nn_transformer
+import losses_v2
 import regression
 import optim
+import optim_v2
 import serving
 import finetune
 import rl
@@ -15,6 +27,8 @@ import distributed
 import hpo
 import viz
 import training
+import parallel
+import reactive
 import hub.mod
 
 ## Return the semantic version string of the up.ml package.

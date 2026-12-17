@@ -14,17 +14,18 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "upml-snippets-"));
 
 const snippets = [];
 
-// 1. Markdown docs (README.md, docs/GUIDE.md, docs/guides/*.md)
+// 1. Markdown docs (README.md, docs/GUIDE.md, docs/jax_pytorch_parity.md, docs/guides/*.md)
 const mdFiles = [
   "README.md",
   "docs/GUIDE.md",
+  "docs/jax_pytorch_parity.md",
   ...fs
     .readdirSync(path.join(ROOT, "docs/guides"))
     .filter((f) => f.endsWith(".md"))
@@ -181,36 +182,55 @@ for (const rel of mdFiles) {
 let passed = 0;
 let failed = 0;
 
-for (let i = 0; i < snippets.length; i++) {
-  const s = snippets[i];
-  const rewritten = s.code
-    .replace(/^import\s+up\.ml\.hub\.huggingface\b/gm, "import src.hub.huggingface")
-    .replace(/^import\s+up\.ml\.hub\.kaggle\b/gm, "import src.hub.kaggle")
-    .replace(/^import\s+up\.ml\.hub\b/gm, "import src.hub.mod")
-    .replace(/^import\s+up\.ml\b/gm, "import src.mod");
-  const tmpFile = path.join(TMP_DIR, `snip_${i}.up`);
-  fs.writeFileSync(tmpFile, rewritten + "\n");
+function runOne(i) {
+  return new Promise((resolve) => {
+    const s = snippets[i];
+    const rewritten = s.code
+      .replace(/^import\s+up\.ml\.hub\.huggingface\b/gm, "import src.hub.huggingface")
+      .replace(/^import\s+up\.ml\.hub\.kaggle\b/gm, "import src.hub.kaggle")
+      .replace(/^import\s+up\.ml\.hub\b/gm, "import src.hub.mod")
+      .replace(/^import\s+up\.ml\b/gm, "import src.mod");
+    const tmpFile = path.join(TMP_DIR, `snip_${i}.up`);
+    fs.writeFileSync(tmpFile, rewritten + "\n");
 
-  const args = s.compileOnly
-    ? ["build", "-o", path.join(TMP_DIR, `snip_${i}.bin`), tmpFile]
-    : ["run", tmpFile];
+    const args = s.compileOnly
+      ? ["build", "-O0", "-o", path.join(TMP_DIR, `snip_${i}.bin`), tmpFile]
+      : ["run", tmpFile];
 
-  const r = spawnSync("up", args, {
-    cwd: ROOT,
-    env: { ...process.env, UP_ML_OFFLINE_DEMO: "1" },
-    encoding: "utf8",
-    timeout: 60000,
+    const child = spawn("up", args, {
+      cwd: ROOT,
+      env: { ...process.env, UP_ML_OFFLINE_DEMO: "1" },
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => { out += d; });
+    child.stderr.on("data", (d) => { err += d; });
+    const timer = setTimeout(() => { child.kill("SIGTERM"); }, 90000);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) {
+        passed++;
+        console.log(`PASS [${s.compileOnly ? "build" : "run "}]: ${s.source}`);
+      } else {
+        failed++;
+        const msg = (err || out || `exit code ${code}`).trim().split("\n").slice(0, 6).join("\n  ");
+        console.error(`FAIL [${s.compileOnly ? "build" : "run "}]: ${s.source}\n  ${msg}`);
+      }
+      resolve();
+    });
   });
-
-  if (r.status === 0) {
-    passed++;
-    console.log(`PASS [${s.compileOnly ? "build" : "run "}]: ${s.source}`);
-  } else {
-    failed++;
-    const err = (r.stderr || r.stdout || (r.error ? r.error.message : "unknown error")).trim().split("\n").slice(0, 6).join("\n  ");
-    console.error(`FAIL [${s.compileOnly ? "build" : "run "}]: ${s.source}\n  ${err}`);
-  }
 }
+
+const CONCURRENCY = Math.max(1, Math.min(4, os.cpus().length));
+let nextIdx = 0;
+await Promise.all(
+  Array.from({ length: CONCURRENCY }, async () => {
+    while (nextIdx < snippets.length) {
+      const idx = nextIdx++;
+      await runOne(idx);
+    }
+  }),
+);
 
 fs.rmSync(TMP_DIR, { recursive: true, force: true });
 

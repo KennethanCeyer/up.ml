@@ -1,0 +1,639 @@
+# up.ml: PyTorch/Optax Optimizers (SGD, Adam, AdamW, RMSprop, Lion, Adafactor), LR Schedulers & Tensor Initializers
+
+import math
+import Tensor from tensor
+import calculateFanInAndFanOut from training
+import cosineWarmupLr from optim
+import PRNGKey, prngKey from functional
+
+## PyTorch-style SGD optimizer supporting momentum, Nesterov acceleration, and L2 weight decay.
+class SGD {
+    params: List<Tensor>
+    lr: float
+    momentum: float
+    nesterov: bool
+    weightDecay: float
+    vel: List<List<float>>
+
+    ## Construct an SGD optimizer with named/default hyperparameters.
+    ## @param params Trainable parameter Tensors.
+    ## @param lr Learning rate (default 1e-2).
+    ## @param momentum Momentum factor (default 0.0).
+    ## @param nesterov Enable Nesterov accelerated gradient when true (default false).
+    ## @param weightDecay L2 weight decay coefficient (default 0.0).
+    func init(params: List<Tensor>, lr: float = 1e-2, momentum: float = 0.0, nesterov: bool = false, weightDecay: float = 0.0) {
+        this.params = params
+        this.lr = lr
+        this.momentum = momentum
+        this.nesterov = nesterov
+        this.weightDecay = weightDecay
+        this.vel = List<List<float>>()
+        for i in range(len(params)) { this.vel.push(listFill(params[i].size, 0.0)) }
+    }
+
+    ## Zero gradients across all tracked parameters.
+    func zeroGrad() -> nil { for i in range(len(this.params)) { this.params[i].zeroGrad() } }
+
+    ## Update the active learning rate.
+    ## @param newLr New learning rate.
+    func setLr(newLr: float) -> nil { this.lr = newLr }
+
+    ## Perform one SGD parameter update step.
+    func step() -> nil {
+        for pIdx in range(len(this.params)) {
+            p = this.params[pIdx]
+            if !p.requiresGrad { continue }
+            p.ensureGrad()
+            v = this.vel[pIdx]
+            for i in range(p.size) {
+                g = p.grad[i]
+                if this.weightDecay > 0.0 { g += this.weightDecay * p.data[i] }
+                if this.momentum > 0.0 {
+                    v[i] = this.momentum * v[i] + g
+                    upd = this.nesterov ? (g + this.momentum * v[i]) : v[i]
+                    p.data[i] -= this.lr * upd
+                } else {
+                    p.data[i] -= this.lr * g
+                }
+            }
+        }
+    }
+}
+
+## PyTorch-style Adam optimizer with bias-corrected first/second moments and optional L2 weight decay.
+class Adam {
+    params: List<Tensor>
+    lr: float
+    beta1: float
+    beta2: float
+    eps: float
+    weightDecay: float
+    t: int
+    m: List<List<float>>
+    v: List<List<float>>
+
+    ## Construct an Adam optimizer.
+    ## @param params Trainable parameter Tensors.
+    ## @param lr Learning rate (default 1e-3).
+    ## @param beta1 First moment decay (default 0.9).
+    ## @param beta2 Second moment decay (default 0.999).
+    ## @param eps Numerical epsilon (default 1e-8).
+    ## @param weightDecay Coupled L2 weight decay (default 0.0).
+    func init(params: List<Tensor>, lr: float = 1e-3, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8, weightDecay: float = 0.0) {
+        this.params = params
+        this.lr = lr; this.beta1 = beta1; this.beta2 = beta2; this.eps = eps; this.weightDecay = weightDecay
+        this.t = 0
+        this.m = List<List<float>>(); this.v = List<List<float>>()
+        for i in range(len(params)) {
+            this.m.push(listFill(params[i].size, 0.0))
+            this.v.push(listFill(params[i].size, 0.0))
+        }
+    }
+
+    ## Zero gradients across all tracked parameters.
+    func zeroGrad() -> nil { for i in range(len(this.params)) { this.params[i].zeroGrad() } }
+
+    ## Update the active learning rate.
+    ## @param newLr New learning rate.
+    func setLr(newLr: float) -> nil { this.lr = newLr }
+
+    ## Perform one bias-corrected Adam update step.
+    func step() -> nil {
+        this.t += 1
+        bc1 = 1.0 - math.pow(this.beta1, float(this.t))
+        bc2 = 1.0 - math.pow(this.beta2, float(this.t))
+        for pIdx in range(len(this.params)) {
+            p = this.params[pIdx]
+            if !p.requiresGrad { continue }
+            p.ensureGrad()
+            mBuf = this.m[pIdx]; vBuf = this.v[pIdx]
+            for i in range(p.size) {
+                g = p.grad[i]
+                if this.weightDecay > 0.0 { g += this.weightDecay * p.data[i] }
+                mBuf[i] = this.beta1 * mBuf[i] + (1.0 - this.beta1) * g
+                vBuf[i] = this.beta2 * vBuf[i] + (1.0 - this.beta2) * g * g
+                mHat = mBuf[i] / bc1
+                vHat = vBuf[i] / bc2
+                p.data[i] -= this.lr * mHat / (sqrt(vHat) + this.eps)
+            }
+        }
+    }
+}
+
+## PyTorch/Optax AdamW optimizer with decoupled weight decay.
+class AdamW {
+    params: List<Tensor>
+    lr: float
+    beta1: float
+    beta2: float
+    eps: float
+    weightDecay: float
+    t: int
+    m: List<List<float>>
+    v: List<List<float>>
+
+    ## Construct an AdamW optimizer with decoupled weight decay.
+    ## @param params Trainable parameter Tensors.
+    ## @param lr Learning rate (default 1e-3).
+    ## @param beta1 First moment decay (default 0.9).
+    ## @param beta2 Second moment decay (default 0.999).
+    ## @param eps Numerical epsilon (default 1e-8).
+    ## @param weightDecay Decoupled weight decay (default 0.01).
+    func init(params: List<Tensor>, lr: float = 1e-3, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8, weightDecay: float = 0.01) {
+        this.params = params
+        this.lr = lr; this.beta1 = beta1; this.beta2 = beta2; this.eps = eps; this.weightDecay = weightDecay
+        this.t = 0
+        this.m = List<List<float>>(); this.v = List<List<float>>()
+        for i in range(len(params)) {
+            this.m.push(listFill(params[i].size, 0.0))
+            this.v.push(listFill(params[i].size, 0.0))
+        }
+    }
+
+    ## Zero gradients across all tracked parameters.
+    func zeroGrad() -> nil { for i in range(len(this.params)) { this.params[i].zeroGrad() } }
+
+    ## Update the active learning rate.
+    ## @param newLr New learning rate.
+    func setLr(newLr: float) -> nil { this.lr = newLr }
+
+    ## Perform one AdamW parameter update step.
+    func step() -> nil {
+        this.t += 1
+        bc1 = 1.0 - math.pow(this.beta1, float(this.t))
+        bc2 = 1.0 - math.pow(this.beta2, float(this.t))
+        decay = 1.0 - this.lr * this.weightDecay
+        for pIdx in range(len(this.params)) {
+            p = this.params[pIdx]
+            if !p.requiresGrad { continue }
+            p.ensureGrad()
+            mBuf = this.m[pIdx]; vBuf = this.v[pIdx]
+            for i in range(p.size) {
+                g = p.grad[i]
+                mBuf[i] = this.beta1 * mBuf[i] + (1.0 - this.beta1) * g
+                vBuf[i] = this.beta2 * vBuf[i] + (1.0 - this.beta2) * g * g
+                mHat = mBuf[i] / bc1
+                vHat = vBuf[i] / bc2
+                p.data[i] = p.data[i] * decay - this.lr * mHat / (sqrt(vHat) + this.eps)
+            }
+        }
+    }
+}
+
+## PyTorch-style RMSprop optimizer with adaptive squared-gradient smoothing and optional momentum.
+class RMSprop {
+    params: List<Tensor>
+    lr: float
+    alpha: float
+    eps: float
+    momentum: float
+    weightDecay: float
+    sqAvg: List<List<float>>
+    vel: List<List<float>>
+
+    ## Construct an RMSprop optimizer.
+    ## @param params Trainable parameter Tensors.
+    ## @param lr Learning rate (default 1e-2).
+    ## @param alpha Smoothing constant (default 0.99).
+    ## @param eps Stability epsilon (default 1e-8).
+    ## @param momentum Optional momentum factor (default 0.0).
+    ## @param weightDecay L2 weight decay (default 0.0).
+    func init(params: List<Tensor>, lr: float = 1e-2, alpha: float = 0.99, eps: float = 1e-8, momentum: float = 0.0, weightDecay: float = 0.0) {
+        this.params = params
+        this.lr = lr; this.alpha = alpha; this.eps = eps; this.momentum = momentum; this.weightDecay = weightDecay
+        this.sqAvg = List<List<float>>(); this.vel = List<List<float>>()
+        for i in range(len(params)) {
+            this.sqAvg.push(listFill(params[i].size, 0.0))
+            this.vel.push(listFill(params[i].size, 0.0))
+        }
+    }
+
+    ## Zero gradients across all tracked parameters.
+    func zeroGrad() -> nil { for i in range(len(this.params)) { this.params[i].zeroGrad() } }
+
+    ## Update the active learning rate.
+    ## @param newLr New learning rate.
+    func setLr(newLr: float) -> nil { this.lr = newLr }
+
+    ## Perform one RMSprop parameter update step.
+    func step() -> nil {
+        for pIdx in range(len(this.params)) {
+            p = this.params[pIdx]
+            if !p.requiresGrad { continue }
+            p.ensureGrad()
+            sq = this.sqAvg[pIdx]; vl = this.vel[pIdx]
+            for i in range(p.size) {
+                g = p.grad[i]
+                if this.weightDecay > 0.0 { g += this.weightDecay * p.data[i] }
+                sq[i] = this.alpha * sq[i] + (1.0 - this.alpha) * g * g
+                avg = sqrt(sq[i]) + this.eps
+                if this.momentum > 0.0 {
+                    vl[i] = this.momentum * vl[i] + g / avg
+                    p.data[i] -= this.lr * vl[i]
+                } else {
+                    p.data[i] -= this.lr * (g / avg)
+                }
+            }
+        }
+    }
+}
+
+## EvoLved Sign Momentum (Lion) optimizer (Chen et al., 2023; Optax optax.lion) using only first-moment sign updates.
+class Lion {
+    params: List<Tensor>
+    lr: float
+    beta1: float
+    beta2: float
+    weightDecay: float
+    m: List<List<float>>
+
+    ## Construct a Lion optimizer.
+    ## @param params Trainable parameter Tensors.
+    ## @param lr Learning rate (default 1e-4).
+    ## @param beta1 Interpolation momentum beta1 (default 0.9).
+    ## @param beta2 Exponential moving average beta2 (default 0.99).
+    ## @param weightDecay Decoupled weight decay (default 0.01).
+    func init(params: List<Tensor>, lr: float = 1e-4, beta1: float = 0.9, beta2: float = 0.99, weightDecay: float = 0.01) {
+        this.params = params
+        this.lr = lr; this.beta1 = beta1; this.beta2 = beta2; this.weightDecay = weightDecay
+        this.m = List<List<float>>()
+        for i in range(len(params)) { this.m.push(listFill(params[i].size, 0.0)) }
+    }
+
+    ## Zero gradients across all tracked parameters.
+    func zeroGrad() -> nil { for i in range(len(this.params)) { this.params[i].zeroGrad() } }
+
+    ## Update the active learning rate.
+    ## @param newLr New learning rate.
+    func setLr(newLr: float) -> nil { this.lr = newLr }
+
+    ## Perform one Lion sign-momentum parameter update step.
+    func step() -> nil {
+        decay = 1.0 - this.lr * this.weightDecay
+        for pIdx in range(len(this.params)) {
+            p = this.params[pIdx]
+            if !p.requiresGrad { continue }
+            p.ensureGrad()
+            mBuf = this.m[pIdx]
+            for i in range(p.size) {
+                g = p.grad[i]
+                c = this.beta1 * mBuf[i] + (1.0 - this.beta1) * g
+                sgn = c > 0.0 ? 1.0 : (c < 0.0 ? -1.0 : 0.0)
+                p.data[i] = p.data[i] * decay - this.lr * sgn
+                mBuf[i] = this.beta2 * mBuf[i] + (1.0 - this.beta2) * g
+            }
+        }
+    }
+}
+
+## Memory-efficient Adafactor optimizer (Shazeer & Stern, 2018; Optax optax.adafactor) with factored row/column second moments for 2D weights.
+class Adafactor {
+    params: List<Tensor>
+    lr: float
+    beta2Decay: float
+    eps1: float
+    eps2: float
+    clipThreshold: float
+    t: int
+    rowFactor: List<List<float>>
+    colFactor: List<List<float>>
+    flatV: List<List<float>>
+
+    ## Construct an Adafactor optimizer.
+    ## @param params Trainable parameter Tensors.
+    ## @param lr Learning rate (default 1e-3).
+    ## @param beta2Decay Exponent for decay schedule 1 - t^beta2Decay (default -0.8).
+    ## @param eps1 Regularization epsilon on squared gradients (default 1e-30).
+    ## @param eps2 Parameter RMS floor (default 1e-3).
+    ## @param clipThreshold Update RMS clipping threshold (default 1.0).
+    func init(params: List<Tensor>, lr: float = 1e-3, beta2Decay: float = -0.8, eps1: float = 1e-30, eps2: float = 1e-3, clipThreshold: float = 1.0) {
+        this.params = params
+        this.lr = lr; this.beta2Decay = beta2Decay; this.eps1 = eps1; this.eps2 = eps2; this.clipThreshold = clipThreshold
+        this.t = 0
+        this.rowFactor = List<List<float>>()
+        this.colFactor = List<List<float>>()
+        this.flatV = List<List<float>>()
+        for i in range(len(params)) {
+            p = params[i]
+            if len(p.shape) == 2 {
+                this.rowFactor.push(listFill(p.shape[0], 0.0))
+                this.colFactor.push(listFill(p.shape[1], 0.0))
+                this.flatV.push(List<float>())
+            } else {
+                this.rowFactor.push(List<float>())
+                this.colFactor.push(List<float>())
+                this.flatV.push(listFill(p.size, 0.0))
+            }
+        }
+    }
+
+    ## Zero gradients across all tracked parameters.
+    func zeroGrad() -> nil { for i in range(len(this.params)) { this.params[i].zeroGrad() } }
+
+    ## Update the active learning rate.
+    ## @param newLr New learning rate.
+    func setLr(newLr: float) -> nil { this.lr = newLr }
+
+    ## Perform one Adafactor parameter update step with factored 2D variance estimation and update RMS clipping.
+    func step() -> nil {
+        this.t += 1
+        beta2 = 1.0 - math.pow(float(this.t), this.beta2Decay)
+        if beta2 < 0.0 { beta2 = 0.0 }
+        for pIdx in range(len(this.params)) {
+            p = this.params[pIdx]
+            if !p.requiresGrad { continue }
+            p.ensureGrad()
+            u = listFill(p.size, 0.0)
+            if len(p.shape) == 2 {
+                rows = p.shape[0]; cols = p.shape[1]
+                rf = this.rowFactor[pIdx]; cf = this.colFactor[pIdx]
+                for r in range(rows) {
+                    s = 0.0
+                    for c in range(cols) { g = p.grad[r * cols + c]; s += g * g + this.eps1 }
+                    rf[r] = beta2 * rf[r] + (1.0 - beta2) * (s / float(max(1, cols)))
+                }
+                for c in range(cols) {
+                    s = 0.0
+                    for r in range(rows) { g = p.grad[r * cols + c]; s += g * g + this.eps1 }
+                    cf[c] = beta2 * cf[c] + (1.0 - beta2) * (s / float(max(1, rows)))
+                }
+                rfMean = 0.0
+                for r in range(rows) { rfMean += rf[r] }
+                rfMean = max(1e-12, rfMean / float(max(1, rows)))
+                for r in range(rows) {
+                    for c in range(cols) {
+                        vEst = (rf[r] / rfMean) * cf[c]
+                        u[r * cols + c] = p.grad[r * cols + c] / sqrt(max(vEst, this.eps1))
+                    }
+                }
+            } else {
+                fv = this.flatV[pIdx]
+                for i in range(p.size) {
+                    fv[i] = beta2 * fv[i] + (1.0 - beta2) * (p.grad[i] * p.grad[i] + this.eps1)
+                    u[i] = p.grad[i] / sqrt(max(fv[i], this.eps1))
+                }
+            }
+            uSq = 0.0
+            for i in range(p.size) { uSq += u[i] * u[i] }
+            uRms = sqrt(uSq / float(max(1, p.size)))
+            clipDiv = uRms / max(1e-6, this.clipThreshold)
+            if clipDiv < 1.0 { clipDiv = 1.0 }
+            for i in range(p.size) { p.data[i] -= this.lr * (u[i] / clipDiv) }
+        }
+    }
+}
+
+## Step-decay learning rate scheduler (PyTorch StepLR).
+class StepLR {
+    baseLr: float
+    stepSize: int
+    gamma: float
+    stepNum: int
+
+    ## Construct a StepLR scheduler.
+    ## @param baseLr Initial learning rate.
+    ## @param stepSize Steps between multiplicative decays.
+    ## @param gamma Multiplicative decay factor (default 0.1).
+    func init(baseLr: float, stepSize: int, gamma: float = 0.1) {
+        this.baseLr = baseLr; this.stepSize = max(1, stepSize); this.gamma = gamma; this.stepNum = 0
+    }
+
+    ## Advance one step and return the updated learning rate.
+    ## @return Current learning rate.
+    func step() -> float {
+        lr = this.baseLr * math.pow(this.gamma, float(this.stepNum / this.stepSize))
+        this.stepNum += 1
+        return lr
+    }
+}
+
+## Cosine annealing learning rate scheduler (PyTorch CosineAnnealingLR).
+class CosineAnnealingLR {
+    baseLr: float
+    etaMin: float
+    tMax: int
+    stepNum: int
+
+    ## Construct a CosineAnnealingLR scheduler.
+    ## @param baseLr Initial maximum learning rate.
+    ## @param tMax Total annealing steps.
+    ## @param etaMin Minimum learning rate (default 0.0).
+    func init(baseLr: float, tMax: int, etaMin: float = 0.0) {
+        this.baseLr = baseLr; this.tMax = max(1, tMax); this.etaMin = etaMin; this.stepNum = 0
+    }
+
+    ## Advance one step and return the annealed learning rate.
+    ## @return Current learning rate.
+    func step() -> float {
+        p = float(min(this.stepNum, this.tMax)) / float(this.tMax)
+        lr = this.etaMin + 0.5 * (this.baseLr - this.etaMin) * (1.0 + math.cos(3.14159265358979323846 * p))
+        this.stepNum += 1
+        return lr
+    }
+}
+
+## Linear warmup followed by cosine decay learning rate scheduler (Optax warmup_cosine_decay_schedule).
+class WarmupCosineLR {
+    maxLr: float
+    minLr: float
+    warmupSteps: int
+    totalSteps: int
+    stepNum: int
+
+    ## Construct a WarmupCosineLR scheduler.
+    ## @param maxLr Peak learning rate after warmup.
+    ## @param warmupSteps Linear warmup duration.
+    ## @param totalSteps Total training steps.
+    ## @param minLr Final cosine floor learning rate (default 0.0).
+    func init(maxLr: float, warmupSteps: int, totalSteps: int, minLr: float = 0.0) {
+        this.maxLr = maxLr; this.warmupSteps = max(0, warmupSteps); this.totalSteps = max(1, totalSteps); this.minLr = minLr; this.stepNum = 0
+    }
+
+    ## Advance one step and return the active learning rate.
+    ## @return Current learning rate.
+    func step() -> float {
+        lr = cosineWarmupLr(this.stepNum, this.warmupSteps, this.totalSteps, this.maxLr, this.minLr)
+        this.stepNum += 1
+        return lr
+    }
+}
+
+## Super-convergence OneCycle learning rate scheduler (PyTorch OneCycleLR).
+class OneCycleLR {
+    maxLr: float
+    totalSteps: int
+    pctStart: float
+    divFactor: float
+    finalDivFactor: float
+    stepNum: int
+
+    ## Construct a OneCycleLR scheduler.
+    ## @param maxLr Peak cycle learning rate.
+    ## @param totalSteps Total cycle step count.
+    ## @param pctStart Fraction of steps spent ramping up (default 0.3).
+    ## @param divFactor Initial LR divisor (default 25.0).
+    ## @param finalDivFactor Final LR divisor (default 10000.0).
+    func init(maxLr: float, totalSteps: int, pctStart: float = 0.3, divFactor: float = 25.0, finalDivFactor: float = 10000.0) {
+        this.maxLr = maxLr; this.totalSteps = max(2, totalSteps); this.pctStart = pctStart
+        this.divFactor = max(1.0, divFactor); this.finalDivFactor = max(1.0, finalDivFactor); this.stepNum = 0
+    }
+
+    ## Advance one step and return the OneCycle learning rate.
+    ## @return Current learning rate.
+    func step() -> float {
+        upSteps = max(1, int(float(this.totalSteps) * this.pctStart))
+        initLr = this.maxLr / this.divFactor
+        finalLr = initLr / this.finalDivFactor
+        s = min(this.stepNum, this.totalSteps)
+        lr = initLr
+        if s <= upSteps {
+            p = float(s) / float(upSteps)
+            lr = initLr + 0.5 * (this.maxLr - initLr) * (1.0 - math.cos(3.14159265358979323846 * p))
+        } else {
+            p = float(s - upSteps) / float(max(1, this.totalSteps - upSteps))
+            lr = finalLr + 0.5 * (this.maxLr - finalLr) * (1.0 + math.cos(3.14159265358979323846 * p))
+        }
+        this.stepNum += 1
+        return lr
+    }
+}
+
+## Plateau-aware learning rate decay scheduler (PyTorch ReduceLROnPlateau).
+class ReduceLROnPlateau {
+    lr: float
+    factor: float
+    patience: int
+    minLr: float
+    bestMetric: float
+    badEpochs: int
+
+    ## Construct a ReduceLROnPlateau scheduler.
+    ## @param initialLr Starting learning rate.
+    ## @param factor Multiplicative LR reduction factor (default 0.5).
+    ## @param patience Non-improving steps before reducing LR (default 5).
+    ## @param minLr Lower bound on LR (default 1e-6).
+    func init(initialLr: float, factor: float = 0.5, patience: int = 5, minLr: float = 1e-6) {
+        this.lr = initialLr; this.factor = factor; this.patience = max(1, patience)
+        this.minLr = minLr; this.bestMetric = 1e30; this.badEpochs = 0
+    }
+
+    ## Observe a validation metric and decay LR when stalled beyond patience.
+    ## @param metric Validation loss (lower is better).
+    ## @return Updated learning rate.
+    func step(metric: float) -> float {
+        if metric < this.bestMetric - 1e-6 {
+            this.bestMetric = metric
+            this.badEpochs = 0
+        } else {
+            this.badEpochs += 1
+            if this.badEpochs >= this.patience {
+                this.lr = max(this.minLr, this.lr * this.factor)
+                this.badEpochs = 0
+            }
+        }
+        return this.lr
+    }
+}
+
+## Initialize a Tensor in-place using Xavier/Glorot Uniform distribution without requiring an AutogradEngine.
+## @param t Target parameter Tensor.
+## @param gain Activation gain factor (default 1.0).
+## @param seed Deterministic PRNG seed (default 42).
+func initXavierUniformTensor(t: Tensor, gain: float = 1.0, seed: int = 42) -> nil {
+    fans = calculateFanInAndFanOut(t)
+    bound = gain * sqrt(6.0 / float(max(1, fans[0] + fans[1])))
+    vals = prngKey(seed).uniform([t.size], -bound, bound)
+    for i in range(t.size) { t.data[i] = vals.data[i] }
+}
+
+## Initialize a Tensor in-place using Xavier/Glorot Normal distribution without requiring an AutogradEngine.
+## @param t Target parameter Tensor.
+## @param gain Activation gain factor (default 1.0).
+## @param seed Deterministic PRNG seed (default 42).
+func initXavierNormalTensor(t: Tensor, gain: float = 1.0, seed: int = 42) -> nil {
+    fans = calculateFanInAndFanOut(t)
+    std = gain * sqrt(2.0 / float(max(1, fans[0] + fans[1])))
+    vals = prngKey(seed).normal([t.size], 0.0, std)
+    for i in range(t.size) { t.data[i] = vals.data[i] }
+}
+
+## Initialize a Tensor in-place using Kaiming/He Uniform distribution without requiring an AutogradEngine.
+## @param t Target parameter Tensor.
+## @param negativeSlope LeakyReLU negative slope (default 0.0).
+## @param seed Deterministic PRNG seed (default 42).
+func initKaimingUniformTensor(t: Tensor, negativeSlope: float = 0.0, seed: int = 42) -> nil {
+    fans = calculateFanInAndFanOut(t)
+    gain = sqrt(2.0 / (1.0 + negativeSlope * negativeSlope))
+    bound = gain * sqrt(3.0 / float(max(1, fans[0])))
+    vals = prngKey(seed).uniform([t.size], -bound, bound)
+    for i in range(t.size) { t.data[i] = vals.data[i] }
+}
+
+## Initialize a Tensor in-place using Kaiming/He Normal distribution without requiring an AutogradEngine.
+## @param t Target parameter Tensor.
+## @param negativeSlope LeakyReLU negative slope (default 0.0).
+## @param seed Deterministic PRNG seed (default 42).
+func initKaimingNormalTensor(t: Tensor, negativeSlope: float = 0.0, seed: int = 42) -> nil {
+    fans = calculateFanInAndFanOut(t)
+    gain = sqrt(2.0 / (1.0 + negativeSlope * negativeSlope))
+    std = gain / sqrt(float(max(1, fans[0])))
+    vals = prngKey(seed).normal([t.size], 0.0, std)
+    for i in range(t.size) { t.data[i] = vals.data[i] }
+}
+
+## Initialize a 2D (or reshaped-2D) Tensor in-place with an orthogonal matrix via Modified Gram-Schmidt QR (PyTorch nn.init.orthogonal_).
+## @param t Target parameter Tensor.
+## @param gain Scaling multiplier (default 1.0).
+## @param seed Deterministic PRNG seed (default 42).
+func initOrthogonal(t: Tensor, gain: float = 1.0, seed: int = 42) -> nil {
+    rows = len(t.shape) > 0 ? t.shape[0] : 1
+    cols = t.size / max(1, rows)
+    mat = prngKey(seed).normal([rows, cols], 0.0, 1.0).data
+    # Modified Gram-Schmidt orthonormalization over rows (or columns when rows > cols)
+    if rows <= cols {
+        for r in range(rows) {
+            for prev in range(r) {
+                dot = 0.0
+                for c in range(cols) { dot += mat[r * cols + c] * mat[prev * cols + c] }
+                for c in range(cols) { mat[r * cols + c] -= dot * mat[prev * cols + c] }
+            }
+            nrm = 0.0
+            for c in range(cols) { v = mat[r * cols + c]; nrm += v * v }
+            invN = nrm > 1e-12 ? (1.0 / sqrt(nrm)) : 0.0
+            for c in range(cols) { mat[r * cols + c] *= invN }
+        }
+    } else {
+        for c in range(cols) {
+            for prev in range(c) {
+                dot = 0.0
+                for r in range(rows) { dot += mat[r * cols + c] * mat[r * cols + prev] }
+                for r in range(rows) { mat[r * cols + c] -= dot * mat[r * cols + prev] }
+            }
+            nrm = 0.0
+            for r in range(rows) { v = mat[r * cols + c]; nrm += v * v }
+            invN = nrm > 1e-12 ? (1.0 / sqrt(nrm)) : 0.0
+            for r in range(rows) { mat[r * cols + c] *= invN }
+        }
+    }
+    for i in range(t.size) { t.data[i] = mat[i] * gain }
+}
+
+## Initialize a Tensor in-place from N(mean, std^2) (PyTorch nn.init.normal_).
+## @param t Target Tensor.
+## @param mean Distribution mean (default 0.0).
+## @param std Distribution standard deviation (default 1.0).
+## @param seed Deterministic PRNG seed (default 42).
+func initNormal(t: Tensor, mean: float = 0.0, std: float = 1.0, seed: int = 42) -> nil {
+    vals = prngKey(seed).normal([t.size], mean, std)
+    for i in range(t.size) { t.data[i] = vals.data[i] }
+}
+
+## Initialize a Tensor in-place from U(lo, hi) (PyTorch nn.init.uniform_).
+## @param t Target Tensor.
+## @param lo Lower bound (default 0.0).
+## @param hi Upper bound (default 1.0).
+## @param seed Deterministic PRNG seed (default 42).
+func initUniform(t: Tensor, lo: float = 0.0, hi: float = 1.0, seed: int = 42) -> nil {
+    vals = prngKey(seed).uniform([t.size], lo, hi)
+    for i in range(t.size) { t.data[i] = vals.data[i] }
+}

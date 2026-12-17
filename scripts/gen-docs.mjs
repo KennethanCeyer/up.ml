@@ -12,10 +12,24 @@ const OUT_UPX = path.join(ROOT, 'website', 'src', 'data', 'reference.upx');
 const MODULE_META = [
   { file: 'mod.up', id: 'mod', title: 'Entry Point', summary: 'Unified module re-exports and package version query.' },
   { file: 'device.up', id: 'device', title: 'Devices & Backends', summary: 'Hardware backend probing (CPU, CUDA, MPS, TPU, ROCm, Vulkan, XPU) and lexical device scopes.' },
-  { file: 'tensor.up', id: 'tensor', title: 'Autograd & Tensors', summary: 'N-dimensional Tensor, reverse-mode tape AutogradEngine, activations, norms, convolutions, and losses.' },
+  { file: 'tensor.up', id: 'tensor', title: 'Autograd & Tensors (Core Tape)', summary: 'N-dimensional Tensor container and legacy reverse-mode tape AutogradEngine.' },
+  { file: 'autograd_core.up', id: 'autograd-core', title: 'N-D Dynamic Autograd Core', summary: 'Fluent Tensor receiver extensions ([float].toTensor, NdArrayView.toTensor), scoped trailing blocks (noGradScope, autocastScope, withDeviceScope), N-D broadcasting arithmetic, matmul, bmm, and einsum.' },
+  { file: 'autograd_ops.up', id: 'autograd-ops', title: 'N-D Shape, Indexing & Activations', summary: 'Differentiable N-D reshape, transpose, permute, squeeze/unsqueeze, sliceAxis, gather, scatter, indexSelect, maskedFill, whereTensor, cat, stack, chunk, splitAxis, expand, repeatTensor, and math/activations.' },
+  { file: 'autograd_reduce.up', id: 'autograd-reduce', title: 'N-D Softmax, Norms & Reductions', summary: 'Differentiable N-D softmax, logSoftmax, layerNorm, rmsNorm, sum, mean, variance, std, norm, argmax, argmin, topk, and sortTensor.' },
+  { file: 'autograd_bwd.up', id: 'autograd-bwd', title: 'Dynamic DAG Backward & gradCheck', summary: 'Topological reverse-mode Tensor.backward() engine and finite-difference vs analytic gradCheck verifier.' },
+  { file: 'autograd_bwd_nn.up', id: 'autograd-bwd-nn', title: 'NN & Loss Backward Kernels', summary: 'Reverse-mode VJP kernels for Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and loss functions.' },
+  { file: 'functional.up', id: 'functional', title: 'JAX Functional Transforms & PyTrees', summary: 'Stateless PRNGKey (split/foldIn), PyTree (treeMap/treeFlatten/treeUnflatten), grad, valueAndGrad, jacrev, jacfwd, vmap, and scan.' },
+  { file: 'lazy.up', id: 'lazy', title: 'Lazy Fusion Graph & jit', summary: 'Zero-intermediate LazyTensor operator fusion (FMA, linear+bias+act, residual+LayerNorm, logSoftmax+NLL), FusedBufferPool, and JAX-style jit compiler.' },
+  { file: 'parallel.up', id: 'parallel', title: 'upflow Parallelism & Async Pipelines', summary: 'Multi-threaded MlFlowPool (parallelMatmul, parallelBatchedMatmul, parallelMultiHeadAttention, parallelGradAccum), MlPipe, AsyncDataLoader, parallel RL rollouts, and async .safetensors checkpointing.' },
+  { file: 'reactive.up', id: 'reactive', title: 'Reactive watch / .stream() Telemetry', summary: 'WatchScalar, MetricStream (.filter/.map/.ema/.windowMean/.takeEvery/.onNaN/.subscribe), and ReactiveTrainer.' },
   { file: 'context.up', id: 'context', title: 'Scoped Runtime & NdArray Interop', summary: 'MlRuntime scoped noGradBlock/enableGrad/autocast contexts and up.num-compatible NdArrayView.' },
-  { file: 'nn.up', id: 'nn', title: 'Neural Networks', summary: 'Linear, LayerNorm, RMSNorm, Embedding, Conv1d/2d, CNN, RNN, LSTM, GRU, MultiHeadAttention, SwiGLU, and TransformerBlock.' },
-  { file: 'optim.up', id: 'optim', title: 'Optimizers & Schedules', summary: 'SGD, RMSprop, AdamW, gradient norm/value clipping, OneCycleLR, CosineAnnealing, ReduceLrOnPlateau, StepLR, and ExponentialLR.' },
+  { file: 'nn_modules.up', id: 'nn-modules', title: 'PyTorch-Style nn Modules', summary: 'Module, Sequential (trailing-block sequential { ... }), ModuleList, Linear, LayerNorm, RMSNorm, GroupNorm, BatchNorm1d, BatchNorm2d, Dropout, Embedding, Flatten, and Residual.' },
+  { file: 'nn_conv.up', id: 'nn-conv', title: 'Convolutions & Pooling', summary: 'PyTorch-style Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and AdaptiveAvgPool2d with full N-D autograd.' },
+  { file: 'nn_transformer.up', id: 'nn-transformer', title: 'Attention, Transformers & RNNs', summary: 'RoPE, ScaledDotProductAttention (standard + tiled FlashAttention path), MultiheadAttention, SwiGLU, TransformerEncoderLayer, TransformerDecoderLayer, LSTM, and GRU.' },
+  { file: 'losses_v2.up', id: 'losses-v2', title: 'PyTorch-Style Losses', summary: 'CrossEntropyLoss (label smoothing + ignoreIndex), BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, and InfoNCELoss.' },
+  { file: 'optim_v2.up', id: 'optim-v2', title: 'PyTorch/Optax Optimizers & Init', summary: 'SGD (momentum/nesterov), Adam, AdamW, RMSprop, Lion, Adafactor, StepLR, CosineAnnealingLR, WarmupCosineLR, OneCycleLR, ReduceLROnPlateau, and Xavier/Kaiming/Orthogonal initializers.' },
+  { file: 'nn.up', id: 'nn', title: 'Legacy Tape Neural Networks', summary: 'Tape-engine LinearLayer, LayerNormLayer, RmsNormLayer, EmbeddingLayer, Conv1d/2d, CNN, RNN, LSTM, GRU, MultiHeadAttentionLayer, SwiGluLayer, and TransformerBlock.' },
+  { file: 'optim.up', id: 'optim', title: 'Legacy Optimizers & Schedules', summary: 'Tape-engine SgdOptimizer, RmsPropOptimizer, AdamWOptimizer, clipGradNorm/clipGradValue, and schedulers.' },
   { file: 'training.up', id: 'training', title: 'Training Utilities, Init & Checkpointing', summary: 'Xavier/Kaiming nn.init, finite-difference gradcheck, safetensors StateDict, EarlyStopping, ModelEma, AMP GradScaler, TensorDataset, WeightedRandomSampler, and StepProfiler.' },
   { file: 'llm.up', id: 'llm', title: 'LLM Inference', summary: 'Llama, Qwen2/2.5/3, and Gemma2/3 decoder architectures with RoPE, GQA, SwiGLU/GeGLU, KV-Cache, and BF16 runner.' },
   { file: 'weights.up', id: 'weights', title: 'Weights & Tokenizers', summary: 'HuggingFace safetensors (F32/F16/BF16), GGUF v2/v3 headers, and linear-time tokenizer.json BPE/SentencePiece engine.' },
@@ -100,7 +114,7 @@ function parseModule(meta) {
       return doc;
     };
 
-    const topDecl = braceDepth === 0 && line.match(/^(enum|class|struct|func|const)\s+([A-Za-z_][A-Za-z0-9_]*)(.*)$/);
+    const topDecl = braceDepth === 0 && line.match(/^(enum|class|struct|func|const)\s+((?:\[\[?[A-Za-z_][A-Za-z0-9_]*\]\]?\.[A-Za-z_][A-Za-z0-9_]*)|(?:[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?))(.*)$/);
     if (topDecl) {
       const [, kind, name, rest] = topDecl;
       const docLines = collectDoc(i);

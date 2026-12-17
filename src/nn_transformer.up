@@ -1,0 +1,566 @@
+# up.ml: PyTorch/LLM Sequence & Attention Modules — RoPE, ScaledDotProductAttention (Flash-Tiled), MultiheadAttention, SwiGLU, TransformerEncoder/DecoderLayer, LSTM & GRU
+
+import math
+import Tensor from tensor
+import tensor, zeros, randn from autograd_core
+import cat, stack from autograd_ops
+import autograd_reduce
+import NamedParam, Module, Linear, LayerNorm, Dropout from nn_modules
+
+## Rotary Positional Embedding (RoPE) applying frequency-scaled 2D pair rotations over [..., seqLen, headDim] with full autograd.
+class RoPE {
+    headDim: int
+    maxSeqLen: int
+    theta: float
+    cosTable: List<float>
+    sinTable: List<float>
+
+    ## Construct a RoPE frequency table for headDim up to maxSeqLen.
+    ## @param headDim Per-head dimension (even integer).
+    ## @param maxSeqLen Maximum precomputed sequence length (default 2048).
+    ## @param theta RoPE base frequency (default 10000.0).
+    func init(headDim: int, maxSeqLen: int = 2048, theta: float = 10000.0) {
+        this.headDim = headDim
+        this.maxSeqLen = max(1, maxSeqLen)
+        this.theta = theta
+        half = headDim / 2
+        this.cosTable = listFill(this.maxSeqLen * half, 1.0)
+        this.sinTable = listFill(this.maxSeqLen * half, 0.0)
+        for pos in range(this.maxSeqLen) {
+            for i in range(half) {
+                freq = 1.0 / math.pow(theta, float(2 * i) / float(max(2, headDim)))
+                ang = float(pos) * freq
+                this.cosTable[pos * half + i] = math.cos(ang)
+                this.sinTable[pos * half + i] = math.sin(ang)
+            }
+        }
+    }
+
+    ## Apply rotary positional embeddings to a [..., seqLen, headDim] Tensor starting at position offset.
+    ## @param x Input query or key Tensor [..., seqLen, headDim].
+    ## @param offset Starting sequence position offset (default 0).
+    ## @return Rotated Tensor matching x.shape with full autograd.
+    func forward(x: Tensor, offset: int = 0) -> Tensor {
+        nd = len(x.shape)
+        seqLen = x.shape[nd - 2]
+        hd = x.shape[nd - 1]
+        half = hd / 2
+        # Split into first half and second half along last dim using differentiable sliceAxis + cat
+        x1 = x.sliceAxis(-1, 0, half)
+        x2 = x.sliceAxis(-1, half, hd)
+        cBuf = listFill(seqLen * half, 1.0)
+        sBuf = listFill(seqLen * half, 0.0)
+        for t in range(seqLen) {
+            p = offset + t
+            if p >= this.maxSeqLen { p = this.maxSeqLen - 1 }
+            for i in range(half) {
+                cBuf[t * half + i] = this.cosTable[p * half + i]
+                sBuf[t * half + i] = this.sinTable[p * half + i]
+            }
+        }
+        cTen = tensor(cBuf, [seqLen, half], false)
+        sTen = tensor(sBuf, [seqLen, half], false)
+        r1 = x1.mul(cTen).sub(x2.mul(sTen))
+        r2 = x1.mul(sTen).add(x2.mul(cTen))
+        return cat([r1, r2], -1)
+    }
+}
+
+## Scaled Dot-Product Attention supporting full autograd, causal masking, and tiled FlashAttention-style online-softmax inference.
+class ScaledDotProductAttention {
+    causal: bool
+    blockSize: int
+    dropoutP: float
+    training: bool
+
+    ## Construct a ScaledDotProductAttention operator.
+    ## @param causal Apply causal lower-triangular mask when true (default false).
+    ## @param blockSize Tile size for memory-efficient FlashAttention-style path (default 16).
+    ## @param dropoutP Attention weight dropout probability (default 0.0).
+    func init(causal: bool = false, blockSize: int = 16, dropoutP: float = 0.0) {
+        this.causal = causal
+        this.blockSize = max(1, blockSize)
+        this.dropoutP = dropoutP
+        this.training = true
+    }
+
+    ## Standard differentiable scaled dot-product attention softmax(QK^T / sqrt(d) + mask) V for [..., Tq, D] / [..., Tk, D].
+    ## @param q Query Tensor [..., Tq, D].
+    ## @param k Key Tensor [..., Tk, D].
+    ## @param v Value Tensor [..., Tk, D].
+    ## @return Context Tensor [..., Tq, D] with full autograd.
+    func forward(q: Tensor, k: Tensor, v: Tensor) -> Tensor {
+        nd = len(q.shape)
+        tq = q.shape[nd - 2]; tk = k.shape[nd - 2]; d = q.shape[nd - 1]
+        invScale = 1.0 / sqrt(float(max(1, d)))
+        scores = q.matmul(k.transpose(-2, -1)).scale(invScale)
+        if this.causal {
+            mask = listFill(tq * tk, 0)
+            for i in range(tq) {
+                for j in range(tk) {
+                    if j > i { mask[i * tk + j] = 1 }
+                }
+            }
+            scores = scores.maskedFill(mask, -1e9)
+        }
+        attn = scores.softmax(-1)
+        if this.dropoutP > 0.0 && this.training {
+            attn = attn.dropout(this.dropoutP, true, 42)
+        }
+        return attn.matmul(v)
+    }
+
+    ## Memory-efficient tiled FlashAttention-style online-softmax path avoiding O(T^2) score matrix allocation for [T, D] Q/K/V.
+    ## @param q Query Tensor [Tq, D].
+    ## @param k Key Tensor [Tk, D].
+    ## @param v Value Tensor [Tk, D].
+    ## @return Context Tensor [Tq, D] matching standard attention numerically to machine precision.
+    func forwardFlashTiled(q: Tensor, k: Tensor, v: Tensor) -> Tensor {
+        tq = q.shape[0]; tk = k.shape[0]; d = q.shape[1]
+        invScale = 1.0 / sqrt(float(max(1, d)))
+        out = listFill(tq * d, 0.0)
+        br = this.blockSize
+        bc = this.blockSize
+        for i in range(tq) {
+            mi = -1e30
+            li = 0.0
+            acc = listFill(d, 0.0)
+            j0 = 0
+            while j0 < tk {
+                j1 = j0 + bc
+                if j1 > tk { j1 = tk }
+                # Compute tile max
+                mTile = -1e30
+                tileScores = listFill(j1 - j0, -1e30)
+                for j in range(j0, j1) {
+                    if this.causal && j > i { continue }
+                    dot = 0.0
+                    for col in range(d) { dot += q.data[i * d + col] * k.data[j * d + col] }
+                    sc = dot * invScale
+                    tileScores[j - j0] = sc
+                    if sc > mTile { mTile = sc }
+                }
+                if mTile > -1e29 {
+                    mNew = mi > mTile ? mi : mTile
+                    alpha = mi > -1e29 ? math.exp(mi - mNew) : 0.0
+                    li = li * alpha
+                    for col in range(d) { acc[col] *= alpha }
+                    for j in range(j0, j1) {
+                        if this.causal && j > i { continue }
+                        p = math.exp(tileScores[j - j0] - mNew)
+                        li += p
+                        for col in range(d) { acc[col] += p * v.data[j * d + col] }
+                    }
+                    mi = mNew
+                }
+                j0 = j1
+            }
+            invL = li > 1e-12 ? (1.0 / li) : 0.0
+            for col in range(d) { out[i * d + col] = acc[col] * invL }
+        }
+        return tensor(out, [tq, d], false)
+    }
+}
+
+## PyTorch-style MultiheadAttention layer supporting 2D [T, D] and 3D [B, T, D] inputs with full autograd.
+class MultiheadAttention {
+    embedDim: int
+    numHeads: int
+    headDim: int
+    causal: bool
+    wq: Linear
+    wk: Linear
+    wv: Linear
+    wo: Linear
+    sdpa: ScaledDotProductAttention
+
+    ## Construct a MultiheadAttention layer.
+    ## @param embedDim Total model embedding dimension D.
+    ## @param numHeads Number of attention heads dividing D.
+    ## @param dropout Attention dropout probability (default 0.0).
+    ## @param causal Enable causal masking when true (default false).
+    ## @param seed Deterministic initialization seed (default 42).
+    func init(embedDim: int, numHeads: int, dropout: float = 0.0, causal: bool = false, seed: int = 42) {
+        this.embedDim = embedDim
+        this.numHeads = max(1, numHeads)
+        this.headDim = embedDim / this.numHeads
+        this.causal = causal
+        this.wq = Linear(embedDim, embedDim, true, seed)
+        this.wk = Linear(embedDim, embedDim, true, seed + 11)
+        this.wv = Linear(embedDim, embedDim, true, seed + 23)
+        this.wo = Linear(embedDim, embedDim, true, seed + 37)
+        this.sdpa = ScaledDotProductAttention(causal, 16, dropout)
+    }
+
+    ## Compute multi-head cross/self attention over query, key, value tensors [B, T, D] or [T, D].
+    ## @param query Query tensor.
+    ## @param key Key tensor.
+    ## @param value Value tensor.
+    ## @return Attended output tensor matching query.shape.
+    func forwardQkv(query: Tensor, key: Tensor, value: Tensor) -> Tensor {
+        was2d = len(query.shape) == 2
+        qIn = was2d ? query.unsqueeze(0) : query
+        kIn = was2d ? key.unsqueeze(0) : key
+        vIn = was2d ? value.unsqueeze(0) : value
+        b = qIn.shape[0]; tq = qIn.shape[1]; tk = kIn.shape[1]
+        q = this.wq.forward(qIn).reshape([b, tq, this.numHeads, this.headDim]).permute([0, 2, 1, 3])
+        k = this.wk.forward(kIn).reshape([b, tk, this.numHeads, this.headDim]).permute([0, 2, 1, 3])
+        v = this.wv.forward(vIn).reshape([b, tk, this.numHeads, this.headDim]).permute([0, 2, 1, 3])
+        ctx = this.sdpa.forward(q, k, v).permute([0, 2, 1, 3]).reshape([b, tq, this.embedDim])
+        out = this.wo.forward(ctx)
+        return was2d ? out.squeeze(0) : out
+    }
+
+    ## Compute self-attention forward(x, x, x).
+    ## @param x Input sequence tensor [B, T, D] or [T, D].
+    ## @return Self-attended output tensor.
+    func forward(x: Tensor) -> Tensor {
+        return this.forwardQkv(x, x, x)
+    }
+
+    ## Collect all trainable projection parameters.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> {
+        out = List<Tensor>()
+        ps = [this.wq.parameters(), this.wk.parameters(), this.wv.parameters(), this.wo.parameters()]
+        for i in range(len(ps)) { for j in range(len(ps[i])) { out.push(ps[i][j]) } }
+        return out
+    }
+
+    ## Collect all named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        out = List<NamedParam>()
+        names = ["wq.", "wk.", "wv.", "wo."]
+        lists = [this.wq.namedParameters(), this.wk.namedParameters(), this.wv.namedParameters(), this.wo.namedParameters()]
+        for i in range(4) {
+            for j in range(len(lists[i])) { out.push(NamedParam(names[i] + lists[i][j].name, lists[i][j].tensor)) }
+        }
+        return out
+    }
+
+    ## Wrap self-attention as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("MultiheadAttention", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => { self.sdpa.training = tr })
+    }
+}
+
+## Modern LLM gated FFN block: SwiGLU(x) = (SiLU(x W_gate) * (x W_up)) W_down with full autograd.
+class SwiGLU {
+    wGate: Linear
+    wUp: Linear
+    wDown: Linear
+
+    ## Construct a SwiGLU gated FFN block.
+    ## @param inDim Input and output model dimension.
+    ## @param hiddenDim Intermediate gated dimension.
+    ## @param seed Deterministic init seed (default 42).
+    func init(inDim: int, hiddenDim: int, seed: int = 42) {
+        this.wGate = Linear(inDim, hiddenDim, false, seed)
+        this.wUp = Linear(inDim, hiddenDim, false, seed + 17)
+        this.wDown = Linear(hiddenDim, inDim, false, seed + 31)
+    }
+
+    ## Run SwiGLU forward pass on [..., inDim] tensor.
+    ## @param x Input Tensor.
+    ## @return Output Tensor [..., inDim].
+    func forward(x: Tensor) -> Tensor {
+        return this.wDown.forward(this.wGate.forward(x).silu().mul(this.wUp.forward(x)))
+    }
+
+    ## Return trainable parameters.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return [this.wGate.weight, this.wUp.weight, this.wDown.weight] }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        return [NamedParam("wGate.weight", this.wGate.weight), NamedParam("wUp.weight", this.wUp.weight), NamedParam("wDown.weight", this.wDown.weight)]
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("SwiGLU", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => {})
+    }
+}
+
+## PyTorch-style Pre-Norm TransformerEncoderLayer (LayerNorm -> MultiheadAttention -> Residual -> LayerNorm -> FFN -> Residual).
+class TransformerEncoderLayer {
+    norm1: LayerNorm
+    attn: MultiheadAttention
+    norm2: LayerNorm
+    ff1: Linear
+    ff2: Linear
+    dropoutLayer: Dropout
+
+    ## Construct a TransformerEncoderLayer.
+    ## @param dModel Model dimension.
+    ## @param nHead Number of attention heads.
+    ## @param dimFeedforward Hidden FFN width.
+    ## @param dropout Dropout rate (default 0.0).
+    ## @param seed Deterministic init seed (default 42).
+    func init(dModel: int, nHead: int, dimFeedforward: int, dropout: float = 0.0, seed: int = 42) {
+        this.norm1 = LayerNorm(dModel)
+        this.attn = MultiheadAttention(dModel, nHead, dropout, false, seed)
+        this.norm2 = LayerNorm(dModel)
+        this.ff1 = Linear(dModel, dimFeedforward, true, seed + 53)
+        this.ff2 = Linear(dimFeedforward, dModel, true, seed + 71)
+        this.dropoutLayer = Dropout(dropout, seed + 97)
+    }
+
+    ## Run encoder block forward pass on [B, T, dModel] or [T, dModel].
+    ## @param x Input sequence Tensor.
+    ## @return Encoded sequence Tensor.
+    func forward(x: Tensor) -> Tensor {
+        h = x.add(this.dropoutLayer.forward(this.attn.forward(this.norm1.forward(x))))
+        ff = this.ff2.forward(this.ff1.forward(this.norm2.forward(h)).gelu())
+        return h.add(this.dropoutLayer.forward(ff))
+    }
+
+    ## Collect all trainable parameters.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> {
+        out = List<Tensor>()
+        groups = [this.norm1.parameters(), this.attn.parameters(), this.norm2.parameters(), this.ff1.parameters(), this.ff2.parameters()]
+        for i in range(len(groups)) { for j in range(len(groups[i])) { out.push(groups[i][j]) } }
+        return out
+    }
+
+    ## Collect all named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        out = List<NamedParam>()
+        pfxs = ["norm1.", "attn.", "norm2.", "ff1.", "ff2."]
+        groups = [this.norm1.namedParameters(), this.attn.namedParameters(), this.norm2.namedParameters(), this.ff1.namedParameters(), this.ff2.namedParameters()]
+        for i in range(5) { for j in range(len(groups[i])) { out.push(NamedParam(pfxs[i] + groups[i][j].name, groups[i][j].tensor)) } }
+        return out
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("TransformerEncoderLayer", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => { self.dropoutLayer.training = tr; self.attn.sdpa.training = tr })
+    }
+}
+
+## PyTorch-style Pre-Norm TransformerDecoderLayer with causal self-attention, optional cross-attention, and FFN.
+class TransformerDecoderLayer {
+    norm1: LayerNorm
+    selfAttn: MultiheadAttention
+    norm2: LayerNorm
+    crossAttn: MultiheadAttention
+    norm3: LayerNorm
+    ff1: Linear
+    ff2: Linear
+    dropoutLayer: Dropout
+
+    ## Construct a TransformerDecoderLayer.
+    ## @param dModel Model dimension.
+    ## @param nHead Number of attention heads.
+    ## @param dimFeedforward FFN hidden width.
+    ## @param dropout Dropout rate (default 0.0).
+    ## @param seed Deterministic init seed (default 42).
+    func init(dModel: int, nHead: int, dimFeedforward: int, dropout: float = 0.0, seed: int = 42) {
+        this.norm1 = LayerNorm(dModel)
+        this.selfAttn = MultiheadAttention(dModel, nHead, dropout, true, seed)
+        this.norm2 = LayerNorm(dModel)
+        this.crossAttn = MultiheadAttention(dModel, nHead, dropout, false, seed + 41)
+        this.norm3 = LayerNorm(dModel)
+        this.ff1 = Linear(dModel, dimFeedforward, true, seed + 83)
+        this.ff2 = Linear(dimFeedforward, dModel, true, seed + 101)
+        this.dropoutLayer = Dropout(dropout, seed + 127)
+    }
+
+    ## Run decoder layer with target sequence tgt and encoder memory tensor.
+    ## @param tgt Target decoder sequence [B, T_tgt, dModel] or [T_tgt, dModel].
+    ## @param memory Encoder memory sequence [B, T_src, dModel] or [T_src, dModel].
+    ## @return Decoded sequence Tensor.
+    func forwardWithMemory(tgt: Tensor, memory: Tensor) -> Tensor {
+        h = tgt.add(this.dropoutLayer.forward(this.selfAttn.forward(this.norm1.forward(tgt))))
+        h = h.add(this.dropoutLayer.forward(this.crossAttn.forwardQkv(this.norm2.forward(h), memory, memory)))
+        ff = this.ff2.forward(this.ff1.forward(this.norm3.forward(h)).gelu())
+        return h.add(this.dropoutLayer.forward(ff))
+    }
+
+    ## Run decoder-only causal forward pass (memory = tgt).
+    ## @param x Sequence Tensor.
+    ## @return Output Tensor.
+    func forward(x: Tensor) -> Tensor {
+        h = x.add(this.dropoutLayer.forward(this.selfAttn.forward(this.norm1.forward(x))))
+        ff = this.ff2.forward(this.ff1.forward(this.norm3.forward(h)).gelu())
+        return h.add(this.dropoutLayer.forward(ff))
+    }
+
+    ## Collect all trainable parameters.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> {
+        out = List<Tensor>()
+        groups = [this.norm1.parameters(), this.selfAttn.parameters(), this.norm2.parameters(), this.crossAttn.parameters(), this.norm3.parameters(), this.ff1.parameters(), this.ff2.parameters()]
+        for i in range(len(groups)) { for j in range(len(groups[i])) { out.push(groups[i][j]) } }
+        return out
+    }
+
+    ## Collect all named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        out = List<NamedParam>()
+        pfxs = ["norm1.", "selfAttn.", "norm2.", "crossAttn.", "norm3.", "ff1.", "ff2."]
+        groups = [this.norm1.namedParameters(), this.selfAttn.namedParameters(), this.norm2.namedParameters(), this.crossAttn.namedParameters(), this.norm3.namedParameters(), this.ff1.namedParameters(), this.ff2.namedParameters()]
+        for i in range(7) { for j in range(len(groups[i])) { out.push(NamedParam(pfxs[i] + groups[i][j].name, groups[i][j].tensor)) } }
+        return out
+    }
+
+    ## Wrap decoder-only causal block as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("TransformerDecoderLayer", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => { self.dropoutLayer.training = tr; self.selfAttn.sdpa.training = tr; self.crossAttn.sdpa.training = tr })
+    }
+}
+
+## PyTorch-style Long Short-Term Memory (LSTM) sequence module over [B, T, inputSize] with full BPTT autograd.
+class LSTM {
+    inputSize: int
+    hiddenSize: int
+    wIh: Linear
+    wHh: Linear
+
+    ## Construct an LSTM layer with combined 4-gate input and hidden projections.
+    ## @param inputSize Per-step input dimension.
+    ## @param hiddenSize Hidden and cell state width.
+    ## @param seed Deterministic init seed (default 42).
+    func init(inputSize: int, hiddenSize: int, seed: int = 42) {
+        this.inputSize = inputSize
+        this.hiddenSize = hiddenSize
+        this.wIh = Linear(inputSize, 4 * hiddenSize, true, seed)
+        this.wHh = Linear(hiddenSize, 4 * hiddenSize, true, seed + 19)
+    }
+
+    ## Unroll LSTM across sequence axis 1 of [B, T, inputSize] (or [T, inputSize]), returning hidden sequence [B, T, hiddenSize].
+    ## @param x Input sequence Tensor.
+    ## @return Output hidden states Tensor.
+    func forward(x: Tensor) -> Tensor {
+        was2d = len(x.shape) == 2
+        inp = was2d ? x.unsqueeze(0) : x
+        b = inp.shape[0]; tLen = inp.shape[1]; hSz = this.hiddenSize
+        hs = [zeros([b, hSz], false)]
+        cs = [zeros([b, hSz], false)]
+        outs = List<Tensor>()
+        for t in range(tLen) {
+            xt = inp.sliceAxis(1, t, t + 1).squeeze(1)
+            gates = this.wIh.forward(xt).add(this.wHh.forward(hs[t]))
+            ig = gates.sliceAxis(1, 0, hSz).sigmoid()
+            fg = gates.sliceAxis(1, hSz, 2 * hSz).sigmoid()
+            gg = gates.sliceAxis(1, 2 * hSz, 3 * hSz).tanh()
+            og = gates.sliceAxis(1, 3 * hSz, 4 * hSz).sigmoid()
+            cNext = fg.mul(cs[t]).add(ig.mul(gg))
+            hNext = og.mul(cNext.tanh())
+            cs.push(cNext)
+            hs.push(hNext)
+            outs.push(hNext)
+        }
+        seq = stack(outs, 1)
+        return was2d ? seq.squeeze(0) : seq
+    }
+
+    ## Return trainable parameters.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> {
+        out = this.wIh.parameters()
+        ps = this.wHh.parameters()
+        for i in range(len(ps)) { out.push(ps[i]) }
+        return out
+    }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        out = List<NamedParam>()
+        a = this.wIh.namedParameters(); b = this.wHh.namedParameters()
+        for i in range(len(a)) { out.push(NamedParam("wIh." + a[i].name, a[i].tensor)) }
+        for i in range(len(b)) { out.push(NamedParam("wHh." + b[i].name, b[i].tensor)) }
+        return out
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("LSTM", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => {})
+    }
+}
+
+## PyTorch-style Gated Recurrent Unit (GRU) sequence module over [B, T, inputSize] with full BPTT autograd.
+class GRU {
+    inputSize: int
+    hiddenSize: int
+    wIh: Linear
+    wHh: Linear
+
+    ## Construct a GRU layer with combined 3-gate projections.
+    ## @param inputSize Per-step input dimension.
+    ## @param hiddenSize Hidden state width.
+    ## @param seed Deterministic init seed (default 42).
+    func init(inputSize: int, hiddenSize: int, seed: int = 42) {
+        this.inputSize = inputSize
+        this.hiddenSize = hiddenSize
+        this.wIh = Linear(inputSize, 3 * hiddenSize, true, seed)
+        this.wHh = Linear(hiddenSize, 3 * hiddenSize, true, seed + 29)
+    }
+
+    ## Unroll GRU across sequence axis 1 of [B, T, inputSize] (or [T, inputSize]).
+    ## @param x Input sequence Tensor.
+    ## @return Output hidden states Tensor.
+    func forward(x: Tensor) -> Tensor {
+        was2d = len(x.shape) == 2
+        inp = was2d ? x.unsqueeze(0) : x
+        b = inp.shape[0]; tLen = inp.shape[1]; hSz = this.hiddenSize
+        hs = [zeros([b, hSz], false)]
+        outs = List<Tensor>()
+        for t in range(tLen) {
+            xt = inp.sliceAxis(1, t, t + 1).squeeze(1)
+            gi = this.wIh.forward(xt)
+            gh = this.wHh.forward(hs[t])
+            rg = gi.sliceAxis(1, 0, hSz).add(gh.sliceAxis(1, 0, hSz)).sigmoid()
+            zg = gi.sliceAxis(1, hSz, 2 * hSz).add(gh.sliceAxis(1, hSz, 2 * hSz)).sigmoid()
+            ng = gi.sliceAxis(1, 2 * hSz, 3 * hSz).add(rg.mul(gh.sliceAxis(1, 2 * hSz, 3 * hSz))).tanh()
+            oneMinusZ = zg.neg().addScalar(1.0)
+            hNext = oneMinusZ.mul(ng).add(zg.mul(hs[t]))
+            hs.push(hNext)
+            outs.push(hNext)
+        }
+        seq = stack(outs, 1)
+        return was2d ? seq.squeeze(0) : seq
+    }
+
+    ## Return trainable parameters.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> {
+        out = this.wIh.parameters()
+        ps = this.wHh.parameters()
+        for i in range(len(ps)) { out.push(ps[i]) }
+        return out
+    }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        out = List<NamedParam>()
+        a = this.wIh.namedParameters(); b = this.wHh.namedParameters()
+        for i in range(len(a)) { out.push(NamedParam("wIh." + a[i].name, a[i].tensor)) }
+        for i in range(len(b)) { out.push(NamedParam("wHh." + b[i].name, b[i].tensor)) }
+        return out
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("GRU", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => {})
+    }
+}

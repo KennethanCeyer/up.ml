@@ -1,0 +1,236 @@
+# up.ml Isolated GCP n2-standard-8 Benchmark Suite (compiled with `up build -O3`)
+# Benchmarks real ML workloads + Eager vs Lazy/Fused (jit) + upflow MlFlowPool Parallel Scaling
+
+import time
+import math
+import os
+import file
+import src.mod
+
+func readRssMb() -> float {
+    if file.exists("/proc/self/status") {
+        txt = file.readAll("/proc/self/status")
+        lines = txt.split("\n")
+        for i in range(len(lines)) {
+            if lines[i].startsWith("VmHWM:") || lines[i].startsWith("VmRSS:") {
+                parts = lines[i].split(" ")
+                for j in range(len(parts)) {
+                    s = parts[j].trim()
+                    if len(s) > 0 && s != "VmHWM:" && s != "VmRSS:" && s != "kB" {
+                        return float(int(s)) / 1024.0
+                    }
+                }
+            }
+        }
+    }
+    return 0.0
+}
+
+func median(xs: List<float>) -> float {
+    arr = xs.clone()
+    n = len(arr)
+    for i in range(n) {
+        for j in range(i + 1, n) {
+            if arr[j] < arr[i] { tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp }
+        }
+    }
+    return arr[n / 2]
+}
+
+func main() {
+    # 1. 2-Layer MLP Train Step: [16, 64] -> 128 ReLU -> 64 MSE + Backward + AdamW
+    eng = AutogradEngine(deviceCpu(), 42)
+    l1 = LinearLayer(eng, 64, 128)
+    l2 = LinearLayer(eng, 128, 64)
+    ps = List<Tensor>()
+    ps.extend(l1.params()); ps.extend(l2.params())
+    opt = AdamWOptimizer(ps, 1e-3, 0.9, 0.999, 1e-8, 0.01)
+    xs = eng.randnTensor([16, 64], 0.5, false)
+    ys = eng.randnTensor([16, 64], 0.5, false)
+    for w in range(10) {
+        eng.clearTape(); opt.zeroGrad()
+        loss = eng.mseLoss(l2.forward(eng, eng.relu(l1.forward(eng, xs))), ys)
+        eng.backward(loss); opt.step()
+    }
+    mlpSamples = List<float>()
+    for it in range(15) {
+        t0 = time.nowUs()
+        for r in range(5) {
+            eng.clearTape(); opt.zeroGrad()
+            loss = eng.mseLoss(l2.forward(eng, eng.relu(l1.forward(eng, xs))), ys)
+            eng.backward(loss); opt.step()
+        }
+        mlpSamples.push(float(time.nowUs() - t0) / 5.0)
+    }
+    mlpUs = median(mlpSamples)
+
+    # 2. Matmul + Bias + GELU (128x128): Eager vs Lazy/Fused (jit)
+    a128 = randn([128, 128], seed = 11, scale = 0.08)
+    w128 = randn([128, 128], seed = 13, scale = 0.08)
+    b128 = randn([128], seed = 15, scale = 0.02)
+    res128 = randn([128, 128], seed = 17, scale = 0.05)
+    gam128 = ones([128]); bet128 = zeros([128])
+
+    for w in range(5) { _ = a128.matmul(w128).add(b128).gelu() }
+    eagerSamples = List<float>()
+    for it in range(11) {
+        t0 = time.nowUs()
+        _ = a128.matmul(w128).add(b128).gelu()
+        eagerSamples.push(float(time.nowUs() - t0))
+    }
+    eagerGeluUs = median(eagerSamples)
+
+    compiledGelu = jit((t: Tensor) => t.lazy().linear(w128, b128).gelu())
+    for w in range(5) { _ = compiledGelu.call(a128) }
+    fusedSamples = List<float>()
+    for it in range(11) {
+        t0 = time.nowUs()
+        _ = compiledGelu.call(a128)
+        fusedSamples.push(float(time.nowUs() - t0))
+    }
+    fusedGeluUs = median(fusedSamples)
+
+    # Eager vs Fused full block: Linear + Bias + GELU + Residual + LayerNorm
+    for w in range(5) { _ = a128.matmul(w128).add(b128).gelu().add(res128).layerNorm(gam128, bet128, 1e-5) }
+    eBlkSamples = List<float>()
+    for it in range(11) {
+        t0 = time.nowUs()
+        _ = a128.matmul(w128).add(b128).gelu().add(res128).layerNorm(gam128, bet128, 1e-5)
+        eBlkSamples.push(float(time.nowUs() - t0))
+    }
+    eagerBlockUs = median(eBlkSamples)
+
+    compiledBlk = jit((t: Tensor) => t.lazy().linear(w128, b128).gelu().residualLayerNorm(res128, gam128, bet128, 1e-5))
+    for w in range(5) { _ = compiledBlk.call(a128) }
+    fBlkSamples = List<float>()
+    for it in range(11) {
+        t0 = time.nowUs()
+        _ = compiledBlk.call(a128)
+        fBlkSamples.push(float(time.nowUs() - t0))
+    }
+    fusedBlockUs = median(fBlkSamples)
+
+    # 3. RMSNorm + Causal Multi-Head Attention (seq=32, dim=64, heads=4)
+    seqA = randn([32, 64], seed = 21, scale = 0.2)
+    rnW = ones([64])
+    wq = randn([64, 64], seed = 23, scale = 0.1)
+    wk = randn([64, 64], seed = 25, scale = 0.1)
+    wv = randn([64, 64], seed = 27, scale = 0.1)
+    pool1 = MlFlowPool(1)
+    pool4 = MlFlowPool(4)
+    for w in range(5) {
+        xn = seqA.rmsNorm(rnW, 1e-5)
+        _ = pool1.parallelMultiHeadAttention(xn.matmul(wq), xn.matmul(wk), xn.matmul(wv), 4, true)
+    }
+    mha1Samples = List<float>()
+    for it in range(15) {
+        t0 = time.nowUs()
+        xn = seqA.rmsNorm(rnW, 1e-5)
+        _ = pool1.parallelMultiHeadAttention(xn.matmul(wq), xn.matmul(wk), xn.matmul(wv), 4, true)
+        mha1Samples.push(float(time.nowUs() - t0))
+    }
+    mha1Us = median(mha1Samples)
+
+    for w in range(5) {
+        xn = seqA.rmsNorm(rnW, 1e-5)
+        _ = pool4.parallelMultiHeadAttention(xn.matmul(wq), xn.matmul(wk), xn.matmul(wv), 4, true)
+    }
+    mha4Samples = List<float>()
+    for it in range(15) {
+        t0 = time.nowUs()
+        xn = seqA.rmsNorm(rnW, 1e-5)
+        _ = pool4.parallelMultiHeadAttention(xn.matmul(wq), xn.matmul(wk), xn.matmul(wv), 4, true)
+        mha4Samples.push(float(time.nowUs() - t0))
+    }
+    mha4Us = median(mha4Samples)
+
+    # 4. INT8 Quantized GEMV (4x 512x512 LLM Projections)
+    w512 = randn([512, 512], seed = 31, scale = 0.05)
+    q512 = QuantizedLinearInt8(w512.data, 512, 512)
+    x512 = listFill(512, 0.25)
+    for w in range(5) {
+        for p in range(4) { _ = q512.matvec(x512) }
+    }
+    gemvSamples = List<float>()
+    for it in range(15) {
+        t0 = time.nowUs()
+        for p in range(4) { _ = q512.matvec(x512) }
+        gemvSamples.push(float(time.nowUs() - t0))
+    }
+    int8GemvUs = median(gemvSamples)
+
+    # 5. AdamW Parameter Sweep (65,536 FP64 Weights)
+    engA = AutogradEngine(deviceCpu(), 55)
+    pBig = engA.randnTensor([65536], 0.1, true)
+    for i in range(65536) { pBig.grad[i] = 0.01 * float((i % 17) - 8) }
+    optBig = AdamWOptimizer([pBig], 1e-3, 0.9, 0.999, 1e-8, 0.01)
+    for w in range(5) { optBig.step() }
+    adamSamples = List<float>()
+    for it in range(15) {
+        t0 = time.nowUs()
+        optBig.step()
+        adamSamples.push(float(time.nowUs() - t0))
+    }
+    adamwUs = median(adamSamples)
+
+    # 6. Parallel Matmul Scaling (384x384: 1 vs 2 vs 4 upflow workers)
+    a256 = randn([384, 384], seed = 61, scale = 0.05)
+    b256 = randn([384, 384], seed = 63, scale = 0.05)
+    pool2 = MlFlowPool(2)
+    for w in range(2) { _ = pool1.parallelMatmul(a256, b256) }
+    mm1Samples = List<float>()
+    for it in range(7) { t0 = time.nowUs(); _ = pool1.parallelMatmul(a256, b256); mm1Samples.push(float(time.nowUs() - t0)) }
+    mm1Us = median(mm1Samples)
+    for w in range(2) { _ = pool2.parallelMatmul(a256, b256) }
+    mm2Samples = List<float>()
+    for it in range(7) { t0 = time.nowUs(); _ = pool2.parallelMatmul(a256, b256); mm2Samples.push(float(time.nowUs() - t0)) }
+    mm2Us = median(mm2Samples)
+    for w in range(2) { _ = pool4.parallelMatmul(a256, b256) }
+    mm4Samples = List<float>()
+    for it in range(7) { t0 = time.nowUs(); _ = pool4.parallelMatmul(a256, b256); mm4Samples.push(float(time.nowUs() - t0)) }
+    mm4Us = median(mm4Samples)
+
+    # 7. LLM Forward Decode (Llama 3 / Qwen 3 / Gemma 3: 4 layers, dim 128, inter 384, vocab 2048, GQA 4:2)
+    cfgLlama = llamaConfig(2048, 128, 384, 4, 4, 2)
+    mLlama = LlmModel(cfgLlama, deviceCpu(), 42)
+    kvL = KvCache(4)
+    for w in range(4) { _ = mLlama.forwardToken(w + 1, w, kvL) }
+    tL0 = time.nowUs()
+    for s in range(16) { _ = mLlama.forwardToken((s * 3 + 5) % 2048, s + 4, kvL) }
+    llamaMsTok = float(time.nowUs() - tL0) / 16000.0
+
+    cfgQwen = qwenConfig(2048, 128, 384, 4, 4, 2, true)
+    mQwen = LlmModel(cfgQwen, deviceCpu(), 43)
+    kvQ = KvCache(4)
+    for w in range(4) { _ = mQwen.forwardToken(w + 1, w, kvQ) }
+    tQ0 = time.nowUs()
+    for s in range(16) { _ = mQwen.forwardToken((s * 3 + 5) % 2048, s + 4, kvQ) }
+    qwenMsTok = float(time.nowUs() - tQ0) / 16000.0
+
+    cfgGemma = gemmaConfig(2048, 128, 384, 4, 4, 2)
+    mGemma = LlmModel(cfgGemma, deviceCpu(), 44)
+    kvG = KvCache(4)
+    for w in range(4) { _ = mGemma.forwardToken(w + 1, w, kvG) }
+    tG0 = time.nowUs()
+    for s in range(16) { _ = mGemma.forwardToken((s * 3 + 5) % 2048, s + 4, kvG) }
+    gemmaMsTok = float(time.nowUs() - tG0) / 16000.0
+
+    rssMb = readRssMb()
+    print("mlp_step_us=" + str(mlpUs))
+    print("matmul_gelu_eager_us=" + str(eagerGeluUs))
+    print("matmul_gelu_fused_us=" + str(fusedGeluUs))
+    print("fused_block_eager_us=" + str(eagerBlockUs))
+    print("fused_block_lazy_us=" + str(fusedBlockUs))
+    print("fused_block_eliminated=" + str(compiledBlk.stats().eliminatedIntermediates))
+    print("rmsnorm_mha_1t_us=" + str(mha1Us))
+    print("rmsnorm_mha_4t_us=" + str(mha4Us))
+    print("int8_gemv_us=" + str(int8GemvUs))
+    print("adamw_sweep_us=" + str(adamwUs))
+    print("par_matmul_256_1t_us=" + str(mm1Us))
+    print("par_matmul_256_2t_us=" + str(mm2Us))
+    print("par_matmul_256_4t_us=" + str(mm4Us))
+    print("llama_ms_tok=" + str(llamaMsTok))
+    print("qwen3_ms_tok=" + str(qwenMsTok))
+    print("gemma3_ms_tok=" + str(gemmaMsTok))
+    print("rss_mb=" + str(rssMb))
+}

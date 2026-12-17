@@ -1,0 +1,431 @@
+# up.ml: JAX-Style Functional Transforms (grad, valueAndGrad, jacrev, jacfwd, vmap, scan), PyTrees & Stateless PRNGKey
+
+import math
+import Tensor, mlComputeSize from tensor
+import tensor, mlNormDim from autograd_core
+import cat, stack from autograd_ops
+import autograd_bwd
+
+## Stateless splittable PRNG key modeled after JAX jax.random.PRNGKey (SplitMix64 mixing).
+class PRNGKey {
+    s0: int
+    s1: int
+
+    ## Construct a PRNGKey from two 64-bit state words.
+    ## @param s0 Primary key state word.
+    ## @param s1 Secondary key state word.
+    func init(s0: int, s1: int) {
+        this.s0 = s0
+        this.s1 = s1
+    }
+
+    ## Derive a deterministic child integer mix for step index idx without mutating this key.
+    ## @param idx Non-negative stream index.
+    ## @return Mixed 31-bit non-negative integer.
+    func mixAt(idx: int) -> int {
+        z = (this.s0 + (idx + 1) * 1103515245 + this.s1 * 65537) & 2147483647
+        z = ((z ^ (z >> 15)) * 2246822519) & 2147483647
+        z = ((z ^ (z >> 13)) * 3266489917) & 2147483647
+        return (z ^ (z >> 16)) & 2147483647
+    }
+
+    ## Split this PRNGKey into n statistically independent child PRNGKeys (jax.random.split).
+    ## @param n Number of child keys to produce (default 2).
+    ## @return List of n independent PRNGKey instances.
+    func split(n: int = 2) -> List<PRNGKey> {
+        cnt = max(1, n)
+        out = List<PRNGKey>()
+        for i in range(cnt) {
+            a = this.mixAt(i * 2 + 1)
+            b = this.mixAt(i * 2 + 2)
+            out.push(PRNGKey(a, b))
+        }
+        return out
+    }
+
+    ## Fold an integer tag into this PRNGKey to produce a new derived key (jax.random.fold_in).
+    ## @param data Integer tag (for example step index or worker ID).
+    ## @return Derived PRNGKey.
+    func foldIn(data: int) -> PRNGKey {
+        return PRNGKey(this.mixAt(data + 17), this.mixAt(data * 3 + 97))
+    }
+
+    ## Sample a uniform Tensor in [lo, hi) deterministically from this stateless key.
+    ## @param shape Target tensor shape.
+    ## @param lo Lower bound inclusive (default 0.0).
+    ## @param hi Upper bound exclusive (default 1.0).
+    ## @return Sampled uniform Tensor.
+    func uniform(shape: List<int>, lo: float = 0.0, hi: float = 1.0) -> Tensor {
+        sz = mlComputeSize(shape)
+        out = listFill(sz, 0.0)
+        span = hi - lo
+        for i in range(sz) {
+            u = float(this.mixAt(i)) / 2147483648.0
+            out[i] = lo + u * span
+        }
+        return tensor(out, shape, false)
+    }
+
+    ## Sample a Gaussian normal Tensor with given mean and std deterministically from this key.
+    ## @param shape Target tensor shape.
+    ## @param mean Distribution mean (default 0.0).
+    ## @param std Distribution standard deviation (default 1.0).
+    ## @return Sampled normal Tensor.
+    func normal(shape: List<int>, mean: float = 0.0, std: float = 1.0) -> Tensor {
+        sz = mlComputeSize(shape)
+        out = listFill(sz, 0.0)
+        for i in range(sz) {
+            u1 = float(this.mixAt(i * 2)) / 2147483648.0
+            if u1 < 1e-12 { u1 = 1e-12 }
+            u2 = float(this.mixAt(i * 2 + 1)) / 2147483648.0
+            z = sqrt(-2.0 * math.log(u1)) * math.cos(6.283185307179586 * u2)
+            out[i] = mean + std * z
+        }
+        return tensor(out, shape, false)
+    }
+
+    ## Sample integer values in [lo, hi) deterministically from this key.
+    ## @param shape Target shape (flattened length determines sample count).
+    ## @param lo Lower bound inclusive.
+    ## @param hi Upper bound exclusive.
+    ## @return List of sampled integers.
+    func randint(shape: List<int>, lo: int, hi: int) -> List<int> {
+        sz = mlComputeSize(shape)
+        span = max(1, hi - lo)
+        out = listFill(sz, lo)
+        for i in range(sz) { out[i] = lo + (this.mixAt(i) % span) }
+        return out
+    }
+
+    ## Sample a Bernoulli {0.0, 1.0} Tensor with success probability p from this key.
+    ## @param shape Target tensor shape.
+    ## @param p Probability of sampling 1.0 (default 0.5).
+    ## @return Bernoulli mask Tensor.
+    func bernoulli(shape: List<int>, p: float = 0.5) -> Tensor {
+        sz = mlComputeSize(shape)
+        out = listFill(sz, 0.0)
+        for i in range(sz) {
+            u = float(this.mixAt(i)) / 2147483648.0
+            if u < p { out[i] = 1.0 }
+        }
+        return tensor(out, shape, false)
+    }
+}
+
+## Construct a stateless JAX-style PRNGKey from an integer seed.
+## @param seed Initial integer seed.
+## @return PRNGKey instance.
+## @example
+## import up.ml
+## func main() {
+##     keys = prngKey(42).split(2)
+##     a = keys[0].normal([2, 2])
+##     print(a.shape[0], a.shape[1])
+## }
+func prngKey(seed: int) -> PRNGKey {
+    s0 = (seed * 1103515245 + 12345) & 2147483647
+    s1 = ((seed ^ 1013904223) * 1664525 + 1013904223) & 2147483647
+    return PRNGKey(s0, s1)
+}
+
+## Structural metadata describing the named leaf keys of a flattened PyTree.
+class PyTreeDef {
+    keys: List<str>
+
+    ## Construct a PyTreeDef storing ordered leaf names.
+    ## @param keys Ordered leaf key paths.
+    func init(keys: List<str>) {
+        this.keys = keys.clone()
+    }
+}
+
+## Named parameter PyTree container enabling JAX-style treeMap, treeFlatten, and treeUnflatten.
+class PyTree {
+    keys: List<str>
+    values: List<Tensor>
+
+    ## Initialize an empty PyTree.
+    func init() {
+        this.keys = List<str>()
+        this.values = List<Tensor>()
+    }
+
+    ## Insert or update a named Tensor leaf in this PyTree.
+    ## @param key Hierarchical leaf path (for example "layer1.weight").
+    ## @param value Tensor leaf value.
+    ## @return This PyTree for fluent chaining.
+    func set(key: str, value: Tensor) -> PyTree {
+        for i in range(len(this.keys)) {
+            if this.keys[i] == key {
+                this.values[i] = value
+                return this
+            }
+        }
+        this.keys.push(key)
+        this.values.push(value)
+        return this
+    }
+
+    ## Look up a Tensor leaf by key, throwing if missing.
+    ## @param key Leaf key path.
+    ## @return Stored Tensor leaf.
+    func get(key: str) -> Tensor {
+        for i in range(len(this.keys)) {
+            if this.keys[i] == key { return this.values[i] }
+        }
+        throw Error("PyTree key not found: " + key)
+    }
+
+    ## Return the number of Tensor leaves stored in this PyTree.
+    ## @return Leaf count.
+    func len() -> int {
+        return len(this.values)
+    }
+}
+
+## Result of treeFlatten pairing flattened Tensor leaves with their structural PyTreeDef.
+class FlattenedTree {
+    leaves: List<Tensor>
+    treedef: PyTreeDef
+
+    ## Construct a FlattenedTree.
+    ## @param leaves Ordered Tensor leaf list.
+    ## @param treedef Structural key metadata.
+    func init(leaves: List<Tensor>, treedef: PyTreeDef) {
+        this.leaves = leaves
+        this.treedef = treedef
+    }
+}
+
+## Extract the ordered list of Tensor leaves from a PyTree (jax.tree_util.tree_leaves).
+## @param tree Input PyTree.
+## @return List of leaf Tensors.
+func treeLeaves(tree: PyTree) -> List<Tensor> {
+    return tree.values.clone()
+}
+
+## Flatten a PyTree into its ordered Tensor leaves and structural PyTreeDef (jax.tree_util.tree_flatten).
+## @param tree Input PyTree.
+## @return FlattenedTree containing leaves and treedef.
+func treeFlatten(tree: PyTree) -> FlattenedTree {
+    return FlattenedTree(tree.values.clone(), PyTreeDef(tree.keys))
+}
+
+## Reconstruct a PyTree from a PyTreeDef and replacement leaf Tensor list (jax.tree_util.tree_unflatten).
+## @param treedef Structural metadata from treeFlatten.
+## @param leaves Replacement Tensor leaves matching len(treedef.keys).
+## @return Reconstructed PyTree.
+func treeUnflatten(treedef: PyTreeDef, leaves: List<Tensor>) -> PyTree {
+    out = PyTree()
+    for i in range(len(treedef.keys)) {
+        out.set(treedef.keys[i], leaves[i])
+    }
+    return out
+}
+
+## Apply a unary Tensor transform to every leaf of a PyTree (jax.tree_util.tree_map).
+## @param fn Leaf transformation (Tensor) -> Tensor.
+## @param tree Input PyTree.
+## @return Transformed PyTree with identical structure.
+func treeMap(fn: (Tensor) -> Tensor, tree: PyTree) -> PyTree {
+    out = PyTree()
+    for i in range(len(tree.keys)) {
+        out.set(tree.keys[i], fn(tree.values[i]))
+    }
+    return out
+}
+
+## Apply a binary Tensor transform pairwise over two structurally identical PyTrees.
+## @param fn Pairwise leaf transform (Tensor, Tensor) -> Tensor.
+## @param treeA First PyTree.
+## @param treeB Second PyTree with matching keys.
+## @return Combined PyTree.
+func treeMap2(fn: (Tensor, Tensor) -> Tensor, treeA: PyTree, treeB: PyTree) -> PyTree {
+    out = PyTree()
+    for i in range(len(treeA.keys)) {
+        out.set(treeA.keys[i], fn(treeA.values[i], treeB.values[i]))
+    }
+    return out
+}
+
+## Count the total number of scalar parameters across all leaves of a PyTree.
+## @param tree Input PyTree.
+## @return Total scalar parameter count.
+func treeParamCount(tree: PyTree) -> int {
+    tot = 0
+    for i in range(len(tree.values)) { tot += tree.values[i].size }
+    return tot
+}
+
+## Result of valueAndGrad pairing scalar loss value with the analytic gradient Tensor.
+class ValueGradResult {
+    value: Tensor
+    grad: Tensor
+
+    ## Construct a ValueGradResult.
+    ## @param value Scalar output tensor.
+    ## @param grad Analytic gradient tensor matching input shape.
+    func init(value: Tensor, grad: Tensor) {
+        this.value = value
+        this.grad = grad
+    }
+}
+
+## Evaluate both the scalar output and analytic gradient of fn at x (JAX jax.value_and_grad).
+## @param fn Differentiable scalar-valued function (Tensor) -> Tensor.
+## @param x Input Tensor.
+## @return ValueGradResult containing value and grad.
+func valueAndGrad(fn: (Tensor) -> Tensor, x: Tensor) -> ValueGradResult {
+    xin = Tensor(-1, x.shape, x.data.clone(), true, x.device)
+    val = fn(xin)
+    val.backward()
+    g = Tensor(-1, x.shape, xin.grad.clone(), false, x.device)
+    return ValueGradResult(val.detach(), g)
+}
+
+## Compute the analytic gradient of scalar-valued fn with respect to x (JAX jax.grad).
+## @param fn Differentiable scalar-valued function (Tensor) -> Tensor.
+## @param x Input Tensor.
+## @return Gradient Tensor matching x.shape.
+func grad(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor {
+    return valueAndGrad(fn, x).grad
+}
+
+## Result of valueAndGradTree pairing scalar loss value with a list of parameter gradient Tensors.
+class TreeValueGradResult {
+    value: Tensor
+    grads: List<Tensor>
+
+    ## Construct a TreeValueGradResult.
+    ## @param value Scalar output tensor.
+    ## @param grads List of analytic gradient Tensors matching each input parameter.
+    func init(value: Tensor, grads: List<Tensor>) {
+        this.value = value
+        this.grads = grads
+    }
+}
+
+## Evaluate scalar value and analytic gradients with respect to a list of parameter Tensors (JAX value_and_grad on PyTree leaves).
+## @param fn Scalar-valued function (List<Tensor>) -> Tensor.
+## @param params List of parameter Tensors.
+## @return TreeValueGradResult containing value and grads.
+func valueAndGradTree(fn: (List<Tensor>) -> Tensor, params: List<Tensor>) -> TreeValueGradResult {
+    tracked = List<Tensor>()
+    for i in range(len(params)) {
+        p = params[i]
+        tracked.push(Tensor(-1, p.shape, p.data.clone(), true, p.device))
+    }
+    val = fn(tracked)
+    val.backward()
+    gs = List<Tensor>()
+    for i in range(len(tracked)) {
+        t = tracked[i]
+        gs.push(Tensor(-1, t.shape, t.grad.clone(), false, t.device))
+    }
+    return TreeValueGradResult(val.detach(), gs)
+}
+
+## Compute the exact reverse-mode Jacobian matrix [outSize, inSize] of a vector-valued function (JAX jax.jacrev).
+## @param fn Differentiable function (Tensor) -> Tensor.
+## @param x Input Tensor.
+## @return 2D Jacobian Tensor of shape [outSize, x.size].
+func jacrev(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor {
+    probe = fn(Tensor(-1, x.shape, x.data.clone(), false, x.device))
+    outN = probe.size
+    inN = x.size
+    jac = listFill(outN * inN, 0.0)
+    for o in range(outN) {
+        xin = Tensor(-1, x.shape, x.data.clone(), true, x.device)
+        y = fn(xin)
+        seed = listFill(outN, 0.0)
+        seed[o] = 1.0
+        y.backward(seed)
+        for j in range(inN) { jac[o * inN + j] = xin.grad[j] }
+    }
+    return tensor(jac, [outN, inN], false)
+}
+
+## Compute the forward-mode Jacobian matrix [outSize, inSize] using directional tangent JVP differences (JAX jax.jacfwd).
+## @param fn Differentiable function (Tensor) -> Tensor.
+## @param x Input Tensor.
+## @param eps Directional perturbation step (default 1e-5).
+## @return 2D Jacobian Tensor of shape [outSize, x.size].
+func jacfwd(fn: (Tensor) -> Tensor, x: Tensor, eps: float = 1e-5) -> Tensor {
+    probe = fn(Tensor(-1, x.shape, x.data.clone(), false, x.device))
+    outN = probe.size
+    inN = x.size
+    jac = listFill(outN * inN, 0.0)
+    inv2e = 1.0 / (2.0 * eps)
+    for j in range(inN) {
+        dp = x.data.clone(); dp[j] += eps
+        dm = x.data.clone(); dm[j] -= eps
+        yp = fn(Tensor(-1, x.shape, dp, false, x.device))
+        ym = fn(Tensor(-1, x.shape, dm, false, x.device))
+        for o in range(outN) {
+            jac[o * inN + j] = (yp.data[o] - ym.data[o]) * inv2e
+        }
+    }
+    return tensor(jac, [outN, inN], false)
+}
+
+## Vectorize a per-example function fn across batch axis inAxis (JAX jax.vmap), preserving autograd end-to-end.
+## @param fn Per-example function (Tensor) -> Tensor.
+## @param xs Batched input Tensor.
+## @param inAxis Batch axis along which to map (default 0).
+## @return Stacked output Tensor along axis 0.
+func vmap(fn: (Tensor) -> Tensor, xs: Tensor, inAxis: int = 0) -> Tensor {
+    d = mlNormDim(inAxis, len(xs.shape))
+    batchLen = xs.shape[d]
+    outputs = List<Tensor>()
+    for i in range(batchLen) {
+        sl = xs.sliceAxis(d, i, i + 1).squeeze(d)
+        outputs.push(fn(sl))
+    }
+    return stack(outputs, 0)
+}
+
+## Single step return value for JAX-style scan carrying updated state and emitted per-step output.
+class ScanStepResult {
+    carry: Tensor
+    output: Tensor
+
+    ## Construct a ScanStepResult.
+    ## @param carry Next recurrent carry state.
+    ## @param output Per-step emitted output Tensor.
+    func init(carry: Tensor, output: Tensor) {
+        this.carry = carry
+        this.output = output
+    }
+}
+
+## Final return value of scan containing the final carry state and stacked per-step outputs.
+class ScanResult {
+    carry: Tensor
+    outputs: Tensor
+
+    ## Construct a ScanResult.
+    ## @param carry Final carry Tensor after all sequence steps.
+    ## @param outputs Stacked output Tensor of shape [seqLen, ...].
+    func init(carry: Tensor, outputs: Tensor) {
+        this.carry = carry
+        this.outputs = outputs
+    }
+}
+
+## Scan a recurrent stepFn over axis 0 of xs carrying state from initCarry (JAX jax.lax.scan) with full autograd.
+## @param stepFn Step function (carry: Tensor, x_t: Tensor) -> ScanStepResult.
+## @param initCarry Initial recurrent carry state.
+## @param xs Sequence input Tensor of shape [T, ...].
+## @return ScanResult containing final carry and stacked outputs [T, ...].
+func scan(stepFn: (Tensor, Tensor) -> ScanStepResult, initCarry: Tensor, xs: Tensor) -> ScanResult {
+    seqLen = xs.shape[0]
+    carries = [initCarry]
+    outs = List<Tensor>()
+    for t in range(seqLen) {
+        xt = xs.sliceAxis(0, t, t + 1).squeeze(0)
+        res = stepFn(carries[t], xt)
+        carries.push(res.carry)
+        outs.push(res.output)
+    }
+    return ScanResult(carries[seqLen], stack(outs, 0))
+}

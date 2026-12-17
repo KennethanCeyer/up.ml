@@ -1,0 +1,393 @@
+# End-to-end verification of JAX functional transforms, lazy fusion/jit, upflow parallelism, reactive watch streams, PyTorch nn modules, losses, optimizers & convergence
+
+import file
+import math
+import mod
+
+func assertNear(a: float, b: float, tol: float) -> nil {
+    assertTrue(abs(a - b) <= tol)
+}
+
+test "JAX functional transforms: PRNGKey, PyTree, grad, valueAndGrad, jacrev==jacfwd, vmap, scan" {
+    k0 = prngKey(123)
+    ks = k0.split(3)
+    kf = ks[0].foldIn(7)
+    u = kf.uniform([4], -1.0, 1.0)
+    n = ks[1].normal([4], 0.0, 1.0)
+    ri = ks[2].randint([6], 0, 5)
+    bn = ks[2].bernoulli([10], 0.5)
+    assertEq(u.size, 4)
+    assertEq(n.size, 4)
+    assertEq(len(ri), 6)
+    assertEq(bn.size, 10)
+
+    # PyTree roundtrip & treeMap / treeMap2
+    pt = PyTree().set("w1", [1.0, 2.0].toTensor()).set("b1", [0.5].toTensor())
+    pt = pt.set("b1", [0.25].toTensor())
+    assertEq(pt.len(), 2)
+    assertEq(treeParamCount(pt), 3)
+    assertEq(len(treeLeaves(pt)), 2)
+    fl = treeFlatten(pt)
+    rebuilt = treeUnflatten(fl.treedef, fl.leaves)
+    assertNear(rebuilt.get("b1").data[0], 0.25, 1e-9)
+    scaled = treeMap((t: Tensor) => t.scale(2.0), pt)
+    assertNear(scaled.get("w1").data[1], 4.0, 1e-9)
+    summed = treeMap2((a: Tensor, b: Tensor) => a.add(b), pt, scaled)
+    assertNear(summed.get("w1").data[0], 3.0, 1e-9)
+
+    # grad, valueAndGrad, valueAndGradTree
+    x = [1.5, -2.0, 0.5].toTensor()
+    vg = valueAndGrad((t: Tensor) => t.mul(t).sum(), x)
+    assertNear(vg.value.item(), 6.5, 1e-9)
+    assertNear(vg.grad.data[0], 3.0, 1e-9)
+    assertNear(vg.grad.data[1], -4.0, 1e-9)
+    gOnly = grad((t: Tensor) => t.pow(3.0).sum(), x)
+    assertNear(gOnly.data[0], 6.75, 1e-6)
+
+    tvg = valueAndGradTree((ps: List<Tensor>) => ps[0].mul(ps[1]).sum(), [[2.0, 3.0].toTensor(), [4.0, -1.0].toTensor()])
+    assertNear(tvg.value.item(), 5.0, 1e-9)
+    assertNear(tvg.grads[0].data[0], 4.0, 1e-9)
+    assertNear(tvg.grads[1].data[1], 3.0, 1e-9)
+
+    # jacrev vs jacfwd exact agreement
+    jr = jacrev((t: Tensor) => t.mul(t).sin(), x)
+    jf = jacfwd((t: Tensor) => t.mul(t).sin(), x)
+    assertTrue(jr.sub(jf).absVal().sum().item() < 1e-5)
+
+    # vmap over batch axis 0 with autograd
+    bx = [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]].toTensor(requiresGrad = true)
+    vm = vmap((row: Tensor) => row.scale(2.0).addScalar(1.0), bx, 0)
+    assertEq(vm.shape[0], 3)
+    assertNear(vm.data[0], 3.0, 1e-9)
+    vm.sum().backward()
+    assertNear(bx.grad[0], 2.0, 1e-9)
+
+    # scan cumulative recurrence with autograd
+    seq = [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]].toTensor(requiresGrad = true)
+    initC = [0.0, 0.0].toTensor(requiresGrad = true)
+    sc = scan((carry: Tensor, xt: Tensor) => {
+        nxt = carry.add(xt)
+        return ScanStepResult(nxt, nxt)
+    }, initC, seq)
+    assertNear(sc.carry.data[0], 9.0, 1e-9)
+    assertEq(sc.outputs.shape[0], 3)
+    sc.outputs.sum().backward()
+    assertNear(seq.grad[0], 3.0, 1e-9)
+}
+
+test "Lazy fusion, jit buffer reuse, upflow parallelism & reactive watch streams" {
+    # 1. Lazy fusion numerical equivalence vs eager across all fused patterns
+    x = randn([4, 6], seed = 21, scale = 0.5)
+    w = randn([6, 4], seed = 23, scale = 0.4)
+    b = randn([4], seed = 25, scale = 0.2)
+    res = randn([4, 4], seed = 27, scale = 0.3)
+    gam = ones([4]); bet = zeros([4])
+
+    eLinGelu = x.matmul(w).add(b).gelu()
+    lLinGelu = x.lazy().linear(w, b).gelu()
+    assertTrue(eLinGelu.sub(lLinGelu.eval()).absVal().sum().item() < 1e-9)
+    assertTrue(lLinGelu.fusionStats().eliminatedIntermediates >= 2)
+
+    eLinRelu = x.matmul(w).add(b).relu()
+    assertTrue(eLinRelu.sub(x.lazy().linear(w, b).relu().eval()).absVal().sum().item() < 1e-9)
+    eLinSilu = x.matmul(w).add(b).silu()
+    assertTrue(eLinSilu.sub(x.lazy().linear(w, b).silu().eval()).absVal().sum().item() < 1e-9)
+
+    # FMA + elem chain + residualLayerNorm + logSoftmaxNll
+    eFma = x.scale(2.5).addScalar(-0.3).tanh().sigmoid().exp().add(x).mul(x)
+    lFma = x.lazy().mulScalar(2.5).addScalar(-0.3).tanh().sigmoid().exp().add(x).mul(x)
+    assertTrue(eFma.sub(lFma.eval()).absVal().sum().item() < 1e-9)
+    assertTrue(x.lazy().fma(2.0, 1.0).eval().sub(x.scale(2.0).addScalar(1.0)).absVal().sum().item() < 1e-9)
+
+    eRln = eLinGelu.add(res).layerNorm(gam, bet, 1e-5)
+    lRln = x.lazy().linear(w, b).gelu().residualLayerNorm(res, gam, bet, 1e-5)
+    assertTrue(eRln.sub(lRln.eval()).absVal().sum().item() < 1e-9)
+
+    tgts = [0, 1, 2, 3]
+    eCe = CrossEntropyLoss().forward(eRln, tgts)
+    lCe = lRln.logSoftmaxNll(tgts).eval()
+    assertNear(eCe.item(), lCe.item(), 1e-6)
+
+    # jit cache hit & buffer pool reuse
+    compiled = jit((t: Tensor) => t.lazy().linear(w, b).gelu().residualLayerNorm(res, gam, bet))
+    c1 = compiled.call(x)
+    c2 = compiled.call(x)
+    assertEq(compiled.compileCount, 1)
+    assertEq(compiled.cacheHits, 1)
+    assertTrue(c1.sub(c2).absVal().sum().item() < 1e-12)
+    assertTrue(compiled.pool.reuseCount >= 1)
+    assertTrue(compiled.stats().fusedKernels >= 2)
+
+    # 2. upflow MlFlowPool: parallelMatmul, parallelBatchedMatmul, parallelMultiHeadAttention, parallelGradAccum
+    pool = MlFlowPool(2)
+    pm = pool.parallelMatmul(x, w)
+    assertTrue(pm.sub(x.matmul(w)).absVal().sum().item() < 1e-10)
+    a3 = randn([4, 3, 5], seed = 31); b3 = randn([4, 5, 2], seed = 33)
+    pb = pool.parallelBatchedMatmul(a3, b3)
+    assertTrue(pb.sub(a3.bmm(b3)).absVal().sum().item() < 1e-10)
+    q = randn([6, 8], seed = 41, scale = 0.4); k = randn([6, 8], seed = 43, scale = 0.4); v = randn([6, 8], seed = 45, scale = 0.4)
+    pMha = pool.parallelMultiHeadAttention(q, k, v, 2, true)
+    assertEq(pMha.shape[0], 6)
+    gAvg = pool.parallelGradAccum([[2.0, 4.0].toTensor(), [6.0, 8.0].toTensor()])
+    assertNear(gAvg.data[0], 4.0, 1e-9)
+    assertNear(gAvg.data[1], 6.0, 1e-9)
+
+    # Parallel RL rollouts & AsyncDataLoader & AsyncCheckpoint
+    rb = parallelRolloutEpisodes(2, 3, 15, 99)
+    assertEq(len(rb.episodeRewards), 6)
+    assertTrue(rb.totalSteps >= 6)
+
+    dl = AsyncDataLoader(randn([10, 3], seed = 51), zeros([10, 1]), batchSize = 4, shuffle = true, dropLast = false, prefetchWorkers = 2)
+    assertEq(dl.remainingBatches(), 3)
+    seen = 0
+    while dl.hasNext() {
+        pair = dl.nextBatch()
+        seen += pair[0].shape[0]
+    }
+    assertEq(seen, 10)
+
+    # 3. Reactive watch / .stream() & ReactiveTrainer
+    trainer = ReactiveTrainer().enableEarlyStopping(patience = 3, minDelta = 1e-3).enableNanGuard()
+    emaCol = trainer.loss.stream().ema(0.5).collect()
+    winCol = trainer.loss.stream().windowMean(2).collect()
+    hiGrad = trainer.gradNorm.stream().filter((g: float) => g > 5.0).map((g: float) => g * 2.0).collect()
+    ckptPrefix = file.tempDir() + "/upml_react_ckpt"
+    _ = trainer.enableCheckpointEvery(2, ckptPrefix, () => {
+        sd = StateDict(); sd.set("w", w); return sd
+    })
+    trainer.recordStep(1, 1.0, 1e-3, 1.2)
+    trainer.recordStep(2, 0.5, 1e-3, 6.0)
+    trainer.recordStep(3, 0.5, 1e-3, 1.0)
+    trainer.recordStep(4, 0.5, 1e-3, 1.0)
+    trainer.recordStep(5, 0.5, 1e-3, 1.0)
+    assertTrue(trainer.shouldStop)
+    assertEq(emaCol.count(), 5)
+    assertTrue(winCol.last() > 0.0)
+    assertEq(hiGrad.count(), 1)
+    assertNear(hiGrad.last(), 12.0, 1e-9)
+    assertEq(trainer.checkpointsSaved, 2)
+    _ = file.remove(ckptPrefix + "_step2.safetensors")
+    _ = file.remove(ckptPrefix + "_step4.safetensors")
+
+    # NaN guard trigger
+    trNan = ReactiveTrainer().enableNanGuard()
+    nanVal = 0.0 / 0.0
+    trNan.recordStep(1, nanVal, 1e-3, 1.0)
+    assertTrue(trNan.nanDetected && trNan.shouldStop)
+}
+
+test "PyTorch nn modules, losses, optimizers, schedulers, initializers & E2E convergence (MLP, CNN, Transformer, LSTM/GRU, LoRA)" {
+    # 1. End-to-end MLP convergence on XOR using declarative sequential { ... } + AdamW + WarmupCosineLR
+    xorX = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]].toTensor()
+    xorY = [0, 1, 1, 0]
+    mlp = sequential { s =>
+        _ = s.add(Linear(2, 12, true, 11).asModule())
+             .add(tanhModule())
+             .add(Linear(12, 2, true, 23).asModule())
+    }
+    optMlp = AdamW(mlp.parameters(), lr = 0.08, weightDecay = 0.0)
+    ce = CrossEntropyLoss()
+    l0 = ce.forward(mlp.forward(xorX), xorY).item()
+    lLast = l0
+    for step in range(80) {
+        optMlp.zeroGrad()
+        loss = ce.forward(mlp.forward(xorX), xorY)
+        loss.backward()
+        optMlp.step()
+        lLast = loss.item()
+    }
+    assertTrue(lLast < l0 * 0.25)
+
+    # Module stateDict / loadStateDict roundtrip + train/eval/to/numParameters
+    mMod = mlp.asModule().to(deviceCpu()).eval().train()
+    assertTrue(mMod.numParameters() > 30)
+    sdMlp = mlp.stateDict()
+    assertEq(mlp.loadStateDict(sdMlp), len(sdMlp.names))
+
+    # 2. End-to-end CNN convergence (Conv2d + BatchNorm2d + ReLU + MaxPool2d + Flatten + Linear)
+    cnn = sequential { s =>
+        _ = s.add(Conv2d(1, 2, 2, stride = 1, padding = 0, seed = 7).asModule())
+             .add(BatchNorm2d(2).asModule())
+             .add(reluModule())
+             .add(MaxPool2d(2).asModule())
+             .add(Flatten(1).asModule())
+             .add(Linear(2, 2, true, 13).asModule())
+    }
+    imgX = randn([2, 1, 3, 3], seed = 19, scale = 0.8)
+    imgTgt = [0, 1]
+    optCnn = Adam(cnn.parameters(), lr = 0.05)
+    c0 = ce.forward(cnn.forward(imgX), imgTgt).item()
+    cLast = c0
+    for step in range(25) {
+        optCnn.zeroGrad()
+        loss = ce.forward(cnn.forward(imgX), imgTgt)
+        loss.backward()
+        optCnn.step()
+        cLast = loss.item()
+    }
+    assertTrue(cLast < c0)
+
+    # Extra vision/norm layers + gradCheck on Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, AdaptiveAvgPool2d
+    c1 = Conv1d(2, 3, 2, 1, 0, true, 3)
+    c1m = c1.asModule()
+    assertTrue(len(c1m.namedParameters()) == 2)
+    assertTrue(gradCheck((t: Tensor) => c1.forward(t).sum(), randn([1, 2, 4], seed = 5, scale = 0.4)).passed)
+    c2g = Conv2d(1, 2, 2, 1, 1, false, 7)
+    assertTrue(gradCheck((t: Tensor) => c2g.forward(t).sum(), randn([1, 1, 3, 3], seed = 8, scale = 0.4)).passed)
+    ct2 = ConvTranspose2d(2, 1, 2, 1, 0, true, 9)
+    assertTrue(len(ct2.asModule().namedParameters()) == 2)
+    assertTrue(gradCheck((t: Tensor) => ct2.forward(t).sum(), randn([1, 2, 2, 2], seed = 9, scale = 0.4)).passed)
+    ap = AvgPool2d(2)
+    assertTrue(gradCheck((t: Tensor) => ap.forward(t).sum(), randn([1, 1, 4, 4], seed = 11, scale = 0.4)).passed)
+    aap = AdaptiveAvgPool2d(1, 1)
+    assertTrue(gradCheck((t: Tensor) => aap.forward(t).sum(), randn([1, 2, 4, 4], seed = 11, scale = 0.4)).passed)
+    gn = GroupNorm(2, 4).asModule()
+    assertEq(len(gn.namedParameters()), 2)
+    assertEq(gn.forward(randn([2, 4, 2, 2], seed = 15)).shape[1], 4)
+    bn1 = BatchNorm1d(4).asModule()
+    assertEq(len(bn1.namedParameters()), 2)
+    _ = bn1.forward(randn([2, 4, 3], seed = 17))
+    _ = bn1.eval().forward(randn([2, 4], seed = 17))
+    resBlk = Residual(Linear(4, 4, true, 5).asModule()).asModule()
+    assertEq(len(resBlk.namedParameters()), 2)
+    assertEq(resBlk.forward(randn([2, 4], seed = 5)).shape[1], 4)
+    _ = geluModule().forward(randn([2, 2], seed = 3))
+    _ = siluModule().forward(randn([2, 2], seed = 3))
+    _ = sigmoidModule().forward(randn([2, 2], seed = 3))
+    _ = LayerNorm(4).asModule().namedParameters()
+    _ = MultiheadAttention(8, 2).asModule().namedParameters()
+
+    # 3. End-to-end Transformer convergence (Embedding + RoPE + ScaledDotProductAttention Flash vs Standard + SwiGLU + Encoder/Decoder)
+    sdpa = ScaledDotProductAttention(causal = true, blockSize = 2)
+    q = randn([4, 4], seed = 61, scale = 0.5); k = randn([4, 4], seed = 63, scale = 0.5); v = randn([4, 4], seed = 65, scale = 0.5)
+    stdAttn = sdpa.forward(q, k, v)
+    flAttn = sdpa.forwardFlashTiled(q, k, v)
+    assertTrue(stdAttn.sub(flAttn).absVal().sum().item() < 1e-9)
+
+    rope = RoPE(4, 32)
+    emb = Embedding(8, 8, seed = 71)
+    enc = TransformerEncoderLayer(8, 2, 16, 0.0, 73)
+    dec = TransformerDecoderLayer(8, 2, 16, 0.0, 79)
+    swig = SwiGLU(8, 12, 83)
+    rn = RMSNorm(8)
+    head = Linear(8, 4, true, 89)
+    tParams = List<Tensor>()
+    for grp in [emb.parameters(), enc.parameters(), dec.parameters(), swig.parameters(), rn.parameters(), head.parameters()] {
+        for j in range(len(grp)) { tParams.push(grp[j]) }
+    }
+    optTr = AdamW(tParams, lr = 0.03, weightDecay = 0.0)
+    tokIds = [1, 2, 3, 4]
+    trTgts = [0, 1, 2, 3]
+    trLoss0 = 0.0; trLossLast = 0.0
+    for step in range(20) {
+        optTr.zeroGrad()
+        h = emb.forwardIds(tokIds)
+        h4 = rope.forward(h.reshape([4, 2, 4]).transpose(0, 1)).transpose(0, 1).reshape([4, 8])
+        mem = enc.forward(h4)
+        decOut = dec.forwardWithMemory(h4, mem)
+        logits = head.forward(rn.forward(swig.forward(decOut)))
+        loss = ce.forward(logits, trTgts)
+        if step == 0 { trLoss0 = loss.item() }
+        trLossLast = loss.item()
+        loss.backward()
+        optTr.step()
+    }
+    assertTrue(trLossLast < trLoss0)
+
+    # 4. LSTM & GRU forward + backward
+    lstm = LSTM(4, 6, 91).asModule()
+    gru = GRU(4, 6, 97).asModule()
+    seqIn = randn([2, 3, 4], seed = 101, scale = 0.4, requiresGrad = true)
+    lstm.forward(seqIn).add(gru.forward(seqIn)).mean().backward()
+    assertTrue(seqIn.grad[0] != 0.0)
+    _ = emb.asModule().forward([0.0, 1.0].toTensor([2]))
+    _ = enc.asModule().namedParameters()
+    _ = dec.asModule().forward(randn([3, 8], seed = 5))
+    _ = dec.asModule().namedParameters()
+    _ = swig.asModule().namedParameters()
+    _ = rn.asModule().namedParameters()
+    _ = lstm.namedParameters()
+    _ = gru.namedParameters()
+
+    # 5. LoRA adapter convergence using fluent Tensor autograd
+    baseW = randn([4, 4], seed = 103, scale = 0.4, requiresGrad = false)
+    loraA = randn([4, 2], seed = 107, scale = 0.2, requiresGrad = true)
+    loraB = zeros([2, 4], requiresGrad = true)
+    lx = randn([3, 4], seed = 109, scale = 0.5)
+    ly = randn([3, 4], seed = 113, scale = 0.5)
+    optLora = AdamW([loraA, loraB], lr = 0.08, weightDecay = 0.0)
+    mse = MSELoss()
+    lo0 = mse.forward(lx.matmul(baseW).add(lx.matmul(loraA).matmul(loraB)), ly).item()
+    loLast = lo0
+    for step in range(30) {
+        optLora.zeroGrad()
+        pred = lx.matmul(baseW).add(lx.matmul(loraA).matmul(loraB))
+        loss = mse.forward(pred, ly)
+        loss.backward()
+        optLora.step()
+        loLast = loss.item()
+    }
+    assertTrue(loLast < lo0 * 0.5)
+
+    # 6. Remaining losses (CrossEntropy labelSmoothing+ignoreIndex, BCEWithLogits, L1, SmoothL1, Huber, KLDiv, CosineEmbedding, InfoNCE)
+    lg = randn([3, 4], seed = 121, scale = 0.5, requiresGrad = true)
+    ceSm = CrossEntropyLoss(labelSmoothing = 0.1, ignoreIndex = -100)
+    ceSm.forward(lg, [0, -100, 2]).backward()
+    assertTrue(lg.grad[0] != 0.0)
+    assertNear(lg.grad[4], 0.0, 1e-12)
+
+    p1 = [0.4, -0.8, 1.2].toTensor(requiresGrad = true)
+    t1 = [1.0, 0.0, 1.0].toTensor()
+    assertTrue(gradCheck((t: Tensor) => BCEWithLogitsLoss().forward(t, t1), p1).passed)
+    assertTrue(gradCheck((t: Tensor) => L1Loss().forward(t, t1), p1).passed)
+    assertTrue(gradCheck((t: Tensor) => SmoothL1Loss(0.5).forward(t, t1), p1).passed)
+    assertTrue(gradCheck((t: Tensor) => HuberLoss(0.5).forward(t, t1), p1).passed)
+    tgtProb = lg.softmax(-1).detach()
+    assertTrue(gradCheck((t: Tensor) => KLDivLoss().forward(t.logSoftmax(-1), tgtProb), lg).passed)
+    e1 = randn([3, 4], seed = 131, scale = 0.5, requiresGrad = true)
+    e2 = randn([3, 4], seed = 137, scale = 0.5, requiresGrad = true)
+    CosineEmbeddingLoss(0.2).forward(e1, e2, [1, -1, 1]).backward()
+    InfoNCELoss(0.1).forward(e1, e2).backward()
+    assertTrue(e1.grad[0] != 0.0)
+
+    # 7. Remaining optimizers (SGD momentum+nesterov, RMSprop, Lion, Adafactor), schedulers & initializers (incl. Orthogonal)
+    for kind in range(4) {
+        wOpt = randn([4, 4], seed = 141 + kind, scale = 0.5, requiresGrad = true)
+        if kind == 0 {
+            o = SGD([wOpt], lr = 0.05, momentum = 0.9, nesterov = true, weightDecay = 0.01)
+            o.setLr(0.04)
+            for s in range(5) { o.zeroGrad(); wOpt.mul(wOpt).mean().backward(); o.step() }
+        } else if kind == 1 {
+            o = RMSprop([wOpt], lr = 0.05, momentum = 0.5, weightDecay = 0.01)
+            o.setLr(0.04)
+            for s in range(5) { o.zeroGrad(); wOpt.mul(wOpt).mean().backward(); o.step() }
+        } else if kind == 2 {
+            o = Lion([wOpt], lr = 0.02, weightDecay = 0.01)
+            o.setLr(0.02)
+            for s in range(5) { o.zeroGrad(); wOpt.mul(wOpt).mean().backward(); o.step() }
+        } else {
+            o = Adafactor([wOpt, [1.0, 2.0].toTensor(requiresGrad = true)], lr = 0.05)
+            o.setLr(0.04)
+            for s in range(5) { o.zeroGrad(); wOpt.mul(wOpt).mean().backward(); o.step() }
+        }
+        assertTrue(wOpt.mul(wOpt).mean().item() < 0.5)
+    }
+
+    slr = StepLR(0.1, 2, 0.5); _ = slr.step(); _ = slr.step(); assertNear(slr.step(), 0.05, 1e-9)
+    clr = CosineAnnealingLR(0.1, 10, 0.01); assertTrue(clr.step() <= 0.1)
+    wlr = WarmupCosineLR(0.1, 2, 10, 0.01); assertTrue(wlr.step() <= 0.1)
+    olr = OneCycleLR(0.1, 10); for s in range(10) { _ = olr.step() }
+    rlr = ReduceLROnPlateau(0.1, 0.5, 2, 1e-4); _ = rlr.step(1.0); _ = rlr.step(1.0); assertNear(rlr.step(1.0), 0.05, 1e-9)
+
+    wInit = zeros([4, 4])
+    initXavierUniformTensor(wInit); initXavierNormalTensor(wInit)
+    initKaimingUniformTensor(wInit); initKaimingNormalTensor(wInit)
+    initNormal(wInit); initUniform(wInit)
+    initOrthogonal(wInit, gain = 1.0, seed = 77)
+    gram = wInit.matmul(wInit.transpose(0, 1))
+    assertTrue(gram.sub(eye(4)).absVal().sum().item() < 1e-6)
+    wTall = zeros([6, 3])
+    initOrthogonal(wTall, gain = 1.0, seed = 88)
+    gramT = wTall.transpose(0, 1).matmul(wTall)
+    assertTrue(gramT.sub(eye(3)).absVal().sum().item() < 1e-6)
+}

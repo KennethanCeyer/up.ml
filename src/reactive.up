@@ -1,0 +1,304 @@
+# up.ml: Reactive watch / .stream() Training Telemetry, Declarative Early Stopping, NaN Guard & ReactiveTrainer
+
+import Tensor from tensor
+import StateDict from training
+import saveCheckpointAsync from parallel
+
+## Return true when a float64 value is NaN or +/-Infinity.
+## @param v Scalar value to inspect.
+## @return True when v is NaN or infinite.
+func mlIsNonFinite(v: float) -> bool {
+    return (v != v) || (v > 1e300) || (v < -1e300)
+}
+
+## Sink collecting emitted scalar telemetry values from a MetricStream.
+class MetricCollector {
+    values: List<float>
+
+    ## Initialize an empty MetricCollector.
+    func init() {
+        this.values = List<float>()
+    }
+
+    ## Return the number of collected metric events.
+    ## @return Event count.
+    func count() -> int {
+        return len(this.values)
+    }
+
+    ## Return the most recently collected value (or 0.0 if empty).
+    ## @return Latest float value.
+    func last() -> float {
+        n = len(this.values)
+        if n == 0 { return 0.0 }
+        return this.values[n - 1]
+    }
+}
+
+## Composable reactive training telemetry stream supporting filter, map, ema, windowMean, takeEvery, onNaN, subscribe, and collect.
+class MetricStream {
+    listeners: List<(float) -> nil>
+
+    ## Initialize an empty MetricStream.
+    func init() {
+        this.listeners = List<(float) -> nil>()
+    }
+
+    ## Emit a new scalar metric observation synchronously to all attached downstream subscribers.
+    ## @param v Metric value.
+    func emit(v: float) -> nil {
+        for i in range(len(this.listeners)) {
+            cb = this.listeners[i]
+            cb(v)
+        }
+    }
+
+    ## Attach a subscriber callback invoked on every emitted sample.
+    ## @param cb Callback (float) -> nil.
+    ## @return This MetricStream for fluent chaining.
+    func subscribe(cb: (float) -> nil) -> MetricStream {
+        this.listeners.push(cb)
+        return this
+    }
+
+    ## Attach a MetricCollector sink capturing every emitted sample.
+    ## @return Populated MetricCollector handle.
+    func collect() -> MetricCollector {
+        col = MetricCollector()
+        this.listeners.push((v: float) => { col.values.push(v) })
+        return col
+    }
+
+    ## Derive a downstream MetricStream forwarding only samples matching pred.
+    ## @param pred Filter predicate (float) -> bool.
+    ## @return Filtered MetricStream.
+    func filter(pred: (float) -> bool) -> MetricStream {
+        nxt = MetricStream()
+        this.listeners.push((v: float) => {
+            if pred(v) { nxt.emit(v) }
+        })
+        return nxt
+    }
+
+    ## Derive a downstream MetricStream transforming each emitted sample with f.
+    ## @param f Mapping transform (float) -> float.
+    ## @return Mapped MetricStream.
+    func map(f: (float) -> float) -> MetricStream {
+        nxt = MetricStream()
+        this.listeners.push((v: float) => {
+            nxt.emit(f(v))
+        })
+        return nxt
+    }
+
+    ## Derive a downstream MetricStream computing an Exponential Moving Average with smoothing weight alpha.
+    ## @param alpha Smoothing factor in (0, 1].
+    ## @return EMA MetricStream.
+    func ema(alpha: float = 0.2) -> MetricStream {
+        nxt = MetricStream()
+        st = [0.0, 0.0]
+        this.listeners.push((v: float) => {
+            if st[0] == 0.0 {
+                st[0] = 1.0
+                st[1] = v
+            } else {
+                st[1] = alpha * v + (1.0 - alpha) * st[1]
+            }
+            nxt.emit(st[1])
+        })
+        return nxt
+    }
+
+    ## Derive a downstream MetricStream emitting the trailing sliding-window arithmetic mean.
+    ## @param window Positive sliding window size.
+    ## @return Window-mean MetricStream.
+    func windowMean(window: int = 10) -> MetricStream {
+        w = max(1, window)
+        nxt = MetricStream()
+        buf = List<float>()
+        this.listeners.push((v: float) => {
+            buf.push(v)
+            if len(buf) > w {
+                for i in range(w) { buf[i] = buf[i + 1] }
+                _ = buf.pop()
+            }
+            s = 0.0
+            for i in range(len(buf)) { s += buf[i] }
+            nxt.emit(s / float(len(buf)))
+        })
+        return nxt
+    }
+
+    ## Derive a downstream MetricStream emitting every n-th sample (1-indexed: n, 2n, 3n, ...).
+    ## @param n Sampling stride >= 1.
+    ## @return Decimated MetricStream.
+    func takeEvery(n: int) -> MetricStream {
+        stride = max(1, n)
+        nxt = MetricStream()
+        cnt = [0]
+        this.listeners.push((v: float) => {
+            cnt[0] += 1
+            if cnt[0] % stride == 0 { nxt.emit(v) }
+        })
+        return nxt
+    }
+
+    ## Derive a downstream MetricStream emitting only non-finite (NaN / Inf) anomaly samples.
+    ## @return Anomaly MetricStream.
+    func anomalies() -> MetricStream {
+        return this.filter((v: float) => mlIsNonFinite(v))
+    }
+
+    ## Attach a callback invoked immediately whenever a NaN or Inf sample passes through this stream.
+    ## @param cb Anomaly callback (float) -> nil.
+    ## @return This MetricStream for fluent chaining.
+    func onNaN(cb: (float) -> nil) -> MetricStream {
+        _ = this.anomalies().subscribe(cb)
+        return this
+    }
+}
+
+## Reactive watched scalar signal implementing up's watch / .stream() / .subscribe() telemetry contract.
+class WatchScalar {
+    val: float
+    changeSubs: List<(float, float) -> nil>
+    outStream: MetricStream
+
+    ## Initialize a WatchScalar with an initial float64 value.
+    ## @param initVal Starting value.
+    func init(initVal: float = 0.0) {
+        this.val = initVal
+        this.changeSubs = List<(float, float) -> nil>()
+        this.outStream = MetricStream()
+    }
+
+    ## Read the current watched scalar value.
+    ## @return Current float64 value.
+    func get() -> float {
+        return this.val
+    }
+
+    ## Update the watched scalar value and notify all change subscribers and downstream .stream() pipelines.
+    ## @param nextVal Updated float64 value.
+    func set(nextVal: float) -> nil {
+        oldVal = this.val
+        this.val = nextVal
+        for i in range(len(this.changeSubs)) {
+            cb = this.changeSubs[i]
+            cb(oldVal, nextVal)
+        }
+        this.outStream.emit(nextVal)
+    }
+
+    ## Subscribe to (oldVal, newVal) transitions on this watched scalar.
+    ## @param cb Transition callback (float, float) -> nil.
+    func subscribe(cb: (float, float) -> nil) -> nil {
+        this.changeSubs.push(cb)
+    }
+
+    ## Access the composable MetricStream fed by every update to this watched scalar.
+    ## @return Downstream MetricStream.
+    func stream() -> MetricStream {
+        return this.outStream
+    }
+}
+
+## Construct a new reactive WatchScalar initialized to initVal.
+## @param initVal Starting scalar value (default 0.0).
+## @return Initialized WatchScalar.
+func watchScalar(initVal: float = 0.0) -> WatchScalar {
+    return WatchScalar(initVal)
+}
+
+## Reactive training loop orchestrator exposing watched loss, step, lr, and gradNorm streams for declarative control.
+class ReactiveTrainer {
+    loss: WatchScalar
+    step: WatchScalar
+    lr: WatchScalar
+    gradNorm: WatchScalar
+    shouldStop: bool
+    nanDetected: bool
+    bestLoss: float
+    noImproveSteps: int
+    checkpointsSaved: int
+    lastCheckpointPath: str
+
+    ## Initialize a ReactiveTrainer with live watched loss, step, lr, and gradNorm streams.
+    func init() {
+        this.loss = watchScalar(0.0)
+        this.step = watchScalar(0.0)
+        this.lr = watchScalar(0.0)
+        this.gradNorm = watchScalar(0.0)
+        this.shouldStop = false
+        this.nanDetected = false
+        this.bestLoss = 1e30
+        this.noImproveSteps = 0
+        this.checkpointsSaved = 0
+        this.lastCheckpointPath = ""
+    }
+
+    ## Record a completed training step, emitting live updates onto step, loss, lr, and gradNorm streams.
+    ## @param stepNum Completed training step index.
+    ## @param lossVal Scalar training loss value.
+    ## @param lrVal Active learning rate.
+    ## @param gradNormVal Global gradient L2 norm.
+    func recordStep(stepNum: int, lossVal: float, lrVal: float, gradNormVal: float = 0.0) -> nil {
+        this.step.set(float(stepNum))
+        this.lr.set(lrVal)
+        this.gradNorm.set(gradNormVal)
+        this.loss.set(lossVal)
+    }
+
+    ## Declaratively wire reactive early stopping onto this.loss.stream().
+    ## @param patience Number of consecutive non-improving steps before setting shouldStop = true.
+    ## @param minDelta Minimum required decrease in loss to count as improvement.
+    ## @return This ReactiveTrainer for chaining.
+    func enableEarlyStopping(patience: int = 5, minDelta: float = 1e-4) -> ReactiveTrainer {
+        self = this
+        _ = this.loss.stream().subscribe((v: float) => {
+            if mlIsNonFinite(v) { return }
+            if v < self.bestLoss - minDelta {
+                self.bestLoss = v
+                self.noImproveSteps = 0
+            } else {
+                self.noImproveSteps += 1
+                if self.noImproveSteps >= patience {
+                    self.shouldStop = true
+                }
+            }
+        })
+        return this
+    }
+
+    ## Declaratively wire NaN/Inf anomaly detection onto loss and gradNorm streams to halt diverging runs immediately.
+    ## @return This ReactiveTrainer for chaining.
+    func enableNanGuard() -> ReactiveTrainer {
+        self = this
+        _ = this.loss.stream().onNaN((v: float) => {
+            self.nanDetected = true
+            self.shouldStop = true
+        })
+        _ = this.gradNorm.stream().onNaN((v: float) => {
+            self.nanDetected = true
+            self.shouldStop = true
+        })
+        return this
+    }
+
+    ## Declaratively trigger non-blocking upflow .safetensors checkpoints every interval steps via step.stream().
+    ## @param interval Step cadence between checkpoints.
+    ## @param pathPrefix File path prefix (step index and .safetensors are appended).
+    ## @param sdProvider Zero-arg closure returning the current model StateDict.
+    ## @return This ReactiveTrainer for chaining.
+    func enableCheckpointEvery(interval: int, pathPrefix: str, sdProvider: () -> StateDict) -> ReactiveTrainer {
+        self = this
+        _ = this.step.stream().takeEvery(interval).subscribe((s: float) => {
+            ckptPath = pathPrefix + "_step" + str(int(s)) + ".safetensors"
+            sd = sdProvider()
+            _ = saveCheckpointAsync(sd, ckptPath)
+            self.checkpointsSaved += 1
+            self.lastCheckpointPath = ckptPath
+        })
+        return this
+    }
+}

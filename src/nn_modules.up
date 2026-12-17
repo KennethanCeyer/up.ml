@@ -1,0 +1,792 @@
+# up.ml: PyTorch-Style Module Ecosystem — Module, Sequential, ModuleList, Linear, Norms, Dropout, Embedding, Flatten & Residual
+
+import math
+import Device, deviceCpu from device
+import Tensor, mlComputeSize from tensor
+import StateDict from training
+import tensor, zeros, ones, randn, mlDynTensor, DynOp from autograd_core
+import autograd_ops
+import autograd_reduce
+import autograd_bwd
+
+## Named parameter pair returned by Module.namedParameters().
+class NamedParam {
+    name: str
+    tensor: Tensor
+
+    ## Construct a NamedParam entry.
+    ## @param name Hierarchical parameter name (for example "0.weight").
+    ## @param tensor Parameter Tensor reference.
+    func init(name: str, tensor: Tensor) {
+        this.name = name
+        this.tensor = tensor
+    }
+}
+
+## Polymorphic PyTorch-style neural network module handle supporting forward, parameters, stateDict, train/eval, zeroGrad, and to(device).
+class Module {
+    name: str
+    training: bool
+    device: Device
+    fwdFn: (Tensor) -> Tensor
+    paramsFn: () -> List<Tensor>
+    namedFn: () -> List<NamedParam>
+    modeFn: (bool) -> nil
+
+    ## Construct a polymorphic Module wrapper binding forward, parameter discovery, and train/eval callbacks.
+    ## @param name Human-readable layer/module type name.
+    ## @param fwdFn Forward pass closure (Tensor) -> Tensor.
+    ## @param paramsFn Closure returning trainable parameter Tensors.
+    ## @param namedFn Closure returning NamedParam entries.
+    ## @param modeFn Closure toggling training/eval state on the underlying layer.
+    func init(
+        name: str,
+        fwdFn: (Tensor) -> Tensor,
+        paramsFn: () -> List<Tensor>,
+        namedFn: () -> List<NamedParam>,
+        modeFn: (bool) -> nil
+    ) {
+        this.name = name
+        this.training = true
+        this.device = deviceCpu()
+        this.fwdFn = fwdFn
+        this.paramsFn = paramsFn
+        this.namedFn = namedFn
+        this.modeFn = modeFn
+    }
+
+    ## Run the forward pass of this module on input tensor x.
+    ## @param x Input Tensor.
+    ## @return Output Tensor.
+    func forward(x: Tensor) -> Tensor {
+        f = this.fwdFn
+        return f(x)
+    }
+
+    ## Return all trainable parameter Tensors owned by this module and its children.
+    ## @return Flat List<Tensor> of parameters.
+    func parameters() -> List<Tensor> {
+        f = this.paramsFn
+        return f()
+    }
+
+    ## Return all named parameter entries with hierarchical dot-separated keys.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        f = this.namedFn
+        return f()
+    }
+
+    ## Export this module's parameters into a safetensors-compatible StateDict.
+    ## @return Populated StateDict.
+    func stateDict() -> StateDict {
+        sd = StateDict()
+        nps = this.namedParameters()
+        for i in range(len(nps)) { sd.set(nps[i].name, nps[i].tensor) }
+        return sd
+    }
+
+    ## Restore matching parameter values in-place from a StateDict.
+    ## @param sd Source StateDict.
+    ## @return Number of parameter tensors loaded.
+    func loadStateDict(sd: StateDict) -> int {
+        nps = this.namedParameters()
+        loaded = 0
+        for i in range(len(nps)) {
+            nm = nps[i].name
+            for k in range(len(sd.names)) {
+                if sd.names[k] == nm {
+                    src = sd.tensors[k]
+                    dst = nps[i].tensor
+                    n = min(dst.size, src.size)
+                    for j in range(n) { dst.data[j] = src.data[j] }
+                    loaded += 1
+                    break
+                }
+            }
+        }
+        return loaded
+    }
+
+    ## Switch this module and all children into training mode.
+    ## @return This Module for chaining.
+    func train() -> Module {
+        this.training = true
+        m = this.modeFn
+        m(true)
+        return this
+    }
+
+    ## Switch this module and all children into evaluation mode (disables dropout and freezes BatchNorm running stats).
+    ## @return This Module for chaining.
+    func eval() -> Module {
+        this.training = false
+        m = this.modeFn
+        m(false)
+        return this
+    }
+
+    ## Zero gradient buffers across all trainable parameters in this module.
+    func zeroGrad() -> nil {
+        ps = this.parameters()
+        for i in range(len(ps)) { ps[i].zeroGrad() }
+    }
+
+    ## Update target device placement metadata across this module and all parameters.
+    ## @param dev Destination Device.
+    ## @return This Module for chaining.
+    func to(dev: Device) -> Module {
+        this.device = dev
+        ps = this.parameters()
+        for i in range(len(ps)) { ps[i].device = dev }
+        return this
+    }
+
+    ## Return total scalar parameter count across all parameters in this module.
+    ## @return Parameter count.
+    func numParameters() -> int {
+        ps = this.parameters()
+        tot = 0
+        for i in range(len(ps)) { tot += ps[i].size }
+        return tot
+    }
+}
+
+## Ordered container of child Modules analogous to PyTorch nn.ModuleList.
+class ModuleList {
+    modules: List<Module>
+
+    ## Initialize an empty ModuleList.
+    func init() {
+        this.modules = List<Module>()
+    }
+
+    ## Append a Module to this list.
+    ## @param m Child Module.
+    ## @return This ModuleList for chaining.
+    func append(m: Module) -> ModuleList {
+        this.modules.push(m)
+        return this
+    }
+
+    ## Retrieve child Module at index idx.
+    ## @param idx Zero-based child index.
+    ## @return Child Module.
+    func at(idx: int) -> Module {
+        return this.modules[idx]
+    }
+
+    ## Return the number of child modules in this list.
+    ## @return Child count.
+    func len() -> int {
+        return len(this.modules)
+    }
+
+    ## Collect all parameters across child modules.
+    ## @return Flat List<Tensor>.
+    func parameters() -> List<Tensor> {
+        out = List<Tensor>()
+        for i in range(len(this.modules)) {
+            ps = this.modules[i].parameters()
+            for j in range(len(ps)) { out.push(ps[j]) }
+        }
+        return out
+    }
+
+    ## Collect all named parameters prefixed by child index ("0.weight", "1.bias", ...).
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        out = List<NamedParam>()
+        for i in range(len(this.modules)) {
+            nps = this.modules[i].namedParameters()
+            pfx = str(i) + "."
+            for j in range(len(nps)) { out.push(NamedParam(pfx + nps[j].name, nps[j].tensor)) }
+        }
+        return out
+    }
+
+    ## Set all child modules to training mode.
+    func train() -> nil {
+        for i in range(len(this.modules)) { _ = this.modules[i].train() }
+    }
+
+    ## Set all child modules to evaluation mode.
+    func eval() -> nil {
+        for i in range(len(this.modules)) { _ = this.modules[i].eval() }
+    }
+
+    ## Zero gradients across all child modules.
+    func zeroGrad() -> nil {
+        for i in range(len(this.modules)) { this.modules[i].zeroGrad() }
+    }
+}
+
+## Sequential pipeline container executing child Modules in order (PyTorch nn.Sequential).
+class Sequential {
+    layers: ModuleList
+    training: bool
+
+    ## Initialize an empty Sequential container.
+    func init() {
+        this.layers = ModuleList()
+        this.training = true
+    }
+
+    ## Append a Module stage to this Sequential container.
+    ## @param m Module to append.
+    ## @return This Sequential container for chaining.
+    func add(m: Module) -> Sequential {
+        _ = this.layers.append(m)
+        return this
+    }
+
+    ## Run input Tensor x sequentially through all child modules.
+    ## @param x Input Tensor.
+    ## @return Final output Tensor.
+    func forward(x: Tensor) -> Tensor {
+        acts = [x]
+        for i in range(this.layers.len()) {
+            acts.push(this.layers.at(i).forward(acts[i]))
+        }
+        return acts[len(acts) - 1]
+    }
+
+    ## Collect all trainable parameters from all stages.
+    ## @return Flat List<Tensor>.
+    func parameters() -> List<Tensor> { return this.layers.parameters() }
+
+    ## Collect all named parameters across all stages.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> { return this.layers.namedParameters() }
+
+    ## Export StateDict for all stages.
+    ## @return StateDict.
+    func stateDict() -> StateDict { return this.asModule().stateDict() }
+
+    ## Load StateDict into all stages.
+    ## @param sd Source StateDict.
+    ## @return Number of tensors restored.
+    func loadStateDict(sd: StateDict) -> int { return this.asModule().loadStateDict(sd) }
+
+    ## Switch all stages to training mode.
+    ## @return This Sequential container.
+    func train() -> Sequential { this.training = true; this.layers.train(); return this }
+
+    ## Switch all stages to evaluation mode.
+    ## @return This Sequential container.
+    func eval() -> Sequential { this.training = false; this.layers.eval(); return this }
+
+    ## Zero gradients on all stages.
+    func zeroGrad() -> nil { this.layers.zeroGrad() }
+
+    ## Wrap this Sequential container as a composable Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module(
+            "Sequential",
+            (x: Tensor) => self.forward(x),
+            () => self.parameters(),
+            () => self.namedParameters(),
+            (tr: bool) => { if tr { _ = self.train() } else { _ = self.eval() } }
+        )
+    }
+}
+
+## Declarative trailing-block Sequential model builder (idiomatic up DSL).
+## @param builder Trailing block receiving a Sequential container to populate.
+## @return Constructed Sequential model.
+## @example
+## import up.ml
+## func main() {
+##     net = sequential { s =>
+##         _ = s.add(Linear(4, 8).asModule()).add(geluModule()).add(Linear(8, 2).asModule())
+##     }
+##     y = net.forward(randn([2, 4]))
+##     print(y.shape[0], y.shape[1])
+## }
+func sequential(builder: (Sequential) -> nil) -> Sequential {
+    s = Sequential()
+    builder(s)
+    return s
+}
+
+## Construct a stateless ReLU Module stage for Sequential pipelines.
+## @return ReLU Module.
+func reluModule() -> Module {
+    return Module("ReLU", (x: Tensor) => x.relu(), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => {})
+}
+
+## Construct a stateless GELU Module stage for Sequential pipelines.
+## @return GELU Module.
+func geluModule() -> Module {
+    return Module("GELU", (x: Tensor) => x.gelu(), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => {})
+}
+
+## Construct a stateless SiLU Module stage for Sequential pipelines.
+## @return SiLU Module.
+func siluModule() -> Module {
+    return Module("SiLU", (x: Tensor) => x.silu(), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => {})
+}
+
+## Construct a stateless Tanh Module stage for Sequential pipelines.
+## @return Tanh Module.
+func tanhModule() -> Module {
+    return Module("Tanh", (x: Tensor) => x.tanh(), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => {})
+}
+
+## Construct a stateless Sigmoid Module stage for Sequential pipelines.
+## @return Sigmoid Module.
+func sigmoidModule() -> Module {
+    return Module("Sigmoid", (x: Tensor) => x.sigmoid(), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => {})
+}
+
+## PyTorch-style affine projection layer y = xW + b supporting arbitrary leading batch dimensions [..., inFeatures] -> [..., outFeatures].
+class Linear {
+    inFeatures: int
+    outFeatures: int
+    hasBias: bool
+    weight: Tensor
+    bias: Tensor
+    training: bool
+
+    ## Construct a Kaiming-scaled Linear layer.
+    ## @param inFeatures Input feature width.
+    ## @param outFeatures Output feature width.
+    ## @param bias Include trainable bias vector when true (default true).
+    ## @param seed Deterministic initialization seed (default 42).
+    func init(inFeatures: int, outFeatures: int, bias: bool = true, seed: int = 42) {
+        this.inFeatures = inFeatures
+        this.outFeatures = outFeatures
+        this.hasBias = bias
+        sc = sqrt(2.0 / float(max(1, inFeatures + outFeatures)))
+        this.weight = randn([inFeatures, outFeatures], seed, sc, true)
+        this.bias = zeros([outFeatures], bias)
+        this.training = true
+    }
+
+    ## Apply affine projection to input Tensor [..., inFeatures].
+    ## @param x Input Tensor.
+    ## @return Projected Tensor [..., outFeatures].
+    func forward(x: Tensor) -> Tensor {
+        if len(x.shape) == 2 {
+            out = x.matmul(this.weight)
+            return this.hasBias ? out.add(this.bias) : out
+        }
+        orig = x.shape.clone()
+        rows = x.size / max(1, this.inFeatures)
+        flat = x.reshape([rows, this.inFeatures])
+        out2 = flat.matmul(this.weight)
+        if this.hasBias { out2 = out2.add(this.bias) }
+        outShape = orig.clone(); outShape[len(outShape) - 1] = this.outFeatures
+        return out2.reshape(outShape)
+    }
+
+    ## Return trainable parameter list [weight] or [weight, bias].
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> {
+        return this.hasBias ? [this.weight, this.bias] : [this.weight]
+    }
+
+    ## Return named parameter entries.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        if this.hasBias {
+            return [NamedParam("weight", this.weight), NamedParam("bias", this.bias)]
+        }
+        return [NamedParam("weight", this.weight)]
+    }
+
+    ## Wrap this Linear layer as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("Linear", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => { self.training = tr })
+    }
+}
+
+## PyTorch-style LayerNorm over the last feature dimension [..., normalizedShape].
+class LayerNorm {
+    normalizedShape: int
+    eps: float
+    weight: Tensor
+    bias: Tensor
+
+    ## Construct a LayerNorm layer.
+    ## @param normalizedShape Feature dimension size.
+    ## @param eps Numerical stability epsilon (default 1e-5).
+    func init(normalizedShape: int, eps: float = 1e-5) {
+        this.normalizedShape = normalizedShape
+        this.eps = eps
+        this.weight = ones([normalizedShape], true)
+        this.bias = zeros([normalizedShape], true)
+    }
+
+    ## Normalize input Tensor x over its last axis.
+    ## @param x Input Tensor [..., normalizedShape].
+    ## @return Normalized Tensor.
+    func forward(x: Tensor) -> Tensor {
+        return x.layerNorm(this.weight, this.bias, this.eps)
+    }
+
+    ## Return trainable parameters [weight, bias].
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return [this.weight, this.bias] }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        return [NamedParam("weight", this.weight), NamedParam("bias", this.bias)]
+    }
+
+    ## Wrap this LayerNorm as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("LayerNorm", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => {})
+    }
+}
+
+## PyTorch/Llama-style RMSNorm over the last feature dimension [..., dim].
+class RMSNorm {
+    dim: int
+    eps: float
+    weight: Tensor
+
+    ## Construct an RMSNorm layer.
+    ## @param dim Feature dimension size.
+    ## @param eps Numerical stability epsilon (default 1e-5).
+    func init(dim: int, eps: float = 1e-5) {
+        this.dim = dim
+        this.eps = eps
+        this.weight = ones([dim], true)
+    }
+
+    ## Apply RMSNorm to input Tensor x.
+    ## @param x Input Tensor [..., dim].
+    ## @return Normalized Tensor.
+    func forward(x: Tensor) -> Tensor {
+        return x.rmsNorm(this.weight, this.eps)
+    }
+
+    ## Return trainable parameters [weight].
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return [this.weight] }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> { return [NamedParam("weight", this.weight)] }
+
+    ## Wrap this RMSNorm as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("RMSNorm", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => {})
+    }
+}
+
+## PyTorch-style GroupNorm normalizing across channel groups for [B, C, ...] feature maps with full autograd.
+class GroupNorm {
+    numGroups: int
+    numChannels: int
+    eps: float
+    weight: Tensor
+    bias: Tensor
+
+    ## Construct a GroupNorm layer.
+    ## @param numGroups Number of channel groups dividing numChannels.
+    ## @param numChannels Total channel count C.
+    ## @param eps Stability epsilon (default 1e-5).
+    func init(numGroups: int, numChannels: int, eps: float = 1e-5) {
+        this.numGroups = max(1, numGroups)
+        this.numChannels = numChannels
+        this.eps = eps
+        this.weight = ones([numChannels], true)
+        this.bias = zeros([numChannels], true)
+    }
+
+    ## Apply GroupNorm to input Tensor x of shape [B, C, ...].
+    ## @param x Input Tensor.
+    ## @return Group-normalized Tensor matching x.shape.
+    func forward(x: Tensor) -> Tensor {
+        bSz = x.shape[0]; ch = this.numChannels
+        spatial = x.size / max(1, bSz * ch)
+        gSize = (ch / this.numGroups) * spatial
+        grouped = x.reshape([bSz * this.numGroups, gSize])
+        mu = grouped.mean(-1, true)
+        vr = grouped.variance(-1, false, true)
+        normed = grouped.sub(mu).mul(vr.addScalar(this.eps).rsqrt(0.0)).reshape(x.shape)
+        # Broadcast affine [1, C, 1, ...]
+        affShape = listFill(len(x.shape), 1); affShape[1] = ch
+        return normed.mul(this.weight.reshape(affShape)).add(this.bias.reshape(affShape))
+    }
+
+    ## Return trainable parameters [weight, bias].
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return [this.weight, this.bias] }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        return [NamedParam("weight", this.weight), NamedParam("bias", this.bias)]
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("GroupNorm", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => {})
+    }
+}
+
+## PyTorch-style BatchNorm1d for 2D [B, C] or 3D [B, C, L] inputs with running statistics and full autograd.
+class BatchNorm1d {
+    numFeatures: int
+    eps: float
+    momentum: float
+    training: bool
+    weight: Tensor
+    bias: Tensor
+    runningMean: Tensor
+    runningVar: Tensor
+
+    ## Construct a BatchNorm1d layer.
+    ## @param numFeatures Channel/feature count C.
+    ## @param eps Stability epsilon (default 1e-5).
+    ## @param momentum Running stats EMA momentum (default 0.1).
+    func init(numFeatures: int, eps: float = 1e-5, momentum: float = 0.1) {
+        this.numFeatures = numFeatures
+        this.eps = eps
+        this.momentum = momentum
+        this.training = true
+        this.weight = ones([numFeatures], true)
+        this.bias = zeros([numFeatures], true)
+        this.runningMean = zeros([numFeatures], false)
+        this.runningVar = ones([numFeatures], false)
+    }
+
+    ## Normalize [B, C] or [B, C, L] activations across batch (and length) dimensions.
+    ## @param x Input Tensor.
+    ## @return Normalized Tensor.
+    func forward(x: Tensor) -> Tensor {
+        if len(x.shape) == 2 {
+            if this.training {
+                mu = x.mean(0, true)
+                vr = x.variance(0, false, true)
+                for c in range(this.numFeatures) {
+                    this.runningMean.data[c] = (1.0 - this.momentum) * this.runningMean.data[c] + this.momentum * mu.data[c]
+                    this.runningVar.data[c] = (1.0 - this.momentum) * this.runningVar.data[c] + this.momentum * vr.data[c]
+                }
+                return x.sub(mu).mul(vr.addScalar(this.eps).rsqrt(0.0)).mul(this.weight).add(this.bias)
+            }
+            return x.sub(this.runningMean).mul(this.runningVar.addScalar(this.eps).rsqrt(0.0)).mul(this.weight).add(this.bias)
+        }
+        # 3D [B, C, L] -> permute to [B, L, C] -> reshape [B*L, C]
+        b = x.shape[0]; c = x.shape[1]; l = x.shape[2]
+        flat = x.permute([0, 2, 1]).reshape([b * l, c])
+        out2 = this.forward(flat)
+        return out2.reshape([b, l, c]).permute([0, 2, 1])
+    }
+
+    ## Return trainable parameters [weight, bias].
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return [this.weight, this.bias] }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        return [NamedParam("weight", this.weight), NamedParam("bias", this.bias)]
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("BatchNorm1d", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => { self.training = tr })
+    }
+}
+
+## PyTorch-style BatchNorm2d normalizing 4D [B, C, H, W] spatial feature maps with running statistics and full autograd.
+class BatchNorm2d {
+    inner: BatchNorm1d
+
+    ## Construct a BatchNorm2d layer.
+    ## @param numFeatures Channel count C.
+    ## @param eps Stability epsilon (default 1e-5).
+    ## @param momentum Running stats EMA momentum (default 0.1).
+    func init(numFeatures: int, eps: float = 1e-5, momentum: float = 0.1) {
+        this.inner = BatchNorm1d(numFeatures, eps, momentum)
+    }
+
+    ## Normalize 4D [B, C, H, W] input tensor per channel across B, H, W.
+    ## @param x Input 4D Tensor [B, C, H, W].
+    ## @return Normalized 4D Tensor.
+    func forward(x: Tensor) -> Tensor {
+        b = x.shape[0]; c = x.shape[1]; h = x.shape[2]; w = x.shape[3]
+        flat = x.permute([0, 2, 3, 1]).reshape([b * h * w, c])
+        out2 = this.inner.forward(flat)
+        return out2.reshape([b, h, w, c]).permute([0, 3, 1, 2])
+    }
+
+    ## Return trainable parameters.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return this.inner.parameters() }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> { return this.inner.namedParameters() }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("BatchNorm2d", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => { self.inner.training = tr })
+    }
+}
+
+## PyTorch-style inverted Dropout Module respecting train() / eval() mode.
+class Dropout {
+    p: float
+    training: bool
+    seed: int
+
+    ## Construct a Dropout layer with drop probability p.
+    ## @param p Drop probability in [0, 1) (default 0.1).
+    ## @param seed Initial PRNG seed (default 42).
+    func init(p: float = 0.1, seed: int = 42) {
+        this.p = p
+        this.training = true
+        this.seed = seed
+    }
+
+    ## Apply dropout when in training mode or identity in eval mode.
+    ## @param x Input Tensor.
+    ## @return Output Tensor.
+    func forward(x: Tensor) -> Tensor {
+        this.seed = (this.seed * 1103515245 + 12345) & 2147483647
+        return x.dropout(this.p, this.training, this.seed)
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("Dropout", (x: Tensor) => self.forward(x), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => { self.training = tr })
+    }
+}
+
+## PyTorch-style token Embedding lookup table with full autograd via Tensor.indexSelect.
+class Embedding {
+    numEmbeddings: int
+    embeddingDim: int
+    weight: Tensor
+
+    ## Construct an Embedding lookup table of shape [numEmbeddings, embeddingDim].
+    ## @param numEmbeddings Vocabulary size.
+    ## @param embeddingDim Vector width.
+    ## @param seed Deterministic initialization seed (default 42).
+    func init(numEmbeddings: int, embeddingDim: int, seed: int = 42) {
+        this.numEmbeddings = numEmbeddings
+        this.embeddingDim = embeddingDim
+        this.weight = randn([numEmbeddings, embeddingDim], seed, 0.02, true)
+    }
+
+    ## Gather embedding vectors for a 1D integer token ID list -> [seqLen, embeddingDim].
+    ## @param indices Token index list.
+    ## @return Gathered embedding Tensor with autograd into weight.
+    func forwardIds(indices: List<int>) -> Tensor {
+        return this.weight.indexSelect(0, indices)
+    }
+
+    ## Gather embedding vectors for a Tensor of float-encoded integer indices (preserving shape + [embeddingDim]).
+    ## @param x Index Tensor.
+    ## @return Gathered embedding Tensor.
+    func forward(x: Tensor) -> Tensor {
+        ids = listFill(x.size, 0)
+        for i in range(x.size) { ids[i] = int(x.data[i]) }
+        out = this.weight.indexSelect(0, ids)
+        sh = x.shape.clone(); sh.push(this.embeddingDim)
+        return out.reshape(sh)
+    }
+
+    ## Return trainable parameters [weight].
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return [this.weight] }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> { return [NamedParam("weight", this.weight)] }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("Embedding", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => {})
+    }
+}
+
+## Flatten layer collapsing dimensions [startDim, endDim] into a single axis (PyTorch nn.Flatten).
+class Flatten {
+    startDim: int
+    endDim: int
+
+    ## Construct a Flatten layer.
+    ## @param startDim First dimension to flatten (default 1, preserving batch dim).
+    ## @param endDim Last dimension to flatten inclusive (default -1).
+    func init(startDim: int = 1, endDim: int = -1) {
+        this.startDim = startDim
+        this.endDim = endDim
+    }
+
+    ## Flatten input Tensor x.
+    ## @param x Input Tensor.
+    ## @return Flattened Tensor.
+    func forward(x: Tensor) -> Tensor {
+        return x.flatten(this.startDim, this.endDim)
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("Flatten", (x: Tensor) => self.forward(x), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => {})
+    }
+}
+
+## Residual skip-connection wrapper computing y = x + inner(x) with full autograd.
+class Residual {
+    inner: Module
+
+    ## Construct a Residual wrapper around any child Module.
+    ## @param inner Sub-module whose output is added to the residual input.
+    func init(inner: Module) {
+        this.inner = inner
+    }
+
+    ## Compute residual connection x + inner.forward(x).
+    ## @param x Input Tensor.
+    ## @return Output Tensor.
+    func forward(x: Tensor) -> Tensor {
+        return x.add(this.inner.forward(x))
+    }
+
+    ## Return trainable parameters of the wrapped module.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return this.inner.parameters() }
+
+    ## Return named parameters prefixed with "inner.".
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        nps = this.inner.namedParameters()
+        out = List<NamedParam>()
+        for i in range(len(nps)) { out.push(NamedParam("inner." + nps[i].name, nps[i].tensor)) }
+        return out
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("Residual", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => { if tr { _ = self.inner.train() } else { _ = self.inner.eval() } })
+    }
+}

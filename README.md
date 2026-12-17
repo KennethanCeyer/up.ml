@@ -21,7 +21,7 @@
   <img src="./docs/assets/demo_light.svg#gh-light-mode-only" width="680" alt="up.ml demo" />
 </p>
 
-`up.ml` compiles directly to native machine code through LLVM 18 (`-O3`) with reverse-mode autograd, CNN/RNN/Transformer layers, **external HuggingFace & Kaggle Model Hub loaders** (`up.ml.hub.huggingface`, `up.ml.hub.kaggle`) for **Llama, Qwen, and Gemma** safetensors/GGUF inference, **PEFT & LLM Alignment** (LoRA, DoRA, QLoRA, SFT, RM, RLHF, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, DAPO, Best-of-N), **Reinforcement Learning** (Q-Learning, SARSA, DQN, Double DQN, PER, REINFORCE, A2C, PPO, TD3, SAC), **Hyperparameter Optimization** (Grid, Random, TPE, GP-UCB, MedianPruner, Hyperband, PBT), **Distributed Parallelism** (DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, 3D DeviceMesh), **live `for`-loop progress animations & `up.num` visualization**, and INT8/INT4 edge serving, with zero Python runtime overhead. Browse docs and interactive demos at [ml.uplang.dev](https://ml.uplang.dev).
+`up.ml` compiles directly to native machine code through LLVM 18 (`-O3`) with **5 `up`-native architectural pillars** — **Type Receiver Extensions (`[float].toTensor()`, fluent N-D `Tensor` autograd)**, **Trailing-Block Scopes (`noGradScope { ... }`, `autocastScope("bf16") { ... }`, `sequential { ... }`)**, **multi-threaded `upflow` parallelism (`MlFlowPool`, `AsyncDataLoader`, parallel RL rollouts, async `.safetensors` checkpoints)**, **zero-intermediate `LazyTensor` fusion & JAX-style `jit`**, and **reactive `WatchScalar` / `.stream()` `ReactiveTrainer` telemetry** — plus full **PyTorch `nn` + JAX (`grad`, `jacrev`, `jacfwd`, `vmap`, `scan`, `PyTree`, `PRNGKey`) parity**, **external HuggingFace & Kaggle Model Hub loaders** for **Llama, Qwen, and Gemma**, **PEFT & LLM Alignment**, **RL**, **HPO**, **Distributed Parallelism**, and INT8/INT4 edge serving. Browse docs and interactive demos at [ml.uplang.dev](https://ml.uplang.dev) and see the full 1:1 parity matrix in [docs/jax_pytorch_parity.md](./docs/jax_pytorch_parity.md).
 
 ## Installation
 
@@ -40,37 +40,39 @@ Or declare it in `upkg.toml` and run `up pkg install`:
 
 ## Quick Start
 
-Train a 2 layer SiLU MLP with Huber loss, AdamW, and cosine warmup in `main.up`:
+Train a 2-layer GELU MLP with fluent receiver extensions, declarative `sequential { ... }`, `AdamW`, `WarmupCosineLR`, and reactive `ReactiveTrainer` streams in `main.up`:
 
 ```up
 import up.ml
 
 func main() {
-    eng = AutogradEngine(deviceCpu(), 42)
-    fc1 = LinearLayer(eng, 4, 16)
-    fc2 = LinearLayer(eng, 16, 1)
-    params = List<Tensor>()
-    params.extend(fc1.params())
-    params.extend(fc2.params())
+    model = sequential { s =>
+        _ = s.add(Linear(4, 16, seed = 42).asModule())
+             .add(siluModule())
+             .add(Linear(16, 1, seed = 43).asModule())
+    }
+    opt = AdamW(model.parameters(), lr = 0.025, weightDecay = 0.01)
+    sched = WarmupCosineLR(0.025, warmupSteps = 5, totalSteps = 40, minLr = 0.002)
+    lossFn = HuberLoss(delta = 1.0)
+    trainer = ReactiveTrainer().enableEarlyStopping(patience = 10).enableNanGuard()
 
-    opt = AdamWOptimizer(params, 0.025, 0.9, 0.999, 1e-8, 0.01)
-    sched = CosineAnnealingScheduler(5, 40, 0.025, 0.002)
-
-    xs = eng.makeTensor([4, 4], [1.0, 0.0, 0.5, -0.5, 0.0, 1.0, -0.5, 0.5, 1.0, 1.0, 0.2, 0.2, -1.0, 0.5, 0.0, 1.0], false)
-    ys = eng.makeTensor([4, 1], [1.5, -0.5, 2.0, -1.0], false)
+    xs = [[1.0, 0.0, 0.5, -0.5], [0.0, 1.0, -0.5, 0.5], [1.0, 1.0, 0.2, 0.2], [-1.0, 0.5, 0.0, 1.0]].toTensor()
+    ys = [[1.5], [-0.5], [2.0], [-1.0]].toTensor()
 
     firstLoss = 0.0
     lastLoss = 0.0
     for step in range(40) {
-        eng.clearTape()
+        lr = sched.step()
+        opt.setLr(lr)
         opt.zeroGrad()
-        loss = eng.huberLoss(fc2.forward(eng, eng.silu(fc1.forward(eng, xs))), ys, 1.0)
+        loss = lossFn.forward(model.forward(xs), ys)
         if step == 0 { firstLoss = loss.item() }
         lastLoss = loss.item()
-        eng.backward(loss)
-        _ = clipGradNorm(params, 1.0)
-        _ = sched.stepAdamW(opt)
+        loss.backward()
+        gNorm = clipGradNorm(model.parameters(), 1.0)
         opt.step()
+        trainer.recordStep(step, lastLoss, lr, gNorm)
+        if trainer.shouldStop { break }
     }
     print("start_loss=" + formatFloat(firstLoss, 4), "final_loss=" + formatFloat(lastLoss, 4))
 }

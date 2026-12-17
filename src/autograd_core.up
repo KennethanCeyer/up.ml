@@ -1,0 +1,683 @@
+# up.ml: Dynamic N-D Autograd Core — Scopes, Tensor Factories, Receiver Extensions, Broadcasting & Matmul/Einsum
+
+import os
+import math
+import Device, deviceCpu, deviceCuda, deviceMps, deviceTpu, deviceRocm, deviceVulkan, deviceXpu, mlClamp from device
+import Tensor, mlComputeSize, mlComputeStrides from tensor
+import NdArrayView, quantizeAutocast from context
+
+## Dynamic autograd graph operation tags stored on Tensor.opTag.
+enum DynOp {
+    Leaf
+    Add
+    AddScalar
+    Sub
+    Mul
+    Scale
+    Div
+    Pow
+    Neg
+    Matmul
+    Bmm
+    Einsum
+    Reshape
+    Transpose
+    Permute
+    Slice
+    Gather
+    Scatter
+    IndexSelect
+    MaskedFill
+    Where
+    Cat
+    Expand
+    Repeat
+    Clamp
+    Abs
+    Exp
+    Log
+    Sqrt
+    Rsqrt
+    Sin
+    Cos
+    Tanh
+    Sigmoid
+    Relu
+    LeakyRelu
+    Gelu
+    Silu
+    Dropout
+    Softmax
+    LogSoftmax
+    LayerNorm
+    RmsNorm
+    Sum
+    Mean
+    Var
+    Norm
+    Conv1d
+    Conv2d
+    ConvTranspose2d
+    MaxPool2d
+    AvgPool2d
+    CrossEntropy
+    BceWithLogits
+    MseLoss
+    L1Loss
+    SmoothL1Loss
+    KlDivLoss
+}
+
+## Return true when dynamic autograd graph recording is currently enabled.
+## @return True unless inside a noGradScope block.
+func mlIsGradEnabled() -> bool {
+    return os.env("UP_ML_NO_GRAD") != "1"
+}
+
+## Return the active autocast precision string ("fp32", "bf16", or "fp16").
+## @return Active autocast dtype string.
+func mlCurrentAutocast() -> str {
+    v = os.env("UP_ML_AUTOCAST")
+    if v == "bf16" || v == "fp16" { return v }
+    return "fp32"
+}
+
+## Return the active default compute Device set by withDeviceScope (defaults to CPU).
+## @return Active Device descriptor.
+func mlCurrentDevice() -> Device {
+    v = os.env("UP_ML_DEVICE")
+    if v.startsWith("mps") { return deviceMps() }
+    if v.startsWith("cuda") { return deviceCuda(0) }
+    if v.startsWith("tpu") { return deviceTpu(0) }
+    if v.startsWith("rocm") { return deviceRocm(0) }
+    if v.startsWith("vulkan") { return deviceVulkan(0) }
+    if v.startsWith("xpu") { return deviceXpu(0) }
+    return deviceCpu()
+}
+
+## Execute a trailing block with dynamic gradient recording temporarily disabled.
+## @param body Trailing block executed with gradients disabled.
+## @example
+## import up.ml
+## func main() {
+##     noGradScope {
+##         t = [1.0, 2.0].toTensor(requiresGrad = true)
+##         y = t.scale(2.0)
+##         print(y.requiresGrad)
+##     }
+## }
+func noGradScope(body: (int) -> nil) -> nil {
+    prev = os.env("UP_ML_NO_GRAD")
+    os.setEnv("UP_ML_NO_GRAD", "1")
+    body(0)
+    os.setEnv("UP_ML_NO_GRAD", prev)
+}
+
+## Execute a trailing block with dynamic gradient recording explicitly enabled.
+## @param body Trailing block executed with gradients enabled.
+func enableGradScope(body: (int) -> nil) -> nil {
+    prev = os.env("UP_ML_NO_GRAD")
+    os.setEnv("UP_ML_NO_GRAD", "0")
+    body(0)
+    os.setEnv("UP_ML_NO_GRAD", prev)
+}
+
+## Execute a trailing block with the given Device active as default for new tensors.
+## @param dev Device descriptor to activate inside the block.
+## @param body Trailing block executed while dev is active.
+func withDeviceScope(dev: Device, body: (int) -> nil) -> nil {
+    prev = os.env("UP_ML_DEVICE")
+    os.setEnv("UP_ML_DEVICE", dev.toStr())
+    body(0)
+    os.setEnv("UP_ML_DEVICE", prev)
+}
+
+## Execute a trailing block with reduced-precision autocast active ("bf16", "fp16", or "fp32").
+## @param dtype Target autocast precision string.
+## @param body Trailing block executed under autocast.
+func autocastScope(dtype: str = "bf16", body: (int) -> nil) -> nil {
+    prev = os.env("UP_ML_AUTOCAST")
+    os.setEnv("UP_ML_AUTOCAST", dtype)
+    body(0)
+    os.setEnv("UP_ML_AUTOCAST", prev)
+}
+
+## Construct a standalone dynamic-graph Tensor honoring active scope (noGradScope, autocastScope, withDeviceScope).
+## @param shape Dimension sizes along each axis.
+## @param data Flat row-major element buffer.
+## @param requiresGrad Whether to track gradients on this tensor.
+## @param op Dynamic operation tag (DynOp).
+## @param parents Upstream parent tensors in the dynamic DAG.
+## @param auxInts Optional auxiliary integer metadata for backward.
+## @param auxFloats Optional auxiliary float metadata for backward.
+## @return Newly allocated dynamic Tensor.
+func mlDynTensor(
+    shape: List<int>,
+    data: List<float>,
+    requiresGrad: bool,
+    op: int,
+    parents: List<Tensor>,
+    auxInts: List<int>,
+    auxFloats: List<float>
+) -> Tensor {
+    dt = mlCurrentAutocast()
+    buf = data
+    if dt != "fp32" {
+        buf = data.clone()
+        for i in range(len(buf)) { buf[i] = quantizeAutocast(buf[i], dt) }
+    }
+    track = requiresGrad && mlIsGradEnabled()
+    t = Tensor(-1, shape, buf, track, mlCurrentDevice())
+    t.dtype = dt
+    if track && op != DynOp.Leaf {
+        t.opTag = op
+        t.parents = parents
+        t.auxInts = auxInts
+        t.auxFloats = auxFloats
+    }
+    return t
+}
+
+## Normalize a possibly negative axis index against a given tensor rank.
+## @param dim Requested axis index (negative indexes from the end).
+## @param ndim Tensor rank.
+## @return Normalized axis index in [0, ndim - 1].
+func mlNormDim(dim: int, ndim: int) -> int {
+    d = dim < 0 ? dim + ndim : dim
+    if d < 0 { return 0 }
+    if d >= ndim { return ndim - 1 }
+    return d
+}
+
+## Construct a dynamic Tensor from flat data and explicit shape.
+## @param data Flat row-major float elements.
+## @param shape Target dimension sizes.
+## @param requiresGrad Whether to track gradients.
+## @return Newly constructed Tensor.
+func tensor(data: List<float>, shape: List<int>, requiresGrad: bool = false) -> Tensor {
+    return mlDynTensor(shape, data.clone(), requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Create a zero-filled dynamic Tensor with the given shape.
+## @param shape Target dimension sizes.
+## @param requiresGrad Whether to track gradients.
+## @return Zero-filled Tensor.
+func zeros(shape: List<int>, requiresGrad: bool = false) -> Tensor {
+    return mlDynTensor(shape, listFill(mlComputeSize(shape), 0.0), requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Create a one-filled dynamic Tensor with the given shape.
+## @param shape Target dimension sizes.
+## @param requiresGrad Whether to track gradients.
+## @return One-filled Tensor.
+func ones(shape: List<int>, requiresGrad: bool = false) -> Tensor {
+    return mlDynTensor(shape, listFill(mlComputeSize(shape), 1.0), requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Create a constant-filled dynamic Tensor with the given shape and fill value.
+## @param shape Target dimension sizes.
+## @param value Scalar fill value.
+## @param requiresGrad Whether to track gradients.
+## @return Constant-filled Tensor.
+func full(shape: List<int>, value: float, requiresGrad: bool = false) -> Tensor {
+    return mlDynTensor(shape, listFill(mlComputeSize(shape), value), requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Create a standard-normal random dynamic Tensor scaled by scale using a deterministic Box-Muller PRNG.
+## @param shape Target dimension sizes.
+## @param seed Deterministic integer seed.
+## @param scale Standard deviation multiplier.
+## @param requiresGrad Whether to track gradients.
+## @return Gaussian random Tensor.
+func randn(shape: List<int>, seed: int = 42, scale: float = 1.0, requiresGrad: bool = false) -> Tensor {
+    sz = mlComputeSize(shape)
+    st = seed == 0 ? 42 : seed
+    out = listFill(sz, 0.0)
+    for i in range(sz) {
+        st = (st * 1103515245 + 12345) & 2147483647
+        u1 = float(st) / 2147483648.0
+        if u1 < 1e-12 { u1 = 1e-12 }
+        st = (st * 1103515245 + 12345) & 2147483647
+        u2 = float(st) / 2147483648.0
+        out[i] = sqrt(-2.0 * math.log(u1)) * math.cos(6.283185307179586 * u2) * scale
+    }
+    return mlDynTensor(shape, out, requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Create a uniform random dynamic Tensor in [0, 1) with the given shape.
+## @param shape Target dimension sizes.
+## @param seed Deterministic integer seed.
+## @param requiresGrad Whether to track gradients.
+## @return Uniform random Tensor.
+func rand(shape: List<int>, seed: int = 42, requiresGrad: bool = false) -> Tensor {
+    sz = mlComputeSize(shape)
+    st = seed == 0 ? 42 : seed
+    out = listFill(sz, 0.0)
+    for i in range(sz) {
+        st = (st * 1103515245 + 12345) & 2147483647
+        out[i] = float(st) / 2147483648.0
+    }
+    return mlDynTensor(shape, out, requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Create a 1D Tensor containing evenly spaced values in [start, end) with step size step.
+## @param start Inclusive start value.
+## @param end Exclusive upper bound.
+## @param step Increment between consecutive elements.
+## @return 1D range Tensor.
+func arange(start: float, end: float, step: float = 1.0) -> Tensor {
+    out = List<float>()
+    if step > 0.0 {
+        v = start
+        while v < end - 1e-12 { out.push(v); v += step }
+    } else if step < 0.0 {
+        v = start
+        while v > end + 1e-12 { out.push(v); v += step }
+    }
+    return tensor(out, [len(out)], false)
+}
+
+## Create a 1D Tensor of steps linearly spaced points between start and end inclusive.
+## @param start Starting endpoint.
+## @param end Ending endpoint.
+## @param steps Number of points.
+## @return 1D linspace Tensor.
+func linspace(start: float, end: float, steps: int) -> Tensor {
+    if steps <= 0 { return tensor(List<float>(), [0], false) }
+    if steps == 1 { return tensor([start], [1], false) }
+    out = listFill(steps, 0.0)
+    dt = (end - start) / float(steps - 1)
+    for i in range(steps) { out[i] = start + float(i) * dt }
+    return tensor(out, [steps], false)
+}
+
+## Create an n x n 2D identity matrix Tensor.
+## @param n Matrix dimension.
+## @param requiresGrad Whether to track gradients.
+## @return Identity Tensor of shape [n, n].
+func eye(n: int, requiresGrad: bool = false) -> Tensor {
+    out = listFill(n * n, 0.0)
+    for i in range(n) { out[i * n + i] = 1.0 }
+    return mlDynTensor([n, n], out, requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Convert a 1D List<float> directly into a dynamic Tensor via up receiver extension.
+## @param shape Optional target shape (defaults to 1D [len(this)]).
+## @param requiresGrad Whether to track gradients.
+## @return Dynamic Tensor.
+## @example
+## import up.ml
+## func main() {
+##     t = [1.0, 2.0, 3.0, 4.0].toTensor([2, 2], requiresGrad = true)
+##     print(t.shape[0], t.shape[1])
+## }
+func [float].toTensor(shape: List<int> = List<int>(), requiresGrad: bool = false) -> Tensor {
+    sh = len(shape) == 0 ? [len(this)] : shape.clone()
+    return mlDynTensor(sh, this.clone(), requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Convert a 2D nested List<List<float>> directly into a 2D dynamic Tensor via up receiver extension.
+## @param requiresGrad Whether to track gradients.
+## @return 2D dynamic Tensor of shape [rows, cols].
+func [[float]].toTensor(requiresGrad: bool = false) -> Tensor {
+    rows = len(this)
+    cols = rows > 0 ? len(this[0]) : 0
+    out = listFill(rows * cols, 0.0)
+    for r in range(rows) {
+        for c in range(cols) { out[r * cols + c] = this[r][c] }
+    }
+    return mlDynTensor([rows, cols], out, requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Convert a 1D List<int> into a float dynamic Tensor via up receiver extension.
+## @param requiresGrad Whether to track gradients.
+## @return 1D dynamic Tensor.
+func [int].toTensor(requiresGrad: bool = false) -> Tensor {
+    n = len(this)
+    out = listFill(n, 0.0)
+    for i in range(n) { out[i] = float(this[i]) }
+    return mlDynTensor([n], out, requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Convert an up.num-compatible NdArrayView into a dynamic Tensor via up receiver extension.
+## @param requiresGrad Whether to track gradients.
+## @return Dynamic Tensor sharing shape and data with this view.
+func NdArrayView.toTensor(requiresGrad: bool = false) -> Tensor {
+    return mlDynTensor(this.shape.clone(), this.toFlatList(), requiresGrad, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>())
+}
+
+## Wrap this Tensor's contiguous float buffer in an up.num-compatible NdArrayView.
+## @return Zero-copy NdArrayView over this Tensor.
+func Tensor.toNdArrayView() -> NdArrayView {
+    return NdArrayView(this.data, this.shape, 0)
+}
+
+## Compute the NumPy/PyTorch broadcasted output shape for two input shapes.
+## @param aShape First tensor shape.
+## @param bShape Second tensor shape.
+## @return Broadcasted output shape.
+func mlBroadcastShape(aShape: List<int>, bShape: List<int>) -> List<int> {
+    na = len(aShape); nb = len(bShape)
+    nd = na > nb ? na : nb
+    out = listFill(nd, 1)
+    for i in range(nd) {
+        da = i < nd - na ? 1 : aShape[i - (nd - na)]
+        db = i < nd - nb ? 1 : bShape[i - (nd - nb)]
+        if da != db && da != 1 && db != 1 {
+            throw Error("Incompatible broadcast shapes")
+        }
+        out[i] = da > db ? da : db
+    }
+    return out
+}
+
+## Compute broadcasted stride vector aligned to outNdim (stride 0 on broadcast-expanded axes).
+## @param shape Source tensor shape.
+## @param outNdim Broadcasted output rank.
+## @return Aligned stride list of length outNdim.
+func mlBroadcastStrides(shape: List<int>, outNdim: int) -> List<int> {
+    st = mlComputeStrides(shape)
+    nd = len(shape)
+    pad = outNdim - nd
+    out = listFill(outNdim, 0)
+    for i in range(nd) {
+        if shape[i] > 1 { out[pad + i] = st[i] }
+    }
+    return out
+}
+
+## Accumulate an upstream broadcasted gradient into a source tensor's gradient buffer by summing over broadcast axes.
+## @param dst Source tensor whose grad buffer receives the unbroadcasted gradient.
+## @param gradOut Upstream gradient flat buffer of shape outShape.
+## @param outShape Broadcasted output shape.
+func mlAccumBroadcastGrad(dst: Tensor, gradOut: List<float>, outShape: List<int>) -> nil {
+    if !dst.requiresGrad { return }
+    dst.ensureGrad()
+    outNdim = len(outShape)
+    outSize = mlComputeSize(outShape)
+    if outSize == dst.size {
+        for i in range(outSize) { dst.grad[i] += gradOut[i] }
+        return
+    }
+    stDst = mlBroadcastStrides(dst.shape, outNdim)
+    stOut = mlComputeStrides(outShape)
+    for flat in range(outSize) {
+        rem = flat
+        di = 0
+        for d in range(outNdim) {
+            coord = rem / stOut[d]
+            rem = rem - coord * stOut[d]
+            di += coord * stDst[d]
+        }
+        dst.grad[di] += gradOut[flat]
+    }
+}
+
+## Compute element-wise N-D broadcasted tensor addition (this + other) with full autograd.
+## @param other Right-hand tensor (broadcastable with this).
+## @return Sum tensor.
+func Tensor.add(other: Tensor) -> Tensor {
+    outShape = mlBroadcastShape(this.shape, other.shape)
+    outSize = mlComputeSize(outShape)
+    out = listFill(outSize, 0.0)
+    if this.size == outSize && other.size == outSize && len(this.shape) == len(other.shape) {
+        for i in range(outSize) { out[i] = this.data[i] + other.data[i] }
+    } else {
+        nd = len(outShape)
+        stO = mlComputeStrides(outShape)
+        stA = mlBroadcastStrides(this.shape, nd)
+        stB = mlBroadcastStrides(other.shape, nd)
+        for flat in range(outSize) {
+            rem = flat; ia = 0; ib = 0
+            for d in range(nd) {
+                coord = rem / stO[d]; rem -= coord * stO[d]
+                ia += coord * stA[d]; ib += coord * stB[d]
+            }
+            out[flat] = this.data[ia] + other.data[ib]
+        }
+    }
+    return mlDynTensor(outShape, out, this.requiresGrad || other.requiresGrad, DynOp.Add, [this, other], List<int>(), List<float>())
+}
+
+## Add a scalar constant s to every element of this tensor with full autograd.
+## @param s Scalar offset.
+## @return Shifted tensor.
+func Tensor.addScalar(s: float) -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { out[i] = this.data[i] + s }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.AddScalar, [this], List<int>(), [s])
+}
+
+## Compute element-wise N-D broadcasted tensor subtraction (this - other) with full autograd.
+## @param other Right-hand tensor.
+## @return Difference tensor.
+func Tensor.sub(other: Tensor) -> Tensor {
+    outShape = mlBroadcastShape(this.shape, other.shape)
+    outSize = mlComputeSize(outShape)
+    out = listFill(outSize, 0.0)
+    if this.size == outSize && other.size == outSize && len(this.shape) == len(other.shape) {
+        for i in range(outSize) { out[i] = this.data[i] - other.data[i] }
+    } else {
+        nd = len(outShape)
+        stO = mlComputeStrides(outShape)
+        stA = mlBroadcastStrides(this.shape, nd)
+        stB = mlBroadcastStrides(other.shape, nd)
+        for flat in range(outSize) {
+            rem = flat; ia = 0; ib = 0
+            for d in range(nd) {
+                coord = rem / stO[d]; rem -= coord * stO[d]
+                ia += coord * stA[d]; ib += coord * stB[d]
+            }
+            out[flat] = this.data[ia] - other.data[ib]
+        }
+    }
+    return mlDynTensor(outShape, out, this.requiresGrad || other.requiresGrad, DynOp.Sub, [this, other], List<int>(), List<float>())
+}
+
+## Compute element-wise N-D broadcasted tensor multiplication (this * other) with full autograd.
+## @param other Right-hand tensor.
+## @return Product tensor.
+func Tensor.mul(other: Tensor) -> Tensor {
+    outShape = mlBroadcastShape(this.shape, other.shape)
+    outSize = mlComputeSize(outShape)
+    out = listFill(outSize, 0.0)
+    if this.size == outSize && other.size == outSize && len(this.shape) == len(other.shape) {
+        for i in range(outSize) { out[i] = this.data[i] * other.data[i] }
+    } else {
+        nd = len(outShape)
+        stO = mlComputeStrides(outShape)
+        stA = mlBroadcastStrides(this.shape, nd)
+        stB = mlBroadcastStrides(other.shape, nd)
+        for flat in range(outSize) {
+            rem = flat; ia = 0; ib = 0
+            for d in range(nd) {
+                coord = rem / stO[d]; rem -= coord * stO[d]
+                ia += coord * stA[d]; ib += coord * stB[d]
+            }
+            out[flat] = this.data[ia] * other.data[ib]
+        }
+    }
+    return mlDynTensor(outShape, out, this.requiresGrad || other.requiresGrad, DynOp.Mul, [this, other], List<int>(), List<float>())
+}
+
+## Multiply every element of this tensor by scalar s with full autograd.
+## @param s Scalar multiplier.
+## @return Scaled tensor.
+func Tensor.scale(s: float) -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { out[i] = this.data[i] * s }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Scale, [this], List<int>(), [s])
+}
+
+## Compute element-wise N-D broadcasted tensor division (this / other) with full autograd.
+## @param other Denominator tensor.
+## @return Quotient tensor.
+func Tensor.div(other: Tensor) -> Tensor {
+    outShape = mlBroadcastShape(this.shape, other.shape)
+    outSize = mlComputeSize(outShape)
+    out = listFill(outSize, 0.0)
+    if this.size == outSize && other.size == outSize && len(this.shape) == len(other.shape) {
+        for i in range(outSize) { out[i] = this.data[i] / other.data[i] }
+    } else {
+        nd = len(outShape)
+        stO = mlComputeStrides(outShape)
+        stA = mlBroadcastStrides(this.shape, nd)
+        stB = mlBroadcastStrides(other.shape, nd)
+        for flat in range(outSize) {
+            rem = flat; ia = 0; ib = 0
+            for d in range(nd) {
+                coord = rem / stO[d]; rem -= coord * stO[d]
+                ia += coord * stA[d]; ib += coord * stB[d]
+            }
+            out[flat] = this.data[ia] / other.data[ib]
+        }
+    }
+    return mlDynTensor(outShape, out, this.requiresGrad || other.requiresGrad, DynOp.Div, [this, other], List<int>(), List<float>())
+}
+
+## Raise every element of this tensor to scalar power exp with full autograd.
+## @param exp Scalar exponent.
+## @return Element-wise power tensor.
+func Tensor.pow(exp: float) -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { out[i] = math.pow(this.data[i], exp) }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Pow, [this], List<int>(), [exp])
+}
+
+## Negate every element of this tensor (-this) with full autograd.
+## @return Negated tensor.
+func Tensor.neg() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { out[i] = -this.data[i] }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Neg, [this], List<int>(), List<float>())
+}
+
+## Compute general N-D matrix multiplication (1D dot, 2D GEMM, or N-D batched broadcasted matmul) with full autograd.
+## @param other Right-hand matrix/tensor operand.
+## @return Matrix product tensor.
+func Tensor.matmul(other: Tensor) -> Tensor {
+    na = len(this.shape); nb = len(other.shape)
+    if na == 1 && nb == 1 {
+        acc = 0.0
+        for i in range(this.size) { acc += this.data[i] * other.data[i] }
+        return mlDynTensor([1], [acc], this.requiresGrad || other.requiresGrad, DynOp.Matmul, [this, other], [1, 1, this.size, 1, 1], List<float>())
+    }
+    if na == 2 && nb == 2 {
+        m = this.shape[0]; k = this.shape[1]; n = other.shape[1]
+        out = listFill(m * n, 0.0)
+        ad = this.data; bd = other.data
+        for i in range(m) {
+            aBase = i * k; cBase = i * n
+            for p in range(k) {
+                av = ad[aBase + p]; bBase = p * n
+                for j in range(n) { out[cBase + j] += av * bd[bBase + j] }
+            }
+        }
+        return mlDynTensor([m, n], out, this.requiresGrad || other.requiresGrad, DynOp.Matmul, [this, other], [2, m, k, n, 1], List<float>())
+    }
+    # N-D batched matmul with leading batch dimension broadcasting
+    aBatch = List<int>(); for i in range(na - 2) { aBatch.push(this.shape[i]) }
+    bBatch = List<int>(); for i in range(nb - 2) { bBatch.push(other.shape[i]) }
+    batchShape = mlBroadcastShape(aBatch, bBatch)
+    m = this.shape[na - 2]; k = this.shape[na - 1]; n = other.shape[nb - 1]
+    outShape = batchShape.clone(); outShape.push(m); outShape.push(n)
+    bCount = mlComputeSize(batchShape)
+    bNd = len(batchShape)
+    stOutB = mlComputeStrides(batchShape)
+    stAB = mlBroadcastStrides(aBatch, bNd)
+    stBB = mlBroadcastStrides(bBatch, bNd)
+    out = listFill(bCount * m * n, 0.0)
+    for b in range(bCount) {
+        rem = b; ia = 0; ib = 0
+        for d in range(bNd) {
+            coord = rem / stOutB[d]; rem -= coord * stOutB[d]
+            ia += coord * stAB[d]; ib += coord * stBB[d]
+        }
+        aOff = ia * m * k; bOff = ib * k * n; cOff = b * m * n
+        for i in range(m) {
+            for p in range(k) {
+                av = this.data[aOff + i * k + p]
+                for j in range(n) { out[cOff + i * n + j] += av * other.data[bOff + p * n + j] }
+            }
+        }
+    }
+    meta = [3, m, k, n, bCount, bNd]
+    for d in range(bNd) { meta.push(batchShape[d]) }
+    return mlDynTensor(outShape, out, this.requiresGrad || other.requiresGrad, DynOp.Matmul, [this, other], meta, List<float>())
+}
+
+## Compute 3D batched matrix multiplication [B, M, K] x [B, K, N] -> [B, M, N] with full autograd.
+## @param other Right-hand 3D tensor of shape [B, K, N].
+## @return Batched product tensor of shape [B, M, N].
+func Tensor.bmm(other: Tensor) -> Tensor {
+    return this.matmul(other)
+}
+
+## Evaluate common Einstein summation contractions with full autograd support.
+## Supported equations: "ij,jk->ik", "bij,bjk->bik", "bhid,bhjd->bhij", "bhij,bhjd->bhid", "i,i->", "i,j->ij", "ij,ij->ij", "ij->ji", "bij->bji".
+## @param equation Einstein summation specification string.
+## @param a First input tensor.
+## @param b Second input tensor (ignored for unary equations like "ij->ji").
+## @return Contracted output tensor.
+func einsum(equation: str, a: Tensor, b: Tensor = zeros([1])) -> Tensor {
+    if equation == "ij,jk->ik" || equation == "bij,bjk->bik" || equation == "bhij,bhjd->bhid" {
+        return a.matmul(b)
+    }
+    if equation == "bhid,bhjd->bhij" {
+        # Transpose last two dims of b: [B, H, J, D] -> [B, H, D, J]
+        nb = len(b.shape)
+        bt = mlTransposeAxes(b, nb - 2, nb - 1)
+        return a.matmul(bt)
+    }
+    if equation == "i,i->" {
+        return a.matmul(b)
+    }
+    if equation == "i,j->ij" {
+        m = a.size; n = b.size
+        out = listFill(m * n, 0.0)
+        for i in range(m) {
+            for j in range(n) { out[i * n + j] = a.data[i] * b.data[j] }
+        }
+        return mlDynTensor([m, n], out, a.requiresGrad || b.requiresGrad, DynOp.Einsum, [a, b], [1, m, n], List<float>())
+    }
+    if equation == "ij,ij->ij" {
+        return a.mul(b)
+    }
+    if equation == "ij->ji" {
+        return mlTransposeAxes(a, 0, 1)
+    }
+    if equation == "bij->bji" {
+        return mlTransposeAxes(a, 1, 2)
+    }
+    throw Error("Unsupported einsum equation: " + equation)
+}
+
+## Internal helper to swap two normalized axes on any N-D tensor with full autograd.
+## @param x Input tensor.
+## @param dim0 First axis index.
+## @param dim1 Second axis index.
+## @return Transposed tensor.
+func mlTransposeAxes(x: Tensor, dim0: int, dim1: int) -> Tensor {
+    nd = len(x.shape)
+    d0 = mlNormDim(dim0, nd)
+    d1 = mlNormDim(dim1, nd)
+    newShape = x.shape.clone()
+    tmp = newShape[d0]; newShape[d0] = newShape[d1]; newShape[d1] = tmp
+    if d0 == d1 {
+        return mlDynTensor(newShape, x.data.clone(), x.requiresGrad, DynOp.Transpose, [x], [d0, d1], List<float>())
+    }
+    stIn = mlComputeStrides(x.shape)
+    stOut = mlComputeStrides(newShape)
+    out = listFill(x.size, 0.0)
+    for flat in range(x.size) {
+        rem = flat
+        inFlat = 0
+        for d in range(nd) {
+            coord = rem / stOut[d]; rem -= coord * stOut[d]
+            srcAxis = d == d0 ? d1 : (d == d1 ? d0 : d)
+            inFlat += coord * stIn[srcAxis]
+        }
+        out[flat] = x.data[inFlat]
+    }
+    return mlDynTensor(newShape, out, x.requiresGrad, DynOp.Transpose, [x], [d0, d1], List<float>())
+}

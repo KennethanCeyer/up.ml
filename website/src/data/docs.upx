@@ -6,6 +6,118 @@ export const DOC_GROUPS = [
 
 export const DOC_CHAPTERS = [
   {
+    slug: "jax-pytorch-parity",
+    group: "Core",
+    title: "JAX & PyTorch Parity (up-Native)",
+    description: "5 up-native pillars (receiver extensions, trailing blocks, upflow parallelism, lazy fusion/jit, reactive watch streams) and 1:1 JAX + PyTorch API parity.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/jax_pytorch_parity.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
+      {
+        id: "fluent-receivers-scopes",
+        heading: "1. Receiver Extensions, Fluent N-D Autograd & Trailing-Block Scopes",
+        body: "Convert native slices and up.num views directly via [float].toTensor(), [[float]].toTensor(), and NdArrayView.toTensor(), chain N-D broadcasted operations fluently, and scope execution with trailing blocks (noGradScope, enableGradScope, withDeviceScope, autocastScope, sequential).",
+        codeTitle: "fluent_chain.up",
+        codeLang: "up",
+        code: `import up.ml
+
+func main() {
+    x = [[1.0, -0.5, 0.2], [0.4, 0.8, -0.3]].toTensor()
+    w1 = randn([3, 6], seed = 7, scale = 0.3, requiresGrad = true)
+    b1 = zeros([6], requiresGrad = true)
+    w2 = randn([6, 2], seed = 11, scale = 0.3, requiresGrad = true)
+    b2 = zeros([2], requiresGrad = true)
+
+    logits = x.matmul(w1).add(b1).gelu().dropout(0.1, training = true).matmul(w2).add(b2)
+    loss = CrossEntropyLoss(labelSmoothing = 0.05).forward(logits, [0, 1])
+    loss.backward()
+
+    noGradScope {
+        autocastScope("bf16") {
+            probs = x.matmul(w1).add(b1).gelu().matmul(w2).add(b2).softmax(dim = -1)
+            print("loss=" + formatFloat(loss.item(), 4), "dtype=" + probs.dtype)
+        }
+    }
+}`,
+      },
+      {
+        id: "jax-functional",
+        heading: "2. JAX Functional Transforms, PyTrees & Stateless PRNG",
+        body: "Differentiate pure functions with grad, valueAndGrad, jacrev, and jacfwd, vectorize across batches with vmap, unroll state with scan, map parameter trees via treeMap/treeFlatten/treeUnflatten, and split deterministic PRNGKey streams.",
+        codeTitle: "jax_transforms.up",
+        codeLang: "up",
+        code: `import up.ml
+
+func main() {
+    keys = prngKey(42).split(2)
+    x = keys[0].normal([3])
+    jr = jacrev((t: Tensor) => t.mul(t).sin(), x)
+    jf = jacfwd((t: Tensor) => t.mul(t).sin(), x)
+    bx = [[1.0, 2.0], [3.0, 4.0]].toTensor()
+    vm = vmap((row: Tensor) => row.scale(2.0).addScalar(1.0), bx, inAxis = 0)
+    print("jac_diff=" + formatFloat(jr.sub(jf).absVal().sum().item(), 8), "vmap0=" + formatFloat(vm.data[0], 2))
+}`,
+      },
+      {
+        id: "lazy-jit-fusion",
+        heading: "3. Lazy Fusion Graph & JAX-Style jit",
+        body: "Tensor.lazy() fuses mul+add into FMA, linear+bias+relu/gelu/silu into 4-way AVX2 row-panel GEMM epilogues, residual+layerNorm into a single pass, and logSoftmax+nllLoss into online LogSumExp with zero intermediate allocations. jit(fn) caches the plan and reuses FusedBufferPool scratch buffers.",
+        codeTitle: "lazy_jit.up",
+        codeLang: "up",
+        code: `import up.ml
+
+func main() {
+    x = randn([8, 16], seed = 1, scale = 0.3)
+    w = randn([16, 16], seed = 2, scale = 0.2)
+    b = zeros([16])
+    res = randn([8, 16], seed = 3, scale = 0.2)
+    gam = ones([16]); bet = zeros([16])
+
+    compiled = jit((t: Tensor) => t.lazy().linear(w, b).gelu().residualLayerNorm(res, gam, bet))
+    _ = compiled.call(x)
+    y = compiled.call(x)
+    st = compiled.stats()
+    print("kernels=" + str(st.fusedKernels), "eliminated=" + str(st.eliminatedIntermediates), "cacheHits=" + str(compiled.cacheHits), "y0=" + formatFloat(y.data[0], 4))
+}`,
+      },
+      {
+        id: "upflow-reactive",
+        heading: "4. upflow Parallelism & Reactive Watch Streams",
+        body: "Scale matmul, batched matmul, multi-head attention, gradient accumulation, prefetching DataLoaders, RL rollouts, and async .safetensors checkpointing across native upflow worker threads, while wiring early stopping and NaN guards declaratively onto ReactiveTrainer.loss.stream().",
+        codeTitle: "upflow_reactive.up",
+        codeLang: "up",
+        code: `import up.ml
+
+func main() {
+    pool = MlFlowPool(workers = 2)
+    c = pool.parallelMatmul(randn([16, 16], seed = 3), randn([16, 16], seed = 5))
+    roll = parallelRolloutEpisodes(numWorkers = 2, episodesPerWorker = 2, maxSteps = 20, seed = 7)
+
+    trainer = ReactiveTrainer().enableEarlyStopping(patience = 2).enableNanGuard()
+    ema = trainer.loss.stream().ema(0.5).collect()
+    trainer.recordStep(1, 0.9, 1e-3, 1.2)
+    trainer.recordStep(2, 0.4, 1e-3, 0.8)
+    print("parMatmul=" + str(c.shape[0]), "rolloutSteps=" + str(roll.totalSteps), "ema=" + formatFloat(ema.last(), 3))
+}`,
+      },
+      {
+        id: "parity-matrix",
+        heading: "5. 1:1 PyTorch & JAX Parity Matrix",
+        body: "Core modules, transforms, losses, and optimizers available out-of-the-box in up.ml alongside PyTorch and JAX/Optax equivalents.",
+        table: {
+          headers: ["Category", "PyTorch / JAX", "up.ml"],
+          rows: [
+            ["Autograd & N-D Ops", "torch.{add,matmul,bmm,einsum,gather,scatter,cat,stack,softmax,layer_norm}", "Tensor.{add,matmul,bmm,gather,scatter,indexSelect,maskedFill,softmax,layerNorm,rmsNorm,topk,sortTensor} + einsum/cat/stack/whereTensor + gradCheck"],
+            ["Functional Transforms", "jax.{grad,value_and_grad,jacrev,jacfwd,vmap,lax.scan,tree_map,random.PRNGKey}", "grad, valueAndGrad, jacrev, jacfwd, vmap, scan, PyTree/treeMap/treeFlatten, prngKey().split()"],
+            ["nn Modules", "nn.{Module,Sequential,ModuleList,Linear,Conv1d/2d/T2d,BN1d/2d,LN,RMSN,GN,RoPE,SDPA,MHA,Transformer,LSTM,GRU}", "Module, Sequential, sequential { ... }, ModuleList, Linear, Conv1d/2d/Transpose2d, BatchNorm1d/2d, LayerNorm, RMSNorm, GroupNorm, RoPE, ScaledDotProductAttention (Flash-tiled), MultiheadAttention, SwiGLU, TransformerEncoder/DecoderLayer, LSTM, GRU"],
+            ["Losses & Optimizers", "CrossEntropy/BCE/MSE/L1/SmoothL1/Huber/KL/Cosine/InfoNCE; SGD/Adam/AdamW/RMSprop/Lion/Adafactor", "CrossEntropyLoss, BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, InfoNCELoss; SGD, Adam, AdamW, RMSprop, Lion, Adafactor; StepLR/CosineAnnealingLR/WarmupCosineLR/OneCycleLR/ReduceLROnPlateau"],
+            ["Parallel, Fusion & Streams", "torch.compile / jax.jit / DataLoader / callbacks", "LazyTensor + jit + FusedBufferPool, MlFlowPool, MlPipe, AsyncDataLoader, saveCheckpointAsync, WatchScalar/MetricStream + ReactiveTrainer"],
+          ],
+        },
+      },
+    ],
+  },
+  {
     slug: "install",
     group: "Core",
     title: "Installation",

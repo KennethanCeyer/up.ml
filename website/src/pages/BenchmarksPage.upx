@@ -98,11 +98,10 @@ export func BenchmarksPage() {
             <CodeBlock
                 title="reproduce.sh"
                 lang="bash"
-                code={`# Run locally on your machine
-node benchmarks/compare/run_compare.mjs
-
-# Or run the isolated GCP n2-standard-8 workflow
-gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main -f ref=main -f suite=ecosystem`}
+                code={`# Run the isolated ephemeral GCP n2-standard-8 real ML peer benchmark (PyTorch CPU, JAX CPU, ONNX Runtime)
+gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main \\
+  -f suite=repo -f target_repo=up.ml -f bench_profile=ml-audio \\
+  -f bench_script=benchmarks/run_n2_ml_peers.mjs`}
             />
         </div>
     </div>

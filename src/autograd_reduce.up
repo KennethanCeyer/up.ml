@@ -1,0 +1,361 @@
+# up.ml: Dynamic N-D Autograd Normalization, Softmax, Reductions, TopK & Sorting
+
+import math
+import Tensor, mlComputeSize, mlComputeStrides from tensor
+import DynOp, mlDynTensor, mlNormDim from autograd_core
+
+## Result returned by Tensor.topk and Tensor.sortTensor containing sorted values and corresponding integer indices.
+class TopKResult {
+    values: Tensor
+    indices: List<int>
+
+    ## Construct a TopKResult pairing value tensor and index list.
+    ## @param values Tensor of selected/sorted values.
+    ## @param indices Flat integer indices along the reduction axis.
+    func init(values: Tensor, indices: List<int>) {
+        this.values = values
+        this.indices = indices
+    }
+}
+
+## Apply numerically stable N-D softmax along axis dim (default -1) with full autograd.
+## @param dim Axis along which softmax is normalized.
+## @return Probability tensor matching this.shape.
+func Tensor.softmax(dim: int = -1) -> Tensor {
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    outer = 1; for i in range(d) { outer *= this.shape[i] }
+    axisLen = this.shape[d]
+    inner = 1; for i in range(d + 1, nd) { inner *= this.shape[i] }
+    out = listFill(this.size, 0.0)
+    for o in range(outer) {
+        for inn in range(inner) {
+            base = o * axisLen * inner + inn
+            mx = this.data[base]
+            for k in range(1, axisLen) {
+                v = this.data[base + k * inner]
+                if v > mx { mx = v }
+            }
+            s = 0.0
+            for k in range(axisLen) {
+                e = math.exp(this.data[base + k * inner] - mx)
+                out[base + k * inner] = e
+                s += e
+            }
+            invS = 1.0 / s
+            for k in range(axisLen) { out[base + k * inner] *= invS }
+        }
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Softmax, [this], [d, outer, axisLen, inner], List<float>())
+}
+
+## Apply numerically stable N-D log-softmax along axis dim (default -1) with full autograd.
+## @param dim Axis along which log-softmax is computed.
+## @return Log-probability tensor matching this.shape.
+func Tensor.logSoftmax(dim: int = -1) -> Tensor {
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    outer = 1; for i in range(d) { outer *= this.shape[i] }
+    axisLen = this.shape[d]
+    inner = 1; for i in range(d + 1, nd) { inner *= this.shape[i] }
+    out = listFill(this.size, 0.0)
+    for o in range(outer) {
+        for inn in range(inner) {
+            base = o * axisLen * inner + inn
+            mx = this.data[base]
+            for k in range(1, axisLen) {
+                v = this.data[base + k * inner]
+                if v > mx { mx = v }
+            }
+            s = 0.0
+            for k in range(axisLen) { s += math.exp(this.data[base + k * inner] - mx) }
+            lse = mx + math.log(s)
+            for k in range(axisLen) { out[base + k * inner] = this.data[base + k * inner] - lse }
+        }
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.LogSoftmax, [this], [d, outer, axisLen, inner], List<float>())
+}
+
+## Apply Layer Normalization over the last dimension of any N-D tensor [..., D] with full autograd.
+## @param gamma Scale parameter tensor of shape [D].
+## @param beta Shift parameter tensor of shape [D].
+## @param eps Numerical stability epsilon (default 1e-5).
+## @return Normalized tensor matching this.shape.
+func Tensor.layerNorm(gamma: Tensor, beta: Tensor, eps: float = 1e-5) -> Tensor {
+    cols = this.shape[len(this.shape) - 1]
+    rows = this.size / max(1, cols)
+    out = listFill(this.size, 0.0)
+    stats = listFill(rows * 2, 0.0)
+    for r in range(rows) {
+        base = r * cols
+        mu = 0.0
+        for c in range(cols) { mu += this.data[base + c] }
+        mu /= float(cols)
+        v = 0.0
+        for c in range(cols) { diff = this.data[base + c] - mu; v += diff * diff }
+        invS = 1.0 / sqrt(v / float(cols) + eps)
+        stats[r * 2] = mu
+        stats[r * 2 + 1] = invS
+        for c in range(cols) {
+            out[base + c] = (this.data[base + c] - mu) * invS * gamma.data[c] + beta.data[c]
+        }
+    }
+    needGrad = this.requiresGrad || gamma.requiresGrad || beta.requiresGrad
+    return mlDynTensor(this.shape, out, needGrad, DynOp.LayerNorm, [this, gamma, beta], [rows, cols], stats)
+}
+
+## Apply RMS Normalization over the last dimension of any N-D tensor [..., D] with full autograd.
+## @param weight Scale parameter tensor of shape [D].
+## @param eps Numerical stability epsilon (default 1e-5).
+## @return Normalized tensor matching this.shape.
+func Tensor.rmsNorm(weight: Tensor, eps: float = 1e-5) -> Tensor {
+    cols = this.shape[len(this.shape) - 1]
+    rows = this.size / max(1, cols)
+    out = listFill(this.size, 0.0)
+    invRms = listFill(rows, 0.0)
+    for r in range(rows) {
+        base = r * cols
+        sq = 0.0
+        for c in range(cols) { v = this.data[base + c]; sq += v * v }
+        ir = 1.0 / sqrt(sq / float(cols) + eps)
+        invRms[r] = ir
+        for c in range(cols) { out[base + c] = this.data[base + c] * ir * weight.data[c] }
+    }
+    needGrad = this.requiresGrad || weight.requiresGrad
+    return mlDynTensor(this.shape, out, needGrad, DynOp.RmsNorm, [this, weight], [rows, cols], invRms)
+}
+
+## Sum elements over all axes (when dim == -999) or along a specific axis dim with full autograd.
+## @param dim Reduction axis (-999 reduces all elements to scalar [1]).
+## @param keepDim Retain reduced dimension with size 1 when true.
+## @return Reduced sum tensor.
+func Tensor.sum(dim: int = -999, keepDim: bool = false) -> Tensor {
+    if dim == -999 {
+        s = 0.0
+        for i in range(this.size) { s += this.data[i] }
+        return mlDynTensor([1], [s], this.requiresGrad, DynOp.Sum, [this], [-1, 1, this.size, 1], List<float>())
+    }
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    outer = 1; for i in range(d) { outer *= this.shape[i] }
+    axisLen = this.shape[d]
+    inner = 1; for i in range(d + 1, nd) { inner *= this.shape[i] }
+    outShape = List<int>()
+    for i in range(nd) {
+        if i == d {
+            if keepDim { outShape.push(1) }
+        } else {
+            outShape.push(this.shape[i])
+        }
+    }
+    if len(outShape) == 0 { outShape.push(1) }
+    out = listFill(outer * inner, 0.0)
+    for o in range(outer) {
+        for inn in range(inner) {
+            acc = 0.0
+            base = o * axisLen * inner + inn
+            for k in range(axisLen) { acc += this.data[base + k * inner] }
+            out[o * inner + inn] = acc
+        }
+    }
+    return mlDynTensor(outShape, out, this.requiresGrad, DynOp.Sum, [this], [d, outer, axisLen, inner], List<float>())
+}
+
+## Compute arithmetic mean over all axes (when dim == -999) or along axis dim with full autograd.
+## @param dim Reduction axis (-999 reduces all elements to scalar [1]).
+## @param keepDim Retain reduced dimension with size 1 when true.
+## @return Reduced mean tensor.
+func Tensor.mean(dim: int = -999, keepDim: bool = false) -> Tensor {
+    if dim == -999 {
+        s = 0.0
+        for i in range(this.size) { s += this.data[i] }
+        return mlDynTensor([1], [s / float(max(1, this.size))], this.requiresGrad, DynOp.Mean, [this], [-1, 1, this.size, 1], List<float>())
+    }
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    outer = 1; for i in range(d) { outer *= this.shape[i] }
+    axisLen = this.shape[d]
+    inner = 1; for i in range(d + 1, nd) { inner *= this.shape[i] }
+    outShape = List<int>()
+    for i in range(nd) {
+        if i == d {
+            if keepDim { outShape.push(1) }
+        } else {
+            outShape.push(this.shape[i])
+        }
+    }
+    if len(outShape) == 0 { outShape.push(1) }
+    out = listFill(outer * inner, 0.0)
+    invN = 1.0 / float(max(1, axisLen))
+    for o in range(outer) {
+        for inn in range(inner) {
+            acc = 0.0
+            base = o * axisLen * inner + inn
+            for k in range(axisLen) { acc += this.data[base + k * inner] }
+            out[o * inner + inn] = acc * invN
+        }
+    }
+    return mlDynTensor(outShape, out, this.requiresGrad, DynOp.Mean, [this], [d, outer, axisLen, inner], List<float>())
+}
+
+## Compute variance over all elements (dim == -999) or along axis dim with full autograd.
+## @param dim Reduction axis (-999 reduces all elements).
+## @param unbiased Use Bessel correction (N - 1) when true, population N when false.
+## @param keepDim Retain reduced axis with size 1 when true.
+## @return Variance tensor.
+func Tensor.variance(dim: int = -999, unbiased: bool = false, keepDim: bool = false) -> Tensor {
+    if dim == -999 {
+        n = max(1, this.size)
+        mu = 0.0; for i in range(n) { mu += this.data[i] }
+        mu /= float(n)
+        ss = 0.0; for i in range(n) { diff = this.data[i] - mu; ss += diff * diff }
+        denom = float(unbiased && n > 1 ? n - 1 : n)
+        return mlDynTensor([1], [ss / denom], this.requiresGrad, DynOp.Var, [this], [-1, 1, n, 1, unbiased ? 1 : 0], [mu])
+    }
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    outer = 1; for i in range(d) { outer *= this.shape[i] }
+    axisLen = this.shape[d]
+    inner = 1; for i in range(d + 1, nd) { inner *= this.shape[i] }
+    outShape = List<int>()
+    for i in range(nd) {
+        if i == d {
+            if keepDim { outShape.push(1) }
+        } else {
+            outShape.push(this.shape[i])
+        }
+    }
+    if len(outShape) == 0 { outShape.push(1) }
+    denom = float(unbiased && axisLen > 1 ? axisLen - 1 : max(1, axisLen))
+    out = listFill(outer * inner, 0.0)
+    means = listFill(outer * inner, 0.0)
+    for o in range(outer) {
+        for inn in range(inner) {
+            base = o * axisLen * inner + inn
+            mu = 0.0
+            for k in range(axisLen) { mu += this.data[base + k * inner] }
+            mu /= float(max(1, axisLen))
+            means[o * inner + inn] = mu
+            ss = 0.0
+            for k in range(axisLen) { diff = this.data[base + k * inner] - mu; ss += diff * diff }
+            out[o * inner + inn] = ss / denom
+        }
+    }
+    return mlDynTensor(outShape, out, this.requiresGrad, DynOp.Var, [this], [d, outer, axisLen, inner, unbiased ? 1 : 0], means)
+}
+
+## Compute standard deviation sqrt(var + 1e-12) over all elements or along axis dim with full autograd.
+## @param dim Reduction axis (-999 reduces all elements).
+## @param unbiased Use Bessel correction (N - 1) when true.
+## @param keepDim Retain reduced axis with size 1 when true.
+## @return Standard deviation tensor.
+func Tensor.std(dim: int = -999, unbiased: bool = false, keepDim: bool = false) -> Tensor {
+    return this.variance(dim, unbiased, keepDim).addScalar(1e-12).sqrtVal()
+}
+
+## Compute Lp norm over all elements (dim == -999) or along axis dim with full autograd.
+## @param p Norm order (default 2.0 for Euclidean L2 norm).
+## @param dim Reduction axis (-999 reduces all elements).
+## @param keepDim Retain reduced axis with size 1 when true.
+## @return Norm tensor.
+func Tensor.norm(p: float = 2.0, dim: int = -999, keepDim: bool = false) -> Tensor {
+    if p == 2.0 {
+        return this.mul(this).sum(dim, keepDim).addScalar(1e-12).sqrtVal()
+    }
+    return this.absVal().pow(p).sum(dim, keepDim).addScalar(1e-12).pow(1.0 / p)
+}
+
+## Return indices of maximum values along axis dim (default -1).
+## @param dim Reduction axis.
+## @return Flat list of argmax integer indices.
+func Tensor.argmax(dim: int = -1) -> List<int> {
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    outer = 1; for i in range(d) { outer *= this.shape[i] }
+    axisLen = this.shape[d]
+    inner = 1; for i in range(d + 1, nd) { inner *= this.shape[i] }
+    out = listFill(outer * inner, 0)
+    for o in range(outer) {
+        for inn in range(inner) {
+            base = o * axisLen * inner + inn
+            bestK = 0; bestV = this.data[base]
+            for k in range(1, axisLen) {
+                v = this.data[base + k * inner]
+                if v > bestV { bestV = v; bestK = k }
+            }
+            out[o * inner + inn] = bestK
+        }
+    }
+    return out
+}
+
+## Return indices of minimum values along axis dim (default -1).
+## @param dim Reduction axis.
+## @return Flat list of argmin integer indices.
+func Tensor.argmin(dim: int = -1) -> List<int> {
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    outer = 1; for i in range(d) { outer *= this.shape[i] }
+    axisLen = this.shape[d]
+    inner = 1; for i in range(d + 1, nd) { inner *= this.shape[i] }
+    out = listFill(outer * inner, 0)
+    for o in range(outer) {
+        for inn in range(inner) {
+            base = o * axisLen * inner + inn
+            bestK = 0; bestV = this.data[base]
+            for k in range(1, axisLen) {
+                v = this.data[base + k * inner]
+                if v < bestV { bestV = v; bestK = k }
+            }
+            out[o * inner + inn] = bestK
+        }
+    }
+    return out
+}
+
+## Return the k largest (or smallest) elements and their indices along axis dim (PyTorch torch.topk).
+## @param k Number of top elements to return.
+## @param dim Axis along which to select top-k.
+## @param largest Select largest elements when true, smallest when false.
+## @return TopKResult containing values tensor and indices list.
+func Tensor.topk(k: int, dim: int = -1, largest: bool = true) -> TopKResult {
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    outer = 1; for i in range(d) { outer *= this.shape[i] }
+    axisLen = this.shape[d]
+    inner = 1; for i in range(d + 1, nd) { inner *= this.shape[i] }
+    kk = k < axisLen ? k : axisLen
+    outShape = this.shape.clone(); outShape[d] = kk
+    outVals = listFill(outer * kk * inner, 0.0)
+    outIdxs = listFill(outer * kk * inner, 0)
+    for o in range(outer) {
+        for inn in range(inner) {
+            base = o * axisLen * inner + inn
+            vals = listFill(axisLen, 0.0)
+            idxs = listFill(axisLen, 0)
+            for j in range(axisLen) { vals[j] = this.data[base + j * inner]; idxs[j] = j }
+            for a in range(kk) {
+                best = a
+                for b in range(a + 1, axisLen) {
+                    better = largest ? (vals[b] > vals[best]) : (vals[b] < vals[best])
+                    if better { best = b }
+                }
+                tv = vals[a]; vals[a] = vals[best]; vals[best] = tv
+                ti = idxs[a]; idxs[a] = idxs[best]; idxs[best] = ti
+                dst = (o * kk + a) * inner + inn
+                outVals[dst] = vals[a]
+                outIdxs[dst] = idxs[a]
+            }
+        }
+    }
+    return TopKResult(mlDynTensor(outShape, outVals, false, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>()), outIdxs)
+}
+
+## Sort elements along axis dim in ascending or descending order (PyTorch torch.sort).
+## @param dim Axis along which to sort.
+## @param descending Sort descending when true, ascending when false.
+## @return TopKResult with sorted values tensor and permutation indices.
+func Tensor.sortTensor(dim: int = -1, descending: bool = false) -> TopKResult {
+    d = mlNormDim(dim, len(this.shape))
+    return this.topk(this.shape[d], d, descending)
+}

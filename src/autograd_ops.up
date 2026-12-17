@@ -1,0 +1,553 @@
+# up.ml: Dynamic N-D Autograd Ops — Shape/View/Indexing/Slicing/Manipulation & Elementwise Math/Activations
+
+import math
+import mlClamp from device
+import Tensor, mlComputeSize, mlComputeStrides from tensor
+import DynOp, mlDynTensor, mlNormDim, mlTransposeAxes, mlBroadcastShape, mlBroadcastStrides from autograd_core
+
+## Reshape this tensor to newShape (supports one -1 inferred dimension) with full autograd.
+## @param newShape Target shape list.
+## @return Reshaped tensor.
+func Tensor.reshape(newShape: List<int>) -> Tensor {
+    sh = newShape.clone()
+    negIdx = -1
+    known = 1
+    for i in range(len(sh)) {
+        if sh[i] == -1 { negIdx = i } else { known *= sh[i] }
+    }
+    if negIdx >= 0 { sh[negIdx] = this.size / max(1, known) }
+    return mlDynTensor(sh, this.data.clone(), this.requiresGrad, DynOp.Reshape, [this], List<int>(), List<float>())
+}
+
+## Swap two dimensions dim0 and dim1 on any N-D tensor with full autograd.
+## @param dim0 First axis index (supports negative indexing).
+## @param dim1 Second axis index (supports negative indexing).
+## @return Transposed tensor.
+func Tensor.transpose(dim0: int = 0, dim1: int = 1) -> Tensor {
+    return mlTransposeAxes(this, dim0, dim1)
+}
+
+## Permute all axes of this N-D tensor according to dims with full autograd.
+## @param dims Permutation of [0, ..., ndim - 1].
+## @return Permuted tensor.
+func Tensor.permute(dims: List<int>) -> Tensor {
+    nd = len(this.shape)
+    newShape = listFill(nd, 1)
+    for d in range(nd) { newShape[d] = this.shape[dims[d]] }
+    stIn = mlComputeStrides(this.shape)
+    stOut = mlComputeStrides(newShape)
+    out = listFill(this.size, 0.0)
+    for flat in range(this.size) {
+        rem = flat; inFlat = 0
+        for d in range(nd) {
+            coord = rem / stOut[d]; rem -= coord * stOut[d]
+            inFlat += coord * stIn[dims[d]]
+        }
+        out[flat] = this.data[inFlat]
+    }
+    return mlDynTensor(newShape, out, this.requiresGrad, DynOp.Permute, [this], dims.clone(), List<float>())
+}
+
+## Remove dimensions of size 1 (all such axes when dim == -999, or a specific axis).
+## @param dim Optional axis to squeeze (-999 squeezes all size-1 axes).
+## @return Squeezed tensor.
+func Tensor.squeeze(dim: int = -999) -> Tensor {
+    newShape = List<int>()
+    if dim == -999 {
+        for i in range(len(this.shape)) {
+            if this.shape[i] != 1 { newShape.push(this.shape[i]) }
+        }
+        if len(newShape) == 0 { newShape.push(1) }
+    } else {
+        d = mlNormDim(dim, len(this.shape))
+        for i in range(len(this.shape)) {
+            if i == d && this.shape[i] == 1 { continue }
+            newShape.push(this.shape[i])
+        }
+        if len(newShape) == 0 { newShape.push(1) }
+    }
+    return this.reshape(newShape)
+}
+
+## Insert a new dimension of size 1 at axis dim with full autograd.
+## @param dim Target insertion axis (supports negative indexing).
+## @return Unsqueezed tensor.
+func Tensor.unsqueeze(dim: int) -> Tensor {
+    nd = len(this.shape)
+    d = dim < 0 ? dim + nd + 1 : dim
+    if d < 0 { d = 0 }
+    if d > nd { d = nd }
+    newShape = List<int>()
+    for i in range(nd + 1) {
+        if i == d { newShape.push(1) }
+        if i < nd { newShape.push(this.shape[i]) }
+    }
+    return this.reshape(newShape)
+}
+
+## Flatten contiguous dimensions [startDim, endDim] into a single dimension with full autograd.
+## @param startDim First dimension to flatten (default 0).
+## @param endDim Last dimension to flatten inclusive (default -1).
+## @return Flattened tensor.
+func Tensor.flatten(startDim: int = 0, endDim: int = -1) -> Tensor {
+    nd = len(this.shape)
+    s = mlNormDim(startDim, nd)
+    e = mlNormDim(endDim, nd)
+    newShape = List<int>()
+    for i in range(s) { newShape.push(this.shape[i]) }
+    flat = 1
+    for i in range(s, e + 1) { flat *= this.shape[i] }
+    newShape.push(flat)
+    for i in range(e + 1, nd) { newShape.push(this.shape[i]) }
+    return this.reshape(newShape)
+}
+
+## Slice this N-D tensor along axis dim in the half-open interval [start, end) with full autograd.
+## @param dim Axis to slice along.
+## @param start Inclusive start index.
+## @param end Exclusive end index.
+## @return Sliced sub-tensor.
+func Tensor.sliceAxis(dim: int, start: int, end: int) -> Tensor {
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    s = start < 0 ? start + this.shape[d] : start
+    e = end < 0 ? end + this.shape[d] : end
+    if s < 0 { s = 0 }
+    if e > this.shape[d] { e = this.shape[d] }
+    if e < s { e = s }
+    newShape = this.shape.clone()
+    newShape[d] = e - s
+    outSize = mlComputeSize(newShape)
+    stIn = mlComputeStrides(this.shape)
+    stOut = mlComputeStrides(newShape)
+    out = listFill(outSize, 0.0)
+    for flat in range(outSize) {
+        rem = flat; inFlat = 0
+        for ax in range(nd) {
+            coord = rem / stOut[ax]; rem -= coord * stOut[ax]
+            inCoord = ax == d ? coord + s : coord
+            inFlat += inCoord * stIn[ax]
+        }
+        out[flat] = this.data[inFlat]
+    }
+    return mlDynTensor(newShape, out, this.requiresGrad, DynOp.Slice, [this], [d, s, e], List<float>())
+}
+
+## Gather values along axis dim using flat integer indices of shape indexShape (PyTorch torch.gather) with full autograd.
+## @param dim Axis along which to gather.
+## @param indices Flat integer index buffer matching indexShape.
+## @param indexShape Shape of the index tensor and output tensor.
+## @return Gathered tensor of shape indexShape.
+func Tensor.gather(dim: int, indices: List<int>, indexShape: List<int>) -> Tensor {
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    outSize = mlComputeSize(indexShape)
+    stIn = mlComputeStrides(this.shape)
+    stOut = mlComputeStrides(indexShape)
+    out = listFill(outSize, 0.0)
+    inFlatMap = listFill(outSize, 0)
+    for flat in range(outSize) {
+        rem = flat; inFlat = 0
+        for ax in range(nd) {
+            coord = rem / stOut[ax]; rem -= coord * stOut[ax]
+            inCoord = ax == d ? indices[flat] : coord
+            inFlat += inCoord * stIn[ax]
+        }
+        out[flat] = this.data[inFlat]
+        inFlatMap[flat] = inFlat
+    }
+    return mlDynTensor(indexShape, out, this.requiresGrad, DynOp.Gather, [this], inFlatMap, List<float>())
+}
+
+## Scatter values from src into a copy of this tensor along axis dim at indices (PyTorch torch.scatter) with full autograd.
+## @param dim Axis along which to scatter.
+## @param indices Flat integer destination indices along dim.
+## @param indexShape Shape of indices and src.
+## @param src Source tensor whose values are scattered.
+## @return Tensor with scattered values.
+func Tensor.scatter(dim: int, indices: List<int>, indexShape: List<int>, src: Tensor) -> Tensor {
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    out = this.data.clone()
+    idxSize = mlComputeSize(indexShape)
+    stSelf = mlComputeStrides(this.shape)
+    stIdx = mlComputeStrides(indexShape)
+    dstMap = listFill(idxSize, 0)
+    for flat in range(idxSize) {
+        rem = flat; dstFlat = 0
+        for ax in range(nd) {
+            coord = rem / stIdx[ax]; rem -= coord * stIdx[ax]
+            dstCoord = ax == d ? indices[flat] : coord
+            dstFlat += dstCoord * stSelf[ax]
+        }
+        out[dstFlat] = src.data[flat]
+        dstMap[flat] = dstFlat
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad || src.requiresGrad, DynOp.Scatter, [this, src], dstMap, List<float>())
+}
+
+## Select slices along axis dim specified by integer index list (PyTorch torch.index_select) with full autograd.
+## @param dim Axis to index along.
+## @param indices List of integer indices along dim.
+## @return Indexed tensor.
+func Tensor.indexSelect(dim: int, indices: List<int>) -> Tensor {
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    newShape = this.shape.clone()
+    newShape[d] = len(indices)
+    outSize = mlComputeSize(newShape)
+    stIn = mlComputeStrides(this.shape)
+    stOut = mlComputeStrides(newShape)
+    out = listFill(outSize, 0.0)
+    inFlatMap = listFill(outSize, 0)
+    for flat in range(outSize) {
+        rem = flat; inFlat = 0
+        for ax in range(nd) {
+            coord = rem / stOut[ax]; rem -= coord * stOut[ax]
+            inCoord = ax == d ? indices[coord] : coord
+            inFlat += inCoord * stIn[ax]
+        }
+        out[flat] = this.data[inFlat]
+        inFlatMap[flat] = inFlat
+    }
+    return mlDynTensor(newShape, out, this.requiresGrad, DynOp.IndexSelect, [this], inFlatMap, List<float>())
+}
+
+## Replace elements where mask[i] != 0 with scalar value (PyTorch masked_fill) with full autograd.
+## @param mask Integer mask list (non-zero entries are replaced; supports broadcasting across trailing/leading length).
+## @param value Fill value applied at masked positions.
+## @return Masked tensor.
+func Tensor.maskedFill(mask: List<int>, value: float) -> Tensor {
+    out = listFill(this.size, 0.0)
+    mLen = max(1, len(mask))
+    mFlags = listFill(this.size, 0)
+    for i in range(this.size) {
+        m = mask[i % mLen]
+        if m != 0 {
+            out[i] = value
+            mFlags[i] = 1
+        } else {
+            out[i] = this.data[i]
+        }
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.MaskedFill, [this], mFlags, [value])
+}
+
+## Select elements from x where cond[i] != 0 else from y (PyTorch torch.where) with full autograd.
+## @param cond Integer condition mask (non-zero selects x, zero selects y).
+## @param x Tensor selected where cond is true.
+## @param y Tensor selected where cond is false.
+## @return Selected tensor.
+func whereTensor(cond: List<int>, x: Tensor, y: Tensor) -> Tensor {
+    outShape = mlBroadcastShape(x.shape, y.shape)
+    outSize = mlComputeSize(outShape)
+    nd = len(outShape)
+    stO = mlComputeStrides(outShape)
+    stX = mlBroadcastStrides(x.shape, nd)
+    stY = mlBroadcastStrides(y.shape, nd)
+    cLen = max(1, len(cond))
+    out = listFill(outSize, 0.0)
+    flags = listFill(outSize, 0)
+    for flat in range(outSize) {
+        rem = flat; ix = 0; iy = 0
+        for d in range(nd) {
+            coord = rem / stO[d]; rem -= coord * stO[d]
+            ix += coord * stX[d]; iy += coord * stY[d]
+        }
+        if cond[flat % cLen] != 0 {
+            out[flat] = x.data[ix]
+            flags[flat] = 1
+        } else {
+            out[flat] = y.data[iy]
+        }
+    }
+    return mlDynTensor(outShape, out, x.requiresGrad || y.requiresGrad, DynOp.Where, [x, y], flags, List<float>())
+}
+
+## Concatenate a list of N-D tensors along any axis dim (PyTorch torch.cat) with full autograd.
+## @param tensors Non-empty list of tensors matching on all axes except dim.
+## @param dim Axis along which to concatenate (supports negative indexing).
+## @return Concatenated tensor.
+func cat(tensors: List<Tensor>, dim: int = 0) -> Tensor {
+    nt = len(tensors)
+    first = tensors[0]
+    nd = len(first.shape)
+    d = mlNormDim(dim, nd)
+    totalDim = 0
+    anyGrad = false
+    for k in range(nt) {
+        totalDim += tensors[k].shape[d]
+        if tensors[k].requiresGrad { anyGrad = true }
+    }
+    outShape = first.shape.clone()
+    outShape[d] = totalDim
+    outer = 1; for ax in range(d) { outer *= outShape[ax] }
+    inner = 1; for ax in range(d + 1, nd) { inner *= outShape[ax] }
+    out = listFill(mlComputeSize(outShape), 0.0)
+    dimOff = 0
+    meta = [d, nt, outer, inner]
+    for k in range(nt) {
+        tk = tensors[k]
+        dk = tk.shape[d]
+        meta.push(dk)
+        for o in range(outer) {
+            srcBase = o * dk * inner
+            dstBase = (o * totalDim + dimOff) * inner
+            for j in range(dk * inner) { out[dstBase + j] = tk.data[srcBase + j] }
+        }
+        dimOff += dk
+    }
+    return mlDynTensor(outShape, out, anyGrad, DynOp.Cat, tensors.clone(), meta, List<float>())
+}
+
+## Stack a list of identical-shape tensors along a newly inserted axis dim (PyTorch torch.stack) with full autograd.
+## @param tensors Non-empty list of tensors with identical shape.
+## @param dim Axis at which to insert the new stacked dimension.
+## @return Stacked tensor.
+func stack(tensors: List<Tensor>, dim: int = 0) -> Tensor {
+    unsqueezed = List<Tensor>()
+    for i in range(len(tensors)) { unsqueezed.push(tensors[i].unsqueeze(dim)) }
+    return cat(unsqueezed, dim)
+}
+
+## Split this tensor into chunks equal-sized (or last smaller) pieces along axis dim with full autograd.
+## @param chunks Number of chunks.
+## @param dim Axis along which to split.
+## @return List of chunk tensors.
+func Tensor.chunk(chunks: int, dim: int = 0) -> List<Tensor> {
+    d = mlNormDim(dim, len(this.shape))
+    dimLen = this.shape[d]
+    sz = (dimLen + chunks - 1) / max(1, chunks)
+    return this.splitAxis(sz, d)
+}
+
+## Split this tensor into sections of size splitSize along axis dim with full autograd.
+## @param splitSize Size of each section along dim.
+## @param dim Axis along which to split.
+## @return List of split sub-tensors.
+func Tensor.splitAxis(splitSize: int, dim: int = 0) -> List<Tensor> {
+    d = mlNormDim(dim, len(this.shape))
+    dimLen = this.shape[d]
+    step = max(1, splitSize)
+    parts = List<Tensor>()
+    s = 0
+    while s < dimLen {
+        e = s + step
+        if e > dimLen { e = dimLen }
+        parts.push(this.sliceAxis(d, s, e))
+        s = e
+    }
+    return parts
+}
+
+## Broadcast-expand singleton dimensions of this tensor to targetShape (PyTorch expand) with full autograd.
+## @param targetShape Broadcast-compatible destination shape.
+## @return Expanded tensor.
+func Tensor.expand(targetShape: List<int>) -> Tensor {
+    outShape = mlBroadcastShape(this.shape, targetShape)
+    outSize = mlComputeSize(outShape)
+    nd = len(outShape)
+    stO = mlComputeStrides(outShape)
+    stA = mlBroadcastStrides(this.shape, nd)
+    out = listFill(outSize, 0.0)
+    for flat in range(outSize) {
+        rem = flat; ia = 0
+        for d in range(nd) {
+            coord = rem / stO[d]; rem -= coord * stO[d]
+            ia += coord * stA[d]
+        }
+        out[flat] = this.data[ia]
+    }
+    return mlDynTensor(outShape, out, this.requiresGrad, DynOp.Expand, [this], List<int>(), List<float>())
+}
+
+## Tile this tensor according to per-axis repeat counts (PyTorch repeat) with full autograd.
+## @param repeats Repeat count along each dimension.
+## @return Tiled tensor.
+func Tensor.repeatTensor(repeats: List<int>) -> Tensor {
+    nd = len(this.shape)
+    outShape = listFill(nd, 1)
+    for d in range(nd) { outShape[d] = this.shape[d] * repeats[d] }
+    outSize = mlComputeSize(outShape)
+    stIn = mlComputeStrides(this.shape)
+    stOut = mlComputeStrides(outShape)
+    out = listFill(outSize, 0.0)
+    inFlatMap = listFill(outSize, 0)
+    for flat in range(outSize) {
+        rem = flat; inFlat = 0
+        for d in range(nd) {
+            coord = rem / stOut[d]; rem -= coord * stOut[d]
+            inFlat += (coord % this.shape[d]) * stIn[d]
+        }
+        out[flat] = this.data[inFlat]
+        inFlatMap[flat] = inFlat
+    }
+    return mlDynTensor(outShape, out, this.requiresGrad, DynOp.Repeat, [this], inFlatMap, List<float>())
+}
+
+## Clamp every element of this tensor into [minVal, maxVal] with full autograd.
+## @param minVal Lower bound.
+## @param maxVal Upper bound.
+## @return Clamped tensor.
+func Tensor.clamp(minVal: float = -1e30, maxVal: float = 1e30) -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { out[i] = mlClamp(this.data[i], minVal, maxVal) }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Clamp, [this], List<int>(), [minVal, maxVal])
+}
+
+## Compute element-wise absolute value |x| with full autograd.
+## @return Absolute-value tensor.
+func Tensor.absVal() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { out[i] = abs(this.data[i]) }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Abs, [this], List<int>(), List<float>())
+}
+
+## Compute element-wise exponential exp(x) with full autograd.
+## @return Exponential tensor.
+func Tensor.exp() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { out[i] = math.exp(mlClamp(this.data[i], -60.0, 60.0)) }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Exp, [this], List<int>(), List<float>())
+}
+
+## Compute element-wise natural logarithm log(x) with full autograd.
+## @return Logarithm tensor.
+func Tensor.log() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) {
+        v = this.data[i]
+        out[i] = math.log(v > 1e-12 ? v : 1e-12)
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Log, [this], List<int>(), List<float>())
+}
+
+## Compute element-wise square root sqrt(x) with full autograd.
+## @return Square-root tensor.
+func Tensor.sqrtVal() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) {
+        v = this.data[i]
+        out[i] = sqrt(v > 0.0 ? v : 0.0)
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Sqrt, [this], List<int>(), List<float>())
+}
+
+## Compute element-wise reciprocal square root 1 / sqrt(x + eps) with full autograd.
+## @param eps Stability epsilon added inside sqrt (default 1e-12).
+## @return Reciprocal square-root tensor.
+func Tensor.rsqrt(eps: float = 1e-12) -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) {
+        v = this.data[i] + eps
+        out[i] = 1.0 / sqrt(v > 1e-12 ? v : 1e-12)
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Rsqrt, [this], List<int>(), [eps])
+}
+
+## Compute element-wise sine sin(x) with full autograd.
+## @return Sine tensor.
+func Tensor.sin() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { out[i] = math.sin(this.data[i]) }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Sin, [this], List<int>(), List<float>())
+}
+
+## Compute element-wise cosine cos(x) with full autograd.
+## @return Cosine tensor.
+func Tensor.cos() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { out[i] = math.cos(this.data[i]) }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Cos, [this], List<int>(), List<float>())
+}
+
+## Compute element-wise hyperbolic tangent tanh(x) with full autograd.
+## @return Tanh tensor.
+func Tensor.tanh() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) {
+        e2 = math.exp(2.0 * mlClamp(this.data[i], -15.0, 15.0))
+        out[i] = (e2 - 1.0) / (e2 + 1.0)
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Tanh, [this], List<int>(), List<float>())
+}
+
+## Compute element-wise logistic sigmoid 1 / (1 + exp(-x)) with full autograd.
+## @return Sigmoid tensor.
+func Tensor.sigmoid() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { out[i] = 1.0 / (1.0 + math.exp(-mlClamp(this.data[i], -30.0, 30.0))) }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Sigmoid, [this], List<int>(), List<float>())
+}
+
+## Apply element-wise ReLU activation max(0, x) with full autograd.
+## @return ReLU tensor.
+func Tensor.relu() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) { if this.data[i] > 0.0 { out[i] = this.data[i] } }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Relu, [this], List<int>(), List<float>())
+}
+
+## Apply element-wise LeakyReLU activation with negativeSlope and full autograd.
+## @param negativeSlope Slope for negative values (default 0.01).
+## @return LeakyReLU tensor.
+func Tensor.leakyRelu(negativeSlope: float = 0.01) -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) {
+        v = this.data[i]
+        out[i] = v > 0.0 ? v : negativeSlope * v
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.LeakyRelu, [this], List<int>(), [negativeSlope])
+}
+
+## Apply element-wise tanh-approximated GELU activation with full autograd.
+## @return GELU tensor.
+func Tensor.gelu() -> Tensor {
+    c = sqrt(2.0 / 3.14159265358979323846)
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) {
+        x = this.data[i]
+        u = c * (x + 0.044715 * x * x * x)
+        e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0))
+        th = (e2 - 1.0) / (e2 + 1.0)
+        out[i] = 0.5 * x * (1.0 + th)
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Gelu, [this], List<int>(), List<float>())
+}
+
+## Apply element-wise SiLU (Swish) activation x * sigmoid(x) with full autograd.
+## @return SiLU tensor.
+func Tensor.silu() -> Tensor {
+    out = listFill(this.size, 0.0)
+    for i in range(this.size) {
+        x = this.data[i]
+        s = 1.0 / (1.0 + math.exp(-mlClamp(x, -30.0, 30.0)))
+        out[i] = x * s
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Silu, [this], List<int>(), List<float>())
+}
+
+## Apply inverted dropout with drop probability p when training is true (identity during eval or p <= 0).
+## @param p Drop probability in [0, 1).
+## @param training Whether dropout is active.
+## @param seed Deterministic PRNG seed for mask generation.
+## @return Dropped-out tensor.
+func Tensor.dropout(p: float = 0.1, training: bool = true, seed: int = 42) -> Tensor {
+    if !training || p <= 0.0 {
+        return mlDynTensor(this.shape, this.data.clone(), this.requiresGrad, DynOp.Reshape, [this], List<int>(), List<float>())
+    }
+    keepProb = 1.0 - p
+    scale = keepProb > 1e-6 ? 1.0 / keepProb : 0.0
+    st = seed == 0 ? 42 : seed
+    out = listFill(this.size, 0.0)
+    mask = listFill(this.size, 0.0)
+    for i in range(this.size) {
+        st = (st * 1103515245 + 12345) & 2147483647
+        u = float(st) / 2147483648.0
+        if u < keepProb {
+            mask[i] = scale
+            out[i] = this.data[i] * scale
+        }
+    }
+    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Dropout, [this], List<int>(), mask)
+}

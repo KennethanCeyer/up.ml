@@ -1,0 +1,577 @@
+# up.ml: Dynamic N-D Reverse-Mode Autograd Engine (Tensor.backward & gradCheck)
+
+import math
+import mlClamp from device
+import Tensor, mlComputeSize, mlComputeStrides from tensor
+import GradCheckReport from training
+import DynOp, mlBroadcastStrides, mlAccumBroadcastGrad from autograd_core
+import mlDynBackwardNn from autograd_bwd_nn
+
+## Recursive post-order DFS to collect a topological ordering of dynamic autograd nodes.
+## @param node Current tensor node.
+## @param topo Output list populated in topological order (parents before children).
+func mlTopoDfs(node: Tensor, topo: List<Tensor>) -> nil {
+    if node.dagVisited { return }
+    node.dagVisited = true
+    for i in range(len(node.parents)) {
+        mlTopoDfs(node.parents[i], topo)
+    }
+    topo.push(node)
+}
+
+## Accumulate reverse-mode VJP gradients for binary arithmetic, matmul, einsum, and shape/index ops.
+## @param nd Output tensor node with populated nd.grad.
+## @return True if op was handled, false otherwise.
+func mlDynBackwardArithShape(nd: Tensor) -> bool {
+    op = nd.opTag
+    if op == DynOp.Add {
+        mlAccumBroadcastGrad(nd.parents[0], nd.grad, nd.shape)
+        mlAccumBroadcastGrad(nd.parents[1], nd.grad, nd.shape)
+        return true
+    }
+    if op == DynOp.AddScalar || op == DynOp.Reshape {
+        a = nd.parents[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { a.grad[i] += nd.grad[i] } }
+        return true
+    }
+    if op == DynOp.Sub {
+        mlAccumBroadcastGrad(nd.parents[0], nd.grad, nd.shape)
+        negG = listFill(nd.size, 0.0)
+        for i in range(nd.size) { negG[i] = -nd.grad[i] }
+        mlAccumBroadcastGrad(nd.parents[1], negG, nd.shape)
+        return true
+    }
+    if op == DynOp.Mul || op == DynOp.Div {
+        a = nd.parents[0]; b = nd.parents[1]
+        outNd = len(nd.shape)
+        stO = mlComputeStrides(nd.shape)
+        stA = mlBroadcastStrides(a.shape, outNd)
+        stB = mlBroadcastStrides(b.shape, outNd)
+        ga = listFill(nd.size, 0.0)
+        gb = listFill(nd.size, 0.0)
+        for flat in range(nd.size) {
+            rem = flat; ia = 0; ib = 0
+            for d in range(outNd) {
+                coord = rem / stO[d]; rem -= coord * stO[d]
+                ia += coord * stA[d]; ib += coord * stB[d]
+            }
+            g = nd.grad[flat]
+            if op == DynOp.Mul {
+                ga[flat] = g * b.data[ib]
+                gb[flat] = g * a.data[ia]
+            } else {
+                bv = b.data[ib]
+                ga[flat] = g / bv
+                gb[flat] = -g * a.data[ia] / (bv * bv)
+            }
+        }
+        mlAccumBroadcastGrad(a, ga, nd.shape)
+        mlAccumBroadcastGrad(b, gb, nd.shape)
+        return true
+    }
+    if op == DynOp.Scale {
+        a = nd.parents[0]; s = nd.auxFloats[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { a.grad[i] += nd.grad[i] * s } }
+        return true
+    }
+    if op == DynOp.Pow {
+        a = nd.parents[0]; p = nd.auxFloats[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            for i in range(nd.size) { a.grad[i] += nd.grad[i] * p * math.pow(a.data[i], p - 1.0) }
+        }
+        return true
+    }
+    if op == DynOp.Neg {
+        a = nd.parents[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { a.grad[i] -= nd.grad[i] } }
+        return true
+    }
+    if op == DynOp.Matmul {
+        a = nd.parents[0]; b = nd.parents[1]
+        kind = nd.auxInts[0]; m = nd.auxInts[1]; k = nd.auxInts[2]; n = nd.auxInts[3]
+        if a.requiresGrad { a.ensureGrad() }
+        if b.requiresGrad { b.ensureGrad() }
+        if kind == 1 {
+            g0 = nd.grad[0]
+            for i in range(k) {
+                if a.requiresGrad { a.grad[i] += g0 * b.data[i] }
+                if b.requiresGrad { b.grad[i] += g0 * a.data[i] }
+            }
+        } else if kind == 2 {
+            for i in range(m) {
+                for p in range(k) {
+                    av = a.data[i * k + p]; accA = 0.0
+                    for j in range(n) {
+                        go = nd.grad[i * n + j]
+                        if a.requiresGrad { accA += go * b.data[p * n + j] }
+                        if b.requiresGrad { b.grad[p * n + j] += av * go }
+                    }
+                    if a.requiresGrad { a.grad[i * k + p] += accA }
+                }
+            }
+        } else {
+            bCount = nd.auxInts[4]; bNd = nd.auxInts[5]
+            batchShape = List<int>()
+            for d in range(bNd) { batchShape.push(nd.auxInts[6 + d]) }
+            aBatch = List<int>(); for d in range(len(a.shape) - 2) { aBatch.push(a.shape[d]) }
+            bBatch = List<int>(); for d in range(len(b.shape) - 2) { bBatch.push(b.shape[d]) }
+            stOutB = mlComputeStrides(batchShape)
+            stAB = mlBroadcastStrides(aBatch, bNd)
+            stBB = mlBroadcastStrides(bBatch, bNd)
+            for bc in range(bCount) {
+                rem = bc; ia = 0; ib = 0
+                for d in range(bNd) {
+                    coord = rem / stOutB[d]; rem -= coord * stOutB[d]
+                    ia += coord * stAB[d]; ib += coord * stBB[d]
+                }
+                aOff = ia * m * k; bOff = ib * k * n; cOff = bc * m * n
+                for i in range(m) {
+                    for p in range(k) {
+                        av = a.data[aOff + i * k + p]; accA = 0.0
+                        for j in range(n) {
+                            go = nd.grad[cOff + i * n + j]
+                            if a.requiresGrad { accA += go * b.data[bOff + p * n + j] }
+                            if b.requiresGrad { b.grad[bOff + p * n + j] += av * go }
+                        }
+                        if a.requiresGrad { a.grad[aOff + i * k + p] += accA }
+                    }
+                }
+            }
+        }
+        return true
+    }
+    if op == DynOp.Einsum {
+        a = nd.parents[0]; b = nd.parents[1]
+        m = nd.auxInts[1]; n = nd.auxInts[2]
+        if a.requiresGrad { a.ensureGrad() }
+        if b.requiresGrad { b.ensureGrad() }
+        for i in range(m) {
+            for j in range(n) {
+                go = nd.grad[i * n + j]
+                if a.requiresGrad { a.grad[i] += go * b.data[j] }
+                if b.requiresGrad { b.grad[j] += go * a.data[i] }
+            }
+        }
+        return true
+    }
+    if op == DynOp.Transpose {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            d0 = nd.auxInts[0]; d1 = nd.auxInts[1]
+            ndims = len(a.shape)
+            stIn = mlComputeStrides(a.shape)
+            stOut = mlComputeStrides(nd.shape)
+            for flat in range(nd.size) {
+                rem = flat; inFlat = 0
+                for d in range(ndims) {
+                    coord = rem / stOut[d]; rem -= coord * stOut[d]
+                    srcAxis = d == d0 ? d1 : (d == d1 ? d0 : d)
+                    inFlat += coord * stIn[srcAxis]
+                }
+                a.grad[inFlat] += nd.grad[flat]
+            }
+        }
+        return true
+    }
+    if op == DynOp.Permute {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            ndims = len(a.shape)
+            stIn = mlComputeStrides(a.shape)
+            stOut = mlComputeStrides(nd.shape)
+            for flat in range(nd.size) {
+                rem = flat; inFlat = 0
+                for d in range(ndims) {
+                    coord = rem / stOut[d]; rem -= coord * stOut[d]
+                    inFlat += coord * stIn[nd.auxInts[d]]
+                }
+                a.grad[inFlat] += nd.grad[flat]
+            }
+        }
+        return true
+    }
+    if op == DynOp.Slice {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            d = nd.auxInts[0]; s = nd.auxInts[1]
+            ndims = len(a.shape)
+            stIn = mlComputeStrides(a.shape)
+            stOut = mlComputeStrides(nd.shape)
+            for flat in range(nd.size) {
+                rem = flat; inFlat = 0
+                for ax in range(ndims) {
+                    coord = rem / stOut[ax]; rem -= coord * stOut[ax]
+                    inCoord = ax == d ? coord + s : coord
+                    inFlat += inCoord * stIn[ax]
+                }
+                a.grad[inFlat] += nd.grad[flat]
+            }
+        }
+        return true
+    }
+    if op == DynOp.Gather || op == DynOp.IndexSelect || op == DynOp.Repeat {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            for flat in range(nd.size) { a.grad[nd.auxInts[flat]] += nd.grad[flat] }
+        }
+        return true
+    }
+    if op == DynOp.Scatter {
+        a = nd.parents[0]; src = nd.parents[1]
+        masked = listFill(a.size, 0)
+        for i in range(len(nd.auxInts)) { masked[nd.auxInts[i]] = 1 }
+        if a.requiresGrad {
+            a.ensureGrad()
+            for i in range(a.size) { if masked[i] == 0 { a.grad[i] += nd.grad[i] } }
+        }
+        if src.requiresGrad {
+            src.ensureGrad()
+            for i in range(len(nd.auxInts)) { src.grad[i] += nd.grad[nd.auxInts[i]] }
+        }
+        return true
+    }
+    if op == DynOp.MaskedFill {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            for i in range(nd.size) { if nd.auxInts[i] == 0 { a.grad[i] += nd.grad[i] } }
+        }
+        return true
+    }
+    if op == DynOp.Where {
+        x = nd.parents[0]; y = nd.parents[1]
+        gx = listFill(nd.size, 0.0); gy = listFill(nd.size, 0.0)
+        for i in range(nd.size) {
+            if nd.auxInts[i] != 0 { gx[i] = nd.grad[i] } else { gy[i] = nd.grad[i] }
+        }
+        mlAccumBroadcastGrad(x, gx, nd.shape)
+        mlAccumBroadcastGrad(y, gy, nd.shape)
+        return true
+    }
+    if op == DynOp.Cat {
+        d = nd.auxInts[0]; nt = nd.auxInts[1]; outer = nd.auxInts[2]; inner = nd.auxInts[3]
+        totalDim = nd.shape[d]; dimOff = 0
+        for k in range(nt) {
+            tk = nd.parents[k]; dk = nd.auxInts[4 + k]
+            if tk.requiresGrad {
+                tk.ensureGrad()
+                for o in range(outer) {
+                    dstBase = o * dk * inner
+                    srcBase = (o * totalDim + dimOff) * inner
+                    for j in range(dk * inner) { tk.grad[dstBase + j] += nd.grad[srcBase + j] }
+                }
+            }
+            dimOff += dk
+        }
+        return true
+    }
+    if op == DynOp.Expand {
+        mlAccumBroadcastGrad(nd.parents[0], nd.grad, nd.shape)
+        return true
+    }
+    return false
+}
+
+## Accumulate reverse-mode VJP gradients for elementwise math, activations, normalization, and reductions.
+## @param nd Output tensor node with populated nd.grad.
+## @return True if op was handled, false otherwise.
+func mlDynBackwardElemReduce(nd: Tensor) -> bool {
+    op = nd.opTag
+    if op == DynOp.Clamp {
+        a = nd.parents[0]; lo = nd.auxFloats[0]; hi = nd.auxFloats[1]
+        if a.requiresGrad {
+            a.ensureGrad()
+            for i in range(nd.size) { if a.data[i] >= lo && a.data[i] <= hi { a.grad[i] += nd.grad[i] } }
+        }
+        return true
+    }
+    if op == DynOp.Abs {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            for i in range(nd.size) {
+                v = a.data[i]
+                if v > 0.0 { a.grad[i] += nd.grad[i] } else if v < 0.0 { a.grad[i] -= nd.grad[i] }
+            }
+        }
+        return true
+    }
+    if op == DynOp.Exp {
+        a = nd.parents[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { a.grad[i] += nd.grad[i] * nd.data[i] } }
+        return true
+    }
+    if op == DynOp.Log {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            for i in range(nd.size) { v = a.data[i] > 1e-12 ? a.data[i] : 1e-12; a.grad[i] += nd.grad[i] / v }
+        }
+        return true
+    }
+    if op == DynOp.Sqrt {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            for i in range(nd.size) { y = nd.data[i] > 1e-12 ? nd.data[i] : 1e-12; a.grad[i] += nd.grad[i] * (0.5 / y) }
+        }
+        return true
+    }
+    if op == DynOp.Rsqrt {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            for i in range(nd.size) { y = nd.data[i]; a.grad[i] += nd.grad[i] * (-0.5 * y * y * y) }
+        }
+        return true
+    }
+    if op == DynOp.Sin {
+        a = nd.parents[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { a.grad[i] += nd.grad[i] * math.cos(a.data[i]) } }
+        return true
+    }
+    if op == DynOp.Cos {
+        a = nd.parents[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { a.grad[i] -= nd.grad[i] * math.sin(a.data[i]) } }
+        return true
+    }
+    if op == DynOp.Tanh {
+        a = nd.parents[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { y = nd.data[i]; a.grad[i] += nd.grad[i] * (1.0 - y * y) } }
+        return true
+    }
+    if op == DynOp.Sigmoid {
+        a = nd.parents[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { y = nd.data[i]; a.grad[i] += nd.grad[i] * y * (1.0 - y) } }
+        return true
+    }
+    if op == DynOp.Relu {
+        a = nd.parents[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { if a.data[i] > 0.0 { a.grad[i] += nd.grad[i] } } }
+        return true
+    }
+    if op == DynOp.LeakyRelu {
+        a = nd.parents[0]; sl = nd.auxFloats[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { a.grad[i] += nd.grad[i] * (a.data[i] > 0.0 ? 1.0 : sl) } }
+        return true
+    }
+    if op == DynOp.Gelu {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            c0 = sqrt(2.0 / 3.14159265358979323846)
+            for i in range(nd.size) {
+                x = a.data[i]
+                u = c0 * (x + 0.044715 * x * x * x)
+                e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0))
+                th = (e2 - 1.0) / (e2 + 1.0)
+                a.grad[i] += nd.grad[i] * (0.5 * (1.0 + th) + 0.5 * x * (1.0 - th * th) * c0 * (1.0 + 3.0 * 0.044715 * x * x))
+            }
+        }
+        return true
+    }
+    if op == DynOp.Silu {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            for i in range(nd.size) {
+                x = a.data[i]
+                s = 1.0 / (1.0 + math.exp(-mlClamp(x, -30.0, 30.0)))
+                a.grad[i] += nd.grad[i] * (s + x * s * (1.0 - s))
+            }
+        }
+        return true
+    }
+    if op == DynOp.Dropout {
+        a = nd.parents[0]
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { a.grad[i] += nd.grad[i] * nd.auxFloats[i] } }
+        return true
+    }
+    if op == DynOp.Softmax || op == DynOp.LogSoftmax {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            outer = nd.auxInts[1]; axisLen = nd.auxInts[2]; inner = nd.auxInts[3]
+            for o in range(outer) {
+                for inn in range(inner) {
+                    base = o * axisLen * inner + inn
+                    if op == DynOp.Softmax {
+                        dot = 0.0
+                        for k in range(axisLen) { dot += nd.grad[base + k * inner] * nd.data[base + k * inner] }
+                        for k in range(axisLen) { a.grad[base + k * inner] += nd.data[base + k * inner] * (nd.grad[base + k * inner] - dot) }
+                    } else {
+                        sumG = 0.0
+                        for k in range(axisLen) { sumG += nd.grad[base + k * inner] }
+                        for k in range(axisLen) {
+                            p = math.exp(nd.data[base + k * inner])
+                            a.grad[base + k * inner] += nd.grad[base + k * inner] - p * sumG
+                        }
+                    }
+                }
+            }
+        }
+        return true
+    }
+    if op == DynOp.LayerNorm {
+        a = nd.parents[0]; gamma = nd.parents[1]; beta = nd.parents[2]
+        rows = nd.auxInts[0]; cols = nd.auxInts[1]
+        if a.requiresGrad { a.ensureGrad() }
+        if gamma.requiresGrad { gamma.ensureGrad() }
+        if beta.requiresGrad { beta.ensureGrad() }
+        for r in range(rows) {
+            base = r * cols
+            mu = nd.auxFloats[r * 2]; invS = nd.auxFloats[r * 2 + 1]
+            sumDy = 0.0; sumDyXn = 0.0
+            for c in range(cols) {
+                xn = (a.data[base + c] - mu) * invS; dy = nd.grad[base + c]
+                if gamma.requiresGrad { gamma.grad[c] += dy * xn }
+                if beta.requiresGrad { beta.grad[c] += dy }
+                dyg = dy * gamma.data[c]; sumDy += dyg; sumDyXn += dyg * xn
+            }
+            if a.requiresGrad {
+                invN = 1.0 / float(cols)
+                for c in range(cols) {
+                    xn = (a.data[base + c] - mu) * invS
+                    a.grad[base + c] += invS * (nd.grad[base + c] * gamma.data[c] - invN * (sumDy + xn * sumDyXn))
+                }
+            }
+        }
+        return true
+    }
+    if op == DynOp.RmsNorm {
+        a = nd.parents[0]; w = nd.parents[1]
+        rows = nd.auxInts[0]; cols = nd.auxInts[1]
+        if a.requiresGrad { a.ensureGrad() }
+        if w.requiresGrad { w.ensureGrad() }
+        for r in range(rows) {
+            base = r * cols; ir = nd.auxFloats[r]; dot = 0.0
+            for c in range(cols) {
+                xn = a.data[base + c] * ir
+                if w.requiresGrad { w.grad[c] += nd.grad[base + c] * xn }
+                dot += nd.grad[base + c] * w.data[c] * xn
+            }
+            if a.requiresGrad {
+                dot /= float(cols)
+                for c in range(cols) {
+                    xn = a.data[base + c] * ir
+                    a.grad[base + c] += ir * (nd.grad[base + c] * w.data[c] - xn * dot)
+                }
+            }
+        }
+        return true
+    }
+    if op == DynOp.Sum || op == DynOp.Mean {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            d = nd.auxInts[0]; outer = nd.auxInts[1]; axisLen = nd.auxInts[2]; inner = nd.auxInts[3]
+            scale = op == DynOp.Mean ? (1.0 / float(max(1, axisLen))) : 1.0
+            if d == -1 {
+                g0 = nd.grad[0] * scale
+                for i in range(a.size) { a.grad[i] += g0 }
+            } else {
+                for o in range(outer) {
+                    for inn in range(inner) {
+                        go = nd.grad[o * inner + inn] * scale
+                        base = o * axisLen * inner + inn
+                        for k in range(axisLen) { a.grad[base + k * inner] += go }
+                    }
+                }
+            }
+        }
+        return true
+    }
+    if op == DynOp.Var {
+        a = nd.parents[0]
+        if a.requiresGrad {
+            a.ensureGrad()
+            d = nd.auxInts[0]; outer = nd.auxInts[1]; axisLen = nd.auxInts[2]; inner = nd.auxInts[3]; unb = nd.auxInts[4]
+            denom = float(unb != 0 && axisLen > 1 ? axisLen - 1 : max(1, axisLen))
+            if d == -1 {
+                mu = nd.auxFloats[0]; sc = 2.0 * nd.grad[0] / denom
+                for i in range(a.size) { a.grad[i] += sc * (a.data[i] - mu) }
+            } else {
+                for o in range(outer) {
+                    for inn in range(inner) {
+                        mu = nd.auxFloats[o * inner + inn]
+                        sc = 2.0 * nd.grad[o * inner + inn] / denom
+                        base = o * axisLen * inner + inn
+                        for k in range(axisLen) { a.grad[base + k * inner] += sc * (a.data[base + k * inner] - mu) }
+                    }
+                }
+            }
+        }
+        return true
+    }
+    return false
+}
+
+## Run reverse-mode automatic differentiation directly from this Tensor across its dynamic DAG.
+## Seeds this.grad to 1.0 (or uses gradOut when provided) and accumulates gradients into all upstream requiresGrad tensors.
+## @param gradOut Optional upstream gradient list matching this.size (defaults to all 1.0).
+func Tensor.backward(gradOut: List<float> = List<float>()) -> nil {
+    topo = List<Tensor>()
+    mlTopoDfs(this, topo)
+    for i in range(len(topo)) { topo[i].dagVisited = false }
+    this.ensureGrad()
+    if len(gradOut) == this.size {
+        for i in range(this.size) { this.grad[i] = gradOut[i] }
+    } else {
+        for i in range(this.size) { this.grad[i] = 1.0 }
+    }
+    idx = len(topo) - 1
+    while idx >= 0 {
+        nd = topo[idx]
+        if nd.opTag != DynOp.Leaf {
+            if !mlDynBackwardArithShape(nd) {
+                if !mlDynBackwardElemReduce(nd) {
+                    mlDynBackwardNn(nd)
+                }
+            }
+        }
+        idx -= 1
+    }
+}
+
+## Numerically verify analytic autograd gradients of any scalar-valued Tensor function via central finite differences.
+## @param fn Differentiable scalar-valued function (Tensor) -> Tensor.
+## @param x Input tensor at which to check analytic vs finite-difference gradients.
+## @param eps Finite-difference step size (default 1e-4).
+## @param atol Absolute tolerance (default 1e-3).
+## @param rtol Relative tolerance (default 1e-2).
+## @return GradCheckReport summarizing maxAbsError, maxRelError, and pass/fail status.
+func gradCheck(
+    fn: (Tensor) -> Tensor,
+    x: Tensor,
+    eps: float = 1e-4,
+    atol: float = 1e-3,
+    rtol: float = 1e-2
+) -> GradCheckReport {
+    xin = Tensor(-1, x.shape, x.data.clone(), true, x.device)
+    loss = fn(xin)
+    loss.backward()
+    analytic = xin.grad.clone()
+
+    maxAbs = 0.0
+    maxRel = 0.0
+    for i in range(x.size) {
+        plusD = x.data.clone(); plusD[i] += eps
+        minusD = x.data.clone(); minusD[i] -= eps
+        tp = Tensor(-1, x.shape, plusD, false, x.device)
+        tm = Tensor(-1, x.shape, minusD, false, x.device)
+        numG = (fn(tp).item() - fn(tm).item()) / (2.0 * eps)
+        anaG = analytic[i]
+        absErr = abs(anaG - numG)
+        denom = max(abs(anaG), max(abs(numG), 1e-8))
+        relErr = absErr / denom
+        if absErr > maxAbs { maxAbs = absErr }
+        if relErr > maxRel { maxRel = relErr }
+    }
+    ok = maxAbs <= atol + rtol * max(1.0, maxAbs) && (maxAbs <= atol || maxRel <= rtol)
+    return GradCheckReport(ok, maxAbs, maxRel, x.size)
+}

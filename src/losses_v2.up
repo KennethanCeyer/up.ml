@@ -1,0 +1,224 @@
+# up.ml: PyTorch-Style Differentiable Losses (CrossEntropyLoss, BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, InfoNCELoss)
+
+import math
+import mlClamp from device
+import Tensor from tensor
+import mlDynTensor, DynOp from autograd_core
+import autograd_ops
+import autograd_reduce
+
+## Cross-Entropy Loss supporting label smoothing and ignoreIndex masking with full dynamic autograd (PyTorch nn.CrossEntropyLoss).
+class CrossEntropyLoss {
+    labelSmoothing: float
+    ignoreIndex: int
+
+    ## Construct a CrossEntropyLoss criterion.
+    ## @param labelSmoothing Label smoothing factor in [0, 1) (default 0.0).
+    ## @param ignoreIndex Target class value excluded from loss and gradient (default -100).
+    func init(labelSmoothing: float = 0.0, ignoreIndex: int = -100) {
+        this.labelSmoothing = mlClamp(labelSmoothing, 0.0, 0.999)
+        this.ignoreIndex = ignoreIndex
+    }
+
+    ## Compute scalar mean cross-entropy loss from 2D logits [N, C] and integer class targets [N].
+    ## @param logits Unnormalized logit Tensor [N, C].
+    ## @param targets Ground-truth class indices of length N.
+    ## @return Scalar [1] loss Tensor.
+    func forward(logits: Tensor, targets: List<int>) -> Tensor {
+        rows = logits.shape[0]; cols = logits.shape[1]
+        probs = listFill(1 + rows * cols, 0.0)
+        probs[0] = this.labelSmoothing
+        loss = 0.0
+        valid = 0
+        for r in range(rows) {
+            tgt = targets[r]
+            base = r * cols
+            mx = logits.data[base]
+            for c in range(1, cols) { if logits.data[base + c] > mx { mx = logits.data[base + c] } }
+            s = 0.0
+            for c in range(cols) { e = math.exp(logits.data[base + c] - mx); probs[1 + base + c] = e; s += e }
+            invS = 1.0 / s
+            for c in range(cols) { probs[1 + base + c] *= invS }
+            if tgt == this.ignoreIndex { continue }
+            valid += 1
+            for c in range(cols) {
+                q = this.labelSmoothing / float(cols)
+                if c == tgt { q += 1.0 - this.labelSmoothing }
+                p = probs[1 + base + c]
+                if p < 1e-12 { p = 1e-12 }
+                loss -= q * math.log(p)
+            }
+        }
+        meanLoss = valid > 0 ? (loss / float(valid)) : 0.0
+        meta = [rows, cols, valid, this.ignoreIndex]
+        for r in range(rows) { meta.push(targets[r]) }
+        return mlDynTensor([1], [meanLoss], logits.requiresGrad, DynOp.CrossEntropy, [logits], meta, probs)
+    }
+}
+
+## Numerically stable Binary Cross-Entropy with Logits Loss (PyTorch nn.BCEWithLogitsLoss).
+class BCEWithLogitsLoss {
+    ## Construct a BCEWithLogitsLoss criterion.
+    func init() {}
+
+    ## Compute mean binary cross-entropy loss between unnormalized logits and targets in [0, 1].
+    ## @param logits Unnormalized logit predictions.
+    ## @param targets Binary targets matching logits.size.
+    ## @return Scalar [1] BCE loss Tensor.
+    func forward(logits: Tensor, targets: Tensor) -> Tensor {
+        acc = 0.0
+        for i in range(logits.size) {
+            z = logits.data[i]; y = targets.data[i]
+            mz = z > 0.0 ? z : 0.0
+            acc += mz - z * y + math.log(1.0 + math.exp(-abs(z)))
+        }
+        return mlDynTensor([1], [acc / float(max(1, logits.size))], logits.requiresGrad, DynOp.BceWithLogits, [logits, targets], List<int>(), List<float>())
+    }
+}
+
+## Mean Squared Error loss criterion (PyTorch nn.MSELoss).
+class MSELoss {
+    ## Construct an MSELoss criterion.
+    func init() {}
+
+    ## Compute mean squared error between pred and target.
+    ## @param pred Predicted Tensor.
+    ## @param target Ground-truth Tensor.
+    ## @return Scalar [1] MSE loss Tensor.
+    func forward(pred: Tensor, target: Tensor) -> Tensor {
+        acc = 0.0
+        for i in range(pred.size) { d = pred.data[i] - target.data[i]; acc += d * d }
+        return mlDynTensor([1], [acc / float(max(1, pred.size))], pred.requiresGrad || target.requiresGrad, DynOp.MseLoss, [pred, target], List<int>(), List<float>())
+    }
+}
+
+## Mean Absolute Error (L1) loss criterion (PyTorch nn.L1Loss).
+class L1Loss {
+    ## Construct an L1Loss criterion.
+    func init() {}
+
+    ## Compute mean absolute error between pred and target.
+    ## @param pred Predicted Tensor.
+    ## @param target Ground-truth Tensor.
+    ## @return Scalar [1] L1 loss Tensor.
+    func forward(pred: Tensor, target: Tensor) -> Tensor {
+        acc = 0.0
+        for i in range(pred.size) { acc += abs(pred.data[i] - target.data[i]) }
+        return mlDynTensor([1], [acc / float(max(1, pred.size))], pred.requiresGrad, DynOp.L1Loss, [pred, target], List<int>(), List<float>())
+    }
+}
+
+## Smooth L1 loss transitioning from quadratic below beta to linear above beta (PyTorch nn.SmoothL1Loss).
+class SmoothL1Loss {
+    beta: float
+
+    ## Construct a SmoothL1Loss criterion.
+    ## @param beta Quadratic-to-linear threshold (default 1.0).
+    func init(beta: float = 1.0) {
+        this.beta = max(1e-6, beta)
+    }
+
+    ## Compute mean Smooth L1 loss between pred and target.
+    ## @param pred Predicted Tensor.
+    ## @param target Ground-truth Tensor.
+    ## @return Scalar [1] Smooth L1 loss Tensor.
+    func forward(pred: Tensor, target: Tensor) -> Tensor {
+        acc = 0.0
+        for i in range(pred.size) {
+            d = abs(pred.data[i] - target.data[i])
+            if d < this.beta { acc += 0.5 * d * d / this.beta } else { acc += d - 0.5 * this.beta }
+        }
+        return mlDynTensor([1], [acc / float(max(1, pred.size))], pred.requiresGrad, DynOp.SmoothL1Loss, [pred, target], List<int>(), [this.beta])
+    }
+}
+
+## Huber loss criterion (PyTorch nn.HuberLoss), scaling Smooth L1 by delta.
+class HuberLoss {
+    delta: float
+
+    ## Construct a HuberLoss criterion.
+    ## @param delta Transition threshold (default 1.0).
+    func init(delta: float = 1.0) {
+        this.delta = max(1e-6, delta)
+    }
+
+    ## Compute mean Huber loss between pred and target.
+    ## @param pred Predicted Tensor.
+    ## @param target Ground-truth Tensor.
+    ## @return Scalar [1] Huber loss Tensor.
+    func forward(pred: Tensor, target: Tensor) -> Tensor {
+        return SmoothL1Loss(this.delta).forward(pred, target).scale(this.delta)
+    }
+}
+
+## Kullback-Leibler Divergence loss KL(targetProbs || exp(logProbs)) (PyTorch nn.KLDivLoss batchmean).
+class KLDivLoss {
+    ## Construct a KLDivLoss criterion.
+    func init() {}
+
+    ## Compute batch-mean KL divergence between predicted logProbs and target probabilities.
+    ## @param logProbs Predicted log-probabilities [batch, classes].
+    ## @param targetProbs Target probability distribution [batch, classes].
+    ## @return Scalar [1] KL divergence loss Tensor.
+    func forward(logProbs: Tensor, targetProbs: Tensor) -> Tensor {
+        batch = len(logProbs.shape) > 1 ? max(1, logProbs.shape[0]) : 1
+        acc = 0.0
+        for i in range(logProbs.size) {
+            p = targetProbs.data[i]
+            if p > 1e-12 { acc += p * (math.log(p) - logProbs.data[i]) }
+        }
+        return mlDynTensor([1], [acc / float(batch)], logProbs.requiresGrad, DynOp.KlDivLoss, [logProbs, targetProbs], [batch], List<float>())
+    }
+}
+
+## Cosine Embedding Loss measuring cosine similarity alignment for pairs with labels y in {+1, -1} (PyTorch nn.CosineEmbeddingLoss).
+class CosineEmbeddingLoss {
+    margin: float
+
+    ## Construct a CosineEmbeddingLoss criterion.
+    ## @param margin Margin for dissimilar (y = -1) pairs (default 0.0).
+    func init(margin: float = 0.0) {
+        this.margin = margin
+    }
+
+    ## Compute mean cosine embedding loss over 2D embedding batches x1, x2 [B, D] and labels y (+1 or -1).
+    ## @param x1 First embedding batch [B, D].
+    ## @param x2 Second embedding batch [B, D].
+    ## @param y Similarity target list (+1 for similar, -1 for dissimilar).
+    ## @return Scalar [1] loss Tensor with full autograd.
+    func forward(x1: Tensor, x2: Tensor, y: List<int>) -> Tensor {
+        n1 = x1.norm(2.0, -1, true)
+        n2 = x2.norm(2.0, -1, true)
+        cosSim = x1.mul(x2).sum(-1, true).div(n1.mul(n2)).squeeze(-1)
+        posMask = listFill(len(y), 0)
+        for i in range(len(y)) { if y[i] >= 0 { posMask[i] = 1 } }
+        posLoss = cosSim.neg().addScalar(1.0)
+        negLoss = cosSim.addScalar(-this.margin).relu()
+        return whereTensor(posMask, posLoss, negLoss).mean()
+    }
+}
+
+## InfoNCE / CLIP-style contrastive loss over paired embedding batches queries [B, D] and keys [B, D] with temperature scaling.
+class InfoNCELoss {
+    temperature: float
+
+    ## Construct an InfoNCELoss criterion.
+    ## @param temperature Softmax temperature tau > 0 (default 0.07).
+    func init(temperature: float = 0.07) {
+        this.temperature = max(1e-4, temperature)
+    }
+
+    ## Compute symmetric InfoNCE contrastive loss treating diagonal pairs (i, i) as positives and off-diagonals as negatives.
+    ## @param queries Query embeddings [B, D].
+    ## @param keys Key embeddings [B, D].
+    ## @return Scalar [1] InfoNCE loss Tensor with full autograd.
+    func forward(queries: Tensor, keys: Tensor) -> Tensor {
+        qn = queries.div(queries.norm(2.0, -1, true))
+        kn = keys.div(keys.norm(2.0, -1, true))
+        logits = qn.matmul(kn.transpose(0, 1)).scale(1.0 / this.temperature)
+        b = queries.shape[0]
+        tgts = listFill(b, 0)
+        for i in range(b) { tgts[i] = i }
+        return CrossEntropyLoss().forward(logits, tgts)
+    }
+}

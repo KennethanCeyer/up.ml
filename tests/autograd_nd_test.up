@@ -1,0 +1,167 @@
+# Comprehensive analytic vs finite-difference gradCheck suite for EVERY N-D dynamic autograd op, receiver extension & scope
+
+import math
+import mod
+
+func assertNear(a: float, b: float, tol: float) -> nil {
+    assertTrue(abs(a - b) <= tol)
+}
+
+test "autograd N-D: receiver extensions, factories, scopes, and broadcasting arith/matmul/bmm/einsum gradCheck" {
+    # Receiver extensions: [float].toTensor, [[float]].toTensor, [int].toTensor, NdArrayView.toTensor
+    v1 = [1.0, 2.0, 3.0, 4.0].toTensor([2, 2], requiresGrad = true)
+    assertEq(v1.shape[0], 2)
+    assertEq(v1.shape[1], 2)
+    m2 = [[1.0, 2.0], [3.0, 4.0]].toTensor(requiresGrad = true)
+    assertEq(m2.size, 4)
+    vi = [1, 2, 3].toTensor()
+    assertNear(vi.data[2], 3.0, 1e-9)
+    view = m2.toNdArrayView()
+    m3 = view.toTensor(requiresGrad = true)
+    assertNear(m3.data[3], 4.0, 1e-9)
+
+    # Factories
+    assertEq(ones([2, 3]).size, 6)
+    assertNear(full([2, 2], 5.0).data[0], 5.0, 1e-9)
+    assertEq(arange(0.0, 4.0, 1.0).size, 4)
+    assertEq(arange(4.0, 0.0, -1.0).size, 4)
+    assertEq(linspace(0.0, 1.0, 5).size, 5)
+    assertEq(linspace(0.0, 1.0, 1).size, 1)
+    assertEq(linspace(0.0, 1.0, 0).size, 0)
+    assertNear(eye(3).sum().item(), 3.0, 1e-9)
+    assertEq(rand([2, 2], seed = 7).size, 4)
+
+    # Scoped trailing blocks: noGradScope, enableGradScope, withDeviceScope, autocastScope
+    noGradScope {
+        t = [1.0, 2.0].toTensor(requiresGrad = true)
+        assertFalse(t.requiresGrad)
+        enableGradScope {
+            t2 = [1.0, 2.0].toTensor(requiresGrad = true)
+            assertTrue(t2.requiresGrad)
+        }
+    }
+    withDeviceScope(deviceMps()) {
+        assertEq(mlCurrentDevice().toStr(), "mps:0")
+    }
+    withDeviceScope(deviceCuda(0)) {
+        assertEq(mlCurrentDevice().toStr(), "cuda:0")
+    }
+    withDeviceScope(deviceTpu(0)) { assertEq(mlCurrentDevice().toStr(), "tpu:0") }
+    withDeviceScope(deviceRocm(0)) { assertEq(mlCurrentDevice().toStr(), "rocm:0") }
+    withDeviceScope(deviceVulkan(0)) { assertEq(mlCurrentDevice().toStr(), "vulkan:0") }
+    withDeviceScope(deviceXpu(0)) { assertEq(mlCurrentDevice().toStr(), "xpu:0") }
+    autocastScope("bf16") {
+        tb = [1.234567, -0.876543].toTensor()
+        assertEq(tb.dtype, "bf16")
+    }
+    autocastScope("fp16") {
+        tf = [1.234567].toTensor()
+        assertEq(tf.dtype, "fp16")
+    }
+
+    # Broadcasted add / sub / mul / div / pow / neg / scale / addScalar gradCheck
+    x = [[0.7, -0.4, 1.1], [0.5, 0.9, -0.3]].toTensor()
+    b = [0.2, -0.5, 0.8].toTensor()
+    d = [1.4, 1.8, 1.2].toTensor()
+    assertTrue(gradCheck((t: Tensor) => t.add(b).sub(d).mul(b).div(d).scale(1.3).addScalar(0.5).neg().sum(), x).passed)
+    assertTrue(gradCheck((t: Tensor) => t.addScalar(2.0).pow(2.5).mean(), x).passed)
+    # Unbroadcast gradient into bias [3] from [2, 3]
+    assertTrue(gradCheck((bias: Tensor) => x.add(bias).mul(bias).sum(), b).passed)
+
+    # 1D dot, 2D matmul, 3D bmm, 4D broadcasted matmul, and einsum gradCheck
+    u = [0.4, -0.6, 0.9].toTensor()
+    v = [0.7, 0.2, -0.5].toTensor()
+    assertTrue(gradCheck((t: Tensor) => t.matmul(v).sum(), u).passed)
+    w = [[0.3, -0.2], [0.5, 0.4], [-0.1, 0.6]].toTensor()
+    assertTrue(gradCheck((t: Tensor) => t.matmul(w).mean(), x).passed)
+    assertTrue(gradCheck((wt: Tensor) => x.matmul(wt).mean(), w).passed)
+
+    a3 = randn([2, 3, 4], seed = 3, scale = 0.4)
+    b3 = randn([2, 4, 2], seed = 5, scale = 0.4)
+    assertTrue(gradCheck((t: Tensor) => t.bmm(b3).sum(), a3).passed)
+    b3Broad = randn([1, 4, 2], seed = 9, scale = 0.4)
+    assertTrue(gradCheck((t: Tensor) => a3.matmul(t).sum(), b3Broad).passed)
+
+    # Einsum equations
+    assertTrue(gradCheck((t: Tensor) => einsum("i,j->ij", t, v).sum(), u).passed)
+    assertTrue(gradCheck((t: Tensor) => einsum("ij,jk->ik", t, w).sum(), x).passed)
+    assertTrue(gradCheck((t: Tensor) => einsum("ij,ij->ij", t, x).sum(), x).passed)
+    assertTrue(gradCheck((t: Tensor) => einsum("ij->ji", t).mul(w).sum(), w.transpose(0, 1)).passed)
+    assertTrue(gradCheck((t: Tensor) => einsum("bij->bji", t).sum(), a3).passed)
+    q4 = randn([1, 2, 3, 4], seed = 11, scale = 0.3)
+    k4 = randn([1, 2, 3, 4], seed = 13, scale = 0.3)
+    assertTrue(gradCheck((t: Tensor) => einsum("bhid,bhjd->bhij", t, k4).sum(), q4).passed)
+    assertTrue(gradCheck((t: Tensor) => einsum("i,i->", t, v).sum(), u).passed)
+}
+
+test "autograd N-D: shape, view, slicing, indexing, manipulation, math, activations, norms & reductions gradCheck" {
+    x = randn([2, 3, 4], seed = 17, scale = 0.5)
+    # reshape (-1), transpose, permute, squeeze, unsqueeze, flatten
+    assertTrue(gradCheck((t: Tensor) => t.reshape([6, -1]).transpose(0, 1).sum(), x).passed)
+    assertTrue(gradCheck((t: Tensor) => t.permute([2, 0, 1]).flatten(1, -1).unsqueeze(0).squeeze(0).squeeze().mean(), x).passed)
+
+    # sliceAxis, gather, scatter, indexSelect, maskedFill, whereTensor
+    assertTrue(gradCheck((t: Tensor) => t.sliceAxis(2, 1, 3).sum(), x).passed)
+    m2 = [[0.5, -0.3, 0.8], [1.1, 0.2, -0.6]].toTensor()
+    assertTrue(gradCheck((t: Tensor) => t.gather(1, [2, 0, 1, 2], [2, 2]).sum(), m2).passed)
+    src = [[0.9, -0.4], [0.3, 0.7]].toTensor()
+    assertTrue(gradCheck((t: Tensor) => t.scatter(1, [0, 2, 1, 0], [2, 2], src).sum(), m2).passed)
+    assertTrue(gradCheck((s: Tensor) => m2.scatter(1, [0, 2, 1, 0], [2, 2], s).sum(), src).passed)
+    assertTrue(gradCheck((t: Tensor) => t.indexSelect(1, [2, 0, 2]).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.maskedFill([0, 1, 0, 1, 0, 0], -5.0).sum(), m2).passed)
+    m2b = [[0.2, 0.4, -0.1], [-0.5, 0.6, 0.3]].toTensor()
+    assertTrue(gradCheck((t: Tensor) => whereTensor([1, 0, 1, 0, 1, 0], t, m2b).sum(), m2).passed)
+
+    # cat, stack, chunk, splitAxis, expand, repeatTensor
+    assertTrue(gradCheck((t: Tensor) => cat([t, m2b], 1).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => stack([t, m2b], 0).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => {
+        ps = t.chunk(2, 1)
+        return ps[0].sum().add(ps[1].scale(2.0).sum())
+    }, m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.expand([2, 3]).sum(), [0.3, -0.5, 0.7].toTensor([1, 3])).passed)
+    assertTrue(gradCheck((t: Tensor) => t.repeatTensor([2, 1]).sum(), m2).passed)
+
+    # Elementwise math & activations gradCheck
+    pos = [[0.8, 1.4, 2.1], [0.5, 1.9, 1.2]].toTensor()
+    assertTrue(gradCheck((t: Tensor) => t.clamp(0.6, 1.8).sum(), pos).passed)
+    assertTrue(gradCheck((t: Tensor) => t.absVal().sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.exp().mean(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.log().mean(), pos).passed)
+    assertTrue(gradCheck((t: Tensor) => t.sqrtVal().mean(), pos).passed)
+    assertTrue(gradCheck((t: Tensor) => t.rsqrt(1e-4).mean(), pos).passed)
+    assertTrue(gradCheck((t: Tensor) => t.sin().add(t.cos()).mean(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.tanh().add(t.sigmoid()).mean(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.relu().add(t.leakyRelu(0.1)).mean(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.gelu().add(t.silu()).mean(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.dropout(0.3, true, 123).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.dropout(0.3, false, 123).sum(), m2).passed)
+
+    # Normalization, softmax, logSoftmax & reductions gradCheck
+    w3 = [1.1, 0.9, 1.2].toTensor()
+    b3 = [0.1, -0.2, 0.3].toTensor()
+    assertTrue(gradCheck((t: Tensor) => t.softmax(-1).mul(pos).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.logSoftmax(-1).mul(pos).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.layerNorm(w3, b3, 1e-5).mul(pos).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.rmsNorm(w3, 1e-5).mul(pos).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.sum(1, false).mul([1.5, -0.5].toTensor()).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.mean(0, true).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.variance(-1, false, false).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.variance(-999, true, false).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.std(-1, false, false).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.norm(2.0, -1, false).sum(), m2).passed)
+    assertTrue(gradCheck((t: Tensor) => t.norm(1.5, -1, false).sum(), pos).passed)
+
+    # argmax, argmin, topk, sortTensor
+    am = m2.argmax(-1)
+    assertEq(am[0], 2)
+    assertEq(am[1], 0)
+    an = m2.argmin(-1)
+    assertEq(an[0], 1)
+    assertEq(an[1], 2)
+    tk = m2.topk(2, -1, true)
+    assertEq(tk.indices[0], 2)
+    assertEq(tk.indices[1], 0)
+    st = m2.sortTensor(-1, false)
+    assertTrue(st.values.data[0] <= st.values.data[1] && st.values.data[1] <= st.values.data[2])
+}

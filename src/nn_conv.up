@@ -1,0 +1,435 @@
+# up.ml: PyTorch-Style Vision/Sequence Convolution & Pooling Modules (Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, AdaptiveAvgPool2d)
+
+import math
+import Tensor from tensor
+import zeros, randn, mlDynTensor, DynOp from autograd_core
+import autograd_ops
+import NamedParam, Module from nn_modules
+
+## PyTorch-style 1D convolution over [B, C_in, L] (or [C_in, L]) with full reverse-mode autograd.
+class Conv1d {
+    inChannels: int
+    outChannels: int
+    kernelSize: int
+    stride: int
+    padding: int
+    hasBias: bool
+    weight: Tensor
+    bias: Tensor
+
+    ## Construct a Conv1d layer with Kaiming-scaled weight [C_out, C_in, K].
+    ## @param inChannels Input channel count.
+    ## @param outChannels Output channel count.
+    ## @param kernelSize Kernel width K.
+    ## @param stride Convolution stride (default 1).
+    ## @param padding Zero-padding on each side (default 0).
+    ## @param bias Include trainable bias when true (default true).
+    ## @param seed Deterministic init seed (default 42).
+    func init(
+        inChannels: int, outChannels: int, kernelSize: int,
+        stride: int = 1, padding: int = 0, bias: bool = true, seed: int = 42
+    ) {
+        this.inChannels = inChannels
+        this.outChannels = outChannels
+        this.kernelSize = kernelSize
+        this.stride = max(1, stride)
+        this.padding = max(0, padding)
+        this.hasBias = bias
+        sc = sqrt(2.0 / float(max(1, inChannels * kernelSize)))
+        this.weight = randn([outChannels, inChannels, kernelSize], seed, sc, true)
+        this.bias = zeros([outChannels], bias)
+    }
+
+    ## Apply 1D convolution to [B, C_in, L] or [C_in, L] tensor.
+    ## @param x Input feature tensor.
+    ## @return Convolved output tensor.
+    func forward(x: Tensor) -> Tensor {
+        was2d = len(x.shape) == 2
+        inp = was2d ? x.unsqueeze(0) : x
+        bSz = inp.shape[0]; cin = inp.shape[1]; inL = inp.shape[2]
+        outL = (inL + 2 * this.padding - this.kernelSize) / this.stride + 1
+        out = listFill(bSz * this.outChannels * outL, 0.0)
+        for b in range(bSz) {
+            for oc in range(this.outChannels) {
+                for ox in range(outL) {
+                    acc = 0.0
+                    for ic in range(cin) {
+                        for k in range(this.kernelSize) {
+                            ix = ox * this.stride + k - this.padding
+                            if ix < 0 || ix >= inL { continue }
+                            acc += inp.data[(b * cin + ic) * inL + ix] * this.weight.data[(oc * cin + ic) * this.kernelSize + k]
+                        }
+                    }
+                    out[(b * this.outChannels + oc) * outL + ox] = acc
+                }
+            }
+        }
+        needGrad = inp.requiresGrad || this.weight.requiresGrad
+        y = mlDynTensor([bSz, this.outChannels, outL], out, needGrad, DynOp.Conv1d, [inp, this.weight], [bSz, cin, inL, this.outChannels, this.kernelSize, outL, this.stride, this.padding], List<float>())
+        if this.hasBias { y = y.add(this.bias.reshape([1, this.outChannels, 1])) }
+        return was2d ? y.squeeze(0) : y
+    }
+
+    ## Return trainable parameters.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return this.hasBias ? [this.weight, this.bias] : [this.weight] }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        return this.hasBias ? [NamedParam("weight", this.weight), NamedParam("bias", this.bias)] : [NamedParam("weight", this.weight)]
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("Conv1d", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => {})
+    }
+}
+
+## PyTorch-style 2D convolution over 4D [B, C_in, H, W] (or 3D [C_in, H, W]) with full reverse-mode autograd.
+class Conv2d {
+    inChannels: int
+    outChannels: int
+    kernelSize: int
+    stride: int
+    padding: int
+    hasBias: bool
+    weight: Tensor
+    bias: Tensor
+
+    ## Construct a Conv2d layer with Kaiming-scaled weight [C_out, C_in, KH, KW].
+    ## @param inChannels Input channel count.
+    ## @param outChannels Output channel count.
+    ## @param kernelSize Square kernel height/width.
+    ## @param stride Spatial stride (default 1).
+    ## @param padding Symmetric zero-padding (default 0).
+    ## @param bias Include trainable bias when true (default true).
+    ## @param seed Deterministic init seed (default 42).
+    func init(
+        inChannels: int, outChannels: int, kernelSize: int,
+        stride: int = 1, padding: int = 0, bias: bool = true, seed: int = 42
+    ) {
+        this.inChannels = inChannels
+        this.outChannels = outChannels
+        this.kernelSize = kernelSize
+        this.stride = max(1, stride)
+        this.padding = max(0, padding)
+        this.hasBias = bias
+        sc = sqrt(2.0 / float(max(1, inChannels * kernelSize * kernelSize)))
+        this.weight = randn([outChannels, inChannels, kernelSize, kernelSize], seed, sc, true)
+        this.bias = zeros([outChannels], bias)
+    }
+
+    ## Apply 2D convolution to [B, C_in, H, W] or [C_in, H, W] tensor.
+    ## @param x Input spatial feature map.
+    ## @return Convolved output feature map.
+    func forward(x: Tensor) -> Tensor {
+        was3d = len(x.shape) == 3
+        inp = was3d ? x.unsqueeze(0) : x
+        bSz = inp.shape[0]; cin = inp.shape[1]; h = inp.shape[2]; wd = inp.shape[3]
+        kh = this.kernelSize; kw = this.kernelSize
+        oh = (h + 2 * this.padding - kh) / this.stride + 1
+        ow = (wd + 2 * this.padding - kw) / this.stride + 1
+        out = listFill(bSz * this.outChannels * oh * ow, 0.0)
+        for b in range(bSz) {
+            for oc in range(this.outChannels) {
+                for oy in range(oh) {
+                    for ox in range(ow) {
+                        acc = 0.0
+                        for ic in range(cin) {
+                            for ky in range(kh) {
+                                iy = oy * this.stride + ky - this.padding
+                                if iy < 0 || iy >= h { continue }
+                                for kx in range(kw) {
+                                    ix = ox * this.stride + kx - this.padding
+                                    if ix < 0 || ix >= wd { continue }
+                                    xv = inp.data[((b * cin + ic) * h + iy) * wd + ix]
+                                    wv = this.weight.data[((oc * cin + ic) * kh + ky) * kw + kx]
+                                    acc += xv * wv
+                                }
+                            }
+                        }
+                        out[((b * this.outChannels + oc) * oh + oy) * ow + ox] = acc
+                    }
+                }
+            }
+        }
+        needGrad = inp.requiresGrad || this.weight.requiresGrad
+        y = mlDynTensor([bSz, this.outChannels, oh, ow], out, needGrad, DynOp.Conv2d, [inp, this.weight], [bSz, cin, h, wd, this.outChannels, kh, kw, oh, ow, this.stride, this.padding], List<float>())
+        if this.hasBias { y = y.add(this.bias.reshape([1, this.outChannels, 1, 1])) }
+        return was3d ? y.squeeze(0) : y
+    }
+
+    ## Return trainable parameters.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return this.hasBias ? [this.weight, this.bias] : [this.weight] }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        return this.hasBias ? [NamedParam("weight", this.weight), NamedParam("bias", this.bias)] : [NamedParam("weight", this.weight)]
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("Conv2d", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => {})
+    }
+}
+
+## PyTorch-style 2D transposed convolution (deconvolution/upsampling) over [B, C_in, H, W] with full autograd.
+class ConvTranspose2d {
+    inChannels: int
+    outChannels: int
+    kernelSize: int
+    stride: int
+    padding: int
+    hasBias: bool
+    weight: Tensor
+    bias: Tensor
+
+    ## Construct a ConvTranspose2d layer with weight shape [C_in, C_out, KH, KW].
+    ## @param inChannels Input channel count.
+    ## @param outChannels Output channel count.
+    ## @param kernelSize Square kernel size.
+    ## @param stride Upsampling stride (default 1).
+    ## @param padding Padding (default 0).
+    ## @param bias Include trainable bias when true (default true).
+    ## @param seed Deterministic init seed (default 42).
+    func init(
+        inChannels: int, outChannels: int, kernelSize: int,
+        stride: int = 1, padding: int = 0, bias: bool = true, seed: int = 42
+    ) {
+        this.inChannels = inChannels
+        this.outChannels = outChannels
+        this.kernelSize = kernelSize
+        this.stride = max(1, stride)
+        this.padding = max(0, padding)
+        this.hasBias = bias
+        sc = sqrt(2.0 / float(max(1, outChannels * kernelSize * kernelSize)))
+        this.weight = randn([inChannels, outChannels, kernelSize, kernelSize], seed, sc, true)
+        this.bias = zeros([outChannels], bias)
+    }
+
+    ## Apply 2D transposed convolution to [B, C_in, H, W] input tensor.
+    ## @param x Input feature map.
+    ## @return Upsampled output feature map.
+    func forward(x: Tensor) -> Tensor {
+        was3d = len(x.shape) == 3
+        inp = was3d ? x.unsqueeze(0) : x
+        bSz = inp.shape[0]; cin = inp.shape[1]; h = inp.shape[2]; wd = inp.shape[3]
+        kh = this.kernelSize; kw = this.kernelSize
+        oh = (h - 1) * this.stride - 2 * this.padding + kh
+        ow = (wd - 1) * this.stride - 2 * this.padding + kw
+        out = listFill(bSz * this.outChannels * oh * ow, 0.0)
+        for b in range(bSz) {
+            for ic in range(cin) {
+                for iy in range(h) {
+                    for ix in range(wd) {
+                        xv = inp.data[((b * cin + ic) * h + iy) * wd + ix]
+                        for oc in range(this.outChannels) {
+                            for ky in range(kh) {
+                                oy = iy * this.stride + ky - this.padding
+                                if oy < 0 || oy >= oh { continue }
+                                for kx in range(kw) {
+                                    ox = ix * this.stride + kx - this.padding
+                                    if ox < 0 || ox >= ow { continue }
+                                    wv = this.weight.data[((ic * this.outChannels + oc) * kh + ky) * kw + kx]
+                                    out[((b * this.outChannels + oc) * oh + oy) * ow + ox] += xv * wv
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        needGrad = inp.requiresGrad || this.weight.requiresGrad
+        y = mlDynTensor([bSz, this.outChannels, oh, ow], out, needGrad, DynOp.ConvTranspose2d, [inp, this.weight], [bSz, cin, h, wd, this.outChannels, kh, kw, oh, ow, this.stride, this.padding], List<float>())
+        if this.hasBias { y = y.add(this.bias.reshape([1, this.outChannels, 1, 1])) }
+        return was3d ? y.squeeze(0) : y
+    }
+
+    ## Return trainable parameters.
+    ## @return List<Tensor>.
+    func parameters() -> List<Tensor> { return this.hasBias ? [this.weight, this.bias] : [this.weight] }
+
+    ## Return named parameters.
+    ## @return List<NamedParam>.
+    func namedParameters() -> List<NamedParam> {
+        return this.hasBias ? [NamedParam("weight", this.weight), NamedParam("bias", this.bias)] : [NamedParam("weight", this.weight)]
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("ConvTranspose2d", (x: Tensor) => self.forward(x), () => self.parameters(), () => self.namedParameters(), (tr: bool) => {})
+    }
+}
+
+## PyTorch-style 2D spatial MaxPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.
+class MaxPool2d {
+    kernelSize: int
+    stride: int
+
+    ## Construct a MaxPool2d layer.
+    ## @param kernelSize Pooling window size.
+    ## @param stride Pooling stride (0 defaults to kernelSize).
+    func init(kernelSize: int, stride: int = 0) {
+        this.kernelSize = max(1, kernelSize)
+        this.stride = stride > 0 ? stride : this.kernelSize
+    }
+
+    ## Apply 2D max pooling.
+    ## @param x Input feature map [B, C, H, W] or [C, H, W].
+    ## @return Downsampled feature map.
+    func forward(x: Tensor) -> Tensor {
+        was3d = len(x.shape) == 3
+        inp = was3d ? x.unsqueeze(0) : x
+        bSz = inp.shape[0]; ch = inp.shape[1]; h = inp.shape[2]; wd = inp.shape[3]
+        oh = (h - this.kernelSize) / this.stride + 1
+        ow = (wd - this.kernelSize) / this.stride + 1
+        out = listFill(bSz * ch * oh * ow, 0.0)
+        argIdx = listFill(bSz * ch * oh * ow, 0)
+        for b in range(bSz) {
+            for c in range(ch) {
+                for oy in range(oh) {
+                    for ox in range(ow) {
+                        best = -1e30; bi = 0
+                        for ky in range(this.kernelSize) {
+                            for kx in range(this.kernelSize) {
+                                idx = ((b * ch + c) * h + oy * this.stride + ky) * wd + (ox * this.stride + kx)
+                                if inp.data[idx] > best { best = inp.data[idx]; bi = idx }
+                            }
+                        }
+                        oIdx = ((b * ch + c) * oh + oy) * ow + ox
+                        out[oIdx] = best; argIdx[oIdx] = bi
+                    }
+                }
+            }
+        }
+        y = mlDynTensor([bSz, ch, oh, ow], out, inp.requiresGrad, DynOp.MaxPool2d, [inp], argIdx, List<float>())
+        return was3d ? y.squeeze(0) : y
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("MaxPool2d", (x: Tensor) => self.forward(x), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => {})
+    }
+}
+
+## PyTorch-style 2D spatial AvgPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.
+class AvgPool2d {
+    kernelSize: int
+    stride: int
+
+    ## Construct an AvgPool2d layer.
+    ## @param kernelSize Pooling window size.
+    ## @param stride Pooling stride (0 defaults to kernelSize).
+    func init(kernelSize: int, stride: int = 0) {
+        this.kernelSize = max(1, kernelSize)
+        this.stride = stride > 0 ? stride : this.kernelSize
+    }
+
+    ## Apply 2D average pooling.
+    ## @param x Input feature map [B, C, H, W] or [C, H, W].
+    ## @return Downsampled feature map.
+    func forward(x: Tensor) -> Tensor {
+        was3d = len(x.shape) == 3
+        inp = was3d ? x.unsqueeze(0) : x
+        bSz = inp.shape[0]; ch = inp.shape[1]; h = inp.shape[2]; wd = inp.shape[3]
+        oh = (h - this.kernelSize) / this.stride + 1
+        ow = (wd - this.kernelSize) / this.stride + 1
+        out = listFill(bSz * ch * oh * ow, 0.0)
+        for b in range(bSz) {
+            for c in range(ch) {
+                for oy in range(oh) {
+                    for ox in range(ow) {
+                        acc = 0.0; cnt = 0
+                        for ky in range(this.kernelSize) {
+                            iy = oy * this.stride + ky
+                            if iy >= h { continue }
+                            for kx in range(this.kernelSize) {
+                                ix = ox * this.stride + kx
+                                if ix >= wd { continue }
+                                acc += inp.data[((b * ch + c) * h + iy) * wd + ix]
+                                cnt += 1
+                            }
+                        }
+                        out[((b * ch + c) * oh + oy) * ow + ox] = acc / float(max(1, cnt))
+                    }
+                }
+            }
+        }
+        y = mlDynTensor([bSz, ch, oh, ow], out, inp.requiresGrad, DynOp.AvgPool2d, [inp], [bSz, ch, h, wd, oh, ow, this.kernelSize, this.kernelSize, this.stride, this.stride], List<float>())
+        return was3d ? y.squeeze(0) : y
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("AvgPool2d", (x: Tensor) => self.forward(x), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => {})
+    }
+}
+
+## PyTorch-style AdaptiveAvgPool2d pooling any spatial [B, C, H, W] input to exact output size [B, C, outH, outW] with full autograd.
+class AdaptiveAvgPool2d {
+    outH: int
+    outW: int
+
+    ## Construct an AdaptiveAvgPool2d layer.
+    ## @param outH Target output height.
+    ## @param outW Target output width.
+    func init(outH: int, outW: int) {
+        this.outH = max(1, outH)
+        this.outW = max(1, outW)
+    }
+
+    ## Adaptively average-pool [B, C, H, W] to [B, C, outH, outW].
+    ## @param x Input feature map.
+    ## @return Pooled feature map of spatial size [outH, outW].
+    func forward(x: Tensor) -> Tensor {
+        was3d = len(x.shape) == 3
+        inp = was3d ? x.unsqueeze(0) : x
+        bSz = inp.shape[0]; ch = inp.shape[1]; h = inp.shape[2]; wd = inp.shape[3]
+        sh = max(1, h / this.outH); sw = max(1, wd / this.outW)
+        kh = h - (this.outH - 1) * sh
+        kw = wd - (this.outW - 1) * sw
+        out = listFill(bSz * ch * this.outH * this.outW, 0.0)
+        for b in range(bSz) {
+            for c in range(ch) {
+                for oy in range(this.outH) {
+                    for ox in range(this.outW) {
+                        acc = 0.0; cnt = 0
+                        for ky in range(kh) {
+                            iy = oy * sh + ky
+                            if iy >= h { continue }
+                            for kx in range(kw) {
+                                ix = ox * sw + kx
+                                if ix >= wd { continue }
+                                acc += inp.data[((b * ch + c) * h + iy) * wd + ix]
+                                cnt += 1
+                            }
+                        }
+                        out[((b * ch + c) * this.outH + oy) * this.outW + ox] = acc / float(max(1, cnt))
+                    }
+                }
+            }
+        }
+        y = mlDynTensor([bSz, ch, this.outH, this.outW], out, inp.requiresGrad, DynOp.AvgPool2d, [inp], [bSz, ch, h, wd, this.outH, this.outW, kh, kw, sh, sw], List<float>())
+        return was3d ? y.squeeze(0) : y
+    }
+
+    ## Wrap as a polymorphic Module.
+    ## @return Module view.
+    func asModule() -> Module {
+        self = this
+        return Module("AdaptiveAvgPool2d", (x: Tensor) => self.forward(x), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => {})
+    }
+}

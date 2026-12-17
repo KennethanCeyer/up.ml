@@ -1,0 +1,619 @@
+# up.ml: upflow Parallelism — MlPipe, MlFlowPool, MlFlowGroup, AsyncDataLoader, Parallel Matmul/MHA/GradAccum, RL Rollouts & Async Checkpointing
+
+import c
+import math
+import file
+import json
+import bytes
+import Tensor, mlComputeSize from tensor
+import tensor from autograd_core
+import StateDict from training
+
+## Parallel row-strip GEMM worker launched via upflow over raw C double buffers.
+## @param pa Pointer to left matrix [M, K].
+## @param pb Pointer to right matrix [K, N].
+## @param pc Pointer to output matrix [M, N].
+## @param r0 Starting row inclusive.
+## @param r1 Ending row exclusive.
+## @param k Shared inner dimension.
+## @param n Output column dimension.
+## @return Number of output rows computed.
+func mlParMatmulStrip(pa: Ptr, pb: Ptr, pc: Ptr, r0: int, r1: int, k: int, n: int) -> int {
+    # Pack B into row panels once per worker so inner loop uses direct List<float> indexing (full LLVM AVX2 vectorization)
+    bRows = List<List<float>>()
+    for p in range(k) {
+        row = listFill(n, 0.0)
+        bBase = p * n
+        for j in range(n) { row[j] = pb.readF64((bBase + j) * 8) }
+        bRows.push(row)
+    }
+    rowAcc = listFill(n, 0.0)
+    for i in range(r0, r1) {
+        aBase = i * k
+        cBase = i * n
+        for j in range(n) { rowAcc[j] = 0.0 }
+        p = 0
+        while p + 3 < k {
+            a0 = pa.readF64((aBase + p) * 8)
+            a1 = pa.readF64((aBase + p + 1) * 8)
+            a2 = pa.readF64((aBase + p + 2) * 8)
+            a3 = pa.readF64((aBase + p + 3) * 8)
+            br0 = bRows[p]; br1 = bRows[p + 1]; br2 = bRows[p + 2]; br3 = bRows[p + 3]
+            for j in range(n) {
+                rowAcc[j] += a0 * br0[j] + a1 * br1[j] + a2 * br2[j] + a3 * br3[j]
+            }
+            p += 4
+        }
+        while p < k {
+            a0 = pa.readF64((aBase + p) * 8)
+            br0 = bRows[p]
+            for j in range(n) { rowAcc[j] += a0 * br0[j] }
+            p += 1
+        }
+        for j in range(n) { pc.writeF64((cBase + j) * 8, rowAcc[j]) }
+    }
+    return r1 - r0
+}
+
+## Parallel batched matmul worker handling batch slice range [b0, b1).
+## @param pa Pointer to [B, M, K].
+## @param pb Pointer to [B, K, N].
+## @param pc Pointer to [B, M, N].
+## @param b0 Start batch index inclusive.
+## @param b1 End batch index exclusive.
+## @param m Row count.
+## @param k Inner count.
+## @param n Column count.
+## @return Number of batch slices completed.
+func mlParBmmStrip(pa: Ptr, pb: Ptr, pc: Ptr, b0: int, b1: int, m: int, k: int, n: int) -> int {
+    rowAcc = listFill(n, 0.0)
+    for b in range(b0, b1) {
+        aOff = b * m * k
+        bOff = b * k * n
+        cOff = b * m * n
+        for i in range(m) {
+            for j in range(n) { rowAcc[j] = 0.0 }
+            for p in range(k) {
+                av = pa.readF64((aOff + i * k + p) * 8)
+                bBase = bOff + p * n
+                for j in range(n) {
+                    rowAcc[j] += av * pb.readF64((bBase + j) * 8)
+                }
+            }
+            for j in range(n) { pc.writeF64((cOff + i * n + j) * 8, rowAcc[j]) }
+        }
+    }
+    return b1 - b0
+}
+
+## Parallel Multi-Head Attention worker evaluating heads [h0, h1) for [T, D] Q/K/V tensors.
+## @param pq Pointer to Q [T, D].
+## @param pk Pointer to K [T, D].
+## @param pv Pointer to V [T, D].
+## @param po Pointer to output [T, D].
+## @param seqLen Sequence length T.
+## @param dModel Model dimension D.
+## @param headDim Per-head dimension Dh.
+## @param h0 Start head index inclusive.
+## @param h1 End head index exclusive.
+## @param causal Non-zero enables causal lower-triangular masking.
+## @return Number of heads evaluated.
+func mlParMhaHeadWorker(pq: Ptr, pk: Ptr, pv: Ptr, po: Ptr, seqLen: int, dModel: int, headDim: int, h0: int, h1: int, causal: int) -> int {
+    invScale = 1.0 / sqrt(float(max(1, headDim)))
+    for h in range(h0, h1) {
+        hOff = h * headDim
+        for t in range(seqLen) {
+            limit = causal != 0 ? t + 1 : seqLen
+            scores = listFill(limit, 0.0)
+            mx = -1e30
+            for s in range(limit) {
+                dot = 0.0
+                for d in range(headDim) {
+                    dot += pq.readF64((t * dModel + hOff + d) * 8) * pk.readF64((s * dModel + hOff + d) * 8)
+                }
+                sc = dot * invScale
+                scores[s] = sc
+                if sc > mx { mx = sc }
+            }
+            denom = 0.0
+            for s in range(limit) {
+                e = math.exp(scores[s] - mx)
+                scores[s] = e
+                denom += e
+            }
+            invD = 1.0 / denom
+            for d in range(headDim) {
+                acc = 0.0
+                for s in range(limit) {
+                    acc += (scores[s] * invD) * pv.readF64((s * dModel + hOff + d) * 8)
+                }
+                po.writeF64((t * dModel + hOff + d) * 8, acc)
+            }
+        }
+    }
+    return h1 - h0
+}
+
+## Parallel gradient accumulation worker averaging numGrads flat buffers across element slice [i0, i1).
+## @param pAll Flattened buffer holding numGrads contiguous vectors of length n.
+## @param pOut Destination averaged gradient buffer of length n.
+## @param numGrads Number of micro-batch / rank gradient buffers.
+## @param n Vector length.
+## @param i0 Start element inclusive.
+## @param i1 End element exclusive.
+## @return Number of elements reduced.
+func mlParGradAccumChunk(pAll: Ptr, pOut: Ptr, numGrads: int, n: int, i0: int, i1: int) -> int {
+    invG = 1.0 / float(max(1, numGrads))
+    for i in range(i0, i1) {
+        acc = 0.0
+        for g in range(numGrads) { acc += pAll.readF64((g * n + i) * 8) }
+        pOut.writeF64(i * 8, acc * invG)
+    }
+    return i1 - i0
+}
+
+## Parallel data prefetch worker packing a mini-batch from dataset X/Y into staging buffers.
+## @param pX Full dataset features [N, featDim].
+## @param pY Full dataset labels [N, labelDim].
+## @param pIdx Shuffled sample index table [N].
+## @param pOutX Staged batch features [batchSize, featDim].
+## @param pOutY Staged batch labels [batchSize, labelDim].
+## @param startIdx Starting offset into pIdx.
+## @param batchSize Number of samples to stage.
+## @param featDim Feature width per sample.
+## @param labelDim Label width per sample.
+## @return Number of samples staged.
+func mlParPrefetchBatchWorker(
+    pX: Ptr, pY: Ptr, pIdx: Ptr, pOutX: Ptr, pOutY: Ptr,
+    startIdx: int, batchSize: int, featDim: int, labelDim: int
+) -> int {
+    for b in range(batchSize) {
+        row = int(pIdx.readF64((startIdx + b) * 8))
+        for f in range(featDim) {
+            pOutX.writeF64((b * featDim + f) * 8, pX.readF64((row * featDim + f) * 8))
+        }
+        for l in range(labelDim) {
+            pOutY.writeF64((b * labelDim + l) * 8, pY.readF64((row * labelDim + l) * 8))
+        }
+    }
+    return batchSize
+}
+
+## Parallel RL rollout worker executing episodesPerWorker CartPole-like balance rollouts concurrently via upflow.
+## @param workerId Worker identifier.
+## @param episodesPerWorker Number of episodes to simulate.
+## @param maxSteps Maximum steps per episode.
+## @param seed Base random seed.
+## @param pRewards Output buffer [numWorkers * episodesPerWorker] storing episode rewards.
+## @param pSteps Output buffer [numWorkers * episodesPerWorker] storing episode lengths.
+## @return Total environment steps collected by this worker.
+func mlParRlRolloutWorker(
+    workerId: int, episodesPerWorker: int, maxSteps: int, seed: int,
+    pRewards: Ptr, pSteps: Ptr
+) -> int {
+    st = ((seed + workerId * 7919) * 1103515245 + 12345) & 2147483647
+    totalSteps = 0
+    for ep in range(episodesPerWorker) {
+        st = (st * 1103515245 + 12345) & 2147483647
+        theta = (float(st) / 2147483648.0 - 0.5) * 0.1
+        thetaDot = 0.0
+        x = 0.0
+        xDot = 0.0
+        epRet = 0.0
+        steps = 0
+        for t in range(maxSteps) {
+            # Linear stabilizing policy with small exploration noise
+            st = (st * 1103515245 + 12345) & 2147483647
+            noise = (float(st) / 2147483648.0 - 0.5) * 0.02
+            force = (theta * 1.5 + thetaDot * 0.4 + noise) >= 0.0 ? 10.0 : -10.0
+            xAcc = (force - 0.1 * thetaDot) / 1.1
+            thetaAcc = (9.8 * theta - 0.1 * force) / 0.5
+            x += 0.02 * xDot; xDot += 0.02 * xAcc
+            theta += 0.02 * thetaDot; thetaDot += 0.02 * thetaAcc
+            steps += 1
+            epRet += 1.0
+            if abs(x) > 2.4 || abs(theta) > 0.42 { break }
+        }
+        slot = workerId * episodesPerWorker + ep
+        pRewards.writeF64(slot * 8, epRet)
+        pSteps.writeF64(slot * 8, float(steps))
+        totalSteps += steps
+    }
+    return totalSteps
+}
+
+## Async binary checkpoint file writer worker launched via upflow.
+## @param path Destination checkpoint path.
+## @param pSrc Pointer to serialized binary buffer.
+## @param nBytes Byte length to write.
+## @return Number of bytes written.
+func mlAsyncWriteFileWorker(path: str, pSrc: Ptr, nBytes: int) -> int {
+    buf = bytes.alloc(nBytes)
+    pDst = buf.ptr()
+    for i in range(nBytes) { pDst.writeU8(i, pSrc.readU8(i)) }
+    file.writeBytes(path, buf)
+    return nBytes
+}
+
+## Bounded FIFO batch pipe coordinating producer and consumer stages in ML data pipelines.
+class MlPipe {
+    capacity: int
+    xs: List<Tensor>
+    ys: List<Tensor>
+
+    ## Initialize an MlPipe with maximum buffered batch capacity.
+    ## @param capacity Maximum queued batches (minimum 1).
+    func init(capacity: int = 4) {
+        this.capacity = max(1, capacity)
+        this.xs = List<Tensor>()
+        this.ys = List<Tensor>()
+    }
+
+    ## Push a (features, targets) Tensor batch pair into the pipe.
+    ## @param x Batch feature Tensor.
+    ## @param y Batch target Tensor.
+    func send(x: Tensor, y: Tensor) -> nil {
+        this.xs.push(x)
+        this.ys.push(y)
+    }
+
+    ## Return true when at least one batch is queued in the pipe.
+    ## @return Non-empty flag.
+    func hasNext() -> bool {
+        return len(this.xs) > 0
+    }
+
+    ## Pop and return the oldest queued batch pair [x, y] from the pipe.
+    ## @return Two-element List<Tensor> [x, y].
+    func recv() -> List<Tensor> {
+        x0 = this.xs[0]
+        y0 = this.ys[0]
+        n = len(this.xs)
+        for i in range(n - 1) {
+            this.xs[i] = this.xs[i + 1]
+            this.ys[i] = this.ys[i + 1]
+        }
+        _ = this.xs.pop()
+        _ = this.ys.pop()
+        return [x0, y0]
+    }
+
+    ## Return the number of batches currently buffered in this pipe.
+    ## @return Buffered batch count.
+    func len() -> int {
+        return len(this.xs)
+    }
+}
+
+## Fixed-worker upflow execution pool accelerating matmul, batched matmul, multi-head attention, and gradient reduction.
+class MlFlowPool {
+    workers: int
+
+    ## Initialize an MlFlowPool with the requested number of upflow worker threads.
+    ## @param workers Worker thread count (default 4, minimum 1).
+    func init(workers: int = 4) {
+        this.workers = max(1, workers)
+    }
+
+    ## Compute 2D matrix multiplication a [M, K] x b [K, N] in parallel across upflow workers.
+    ## @param a Left 2D Tensor.
+    ## @param b Right 2D Tensor.
+    ## @return Product Tensor of shape [M, N].
+    func parallelMatmul(a: Tensor, b: Tensor) -> Tensor {
+        m = a.shape[0]; k = a.shape[1]; n = b.shape[1]
+        memA = c.alloc(m * k * 8); memB = c.alloc(k * n * 8); memC = c.alloc(m * n * 8)
+        pa = memA.ptr(); pb = memB.ptr(); pc = memC.ptr()
+        for i in range(m * k) { pa.writeF64(i * 8, a.data[i]) }
+        for i in range(k * n) { pb.writeF64(i * 8, b.data[i]) }
+        w = this.workers < m ? this.workers : m
+        chunk = (m + w - 1) / max(1, w)
+        flows = List<UpFlow<int>>()
+        r0 = 0
+        while r0 < m {
+            r1 = r0 + chunk
+            if r1 > m { r1 = m }
+            flows.push(up mlParMatmulStrip(pa, pb, pc, r0, r1, k, n))
+            r0 = r1
+        }
+        for fi in range(len(flows)) { _ = down flows[fi] }
+        out = listFill(m * n, 0.0)
+        for i in range(m * n) { out[i] = pc.readF64(i * 8) }
+        return tensor(out, [m, n], false)
+    }
+
+    ## Compute 3D batched matrix multiplication a [B, M, K] x b [B, K, N] in parallel across upflow workers.
+    ## @param a Left 3D Tensor.
+    ## @param b Right 3D Tensor.
+    ## @return Product Tensor of shape [B, M, N].
+    func parallelBatchedMatmul(a: Tensor, b: Tensor) -> Tensor {
+        bs = a.shape[0]; m = a.shape[1]; k = a.shape[2]; n = b.shape[2]
+        memA = c.alloc(a.size * 8); memB = c.alloc(b.size * 8); memC = c.alloc(bs * m * n * 8)
+        pa = memA.ptr(); pb = memB.ptr(); pc = memC.ptr()
+        for i in range(a.size) { pa.writeF64(i * 8, a.data[i]) }
+        for i in range(b.size) { pb.writeF64(i * 8, b.data[i]) }
+        w = this.workers < bs ? this.workers : bs
+        chunk = (bs + w - 1) / max(1, w)
+        flows = List<UpFlow<int>>()
+        b0 = 0
+        while b0 < bs {
+            b1 = b0 + chunk
+            if b1 > bs { b1 = bs }
+            flows.push(up mlParBmmStrip(pa, pb, pc, b0, b1, m, k, n))
+            b0 = b1
+        }
+        for fi in range(len(flows)) { _ = down flows[fi] }
+        out = listFill(bs * m * n, 0.0)
+        for i in range(bs * m * n) { out[i] = pc.readF64(i * 8) }
+        return tensor(out, [bs, m, n], false)
+    }
+
+    ## Compute Multi-Head Attention over Q, K, V [T, D] splitting heads concurrently across upflow workers.
+    ## @param q Query Tensor [T, D].
+    ## @param k Key Tensor [T, D].
+    ## @param v Value Tensor [T, D].
+    ## @param numHeads Number of attention heads dividing D.
+    ## @param causal Enable causal lower-triangular mask when true.
+    ## @return Attention context Tensor [T, D].
+    func parallelMultiHeadAttention(q: Tensor, k: Tensor, v: Tensor, numHeads: int, causal: bool = false) -> Tensor {
+        seqLen = q.shape[0]; dModel = q.shape[1]
+        headDim = dModel / max(1, numHeads)
+        sz = seqLen * dModel
+        memQ = c.alloc(sz * 8); memK = c.alloc(sz * 8); memV = c.alloc(sz * 8); memO = c.alloc(sz * 8)
+        pq = memQ.ptr(); pk = memK.ptr(); pv = memV.ptr(); po = memO.ptr()
+        for i in range(sz) {
+            pq.writeF64(i * 8, q.data[i])
+            pk.writeF64(i * 8, k.data[i])
+            pv.writeF64(i * 8, v.data[i])
+        }
+        w = this.workers < numHeads ? this.workers : numHeads
+        chunk = (numHeads + w - 1) / max(1, w)
+        flows = List<UpFlow<int>>()
+        h0 = 0
+        while h0 < numHeads {
+            h1 = h0 + chunk
+            if h1 > numHeads { h1 = numHeads }
+            flows.push(up mlParMhaHeadWorker(pq, pk, pv, po, seqLen, dModel, headDim, h0, h1, causal ? 1 : 0))
+            h0 = h1
+        }
+        for fi in range(len(flows)) { _ = down flows[fi] }
+        out = listFill(sz, 0.0)
+        for i in range(sz) { out[i] = po.readF64(i * 8) }
+        return tensor(out, [seqLen, dModel], false)
+    }
+
+    ## Average a list of data-parallel gradient tensors across elements using parallel upflow workers.
+    ## @param grads List of equal-sized gradient Tensors.
+    ## @return Averaged gradient Tensor.
+    func parallelGradAccum(grads: List<Tensor>) -> Tensor {
+        ng = len(grads)
+        n = grads[0].size
+        memAll = c.alloc(ng * n * 8); memOut = c.alloc(n * 8)
+        pAll = memAll.ptr(); pOut = memOut.ptr()
+        for g in range(ng) {
+            gd = grads[g].data
+            for i in range(n) { pAll.writeF64((g * n + i) * 8, gd[i]) }
+        }
+        w = this.workers < n ? this.workers : n
+        chunk = (n + w - 1) / max(1, w)
+        flows = List<UpFlow<int>>()
+        i0 = 0
+        while i0 < n {
+            i1 = i0 + chunk
+            if i1 > n { i1 = n }
+            flows.push(up mlParGradAccumChunk(pAll, pOut, ng, n, i0, i1))
+            i0 = i1
+        }
+        for fi in range(len(flows)) { _ = down flows[fi] }
+        out = listFill(n, 0.0)
+        for i in range(n) { out[i] = pOut.readF64(i * 8) }
+        return tensor(out, grads[0].shape, false)
+    }
+}
+
+## Aggregated summary of parallel RL rollouts executed concurrently across an upflow FlowGroup.
+class ParallelRolloutBatch {
+    episodeRewards: List<float>
+    episodeSteps: List<int>
+    totalSteps: int
+    meanReward: float
+    numWorkers: int
+
+    ## Construct a ParallelRolloutBatch.
+    ## @param episodeRewards Per-episode cumulative rewards.
+    ## @param episodeSteps Per-episode lengths.
+    ## @param totalSteps Total environment steps collected.
+    ## @param meanReward Mean episode return across all workers.
+    ## @param numWorkers Number of concurrent rollout workers.
+    func init(episodeRewards: List<float>, episodeSteps: List<int>, totalSteps: int, meanReward: float, numWorkers: int) {
+        this.episodeRewards = episodeRewards
+        this.episodeSteps = episodeSteps
+        this.totalSteps = totalSteps
+        this.meanReward = meanReward
+        this.numWorkers = numWorkers
+    }
+}
+
+## Execute parallel RL environment rollouts across numWorkers concurrent upflow worker threads.
+## @param numWorkers Number of concurrent upflow rollout workers.
+## @param episodesPerWorker Episodes simulated per worker.
+## @param maxSteps Maximum steps per episode (default 100).
+## @param seed Base PRNG seed (default 42).
+## @return ParallelRolloutBatch with aggregated rewards and step counts.
+func parallelRolloutEpisodes(numWorkers: int = 4, episodesPerWorker: int = 4, maxSteps: int = 100, seed: int = 42) -> ParallelRolloutBatch {
+    nw = max(1, numWorkers)
+    epw = max(1, episodesPerWorker)
+    totEp = nw * epw
+    memR = c.alloc(totEp * 8); memS = c.alloc(totEp * 8)
+    pr = memR.ptr(); ps = memS.ptr()
+    flows = List<UpFlow<int>>()
+    for w in range(nw) {
+        flows.push(up mlParRlRolloutWorker(w, epw, maxSteps, seed, pr, ps))
+    }
+    totalSteps = 0
+    for fi in range(len(flows)) { totalSteps += down flows[fi] }
+    rews = listFill(totEp, 0.0)
+    steps = listFill(totEp, 0)
+    sumR = 0.0
+    for i in range(totEp) {
+        rews[i] = pr.readF64(i * 8)
+        steps[i] = int(ps.readF64(i * 8))
+        sumR += rews[i]
+    }
+    return ParallelRolloutBatch(rews, steps, totalSteps, sumR / float(totEp), nw)
+}
+
+## Concurrent prefetching DataLoader using upflow background batch staging and MlPipe buffering.
+class AsyncDataLoader {
+    x: Tensor
+    y: Tensor
+    numSamples: int
+    featDim: int
+    labelDim: int
+    batchSize: int
+    shuffle: bool
+    dropLast: bool
+    prefetchWorkers: int
+    seed: int
+    indices: List<int>
+    pipe: MlPipe
+
+    ## Initialize an AsyncDataLoader over feature tensor x [N, featDim] and target tensor y [N, labelDim].
+    ## @param x Feature dataset Tensor of shape [N, ...].
+    ## @param y Target dataset Tensor of shape [N, ...].
+    ## @param batchSize Mini-batch size.
+    ## @param shuffle Shuffle dataset order on each epoch reset (default true).
+    ## @param dropLast Drop trailing partial mini-batch when true (default false).
+    ## @param prefetchWorkers Concurrent upflow staging workers per epoch (default 2).
+    ## @param seed Deterministic shuffle seed (default 42).
+    func init(
+        x: Tensor,
+        y: Tensor,
+        batchSize: int,
+        shuffle: bool = true,
+        dropLast: bool = false,
+        prefetchWorkers: int = 2,
+        seed: int = 42
+    ) {
+        this.x = x
+        this.y = y
+        this.numSamples = x.shape[0]
+        this.featDim = x.size / max(1, this.numSamples)
+        this.labelDim = y.size / max(1, this.numSamples)
+        this.batchSize = max(1, batchSize)
+        this.shuffle = shuffle
+        this.dropLast = dropLast
+        this.prefetchWorkers = max(1, prefetchWorkers)
+        this.seed = seed == 0 ? 42 : seed
+        this.indices = listFill(this.numSamples, 0)
+        for i in range(this.numSamples) { this.indices[i] = i }
+        this.pipe = MlPipe(max(4, this.prefetchWorkers * 2))
+        this.prepareEpoch()
+    }
+
+    ## Shuffle indices (when shuffle is true) and prefetch all mini-batches concurrently via upflow into this.pipe.
+    func prepareEpoch() -> nil {
+        if this.shuffle {
+            st = this.seed
+            i = this.numSamples - 1
+            while i > 0 {
+                st = (st * 1103515245 + 12345) & 2147483647
+                j = st % (i + 1)
+                tmp = this.indices[i]; this.indices[i] = this.indices[j]; this.indices[j] = tmp
+                i -= 1
+            }
+            this.seed = st
+        }
+        numBatches = this.dropLast ? (this.numSamples / this.batchSize) : ((this.numSamples + this.batchSize - 1) / this.batchSize)
+        this.pipe = MlPipe(max(4, numBatches))
+        if numBatches == 0 { return }
+        memX = c.alloc(this.x.size * 8); memY = c.alloc(this.y.size * 8); memIdx = c.alloc(this.numSamples * 8)
+        pX = memX.ptr(); pY = memY.ptr(); pIdx = memIdx.ptr()
+        for i in range(this.x.size) { pX.writeF64(i * 8, this.x.data[i]) }
+        for i in range(this.y.size) { pY.writeF64(i * 8, this.y.data[i]) }
+        for i in range(this.numSamples) { pIdx.writeF64(i * 8, float(this.indices[i])) }
+        # Stage all batches concurrently via upflow into contiguous output buffers
+        totalStaged = this.dropLast ? (numBatches * this.batchSize) : this.numSamples
+        memOX = c.alloc(totalStaged * this.featDim * 8)
+        memOY = c.alloc(totalStaged * this.labelDim * 8)
+        pOX = memOX.ptr(); pOY = memOY.ptr()
+        flows = List<UpFlow<int>>()
+        for b in range(numBatches) {
+            s0 = b * this.batchSize
+            bSz = this.batchSize
+            if s0 + bSz > this.numSamples { bSz = this.numSamples - s0 }
+            # Offset pointers via startIdx; stage into slice at s0
+            flows.push(up mlParPrefetchBatchWorker(pX, pY, pIdx, pOX.offset(s0 * this.featDim * 8), pOY.offset(s0 * this.labelDim * 8), s0, bSz, this.featDim, this.labelDim))
+        }
+        for fi in range(len(flows)) { _ = down flows[fi] }
+        for b in range(numBatches) {
+            s0 = b * this.batchSize
+            bSz = this.batchSize
+            if s0 + bSz > this.numSamples { bSz = this.numSamples - s0 }
+            bx = listFill(bSz * this.featDim, 0.0)
+            by = listFill(bSz * this.labelDim, 0.0)
+            for k in range(bSz * this.featDim) { bx[k] = pOX.readF64((s0 * this.featDim + k) * 8) }
+            for k in range(bSz * this.labelDim) { by[k] = pOY.readF64((s0 * this.labelDim + k) * 8) }
+            this.pipe.send(tensor(bx, [bSz, this.featDim], false), tensor(by, [bSz, this.labelDim], false))
+        }
+    }
+
+    ## Return true when another prefetched mini-batch is ready to consume.
+    ## @return True if batches remain in this epoch.
+    func hasNext() -> bool {
+        return this.pipe.hasNext()
+    }
+
+    ## Consume the next prefetched [xBatch, yBatch] mini-batch pair from the pipe.
+    ## @return Two-element List<Tensor> [xBatch, yBatch].
+    func nextBatch() -> List<Tensor> {
+        return this.pipe.recv()
+    }
+
+    ## Return the number of prefetched mini-batches remaining in the current epoch.
+    ## @return Remaining batch count.
+    func remainingBatches() -> int {
+        return this.pipe.len()
+    }
+}
+
+## Save a StateDict checkpoint asynchronously to a standard .safetensors file via an upflow background worker.
+## @param sd StateDict to persist in standard F32 safetensors format.
+## @param path Destination .safetensors file path.
+## @return Total bytes written once background worker settles.
+func saveCheckpointAsync(sd: StateDict, path: str) -> int {
+    hdr = json.object()
+    off = 0
+    for i in range(len(sd.names)) {
+        t = sd.tensors[i]
+        entry = json.object()
+        _ = entry.setStr("dtype", "F32")
+        sh = json.array()
+        for s in range(len(t.shape)) { _ = sh.pushInt(t.shape[s]) }
+        _ = entry.set("shape", sh)
+        blen = len(t.data) * 4
+        offs = json.array()
+        _ = offs.pushInt(off)
+        _ = offs.pushInt(off + blen)
+        _ = entry.set("data_offsets", offs)
+        _ = hdr.set(sd.names[i], entry)
+        off += blen
+    }
+    hBytes = bytes.fromStr(hdr.stringify())
+    hLen = hBytes.len()
+    total = 8 + hLen + off
+    out = bytes.alloc(total)
+    _ = out.writeU32Le(0, hLen)
+    _ = out.writeU32Le(4, 0)
+    _ = out.copyFrom(8, hBytes, 0, hLen)
+    pData = out.ptr().offset(8 + hLen)
+    pos = 0
+    for i in range(len(sd.tensors)) {
+        d = sd.tensors[i].data
+        for j in range(len(d)) {
+            pData.writeF32(pos, d[j])
+            pos += 4
+        }
+    }
+    f = up mlAsyncWriteFileWorker(path, out.ptr(), total)
+    return down f
+}

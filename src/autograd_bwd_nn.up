@@ -1,0 +1,240 @@
+# up.ml: Dynamic Autograd Backward VJP Helpers for Convolutions, Pooling & Losses
+
+import math
+import mlClamp from device
+import Tensor from tensor
+import DynOp from autograd_core
+
+## Accumulate analytic reverse-mode gradients for dynamic NN/loss ops (Conv1d/2d/Transpose2d, Pool2d, Losses).
+## @param nd Output tensor node whose upstream grad is populated.
+func mlDynBackwardNn(nd: Tensor) -> nil {
+    op = nd.opTag
+    if op == DynOp.Conv1d {
+        x = nd.parents[0]; w = nd.parents[1]
+        bSz = nd.auxInts[0]; cin = nd.auxInts[1]; inL = nd.auxInts[2]
+        cout = nd.auxInts[3]; kSz = nd.auxInts[4]; outL = nd.auxInts[5]
+        st = nd.auxInts[6]; pd = nd.auxInts[7]
+        if x.requiresGrad { x.ensureGrad() }
+        if w.requiresGrad { w.ensureGrad() }
+        for b in range(bSz) {
+            for oc in range(cout) {
+                for ox in range(outL) {
+                    go = nd.grad[(b * cout + oc) * outL + ox]
+                    for ic in range(cin) {
+                        for k in range(kSz) {
+                            ix = ox * st + k - pd
+                            if ix < 0 || ix >= inL { continue }
+                            xIdx = (b * cin + ic) * inL + ix
+                            wIdx = (oc * cin + ic) * kSz + k
+                            if x.requiresGrad { x.grad[xIdx] += go * w.data[wIdx] }
+                            if w.requiresGrad { w.grad[wIdx] += go * x.data[xIdx] }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    if op == DynOp.Conv2d {
+        x = nd.parents[0]; w = nd.parents[1]
+        bSz = nd.auxInts[0]; cin = nd.auxInts[1]; h = nd.auxInts[2]; wd = nd.auxInts[3]
+        cout = nd.auxInts[4]; kh = nd.auxInts[5]; kw = nd.auxInts[6]
+        oh = nd.auxInts[7]; ow = nd.auxInts[8]; st = nd.auxInts[9]; pd = nd.auxInts[10]
+        if x.requiresGrad { x.ensureGrad() }
+        if w.requiresGrad { w.ensureGrad() }
+        for b in range(bSz) {
+            for oc in range(cout) {
+                for oy in range(oh) {
+                    for ox in range(ow) {
+                        go = nd.grad[((b * cout + oc) * oh + oy) * ow + ox]
+                        for ic in range(cin) {
+                            for ky in range(kh) {
+                                iy = oy * st + ky - pd
+                                if iy < 0 || iy >= h { continue }
+                                for kx in range(kw) {
+                                    ix = ox * st + kx - pd
+                                    if ix < 0 || ix >= wd { continue }
+                                    xIdx = ((b * cin + ic) * h + iy) * wd + ix
+                                    wIdx = ((oc * cin + ic) * kh + ky) * kw + kx
+                                    if x.requiresGrad { x.grad[xIdx] += go * w.data[wIdx] }
+                                    if w.requiresGrad { w.grad[wIdx] += go * x.data[xIdx] }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    if op == DynOp.ConvTranspose2d {
+        x = nd.parents[0]; w = nd.parents[1]
+        bSz = nd.auxInts[0]; cin = nd.auxInts[1]; h = nd.auxInts[2]; wd = nd.auxInts[3]
+        cout = nd.auxInts[4]; kh = nd.auxInts[5]; kw = nd.auxInts[6]
+        oh = nd.auxInts[7]; ow = nd.auxInts[8]; st = nd.auxInts[9]; pd = nd.auxInts[10]
+        if x.requiresGrad { x.ensureGrad() }
+        if w.requiresGrad { w.ensureGrad() }
+        for b in range(bSz) {
+            for ic in range(cin) {
+                for iy in range(h) {
+                    for ix in range(wd) {
+                        xIdx = ((b * cin + ic) * h + iy) * wd + ix
+                        xv = x.data[xIdx]
+                        for oc in range(cout) {
+                            for ky in range(kh) {
+                                oy = iy * st + ky - pd
+                                if oy < 0 || oy >= oh { continue }
+                                for kx in range(kw) {
+                                    ox = ix * st + kx - pd
+                                    if ox < 0 || ox >= ow { continue }
+                                    oIdx = ((b * cout + oc) * oh + oy) * ow + ox
+                                    wIdx = ((ic * cout + oc) * kh + ky) * kw + kx
+                                    go = nd.grad[oIdx]
+                                    if x.requiresGrad { x.grad[xIdx] += go * w.data[wIdx] }
+                                    if w.requiresGrad { w.grad[wIdx] += go * xv }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    if op == DynOp.MaxPool2d {
+        x = nd.parents[0]
+        if x.requiresGrad {
+            x.ensureGrad()
+            for i in range(nd.size) { x.grad[nd.auxInts[i]] += nd.grad[i] }
+        }
+        return
+    }
+    if op == DynOp.AvgPool2d {
+        x = nd.parents[0]
+        if x.requiresGrad {
+            x.ensureGrad()
+            bSz = nd.auxInts[0]; ch = nd.auxInts[1]; h = nd.auxInts[2]; wd = nd.auxInts[3]
+            oh = nd.auxInts[4]; ow = nd.auxInts[5]; kh = nd.auxInts[6]; kw = nd.auxInts[7]
+            sh = nd.auxInts[8]; sw = nd.auxInts[9]
+            for b in range(bSz) {
+                for c in range(ch) {
+                    for oy in range(oh) {
+                        for ox in range(ow) {
+                            y0 = oy * sh; x0 = ox * sw
+                            cnt = 0
+                            for ky in range(kh) {
+                                iy = y0 + ky
+                                if iy >= h { continue }
+                                for kx in range(kw) {
+                                    ix = x0 + kx
+                                    if ix >= wd { continue }
+                                    cnt += 1
+                                }
+                            }
+                            sc = nd.grad[((b * ch + c) * oh + oy) * ow + ox] / float(max(1, cnt))
+                            for ky in range(kh) {
+                                iy = y0 + ky
+                                if iy >= h { continue }
+                                for kx in range(kw) {
+                                    ix = x0 + kx
+                                    if ix >= wd { continue }
+                                    x.grad[((b * ch + c) * h + iy) * wd + ix] += sc
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    if op == DynOp.CrossEntropy {
+        logits = nd.parents[0]
+        if logits.requiresGrad {
+            logits.ensureGrad()
+            rows = nd.auxInts[0]; cols = nd.auxInts[1]; validCnt = max(1, nd.auxInts[2]); ignoreIdx = nd.auxInts[3]
+            smooth = nd.auxFloats[0]
+            sc = nd.grad[0] / float(validCnt)
+            for r in range(rows) {
+                tgt = nd.auxInts[4 + r]
+                if tgt == ignoreIdx { continue }
+                base = r * cols
+                for c in range(cols) {
+                    p = nd.auxFloats[1 + base + c]
+                    q = smooth / float(cols)
+                    if c == tgt { q += 1.0 - smooth }
+                    logits.grad[base + c] += sc * (p - q)
+                }
+            }
+        }
+        return
+    }
+    if op == DynOp.BceWithLogits {
+        logits = nd.parents[0]; targets = nd.parents[1]
+        if logits.requiresGrad {
+            logits.ensureGrad()
+            sc = nd.grad[0] / float(max(1, logits.size))
+            for i in range(logits.size) {
+                sig = 1.0 / (1.0 + math.exp(-mlClamp(logits.data[i], -40.0, 40.0)))
+                logits.grad[i] += sc * (sig - targets.data[i])
+            }
+        }
+        return
+    }
+    if op == DynOp.MseLoss {
+        pred = nd.parents[0]; tgt = nd.parents[1]
+        sc = 2.0 * nd.grad[0] / float(max(1, pred.size))
+        if pred.requiresGrad {
+            pred.ensureGrad()
+            for i in range(pred.size) { pred.grad[i] += sc * (pred.data[i] - tgt.data[i]) }
+        }
+        if tgt.requiresGrad {
+            tgt.ensureGrad()
+            for i in range(tgt.size) { tgt.grad[i] -= sc * (pred.data[i] - tgt.data[i]) }
+        }
+        return
+    }
+    if op == DynOp.L1Loss {
+        pred = nd.parents[0]; tgt = nd.parents[1]
+        sc = nd.grad[0] / float(max(1, pred.size))
+        if pred.requiresGrad {
+            pred.ensureGrad()
+            for i in range(pred.size) {
+                d = pred.data[i] - tgt.data[i]
+                if d > 0.0 { pred.grad[i] += sc } else if d < 0.0 { pred.grad[i] -= sc }
+            }
+        }
+        return
+    }
+    if op == DynOp.SmoothL1Loss {
+        pred = nd.parents[0]; tgt = nd.parents[1]
+        beta = nd.auxFloats[0]
+        sc = nd.grad[0] / float(max(1, pred.size))
+        if pred.requiresGrad {
+            pred.ensureGrad()
+            for i in range(pred.size) {
+                d = pred.data[i] - tgt.data[i]
+                if abs(d) < beta {
+                    pred.grad[i] += sc * (d / beta)
+                } else if d > 0.0 {
+                    pred.grad[i] += sc
+                } else {
+                    pred.grad[i] -= sc
+                }
+            }
+        }
+        return
+    }
+    if op == DynOp.KlDivLoss {
+        logP = nd.parents[0]; tgt = nd.parents[1]
+        batch = max(1, nd.auxInts[0])
+        sc = nd.grad[0] / float(batch)
+        if logP.requiresGrad {
+            logP.ensureGrad()
+            for i in range(logP.size) {
+                p = tgt.data[i]
+                if p > 1e-12 { logP.grad[i] -= sc * p }
+            }
+        }
+    }
+}

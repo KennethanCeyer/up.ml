@@ -79,6 +79,7 @@ class Tensor {
     parents: List<Tensor>
     auxInts: List<int>
     auxFloats: List<float>
+    dagVisited: bool
 
     ## Construct a Tensor with an explicit tape ID, shape, backing buffer, and device.
     ## @param id AutogradEngine tensor identifier (-1 for standalone dynamic-graph tensors).
@@ -104,6 +105,7 @@ class Tensor {
         this.parents = List<Tensor>()
         this.auxInts = List<int>()
         this.auxFloats = List<float>()
+        this.dagVisited = false
     }
 
     ## Reset every element of the gradient buffer to 0.0.
