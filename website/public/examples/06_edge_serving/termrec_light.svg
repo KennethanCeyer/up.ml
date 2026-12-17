@@ -157,23 +157,23 @@ text { font-family: Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, 
 </g>
 <g id="f23" class="fr">
 <text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/06_edge_serving/main.up</text>
-<text x="22.0" y="90.7" fill="#101216">device=vulkan:0 flushed=2 p95_us=118.4</text>
+<text x="22.0" y="90.7" fill="#101216">compute=cpu flushed=2 measured_matvec_p95_us=1930.9</text>
 <text x="22.0" y="111.4" fill="#101216">infer y[0]: fp32=-1.4001 int8=-1.4036 (max_err=0.0064) int4=-1.4319 (max_err=0.0652)</text>
 <rect x="22.0" y="120.2" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
 </g>
 <g id="f24" class="fr">
 <text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/06_edge_serving/main.up</text>
-<text x="22.0" y="90.7" fill="#101216">device=vulkan:0 flushed=2 p95_us=118.4</text>
+<text x="22.0" y="90.7" fill="#101216">compute=cpu flushed=2 measured_matvec_p95_us=1930.9</text>
 <text x="22.0" y="111.4" fill="#101216">infer y[0]: fp32=-1.4001 int8=-1.4036 (max_err=0.0064) int4=-1.4319 (max_err=0.0652)</text>
-<text x="22.0" y="132.2" fill="#101216">sse_chunk=data: {&quot;id&quot;:&quot;req-1&quot;,&quot;object&quot;:&quot;chat.completion.chunk&quot;,&quot;model&quot;:&quot;llama-3.2-...</text>
+<text x="22.0" y="132.2" fill="#101216">sse_chunk=data: {&quot;id&quot;:&quot;req-1&quot;,&quot;object&quot;:&quot;chat.completion.chunk&quot;,&quot;model&quot;:&quot;smollm2-13...</text>
 <text x="22.0" y="152.9" fill="#101216">compression: int8=3.88x int4=6.40x</text>
 <rect x="22.0" y="161.6" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
 </g>
 <g id="f25" class="fr">
 <text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/06_edge_serving/main.up</text>
-<text x="22.0" y="90.7" fill="#101216">device=vulkan:0 flushed=2 p95_us=118.4</text>
+<text x="22.0" y="90.7" fill="#101216">compute=cpu flushed=2 measured_matvec_p95_us=1930.9</text>
 <text x="22.0" y="111.4" fill="#101216">infer y[0]: fp32=-1.4001 int8=-1.4036 (max_err=0.0064) int4=-1.4319 (max_err=0.0652)</text>
-<text x="22.0" y="132.2" fill="#101216">sse_chunk=data: {&quot;id&quot;:&quot;req-1&quot;,&quot;object&quot;:&quot;chat.completion.chunk&quot;,&quot;model&quot;:&quot;llama-3.2-...</text>
+<text x="22.0" y="132.2" fill="#101216">sse_chunk=data: {&quot;id&quot;:&quot;req-1&quot;,&quot;object&quot;:&quot;chat.completion.chunk&quot;,&quot;model&quot;:&quot;smollm2-13...</text>
 <text x="22.0" y="152.9" fill="#101216">compression: int8=3.88x int4=6.40x</text>
 <text x="22.0" y="173.6" fill="#101216">$</text>
 <rect x="38.9" y="161.6" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>

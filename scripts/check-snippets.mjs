@@ -175,6 +175,21 @@ for (const rel of mdFiles) {
   });
 }
 
+// 6. website/src/data/examples.upx (all 14 showcase core snippets displayed in examples/*/README.md & /examples)
+{
+  const exTxt = fs.readFileSync(path.join(ROOT, "website/src/data/examples.upx"), "utf8");
+  const exJson = JSON.parse(exTxt.slice(exTxt.indexOf("["), exTxt.lastIndexOf("]") + 1));
+  for (const ex of exJson) {
+    if (ex.snippet && ex.snippet.trim()) {
+      snippets.push({
+        source: `examples.upx:${ex.id}`,
+        code: ex.snippet.trim(),
+        compileOnly: false,
+      });
+    }
+  }
+}
+
 // Note: examples/0* and examples/1* import up.plot via examples/upkg.toml and are
 // compiled & executed at -O3 by scripts/sync-examples.mjs --run --check.
 

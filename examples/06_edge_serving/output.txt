@@ -1,4 +1,4 @@
-device=vulkan:0 flushed=2 p95_us=118.4
+compute=cpu flushed=2 measured_matvec_p95_us=1019.5
 infer y[0]: fp32=-1.4001 int8=-1.4036 (max_err=0.0064) int4=-1.4319 (max_err=0.0652)
-sse_chunk=data: {"id":"req-1","object":"chat.completion.chunk","model":"llama-3.2-...
+sse_chunk=data: {"id":"req-1","object":"chat.completion.chunk","model":"smollm2-13...
 compression: int8=3.88x int4=6.40x

@@ -74,13 +74,29 @@ func main() {
     }
     pb.finish("loss=" + formatFloat(trainLosses[totalSteps - 1], 4) + " val=" + formatFloat(valLosses[totalSteps - 1], 4))
 
+    # Compute sign-classification confusion matrix directly from trained model outputs
+    yTrue = List<int>()
+    yPred = List<int>()
+    with noGrad(eng) as ng {
+        trOut = fc2.forward(eng, eng.silu(fc1.forward(eng, xs)))
+        vaOut = fc2.forward(eng, eng.silu(fc1.forward(eng, valXs)))
+        for i in range(4) {
+            yTrue.push(ys.data[i] >= 0.0 ? 1 : 0)
+            yPred.push(trOut.data[i] >= 0.0 ? 1 : 0)
+        }
+        for i in range(2) {
+            yTrue.push(valYs.data[i] >= 0.0 ? 1 : 0)
+            yPred.push(vaOut.data[i] >= 0.0 ? 1 : 0)
+        }
+    }
+
     # Render terminal ASCII curve & inspect zero-copy NdArrayView of learned weights
     print("")
     print(asciiLineChart(trainLosses, 46, 7, "Training Huber Loss (40 steps)"))
     wView = tensorToNdArrayView(fc1.weight)
     print("up.num NdArrayView: shape=[" + str(wView.shape[0]) + "," + str(wView.shape[1]) + "] contiguous=" + str(wView.isContiguous()))
     print("loss_sparkline=" + sparkline(trainLosses))
-    print(confusionMatrixAscii([0, 0, 1, 1, 1, 0], [0, 0, 1, 1, 0, 0], 2))
+    print(confusionMatrixAscii(yTrue, yPred, 2))
 
     # Export SVG charts with up.plot
     if file.exists("examples/08_training_viz_and_progress") {

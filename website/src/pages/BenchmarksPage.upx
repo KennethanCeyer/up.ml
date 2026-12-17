@@ -1,6 +1,6 @@
 import { CodeBlock } from 'wrapup'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
-import { BENCH_ENV, BENCH_META, BENCH_SUITES, LLM_SUMMARY } from '../data/benchmarks.upx'
+import { BENCH_ENV, BENCH_META, BENCH_SUITES, LLM_SUMMARY, REAL_LLM_CPU_RUNS } from '../data/benchmarks.upx'
 
 func fmtVal(v) {
     if v < 10 { return v.toFixed(3) }
@@ -62,22 +62,48 @@ export func BenchmarksPage() {
         </div>
 
         <div style={{ marginTop: 48 }}>
-            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 16 }}>LLM Decode</h2>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 16 }}>Real Open-Weight BF16 CPU Runs (HuggingFace Hub)</h2>
             <div className="eco-table-wrap">
                 <table className="eco-table">
                     <thead>
                         <tr>
-                            <th>Workload</th>
+                            <th>Checkpoint</th>
+                            <th>Scale</th>
+                            <th style={{ textAlign: "right" }}>Decode</th>
+                            <th style={{ textAlign: "right" }}>Peak RSS</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {REAL_LLM_CPU_RUNS.map((item) => <tr key={item.checkpoint}>
+                            <td><strong>{item.checkpoint}</strong></td>
+                            <td>{item.params}</td>
+                            <td className="eco-num-cell"><strong>{item.tokensPerSec.toFixed(2) + " tok/s"}</strong></td>
+                            <td className="eco-num-cell">{item.rssMb.toFixed(1) + " MB"}</td>
+                            <td>{item.notes}</td>
+                        </tr>)}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div style={{ marginTop: 48 }}>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 16 }}>Synthetic Micro-Decoder Kernel Test (1.05M Random FP32 Params, NOT 7B/8B)</h2>
+            <div className="eco-table-wrap">
+                <table className="eco-table">
+                    <thead>
+                        <tr>
+                            <th>Micro-Config</th>
                             <th style={{ textAlign: "right" }}>Latency</th>
                             <th style={{ textAlign: "right" }}>Throughput</th>
-                            <th>Config</th>
+                            <th>Architecture</th>
                         </tr>
                     </thead>
                     <tbody>
                         {LLM_SUMMARY.map((item) => <tr key={item.family}>
                             <td><strong>{item.family}</strong></td>
-                            <td className="eco-num-cell">{item.latencyMs.toFixed(3) + " ms"}</td>
-                            <td className="eco-num-cell"><strong>{item.tokensPerSec.toFixed(1)}</strong></td>
+                            <td className="eco-num-cell">{item.latencyMs.toFixed(3) + " ms/tok"}</td>
+                            <td className="eco-num-cell"><strong>{item.tokensPerSec.toFixed(1) + " tok/s"}</strong></td>
                             <td>{item.notes}</td>
                         </tr>)}
                     </tbody>

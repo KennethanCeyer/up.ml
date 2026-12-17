@@ -5,17 +5,27 @@ Optimizes lr, weight decay, hidden width, and activation across 18 neural trials
 ## Core Code
 
 ```up
-tpe = TpeSampler(space, 42)
-gp  = BayesianGpSampler(space, 2.0, 42)
-pruner = MedianPruner(2, 6)
+import up.ml
 
-for t in range(18) {
-    cfg = t < 12 ? tpe.suggest(study) : gp.suggest(study, 24)
-    res = evaluateMlpTrial(cfg, 24, pruner)
-    _ = study.record(cfg, res[0], res[1] > 0.5 ? "pruned" : "completed")
+func main() {
+    space = SearchSpace()
+    space.addLogFloat("lr", 0.002, 0.08, 3)
+    space.addInt("hid", 8, 24, 3)
+    space.addCategorical("act", ["relu", "silu"])
+
+    study = HpoStudy("mlp-tpe-gp", space, true)
+    tpe = TpeSampler(space, 17, 5, 0.25, 24)
+    gp  = BayesianGpSampler(space, 31, 0.35, 1e-4, 1.96, 5)
+    pruner = MedianPruner(6, 3, true)
+
+    for t in range(8) {
+        cfg = t < 5 ? tpe.suggest(study) : gp.suggest(study, 24)
+        score = abs(cfg.getFloat("lr") - 0.05) + float(cfg.getInt("hid")) * 0.001
+        st = pruner.shouldPrune(8, score) ? "pruned" : "completed"
+        _ = study.record(cfg, score, st)
+    }
+    print("best_loss=" + formatFloat(study.bestScore(), 5))
 }
-best = study.bestTrial()
-imp  = study.paramImportance()
 ```
 
 ## Run

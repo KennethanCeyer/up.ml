@@ -5,17 +5,26 @@ Persists weights, optimizer step, LR, and RNG seed with FNV-64a integrity checks
 ## Core Code
 
 ```up
-mgr = CheckpointManager(ckptDir, 2, true)
-meta = CheckpointMeta(step, 1, "train/loss", lossVal, 0.025, 42 + step)
-bd = CheckpointBundle(meta)
-bd.addModelTensor("fc1.w", fc1.params()[0])
-bd.addModelTensor("fc2.w", fc2.params()[0])
-_ = mgr.save(bd)
+import file
+import up.ml
 
-verified = mgr.verify(ckptDir + "/latest.json")
-resumed  = mgr.loadLatest()
-_ = resumed.restoreModelTensor("fc1.w", rFc1.params()[0])
-_ = resumed.restoreModelTensor("fc2.w", rFc2.params()[0])
+func main() {
+    ckptDir = file.tempDir() + "/upml_snip12_ckpts"
+    mgr = CheckpointManager(ckptDir, 2, true)
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc1 = LinearLayer(eng, 4, 8)
+
+    meta = CheckpointMeta(25, 1, "train/loss", 0.018, 0.025, 67)
+    bd = CheckpointBundle(meta)
+    bd.addModelTensor("fc1.w", fc1.params()[0])
+    _ = mgr.save(bd)
+
+    verified = mgr.verify(ckptDir + "/latest.json")
+    resumed = mgr.loadLatest()
+    restored = LinearLayer(AutogradEngine(deviceCpu(), 99), 4, 8)
+    _ = resumed.restoreModelTensor("fc1.w", restored.params()[0])
+    print("verified=" + str(verified) + " step=" + str(resumed.meta.step))
+}
 ```
 
 ## Run

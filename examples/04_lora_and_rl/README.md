@@ -5,17 +5,26 @@ Fine-tunes a rank-2 LoRA adapter, verifies bit-exact inference after mergeIntoBa
 ## Core Code
 
 ```up
-base = LinearLayer(eng, 8, 4)
-lora = LoRALinear(eng, base.weight, 2, 4.0)
-opt = AdamWOptimizer(lora.trainableParams(), 0.03, 0.9, 0.999, 1e-8, 0.0)
-for step in range(30) {
-    eng.clearTape(); opt.zeroGrad()
-    loss = eng.mseLoss(lora.forward(eng, x), target)
-    eng.backward(loss); opt.step()
+import up.ml
+
+func main() {
+    eng = AutogradEngine(deviceCpu(), 7)
+    base = LinearLayer(eng, 8, 4)
+    lora = LoRALinear(eng, base.weight, 2, 4.0)
+    opt = AdamWOptimizer(lora.trainableParams(), 0.03, 0.9, 0.999, 1e-8, 0.0)
+    x = eng.randnTensor([4, 8], 0.5, false)
+    target = eng.randnTensor([4, 4], 0.5, false)
+
+    for step in range(30) {
+        eng.clearTape(); opt.zeroGrad()
+        loss = eng.mseLoss(lora.forward(eng, x), target)
+        eng.backward(loss); opt.step()
+    }
+    preMerge = lora.forward(eng, x)
+    mergedW = lora.mergeIntoBase()
+    postMerge = eng.matmul(x, mergedW)
+    print("pre=" + formatFloat(preMerge.data[0], 4) + " post=" + formatFloat(postMerge.data[0], 4))
 }
-preMerge = lora.forward(eng, x)
-mergedW = lora.mergeIntoBase()
-postMerge = eng.matmul(x, mergedW)  # max_diff == 0.000000
 ```
 
 ## Run

@@ -533,22 +533,22 @@
   },
   "llmSummary": [
     {
-      "family": "Llama 3 (4 layer, dim 128)",
+      "family": "Llama 3 micro-arch (4L, d=128, 1.05M random FP32)",
       "latencyMs": 0.824,
       "tokensPerSec": 1214.2,
-      "notes": "GQA 4:2, RoPE 500k, SwiGLU"
+      "notes": "Synthetic micro-config (V=2048, GQA 4:2, RoPE 500k, SwiGLU)"
     },
     {
-      "family": "Qwen 3 (4 layer, dim 128)",
+      "family": "Qwen 3 micro-arch (4L, d=128, 1.05M random FP32)",
       "latencyMs": 0.85,
       "tokensPerSec": 1176,
-      "notes": "GQA 4:2, QK-Norm, RoPE 1M"
+      "notes": "Synthetic micro-config (V=2048, GQA 4:2, QK-Norm, RoPE 1M)"
     },
     {
-      "family": "Gemma 3 (4 layer, dim 128)",
+      "family": "Gemma 3 micro-arch (4L, d=128, 1.05M random FP32)",
       "latencyMs": 0.948,
       "tokensPerSec": 1055.1,
-      "notes": "Pre+Post RMSNorm (+1), GeGLU"
+      "notes": "Synthetic micro-config (V=2048, +1 RMSNorm, GeGLU)"
     }
   ]
 }

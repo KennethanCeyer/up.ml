@@ -5,15 +5,30 @@ Fuses a 6-node graph into 3 FusedLinearBiasAct/RMSNorm ops, exports .upgraph (up
 ## Core Code
 
 ```up
-gOpt = optimizeModelGraph(g, "fp16")  # 6 nodes -> 3 fused ops
-_ = saveUpGraph(upPath, gOpt)
-_ = saveOnnx(onnxPath, gOpt)          # ONNX Protobuf IR v9, Opset 18
+import file
+import up.ml
 
-# Standalone zero-tape inference on both formats
-sUp   = loadInferenceSession(upPath)
-sOnnx = GraphInferenceSession(loadOnnx(onnxPath))
-yUp   = sUp.run(feed)["logits"]       # class 0 (logit=0.0233)
-yOnnx = sOnnx.run(feed)["logits"]     # class 0 (logit=0.0228)
+func main() {
+    g = ModelGraph("edge_mlp", 18)
+    _ = g.addInput("x", GraphDType.F32, [-1, 4], ["batch", ""])
+    _ = g.addOutput("logits", GraphDType.F32, [-1, 2], ["batch", ""])
+    _ = g.addWeight("w", [4, 2], [0.2, -0.1, 0.3, 0.4, -0.2, 0.5, 0.1, -0.3])
+    _ = g.addWeight("b", [2], [0.05, -0.05])
+    _ = g.addNode(GraphNode("mm", "MatMul", ["x", "w"], ["h"]))
+    _ = g.addNode(GraphNode("ad", "Add", ["h", "b"], ["hb"]))
+    _ = g.addNode(GraphNode("ac", "Gelu", ["hb"], ["logits"]))
+
+    gOpt = optimizeModelGraph(g, "fp16")
+    upPath = file.tempDir() + "/snip13.upgraph"
+    onnxPath = file.tempDir() + "/snip13.onnx"
+    _ = saveUpGraph(upPath, gOpt)
+    _ = saveOnnx(onnxPath, gOpt)
+
+    feed = Map<str, List<float>>(); feed["x"] = [0.5, -0.2, 0.8, 0.1]
+    yUp   = loadInferenceSession(upPath).run(feed)["logits"]
+    yOnnx = GraphInferenceSession(loadOnnx(onnxPath)).run(feed)["logits"]
+    print("fused=" + str(len(gOpt.nodes)) + " up0=" + formatFloat(yUp[0], 4) + " onnx0=" + formatFloat(yOnnx[0], 4))
+}
 ```
 
 ## Run
@@ -32,7 +47,7 @@ up run -O3 examples/13_inference_and_graph_export/main.up
 
 ## Execution & Inference Output
 
-Zero-tape .upgraph session and ONNX round-trip both predict class 0 (parity max_diff=0.000001 for ONNX, 7.76x INT4 compression).
+Zero-tape .upgraph session and ONNX round-trip both predict class 0 (ONNX parity max_diff=0.000001, 7.76x INT4 compression).
 
 ```text
 nodes_before_opt=6 nodes_after_fusion=3

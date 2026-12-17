@@ -1,4 +1,6 @@
-# LLM Architectures: Llama 3, Qwen 3, and Gemma 3 KV-Cache Top-K/Top-P Decoding
+# Micro-LLM Architecture Smoke Test: Llama 3, Qwen 3, and Gemma 3 KV-Cache Top-K/Top-P Decoding
+# Note: Uses a ~0.51M-parameter micro-config (4 layers, d=96, V=1024, random init) so it runs in <0.2s on CPU.
+# For real 135M-500M open-weight HuggingFace checkpoints (~0.16-0.28 tok/s single-thread CPU), see examples/07_llm_hub_llama_qwen_gemma/.
 # Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/03_llm_architectures/main.up
 
@@ -6,13 +8,25 @@ import time
 import up.ml
 import up.plot
 
-func buildLlmFigure(names: List<str>, tps: List<float>, subtitle: str, th: PlotTheme) -> Figure {
+func estimateParamCount(cfg: LlmConfig) -> int {
+    h = cfg.hiddenSize
+    inter = cfg.intermediateSize
+    qDim = cfg.numHeads * cfg.headDim
+    kvDim = cfg.numKvHeads * cfg.headDim
+    embed = cfg.vocabSize * h
+    perLayer = qDim * h + 2 * kvDim * h + h * qDim + 3 * inter * h + 2 * h
+    if cfg.hasPostNorms { perLayer += 2 * h }
+    if cfg.hasQkNorm { perLayer += 2 * cfg.headDim }
+    return embed + cfg.numLayers * perLayer + h
+}
+
+func buildLlmFigure(names: List<str>, msPerTok: List<float>, subtitle: str, th: PlotTheme) -> Figure {
     return figureSize(680, 360)
         .setTheme(th)
-        .setTitle("LLM KV-Cache Decode Throughput")
+        .setTitle("Micro-LLM Decode Latency (0.51M params, random init)")
         .setSubtitle(subtitle)
-        .setXLabel("Decode Throughput (tok/s)")
-        .addHorizontalBar("Throughput (tok/s)", names, tps, "")
+        .setXLabel("Per-Token Decode Latency (ms/tok, lower is better)")
+        .addHorizontalBar("Latency (ms/tok)", names, msPerTok, "")
 }
 
 func formatTokenSlice(ids: List<int>, maxN: int) -> str {
@@ -31,36 +45,31 @@ func main() {
     qwenCfg = qwenConfig(1024, 96, 256, 4, 4, 2, true)
     gemmaCfg = gemmaConfig(1024, 96, 256, 4, 4, 2)
     prompt = [1, 17, 42]
+    nParams = estimateParamCount(llamaCfg)
 
     mLlama = LlmModel(llamaCfg, deviceCpu(), 11)
     t0 = time.nowUs()
     outLlama = llmGenerateSampled(mLlama, prompt, 24, 0.7, 32, 0.90, 2026)
-    dt0 = float(time.nowUs() - t0) / 1000000.0
-    if dt0 <= 0.000001 { dt0 = 0.000001 }
-    tLlama = float(len(outLlama)) / dt0
+    msLlama = float(max(1, time.nowUs() - t0)) / (1000.0 * float(len(outLlama)))
 
     mQwen = LlmModel(qwenCfg, deviceCpu(), 17)
     t1 = time.nowUs()
     outQwen = llmGenerateSampled(mQwen, prompt, 24, 0.7, 32, 0.90, 2026)
-    dt1 = float(time.nowUs() - t1) / 1000000.0
-    if dt1 <= 0.000001 { dt1 = 0.000001 }
-    tQwen = float(len(outQwen)) / dt1
+    msQwen = float(max(1, time.nowUs() - t1)) / (1000.0 * float(len(outQwen)))
 
     mGemma = LlmModel(gemmaCfg, deviceCpu(), 23)
     t2 = time.nowUs()
     outGemma = llmGenerateSampled(mGemma, prompt, 24, 0.7, 32, 0.90, 2026)
-    dt2 = float(time.nowUs() - t2) / 1000000.0
-    if dt2 <= 0.000001 { dt2 = 0.000001 }
-    tGemma = float(len(outGemma)) / dt2
+    msGemma = float(max(1, time.nowUs() - t2)) / (1000.0 * float(len(outGemma)))
 
-    names = ["Llama 3 (SwiGLU)", "Qwen 3 (QK-Norm)", "Gemma 3 (GeGLU)"]
-    tps = [tLlama, tQwen, tGemma]
-    sub = "4 layers, hidden 96, vocab 1024, GQA 4:2, 24 decoded tokens (Top-K 32, Top-P 0.90)"
-    saveSvg("examples/03_llm_architectures/llm_decode_dark.svg", buildLlmFigure(names, tps, sub, themeDark()))
-    saveSvg("examples/03_llm_architectures/llm_decode_light.svg", buildLlmFigure(names, tps, sub, themeLight()))
+    names = ["Llama 3 arch (SwiGLU)", "Qwen 3 arch (QK-Norm)", "Gemma 3 arch (GeGLU)"]
+    lats = [msLlama, msQwen, msGemma]
+    sub = "4L d=96 inter=256 V=1024 (~" + formatFloat(float(nParams) / 1000000.0, 2) + "M random params, FP32 CPU, 24 tokens)"
+    saveSvg("examples/03_llm_architectures/llm_decode_dark.svg", buildLlmFigure(names, lats, sub, themeDark()))
+    saveSvg("examples/03_llm_architectures/llm_decode_light.svg", buildLlmFigure(names, lats, sub, themeLight()))
 
-    print("prompt_ids=[1, 17, 42] decode_len=24 (top_k=32 top_p=0.90 temp=0.7)")
-    print("llama3: tok_s=" + formatFloat(tLlama, 1) + " decoded=" + formatTokenSlice(outLlama, 8))
-    print("qwen3:  tok_s=" + formatFloat(tQwen, 1) + " decoded=" + formatTokenSlice(outQwen, 8))
-    print("gemma3: tok_s=" + formatFloat(tGemma, 1) + " decoded=" + formatTokenSlice(outGemma, 8))
+    print("config=micro_4L_d96_V1024 params=" + str(nParams) + " init=random_fp32 prompt=[1, 17, 42] decode_len=24")
+    print("llama3_arch: ms_tok=" + formatFloat(msLlama, 2) + " (" + formatFloat(1000.0 / msLlama, 1) + " tok/s) ids=" + formatTokenSlice(outLlama, 8))
+    print("qwen3_arch:  ms_tok=" + formatFloat(msQwen, 2) + " (" + formatFloat(1000.0 / msQwen, 1) + " tok/s) ids=" + formatTokenSlice(outQwen, 8))
+    print("gemma3_arch: ms_tok=" + formatFloat(msGemma, 2) + " (" + formatFloat(1000.0 / msGemma, 1) + " tok/s) ids=" + formatTokenSlice(outGemma, 8))
 }

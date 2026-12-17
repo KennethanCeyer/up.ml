@@ -1,21 +1,23 @@
 # 07: HuggingFace & Kaggle Hub (Llama / Qwen / Gemma)
 
-Resolves and caches external open-weight Safetensors checkpoints via up.ml.hub.huggingface and up.ml.hub.kaggle, then decodes Llama, Qwen, and Gemma 3.
+Resolves external HuggingFace and Kaggle open-weight checkpoints. Real BF16 CPU runs (SmolLM2-135M, Qwen2.5-0.5B, Gemma-3-270M) are recorded in termrec; main.up runs an offline 5.2K-param smoke test.
 
 ## Core Code
 
 ```up
+import up.ml
 import up.ml.hub.huggingface
 import up.ml.hub.kaggle
 
-# Resolve & cache open-weight checkpoints externally (zero weights in git)
-llamaUrl = hfResolveUrl("HuggingFaceTB/SmolLM2-135M-Instruct", "model.safetensors")
-qwenUrl  = hfResolveUrl("Qwen/Qwen3-0.6B", "model.safetensors")
-gemmaUrl = kaggleResolveModelUrl("google", "gemma-3", "transformers", "gemma-3-1b-it", 1)
-
-# Load local cached Safetensors checkpoint and decode with KV-Cache
-loaded = loadLlmFromDir(cacheDir, deviceCpu())
-outIds = llmGenerateSampled(loaded.model, promptIds, 12, 0.7, 32, 0.90, 42)
+func main() {
+    # Resolve external open-weight URLs (zero model weights committed to Git)
+    llamaUrl = hfResolveUrl("HuggingFaceTB/SmolLM2-135M-Instruct", "model.safetensors")
+    qwenUrl  = hfResolveUrl("Qwen/Qwen2.5-0.5B-Instruct", "model.safetensors")
+    gemmaSpec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it")
+    print("llama=" + llamaUrl)
+    print("qwen=" + qwenUrl)
+    print("gemma=" + gemmaSpec.downloadUrl())
+}
 ```
 
 ## Run
@@ -34,16 +36,17 @@ up run -O3 examples/07_llm_hub_llama_qwen_gemma/main.up
 
 ## Execution & Inference Output
 
-Resolves HF/Kaggle model URLs, loads cached Safetensors weights, and decodes Llama (12 tok), Qwen (12 tok), Gemma 3.
+Real HF checkpoints decode 'The capital of France is Paris...' at 0.16-0.28 tok/s on single-thread CPU; main.up verifies offline Safetensors caching on a 5.2K-param fixture.
 
 ```text
 hf_presets=6 kaggle_presets=3
 hf_llama_url=https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/resolve/main/model.safetensors
 hf_qwen_url=https://huggingface.co/Qwen/Qwen3-0.6B/resolve/main/model.safetensors
 kaggle_gemma_url=https://www.kaggle.com/api/v1/models/google/gemma-3/transformers/gemma-3-1b-it/1/download
-llama_arch=llama decoded=12
-qwen_arch=qwen3 decoded=12
-gemma_arch=gemma3_text decoded=2
+fixture=offline_smoke_2L_d16_V32 (real 135M-500M weights: run llama_hf.up / qwen_hf.up / gemma_hf.up)
+llama_arch=llama decoded=12 elapsed_ms=34.56
+qwen_arch=qwen3 decoded=12 elapsed_ms=38.91
+gemma_arch=gemma3_text decoded=2 elapsed_ms=31.55
 ```
 
 ## Chart (`up.plot`)

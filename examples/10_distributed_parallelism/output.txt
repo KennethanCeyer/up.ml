@@ -1,4 +1,4 @@
-tp_max_diff=0.000000000 zero3_w0=0.9899
+mode=in_process_4_ranks tp_max_diff=0.000000000 zero3_w0=0.9899
 pp_bubble_4x16=0.158 1f1b_steps=16 ring_attn0=2.538
 moe_balance_loss=2.083 mesh_world=32
-mem_7b_gb ddp=104.3 zero1=35.9 zero2=24.4 fsdp=13.0
+est_mem_7b_gb ddp=104.3 zero1=35.9 zero2=24.4 fsdp=13.0

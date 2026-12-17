@@ -401,22 +401,22 @@ function main() {
     },
     llmSummary: [
       {
-        family: 'Llama 3 (4 layer, dim 128)',
+        family: 'Llama 3 micro-arch (4L, d=128, 1.05M random FP32)',
         latencyMs: round(up.llama_ms_tok, 3),
         tokensPerSec: round(1000.0 / Math.max(1e-6, up.llama_ms_tok), 1),
-        notes: 'GQA 4:2, RoPE 500k, SwiGLU',
+        notes: 'Synthetic micro-config (V=2048, GQA 4:2, RoPE 500k, SwiGLU)',
       },
       {
-        family: 'Qwen 3 (4 layer, dim 128)',
+        family: 'Qwen 3 micro-arch (4L, d=128, 1.05M random FP32)',
         latencyMs: round(up.qwen3_ms_tok, 3),
         tokensPerSec: round(1000.0 / Math.max(1e-6, up.qwen3_ms_tok), 1),
-        notes: 'GQA 4:2, QK-Norm, RoPE 1M',
+        notes: 'Synthetic micro-config (V=2048, GQA 4:2, QK-Norm, RoPE 1M)',
       },
       {
-        family: 'Gemma 3 (4 layer, dim 128)',
+        family: 'Gemma 3 micro-arch (4L, d=128, 1.05M random FP32)',
         latencyMs: round(up.gemma3_ms_tok, 3),
         tokensPerSec: round(1000.0 / Math.max(1e-6, up.gemma3_ms_tok), 1),
-        notes: 'Pre+Post RMSNorm (+1), GeGLU',
+        notes: 'Synthetic micro-config (V=2048, +1 RMSNorm, GeGLU)',
       },
     ],
   };

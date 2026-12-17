@@ -5,13 +5,21 @@ Steps GridWorld, CartPole, and ContinuousPendulum with PPO/TD3/SAC, then evaluat
 ## Core Code
 
 ```up
-dora  = DoRALinear(eng, baseW, 4, 8.0)
-qlora = QLoRALinear(eng, baseW.data, 16, 16, 4, 8.0, 16)
-dpoL   = dpoLossScalar(-1.1, -2.9, -1.5, -2.1, 0.1)
-ktoL   = ktoLossScalar(-1.1, -1.5, 0.05, true, 0.1, 1.0, 1.0)
-orpoL  = orpoLossScalar(0.9, -0.5, -1.7, 0.1)
-simpoL = simpoLossScalar(-0.5, -1.7, 2.0, 0.5)
-bestIdx = bestOfNSelect(["resp_A", "resp_B", "resp_C"], [0.42, 0.91, 0.68])
+import up.ml
+
+func main() {
+    eng = AutogradEngine(deviceCpu(), 29)
+    baseW = eng.randnTensor([16, 16], 0.08, false)
+    dora  = DoRALinear(eng, baseW, 4, 8.0)
+    qlora = QLoRALinear(eng, baseW.data, 16, 16, 4, 8.0, 16)
+
+    dpoL   = dpoLossScalar(-1.1, -2.9, -1.5, -2.1, 0.1)
+    ktoL   = ktoLossScalar(-1.1, -1.5, 0.05, true, 0.1, 1.0, 1.0)
+    orpoL  = orpoLossScalar(0.9, -0.5, -1.7, 0.1)
+    simpoL = simpoLossScalar(-0.5, -1.7, 2.0, 0.5)
+    bestIdx = bestOfNSelect(["resp_A", "resp_B", "resp_C"], [0.42, 0.91, 0.68])
+    print("dora_params=" + str(len(dora.trainableParams())) + " qlora=" + formatFloat(qlora.baseCompressionRatio(), 2) + "x dpo=" + formatFloat(dpoL, 4) + " best=#" + str(bestIdx))
+}
 ```
 
 ## Run

@@ -1,3 +1,0 @@
-start_loss=0.428580
-mid_loss=0.006906
-final_loss=0.000137

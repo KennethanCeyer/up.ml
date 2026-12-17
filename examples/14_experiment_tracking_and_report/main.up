@@ -1,11 +1,12 @@
-# Experiment Tracking, Remote Telemetry, and Interactive HTML Training Report Artifact
+# Experiment Tracking, Real Training Telemetry, Verified .upgraph/ONNX Artifacts, and Interactive HTML Report
 # Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/14_experiment_tracking_and_report/main.up
 
 import up.ml
 import up.plot
 import file
-import math
+import os
+import time
 
 func buildReportFigure(steps: List<float>, trainLoss: List<float>, valLoss: List<float>, subtitle: str, th: PlotTheme) -> Figure {
     return figureSize(680, 400)
@@ -13,50 +14,104 @@ func buildReportFigure(steps: List<float>, trainLoss: List<float>, valLoss: List
         .setTitle("Experiment Tracking and Model Artifact Report")
         .setSubtitle(subtitle)
         .setXLabel("Epoch")
-        .setYLabel("Loss")
-        .addArea("Train Loss (JSONL + Remote Sink)", steps, trainLoss, "")
+        .setYLabel("MSE Loss")
+        .addArea("Train Loss (Autograd MLP)", steps, trainLoss, "")
         .addDashedLine("Validation Loss", steps, valLoss, "")
 }
 
 func main() {
     workDir = file.tempDir() + "/upml_ex14_artifacts"
-    cfg = TrackerConfig("upml-vision-bench", "silu_mlp_v1", workDir + "/logs")
+    cfg = TrackerConfig("upml-mlp-exp", "silu_mlp_v1", workDir + "/logs")
     cfg.batchSize = 5
     tracker = ExperimentTracker(cfg)
-    tracker.logParam("architecture", "2 Layer SiLU MLP")
+    tracker.logParam("architecture", "2 Layer SiLU MLP (4 -> 12 -> 2)")
     tracker.logParam("optimizer", "AdamW")
-    tracker.logParam("lr", "0.015")
+    tracker.logParam("lr", "0.03")
     tracker.logParam("weight_decay", "0.01")
     tracker.logTag("stage", "release-candidate")
+
+    # Real AutogradEngine MLP training loop (2 classes, 4 input features)
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc1 = LinearLayer(eng, 4, 12)
+    fc2 = LinearLayer(eng, 12, 2)
+    params = List<Tensor>()
+    params.extend(fc1.params())
+    params.extend(fc2.params())
+    opt = AdamWOptimizer(params, 0.03, 0.9, 0.999, 1e-8, 0.01)
+    sched = CosineAnnealingScheduler(4, 25, 0.03, 0.003)
+
+    trX = eng.makeTensor([4, 4], [
+        1.0, 0.2, 0.8, -0.3,
+        0.7, 0.5, 0.4, -0.6,
+       -0.9, -0.3, -0.7, 0.5,
+       -0.6, -0.8, -0.2, 0.9
+    ], false)
+    trY = eng.makeTensor([4, 2], [
+        1.0, 0.0,
+        1.0, 0.0,
+        0.0, 1.0,
+        0.0, 1.0
+    ], false)
+    vaX = eng.makeTensor([2, 4], [
+        0.85, 0.30, 0.60, -0.40,
+       -0.80, -0.50, -0.40, 0.70
+    ], false)
+    vaY = eng.makeTensor([2, 2], [
+        1.0, 0.0,
+        0.0, 1.0
+    ], false)
 
     steps = List<float>()
     trainLoss = List<float>()
     valLoss = List<float>()
-    for ep in range(1, 21) {
-        t = float(ep)
-        trL = 0.85 * math.exp(-0.18 * t) + 0.012
-        vaL = 0.90 * math.exp(-0.16 * t) + 0.021
-        acc = 1.0 - 0.45 * math.exp(-0.20 * t)
-        lr = 0.015 * (0.5 * (1.0 + math.cos(3.14159265 * t / 20.0)))
+    for ep in range(1, 26) {
+        t0 = time.nowUs()
+        eng.clearTape()
+        opt.zeroGrad()
+        pred = fc2.forward(eng, eng.silu(fc1.forward(eng, trX)))
+        loss = eng.mseLoss(pred, trY)
+        trL = loss.item()
+        eng.backward(loss)
+        curLr = sched.stepAdamW(opt)
+        opt.step()
+
+        vaL = 0.0
+        vaCorrect = 0
+        with noGrad(eng) as ng {
+            vp = fc2.forward(eng, eng.silu(fc1.forward(eng, vaX)))
+            vaL = eng.mseLoss(vp, vaY).item()
+            if vp.data[0] > vp.data[1] { vaCorrect += 1 }
+            if vp.data[3] > vp.data[2] { vaCorrect += 1 }
+        }
+        stepMs = float(max(1, time.nowUs() - t0)) / 1000.0
+        thr = 4000.0 / max(0.01, stepMs)
+        rssMb = float(os.rssBytes()) / (1024.0 * 1024.0)
+
         m = Map<str, float>()
         m["train/loss"] = trL
         m["val/loss"] = vaL
-        m["val/accuracy"] = acc
-        m["train/lr"] = lr
+        m["val/accuracy"] = float(vaCorrect) / 2.0
+        m["train/lr"] = curLr
         tracker.logMetrics(ep, m)
-        tracker.logSystemTelemetry(ep, 0.34, 2940.0, 23.2)
-        steps.push(t)
+        tracker.logSystemTelemetry(ep, stepMs, thr, rssMb)
+        steps.push(float(ep))
         trainLoss.push(trL)
         valLoss.push(vaL)
     }
 
-    # Export model graph + ONNX and bundle into a verified ModelArtifact with interactive HTML web report
+    # Export trained MLP weights into a real ModelGraph -> .upgraph (FP16) & ONNX IR v9
     g = ModelGraph("silu_mlp_v1", 18)
-    _ = g.addInput("x", GraphDType.F32, [-1, 32], ["batch", ""])
-    _ = g.addOutput("y", GraphDType.F32, [-1, 4], ["batch", ""])
-    _ = g.addWeight("fc.w", [32, 4], listFill(128, 0.05))
-    _ = g.addWeight("fc.b", [4], [-0.20, 0.35, -0.05, 0.10])
-    _ = g.addNode(GraphNode("gemm", "Gemm", ["x", "fc.w", "fc.b"], ["y"]))
+    _ = g.addInput("x", GraphDType.F32, [-1, 4], ["batch", ""])
+    _ = g.addOutput("logits", GraphDType.F32, [-1, 2], ["batch", ""])
+    _ = g.addWeight("fc1.w", [4, 12], fc1.weight.data.clone())
+    _ = g.addWeight("fc1.b", [12], fc1.bias.data.clone())
+    _ = g.addWeight("fc2.w", [12, 2], fc2.weight.data.clone())
+    _ = g.addWeight("fc2.b", [2], fc2.bias.data.clone())
+    _ = g.addNode(GraphNode("mm1", "MatMul", ["x", "fc1.w"], ["h1_raw"]))
+    _ = g.addNode(GraphNode("ad1", "Add", ["h1_raw", "fc1.b"], ["h1_b"]))
+    _ = g.addNode(GraphNode("act1", "Silu", ["h1_b"], ["h1"]))
+    _ = g.addNode(GraphNode("mm2", "MatMul", ["h1", "fc2.w"], ["y_raw"]))
+    _ = g.addNode(GraphNode("ad2", "Add", ["y_raw", "fc2.b"], ["logits"]))
 
     gPath = workDir + "/silu_mlp_v1.upgraph"
     oPath = workDir + "/silu_mlp_v1.onnx"
@@ -66,7 +121,7 @@ func main() {
     tracker.logArtifactRef(oPath)
     summ = tracker.finish("completed")
 
-    card = ModelCard("SiLU MLP v1", "v1.0.0", "2 Layer SiLU MLP (32 -> 4)", "Synthetic Benchmark")
+    card = ModelCard("SiLU MLP v1", "v1.0.0", "2 Layer SiLU MLP (4 -> 12 -> 2)", "4D Binary Classification")
     art = ModelArtifact("silu_mlp_v1_0_0", card)
     art.populateFromTracker(tracker, "train/loss", "val/loss")
     art.attachGraphSummary(g)
@@ -78,23 +133,22 @@ func main() {
     reportOk = reg.verifyArtifact("silu_mlp_v1_0_0")
     htmlBytes = len(file.readAll(reportPath))
 
-    # Load published .upgraph artifact and run standalone inference
+    # Reload the published trained .upgraph artifact and run standalone zero-tape inference
     sess = loadInferenceSession(gPath)
-    feed = Map<str, List<float>>()
-    sampleX = listFill(32, 0.25)
-    feed["x"] = sampleX
-    logits = sess.run(feed)["y"]
-    predCls = 0
-    for i in range(len(logits)) {
-        if logits[i] > logits[predCls] { predCls = i }
-    }
+    feed0 = Map<str, List<float>>(); feed0["x"] = [0.85, 0.30, 0.60, -0.40]
+    feed1 = Map<str, List<float>>(); feed1["x"] = [-0.80, -0.50, -0.40, 0.70]
+    out0 = sess.run(feed0)["logits"]
+    out1 = sess.run(feed1)["logits"]
+    cls0 = out0[1] > out0[0] ? 1 : 0
+    cls1 = out1[1] > out1[0] ? 1 : 0
 
-    print("run_id=" + summ.runId + " status=" + summ.status + " total_steps=" + str(summ.totalSteps))
-    print("final_train_loss=" + formatFloat(trainLoss[len(trainLoss) - 1], 5) + " final_val_loss=" + formatFloat(valLoss[len(valLoss) - 1], 5))
+    print("run_id=" + summ.runId + " status=" + summ.status + " epochs=" + str(summ.totalSteps))
+    print("train_loss=" + formatFloat(trainLoss[0], 4) + " -> " + formatFloat(trainLoss[len(trainLoss) - 1], 4) + " val_loss=" + formatFloat(valLoss[len(valLoss) - 1], 4))
     print("artifact_verified=" + str(reportOk) + " files_attached=" + str(len(art.files)) + " web_report_html_bytes=" + str(htmlBytes))
-    print("artifact_infer in=[32] -> logits=[" + formatFloat(logits[0], 3) + ", " + formatFloat(logits[1], 3) + ", " + formatFloat(logits[2], 3) + ", " + formatFloat(logits[3], 3) + "] pred_class=" + str(predCls))
+    print("artifact_infer q0=[0.85, 0.30, 0.60, -0.40] -> logits=[" + formatFloat(out0[0], 3) + ", " + formatFloat(out0[1], 3) + "] pred_class=" + str(cls0) + " (expected=0)")
+    print("artifact_infer q1=[-0.80, -0.50, -0.40, 0.70] -> logits=[" + formatFloat(out1[0], 3) + ", " + formatFloat(out1[1], 3) + "] pred_class=" + str(cls1) + " (expected=1)")
 
-    sub = "Run " + summ.status + " | 20 epochs | HTML report " + str(htmlBytes) + "B | FNV-64a verified"
+    sub = "Real 25-epoch MLP | train " + formatFloat(trainLoss[0], 3) + " -> " + formatFloat(trainLoss[len(trainLoss) - 1], 4) + " | HTML report " + str(htmlBytes) + "B"
     saveSvg("examples/14_experiment_tracking_and_report/tracking_report_dark.svg", buildReportFigure(steps, trainLoss, valLoss, sub, themeDark()))
     saveSvg("examples/14_experiment_tracking_and_report/tracking_report_light.svg", buildReportFigure(steps, trainLoss, valLoss, sub, themeLight()))
 }

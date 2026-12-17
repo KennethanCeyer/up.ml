@@ -325,22 +325,46 @@ export const BENCH_META = {
 
 export const LLM_SUMMARY = [
     {
-        "family": "Llama 3 (4 layer, dim 128)",
+        "family": "Llama 3 micro-arch (4L, d=128, 1.05M random FP32)",
         "latencyMs": 0.824,
         "tokensPerSec": 1214.2,
-        "notes": "GQA 4:2, RoPE 500k, SwiGLU"
+        "notes": "Synthetic micro-config (V=2048, GQA 4:2, RoPE 500k, SwiGLU)"
     },
     {
-        "family": "Qwen 3 (4 layer, dim 128)",
+        "family": "Qwen 3 micro-arch (4L, d=128, 1.05M random FP32)",
         "latencyMs": 0.85,
         "tokensPerSec": 1176,
-        "notes": "GQA 4:2, QK-Norm, RoPE 1M"
+        "notes": "Synthetic micro-config (V=2048, GQA 4:2, QK-Norm, RoPE 1M)"
     },
     {
-        "family": "Gemma 3 (4 layer, dim 128)",
+        "family": "Gemma 3 micro-arch (4L, d=128, 1.05M random FP32)",
         "latencyMs": 0.948,
         "tokensPerSec": 1055.1,
-        "notes": "Pre+Post RMSNorm (+1), GeGLU"
+        "notes": "Synthetic micro-config (V=2048, +1 RMSNorm, GeGLU)"
+    }
+]
+
+export const REAL_LLM_CPU_RUNS = [
+    {
+        "checkpoint": "HuggingFaceTB/SmolLM2-135M-Instruct",
+        "params": "135M (30L, V=49,152, BF16)",
+        "tokensPerSec": 0.28,
+        "rssMb": 273.4,
+        "notes": "Single-thread pure-up BF16 matvec on CPU (no BLAS)"
+    },
+    {
+        "checkpoint": "unsloth/gemma-3-270m-it",
+        "params": "270M (18L, V=262,144, BF16)",
+        "tokensPerSec": 0.22,
+        "rssMb": 569.4,
+        "notes": "Single-thread pure-up BF16 matvec on CPU (no BLAS)"
+    },
+    {
+        "checkpoint": "Qwen/Qwen2.5-0.5B-Instruct",
+        "params": "500M (24L, V=151,936, BF16)",
+        "tokensPerSec": 0.16,
+        "rssMb": 975.4,
+        "notes": "Single-thread pure-up BF16 matvec on CPU (no BLAS)"
     }
 ]
 
@@ -352,6 +376,10 @@ export const benchmarkResults = {
         "tfRssMb": 791.6,
         "ortRssMb": 71.2,
         "eigenRssMb": 6.2,
+        "int8CompressionRatio": 3.94,
+        "int4CompressionRatio": 6.4,
+        "int8DequantMse": 0.000001,
+        "int4DequantMse": 0.000084,
         "upgraphInt4RatioVsOnnx": 7.76,
         "upgraphInt8RatioVsOnnx": 3.95,
         "upgraphFp16RatioVsOnnx": 2

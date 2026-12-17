@@ -1,21 +1,30 @@
 # 06: INT8/INT4 Quantized Inference & OpenAI SSE
 
-Quantizes a 128x128 layer to INT8 (3.88x) and group-32 INT4 (6.40x), compares FP32/INT8/INT4 matvec inference error, and streams OpenAI SSE deltas.
+Quantizes a 128x128 layer to INT8 (3.88x) and group-32 INT4 (6.40x), compares FP32/INT8/INT4 matvec error, measures real matvec latency, and streams OpenAI SSE deltas.
 
 ## Core Code
 
 ```up
-q8 = QuantizedLinearInt8(w, 128, 128)
-q4 = QuantizedLinearInt4(w, 128, 128, 32)
-yQ8 = q8.matvec(xIn)
-yQ4 = q4.matvec(xIn)
+import math
+import time
+import up.ml
 
-with withDevice(DeviceContext(), deviceAuto()) as dev {
-    srv = EdgeServingEngine("llama-3.2-1b-int4", 8192)
+func main() {
+    w = listFill(128 * 128, 0.0)
+    for i in range(128 * 128) { w[i] = math.sin(float(i) * 0.017) * 0.25 }
+    xIn = listFill(128, 0.25)
+
+    q8 = QuantizedLinearInt8(w, 128, 128)
+    q4 = QuantizedLinearInt4(w, 128, 128, 32)
+    t0 = time.nowUs()
+    yQ4 = q4.matvec(xIn)
+    measuredUs = float(max(1, time.nowUs() - t0))
+
+    srv = EdgeServingEngine("smollm2-135m-int4", 8192)
     queue = BatchInferenceQueue(4)
     queue.enqueue("req-1", "Summarize KV-Cache decoding")
-    resps = queue.flushBatch(srv, 118.4)
-    sse = srv.formatSseDelta("req-1", "KV-Cache reuses past keys.")
+    _ = queue.flushBatch(srv, measuredUs)
+    print("y0=" + formatFloat(yQ4[0], 4) + " int8=" + formatFloat(q8.compressionRatio(), 2) + "x int4=" + formatFloat(q4.compressionRatio(), 2) + "x")
 }
 ```
 
@@ -35,12 +44,12 @@ up run -O3 examples/06_edge_serving/main.up
 
 ## Execution & Inference Output
 
-y[0]: FP32=-1.4001, INT8=-1.4036 (max_err=0.0064), INT4=-1.4319 (max_err=0.0652) + SSE chunk stream.
+y[0]: FP32=-1.4001, INT8=-1.4036 (max_err=0.0064), INT4=-1.4319 (max_err=0.0652); queue records measured CPU matvec latency.
 
 ```text
-device=vulkan:0 flushed=2 p95_us=118.4
+compute=cpu flushed=2 measured_matvec_p95_us=1019.5
 infer y[0]: fp32=-1.4001 int8=-1.4036 (max_err=0.0064) int4=-1.4319 (max_err=0.0652)
-sse_chunk=data: {"id":"req-1","object":"chat.completion.chunk","model":"llama-3.2-...
+sse_chunk=data: {"id":"req-1","object":"chat.completion.chunk","model":"smollm2-13...
 compression: int8=3.88x int4=6.40x
 ```
 

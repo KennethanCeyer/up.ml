@@ -5,18 +5,24 @@ Runs forward inference across a 2D image classifier (SimpleCnn), sequence encode
 ## Core Code
 
 ```up
-eng = AutogradEngine(deviceCpu(), 11)
+import up.ml
 
-cnn = SimpleCnn(eng, 1, 6, 6, 2)
-cnnOut = cnn.forward(eng, eng.randnTensor([1, 6, 6], 0.5, false))
+func main() {
+    eng = AutogradEngine(deviceCpu(), 11)
+    cnn = SimpleCnn(eng, 1, 6, 6, 2)
+    cnnOut = cnn.forward(eng, eng.randnTensor([1, 6, 6], 0.5, false))
 
-lstm = LstmLayer(eng, 8, 8)
-gru = GruLayer(eng, 8, 8)
-lstmOut = lstm.forwardSeq(eng, seq)
-gruOut = gru.forwardSeq(eng, seq)
+    lstm = LstmLayer(eng, 8, 8)
+    gru = GruLayer(eng, 8, 8)
+    seq = List<Tensor>()
+    for t in range(4) { seq.push(eng.randnTensor([1, 8], 0.4, false)) }
+    lstmOut = lstm.forwardSeq(eng, seq)
+    gruOut = gru.forwardSeq(eng, seq)
 
-tb = TransformerBlock(eng, 16, 32)
-tbOut = tb.forward(eng, eng.randnTensor([4, 16], 0.3, false))
+    tb = TransformerBlock(eng, 16, 32)
+    tbOut = tb.forward(eng, eng.randnTensor([4, 16], 0.3, false))
+    print("cnn_logits=[" + formatFloat(cnnOut.data[0], 4) + ", " + formatFloat(cnnOut.data[1], 4) + "] lstm0=" + formatFloat(lstmOut.data[0], 4) + " gru0=" + formatFloat(gruOut.data[0], 4) + " tb0=" + formatFloat(tbOut.data[0], 4))
+}
 ```
 
 ## Run
@@ -35,7 +41,7 @@ up run -O3 examples/02_cnn_and_rnn/main.up
 
 ## Execution & Inference Output
 
-SimpleCnn([1,6,6]) outputs logits [-0.3575, 0.8714] -> pred_class=1; LSTM/GRU/Transformer emit sequence states.
+SimpleCnn([1,6,6]) outputs logits [-0.3575, 0.8714] -> pred_class=1; LSTM, GRU, and Transformer emit hidden states.
 
 ```text
 cnn_infer   in=[1,6,6] -> logits=[-0.3575, 0.8714] pred_class=1 energy=0.4435

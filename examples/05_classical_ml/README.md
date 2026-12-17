@@ -5,16 +5,24 @@ Standardizes 3D feature vectors, projects them to 2D via PCA, clusters with KMea
 ## Core Code
 
 ```up
-scaler = StandardScaler(); scaler.fit(raw)
-xs = scaler.transform(raw)
-pca = Pca(2); pca.fit(xs, 30)
-knn = KnnClassifier(3); knn.fit(xs, ys)
+import up.ml
 
-# Inference on unseen 3D feature vectors
-queries = [[0.2, 0.15, 0.1], [5.1, 4.9, 5.0]]
-qScaled = scaler.transform(queries)
-qProj = pca.transform(qScaled)
-qPreds = knn.predict(qScaled)  # [0, 1]
+func main() {
+    raw = [
+        [0.1, 0.2, 0.0], [0.3, 0.1, 0.2], [0.2, 0.4, 0.1],
+        [4.8, 5.1, 4.9], [5.2, 4.9, 5.1], [5.0, 5.3, 4.8]
+    ]
+    ys = [0, 0, 0, 1, 1, 1]
+    scaler = StandardScaler(); scaler.fit(raw)
+    xs = scaler.transform(raw)
+    pca = Pca(2); pca.fit(xs, 30)
+    knn = KnnClassifier(3); knn.fit(xs, ys)
+
+    qScaled = scaler.transform([[0.2, 0.15, 0.1], [5.1, 4.9, 5.0]])
+    qProj = pca.transform(qScaled)
+    qPreds = knn.predict(qScaled)
+    print("preds=" + str(qPreds[0]) + "," + str(qPreds[1]) + " pc0=" + formatFloat(qProj[0][0], 2))
+}
 ```
 
 ## Run

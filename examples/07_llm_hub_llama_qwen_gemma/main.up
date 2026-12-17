@@ -1,7 +1,11 @@
-# Open-Weight LLM Hub Showcase: HuggingFace & Kaggle External Loaders (Llama 3, Qwen 3, Gemma 3)
+# Open-Weight LLM Hub Showcase: HuggingFace & Kaggle External Loaders (Offline Smoke Test + Real Hub Scripts)
+# Note: main.up runs an offline 2-layer d=16 V=32 (~5.2K-param) Safetensors smoke test so CI needs no network.
+# For real 135M-500M open-weight checkpoints (~0.16-0.28 tok/s single-thread BF16 CPU), run:
+#   up run -O3 examples/07_llm_hub_llama_qwen_gemma/llama_hf.up
+#   up run -O3 examples/07_llm_hub_llama_qwen_gemma/qwen_hf.up
+#   up run -O3 examples/07_llm_hub_llama_qwen_gemma/gemma_hf.up
 # Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/07_llm_hub_llama_qwen_gemma/main.up
-# Zero model weights are stored in git; checkpoints download into ~/.cache/up.ml/{huggingface,kaggle}.
 
 import file
 import os
@@ -11,7 +15,7 @@ import up.ml.hub.huggingface
 import up.ml.hub.kaggle
 import up.plot
 
-func seedTinyCheckpoint(dir: str, arch: str, seed: int) -> nil {
+func seedSmokeFixture(dir: str, arch: str, seed: int) -> nil {
     file.mkdirAll(dir)
     if arch == "gemma3_text" {
         cfg = "{\"model_type\":\"gemma3_text\",\"vocab_size\":32,\"hidden_size\":16,\"intermediate_size\":32,\"num_hidden_layers\":2,\"num_attention_heads\":2,\"num_key_value_heads\":1,\"head_dim\":8,\"rms_norm_eps\":1e-6,\"rope_theta\":1000000.0,\"rope_local_base_freq\":10000.0,\"sliding_window_pattern\":6,\"tie_word_embeddings\":true}"
@@ -52,13 +56,13 @@ func seedTinyCheckpoint(dir: str, arch: str, seed: int) -> nil {
     _ = saveSafetensorsF32(dir + "/model.safetensors", names, shapes, datas)
 }
 
-func buildHubFigure(labels: List<str>, speeds: List<float>, subtitle: str, th: PlotTheme) -> Figure {
+func buildHubFigure(labels: List<str>, loadAndDecodeMs: List<float>, subtitle: str, th: PlotTheme) -> Figure {
     return figureSize(680, 360)
         .setTheme(th)
-        .setTitle("External Hub LLM Loader (Llama / Qwen / Gemma)")
+        .setTitle("Hub Loader Smoke Test (Offline 5.2K-param Fixture)")
         .setSubtitle(subtitle)
-        .setXLabel("Decode Throughput (tok/s)")
-        .addHorizontalBar("Throughput (tok/s)", labels, speeds, "")
+        .setXLabel("Load + Decode Elapsed Time (ms, lower is better)")
+        .addHorizontalBar("Elapsed (ms)", labels, loadAndDecodeMs, "")
 }
 
 func main() {
@@ -70,7 +74,7 @@ func main() {
     print("hf_qwen_url=" + hfResolveUrl(hfPresets[3].repoId, "model.safetensors"))
     print("kaggle_gemma_url=" + parseKaggleHandle(kgPresets[0].handle).downloadUrl())
 
-    # 2. Verify end-to-end Hub cache -> Safetensors -> CompactLlmModel -> KV-Cache decode for all 3 families
+    # 2. Verify end-to-end Hub cache -> Safetensors -> CompactLlmModel -> KV-Cache decode on a 5.2K-param offline fixture
     tmpCache = file.tempDir() + "/upml_hub_showcase_" + str(os.pid())
     hfCache = tmpCache + "/hf"
     kgCache = tmpCache + "/kaggle"
@@ -79,33 +83,37 @@ func main() {
     qwenSpec = HfRepoSpec("Qwen/Qwen3-0.6B", "main", hfCache)
     gemmaSpec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it", kgCache)
 
-    seedTinyCheckpoint(llamaSpec.snapshotDir(), "llama", 11)
-    seedTinyCheckpoint(qwenSpec.snapshotDir(), "qwen3", 17)
-    seedTinyCheckpoint(gemmaSpec.localDir(), "gemma3_text", 23)
+    seedSmokeFixture(llamaSpec.snapshotDir(), "llama", 11)
+    seedSmokeFixture(qwenSpec.snapshotDir(), "qwen3", 17)
+    seedSmokeFixture(gemmaSpec.localDir(), "gemma3_text", 23)
 
+    t0 = time.nowUs()
     mLlama = hfLoadCompactLlm("HuggingFaceTB/SmolLM2-135M-Instruct", deviceCpu(), "main", hfCache)
-    mQwen = hfLoadCompactLlm("Qwen/Qwen3-0.6B", deviceCpu(), "main", hfCache)
-    mGemma = kaggleLoadCompactLlm("google/gemma-3/transformers/gemma-3-1b-it", deviceCpu(), kgCache)
     tk = hfLoadTokenizer("HuggingFaceTB/SmolLM2-135M-Instruct", "main", hfCache)
-
     promptIds = tk.encode("The capital of France is")
-    t0 = time.nowUs(); oLlama = compactGenerateGreedy(mLlama, promptIds, 12); dt0 = max(1, time.nowUs() - t0)
-    t1 = time.nowUs(); oQwen = compactGenerateGreedy(mQwen, promptIds, 12); dt1 = max(1, time.nowUs() - t1)
-    t2 = time.nowUs(); oGemma = compactGenerateGreedy(mGemma, promptIds, 12); dt2 = max(1, time.nowUs() - t2)
+    oLlama = compactGenerateGreedy(mLlama, promptIds, 12)
+    ms0 = float(max(1, time.nowUs() - t0)) / 1000.0
 
-    sLlama = float(len(oLlama)) * 1000000.0 / float(dt0)
-    sQwen = float(len(oQwen)) * 1000000.0 / float(dt1)
-    sGemma = float(len(oGemma)) * 1000000.0 / float(dt2)
+    t1 = time.nowUs()
+    mQwen = hfLoadCompactLlm("Qwen/Qwen3-0.6B", deviceCpu(), "main", hfCache)
+    oQwen = compactGenerateGreedy(mQwen, promptIds, 12)
+    ms1 = float(max(1, time.nowUs() - t1)) / 1000.0
 
-    labels = ["Llama 3 (HF Hub)", "Qwen 3 (HF Hub)", "Gemma 3 (Kaggle Hub)"]
-    speeds = [sLlama, sQwen, sGemma]
-    sub = "Loaded via up.ml.hub.huggingface & up.ml.hub.kaggle safetensors cache"
+    t2 = time.nowUs()
+    mGemma = kaggleLoadCompactLlm("google/gemma-3/transformers/gemma-3-1b-it", deviceCpu(), kgCache)
+    oGemma = compactGenerateGreedy(mGemma, promptIds, 12)
+    ms2 = float(max(1, time.nowUs() - t2)) / 1000.0
+
+    labels = ["Llama (HF smoke 2L d=16)", "Qwen3 (HF smoke 2L d=16)", "Gemma3 (Kaggle smoke 2L d=16)"]
+    elapsed = [ms0, ms1, ms2]
+    sub = "Offline 5.2K-param safetensors fixture; real 135M-500M HF CPU runs: 0.16-0.28 tok/s"
     if file.exists("examples/07_llm_hub_llama_qwen_gemma") {
-        saveSvg("examples/07_llm_hub_llama_qwen_gemma/hub_llm_overview_dark.svg", buildHubFigure(labels, speeds, sub, themeDark()))
-        saveSvg("examples/07_llm_hub_llama_qwen_gemma/hub_llm_overview_light.svg", buildHubFigure(labels, speeds, sub, themeLight()))
+        saveSvg("examples/07_llm_hub_llama_qwen_gemma/hub_llm_overview_dark.svg", buildHubFigure(labels, elapsed, sub, themeDark()))
+        saveSvg("examples/07_llm_hub_llama_qwen_gemma/hub_llm_overview_light.svg", buildHubFigure(labels, elapsed, sub, themeLight()))
     }
 
-    print("llama_arch=" + mLlama.cfg.arch + " decoded=" + str(len(oLlama)))
-    print("qwen_arch=" + mQwen.cfg.arch + " decoded=" + str(len(oQwen)))
-    print("gemma_arch=" + mGemma.cfg.arch + " decoded=" + str(len(oGemma)))
+    print("fixture=offline_smoke_2L_d16_V32 (real 135M-500M weights: run llama_hf.up / qwen_hf.up / gemma_hf.up)")
+    print("llama_arch=" + mLlama.cfg.arch + " decoded=" + str(len(oLlama)) + " elapsed_ms=" + formatFloat(ms0, 2))
+    print("qwen_arch=" + mQwen.cfg.arch + " decoded=" + str(len(oQwen)) + " elapsed_ms=" + formatFloat(ms1, 2))
+    print("gemma_arch=" + mGemma.cfg.arch + " decoded=" + str(len(oGemma)) + " elapsed_ms=" + formatFloat(ms2, 2))
 }

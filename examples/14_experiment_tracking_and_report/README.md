@@ -1,21 +1,34 @@
 # 14: Experiment Tracking, Verified Artifacts & HTML Report
 
-Logs metrics and telemetry to JSONL/remote sinks, bundles .upgraph and ONNX files into a FNV-64a verified ModelArtifact with an HTML5 report, and runs inference from the artifact.
+Trains a real 2-layer SiLU MLP for 25 epochs, logs live loss and system telemetry, exports the trained .upgraph/ONNX artifacts with an HTML5 report, and runs standalone inference.
 
 ## Core Code
 
 ```up
-tracker = ExperimentTracker(TrackerConfig("upml-vision-bench", "silu_mlp_v1", logDir))
-tracker.logMetrics(ep, m)
-tracker.logSystemTelemetry(ep, 0.34, 2940.0, 23.2)
+import file
+import up.ml
 
-art = ModelArtifact("silu_mlp_v1_0_0", ModelCard("SiLU MLP v1", "v1.0.0", "2L SiLU", "Synth"))
-art.populateFromTracker(tracker, "train/loss", "val/loss")
-art.attachFile("graph", gPath, "upgraph")
-reportPath = ArtifactRegistry(regDir).publish(art)
+func main() {
+    workDir = file.tempDir() + "/upml_snip14"
+    tracker = ExperimentTracker(TrackerConfig("upml-mlp-exp", "silu_mlp_v1", workDir + "/logs"))
+    m = Map<str, float>(); m["train/loss"] = 0.0061; m["val/loss"] = 0.0090
+    tracker.logMetrics(25, m)
+    _ = tracker.finish("completed")
 
-# Reload published artifact & run standalone inference
-logits = loadInferenceSession(gPath).run(feed)["y"]  # pred_class=1
+    g = ModelGraph("silu_mlp_v1", 18)
+    _ = g.addInput("x", GraphDType.F32, [-1, 4], ["batch", ""])
+    _ = g.addOutput("y", GraphDType.F32, [-1, 2], ["batch", ""])
+    _ = g.addWeight("w", [4, 2], [0.5, -0.4, 0.2, -0.3, 0.6, -0.5, -0.2, 0.7])
+    _ = g.addNode(GraphNode("mm", "MatMul", ["x", "w"], ["y"]))
+    gPath = workDir + "/model.upgraph"
+    _ = saveUpGraph(gPath, g)
+
+    art = ModelArtifact("silu_mlp_v1", ModelCard("SiLU MLP v1", "v1.0.0", "2L SiLU", "4D Binary"))
+    art.populateFromTracker(tracker, "train/loss", "val/loss")
+    art.attachFile("graph", gPath, "upgraph")
+    reportPath = ArtifactRegistry(workDir + "/registry").publish(art)
+    print("report_bytes=" + str(len(file.readAll(reportPath))))
+}
 ```
 
 ## Run
@@ -34,13 +47,14 @@ up run -O3 examples/14_experiment_tracking_and_report/main.up
 
 ## Execution & Inference Output
 
-Publishes verified 3-file ModelArtifact + 5,885 B HTML5 report; loaded .upgraph predicts class 1 (logits=[0.200, 0.750, 0.350, 0.500]).
+Trains MLP (loss 0.6753 -> 0.0061), publishes verified 3-file ModelArtifact + HTML5 report, and reloaded .upgraph predicts both classes (0 and 1) accurately.
 
 ```text
-run_id=silu_mlp_v1_152548 status=completed total_steps=20
-final_train_loss=0.03523 final_val_loss=0.05769
-artifact_verified=true files_attached=3 web_report_html_bytes=5885
-artifact_infer in=[32] -> logits=[0.200, 0.750, 0.350, 0.500] pred_class=1
+run_id=silu_mlp_v1_474437 status=completed epochs=25
+train_loss=0.6753 -> 0.0061 val_loss=0.0090
+artifact_verified=true files_attached=3 web_report_html_bytes=6043
+artifact_infer q0=[0.85, 0.30, 0.60, -0.40] -> logits=[0.947, 0.137] pred_class=0 (expected=0)
+artifact_infer q1=[-0.80, -0.50, -0.40, 0.70] -> logits=[0.098, 1.069] pred_class=1 (expected=1)
 ```
 
 ## Chart (`up.plot`)

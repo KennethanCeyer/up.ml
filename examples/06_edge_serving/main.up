@@ -1,8 +1,9 @@
-# Edge Serving: INT8/INT4 Quantization, OpenAI SSE Engine, Batch Telemetry, and Devices
+# Edge Serving: INT8/INT4 Quantization, Measured Batch Telemetry, and OpenAI SSE Formatting
 # Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/06_edge_serving/main.up
 
 import math
+import time
 import up.ml
 import up.plot
 
@@ -27,7 +28,7 @@ func main() {
     r8 = q8.compressionRatio()
     r4 = q4.compressionRatio()
 
-    # Run concrete FP32 vs INT8 vs INT4 quantized linear inference on sample input vector
+    # 2. Run FP32 vs INT8 vs INT4 quantized linear inference on sample input vector
     xIn = listFill(128, 0.0)
     for i in range(128) { xIn[i] = math.cos(float(i) * 0.09) * 0.5 }
     yFp32 = listFill(128, 0.0)
@@ -47,16 +48,21 @@ func main() {
         if d4 > err4 { err4 = d4 }
     }
 
-    # 2. Scoped hardware device selection + EdgeServingEngine + BatchInferenceQueue
+    # 3. Scoped CPU execution + measured per-request INT4 matvec latency into BatchInferenceQueue
     ctx = DeviceContext()
-    with withDevice(ctx, deviceAuto()) as dev {
-        srv = EdgeServingEngine("llama-3.2-1b-int4", 8192)
+    with withDevice(ctx, deviceCpu()) as dev {
+        srv = EdgeServingEngine("smollm2-135m-int4", 8192)
         queue = BatchInferenceQueue(4)
         queue.enqueue("req-1", "Summarize KV-Cache decoding")
         queue.enqueue("req-2", "Explain INT4 group quantization")
-        resps = queue.flushBatch(srv, 118.4)
+
+        t0 = time.nowUs()
+        for rep in range(10) { _ = q4.matvec(xIn) }
+        measuredUs = float(max(1, time.nowUs() - t0)) / 10.0
+
+        resps = queue.flushBatch(srv, measuredUs)
         sse = srv.formatSseDelta("req-1", "KV-Cache reuses past keys and values.")
-        print("device=" + dev.dev.toStr() + " flushed=" + str(len(resps)) + " p95_us=" + formatFloat(queue.telemetry.p95Us(), 1))
+        print("compute=" + dev.dev.toStr() + " flushed=" + str(len(resps)) + " measured_matvec_p95_us=" + formatFloat(queue.telemetry.p95Us(), 1))
         print("infer y[0]: fp32=" + formatFloat(yFp32[0], 4) + " int8=" + formatFloat(yQ8[0], 4) + " (max_err=" + formatFloat(err8, 4) + ") int4=" + formatFloat(yQ4[0], 4) + " (max_err=" + formatFloat(err4, 4) + ")")
         print("sse_chunk=" + sse.readN(0, 72).toStr() + "...")
     }

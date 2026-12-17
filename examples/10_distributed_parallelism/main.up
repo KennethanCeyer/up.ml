@@ -1,4 +1,4 @@
-# Distributed & Parallel Training: DDP, ZeRO-1/2/3 (FSDP), Megatron Tensor Parallel, Pipeline (GPipe/1F1B), Ring Context Parallel, MoE Expert Parallel, and 3D DeviceMesh
+# Distributed & Parallel Primitives: In-Process Collective Verification (DDP, ZeRO-3, Megatron TP, 1F1B PP, Ring CP, MoE EP) + 7B Analytical Memory Model
 # Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/10_distributed_parallelism/main.up
 
@@ -9,14 +9,15 @@ import up.plot
 func buildParallelFigure(labels: List<str>, mems: List<float>, subtitle: str, th: PlotTheme) -> Figure {
     return figureSize(680, 380)
         .setTheme(th)
-        .setTitle("Per-GPU Memory Across Parallel Strategies")
+        .setTitle("Analytical Per-GPU Static Memory (7B Model, 8 GPUs)")
         .setSubtitle(subtitle)
-        .setXLabel("Static Memory per GPU (GB)")
-        .addHorizontalBar("Memory (GB)", labels, mems, "")
+        .setXLabel("Estimated Static Memory per GPU (GB)")
+        .addHorizontalBar("Estimated Memory (GB)", labels, mems, "")
 }
 
 func main() {
-    pg = ProcessGroup(4, "nccl")
+    # In-process 4-rank collective simulation on CPU for deterministic parity verification
+    pg = ProcessGroup(4, "in-process")
 
     # 1. Megatron-LM Tensor Parallelism (ColumnParallel -> RowParallel) exact numerical check
     w1 = llmInitWeights(8 * 16, 11)
@@ -62,7 +63,7 @@ func main() {
     balLoss = router.loadBalanceLoss([[2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0]])
     mesh = DeviceMesh(2, 4, 2, 2, 1)
 
-    # 4. Per-GPU memory scaling for a 7B LLM across 8 GPUs (GB)
+    # 4. Analytical per-GPU static memory model for a 7B parameter network across 8 GPUs (GB)
     mDdp = estimateParallelMemoryMb(7000.0, 8, 1, 1, 0, true) / 1024.0
     mZ1 = estimateParallelMemoryMb(7000.0, 8, 1, 1, 1, true) / 1024.0
     mZ2 = estimateParallelMemoryMb(7000.0, 8, 1, 1, 2, true) / 1024.0
@@ -72,13 +73,13 @@ func main() {
     labels = ["DDP (8x DP)", "ZeRO-1 (Opt)", "ZeRO-2 (+Grad)", "ZeRO-3 / FSDP", "3D (DP2 TP2 PP2)"]
     mems = [mDdp, mZ1, mZ2, mZ3, m3d]
     if file.exists("examples/10_distributed_parallelism") {
-        sub = "7B LLM static per-GPU memory (8 GPUs, BF16 + FP32 AdamW, lower is better)"
+        sub = "Analytical estimate for 7B params on 8 GPUs (BF16 weights/grads + FP32 AdamW)"
         saveSvg("examples/10_distributed_parallelism/parallel_memory_dark.svg", buildParallelFigure(labels, mems, sub, themeDark()))
         saveSvg("examples/10_distributed_parallelism/parallel_memory_light.svg", buildParallelFigure(labels, mems, sub, themeLight()))
     }
 
-    print("tp_max_diff=" + formatFloat(maxDiff, 9) + " zero3_w0=" + formatFloat(syncedW[0], 4))
+    print("mode=in_process_4_ranks tp_max_diff=" + formatFloat(maxDiff, 9) + " zero3_w0=" + formatFloat(syncedW[0], 4))
     print("pp_bubble_4x16=" + formatFloat(bubble4x16, 3) + " 1f1b_steps=" + str(len(sched1f1b)) + " ring_attn0=" + formatFloat(raOut[0], 3))
     print("moe_balance_loss=" + formatFloat(balLoss, 3) + " mesh_world=" + str(mesh.worldSize()))
-    print("mem_7b_gb ddp=" + formatFloat(mDdp, 1) + " zero1=" + formatFloat(mZ1, 1) + " zero2=" + formatFloat(mZ2, 1) + " fsdp=" + formatFloat(mZ3, 1))
+    print("est_mem_7b_gb ddp=" + formatFloat(mDdp, 1) + " zero1=" + formatFloat(mZ1, 1) + " zero2=" + formatFloat(mZ2, 1) + " fsdp=" + formatFloat(mZ3, 1))
 }

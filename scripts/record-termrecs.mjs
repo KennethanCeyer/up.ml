@@ -1,6 +1,9 @@
 #!/usr/bin/env node
-// Records live PTY termrec SVG animations (minimal-dark + minimal-light) for up.ml examples.
-// Usage: node scripts/record-termrecs.mjs
+// Records live PTY termrec SVG animations (minimal-dark + minimal-light) for up.ml examples and hero demo.
+// Usage:
+//   node scripts/record-termrecs.mjs                      # record all CLI example targets
+//   node scripts/record-termrecs.mjs 03_llm_architectures # record specific target(s)
+//   node scripts/record-termrecs.mjs --hero               # record genuine hero demo (docs/assets/demo_*.svg + demoCast.upx)
 
 import fs from "node:fs";
 import os from "node:os";
@@ -14,24 +17,103 @@ const rootDir = path.resolve(__dirname, "..");
 const TARGETS = [
   { id: "01_autograd_mlp", title: "up.ml — Autograd MLP & Inference", cols: 88, rows: 12 },
   { id: "02_cnn_and_rnn", title: "up.ml — CNN, LSTM, GRU & Transformer", cols: 92, rows: 11 },
-  { id: "03_llm_architectures", title: "up.ml — Llama 3, Qwen 3 & Gemma 3 Decode", cols: 92, rows: 11 },
+  { id: "03_llm_architectures", title: "up.ml — Micro-LLM Decode (0.5M Random Init)", cols: 98, rows: 11 },
   { id: "04_lora_and_rl", title: "up.ml — LoRA Merge, Alignment & CartPole", cols: 92, rows: 11 },
   { id: "05_classical_ml", title: "up.ml — StandardScaler, PCA, KMeans & KNN", cols: 88, rows: 10 },
   { id: "06_edge_serving", title: "up.ml — INT8/INT4 Quantization & OpenAI SSE", cols: 98, rows: 11 },
+  { id: "08_training_viz_and_progress", title: "up.ml — Training ProgressBar & ASCII Chart", cols: 106, rows: 22, outBase: "termrec_progress" },
+  { id: "10_distributed_parallelism", title: "up.ml — In-Process TP/FSDP & 7B Memory", cols: 96, rows: 11, outBase: "termrec_distributed" },
   { id: "12_checkpointing_and_resume", title: "up.ml — Atomic Checkpoint & Exact Resume", cols: 96, rows: 12 },
   { id: "13_inference_and_graph_export", title: "up.ml — .upgraph Fusion, Compression & ONNX", cols: 104, rows: 15 },
-  { id: "14_experiment_tracking_and_report", title: "up.ml — Tracking, Artifacts & Web Report", cols: 96, rows: 11 },
+  { id: "14_experiment_tracking_and_report", title: "up.ml — Real MLP Tracking, Artifacts & Report", cols: 104, rows: 12 },
 ];
+
+const cliArgs = process.argv.slice(2);
+const recordHero = cliArgs.includes("--hero");
+const filterIds = cliArgs.filter((a) => !a.startsWith("--"));
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "upml-termrec-"));
 
 try {
-  for (const t of TARGETS) {
+  if (recordHero) {
+    const scriptPath = path.join(tmpDir, "hero.sh");
+    const castPath = path.join(rootDir, "website", "public", "demos", "ml-quickstart.cast");
+    const darkSvg = path.join(rootDir, "docs", "assets", "demo_dark.svg");
+    const lightSvg = path.join(rootDir, "docs", "assets", "demo_light.svg");
+    const castUpx = path.join(rootDir, "website", "src", "data", "demoCast.upx");
+
+    fs.writeFileSync(
+      scriptPath,
+      [
+        "up run -O3 examples/01_autograd_mlp/main.up",
+        "up run -O3 examples/13_inference_and_graph_export/main.up",
+      ].join("\n") + "\n",
+      "utf8"
+    );
+
+    console.log("[record-termrecs] Recording genuine hero demo (01_autograd_mlp + 13_inference_and_graph_export)...");
+    const rec = spawnSync(
+      "termrec",
+      [
+        "record",
+        darkSvg,
+        "--script",
+        scriptPath,
+        "--prompt",
+        "$ ",
+        "--typing-speed",
+        "40",
+        "--step-pause",
+        "1400",
+        "--max-idle",
+        "0.35",
+        "--cols",
+        "96",
+        "--rows",
+        "20",
+        "--theme",
+        "minimal-dark",
+        "--title",
+        "up.ml",
+        "--save-cast",
+        castPath,
+        "-q",
+      ],
+      { cwd: rootDir, env: { ...process.env, UP_ML_OFFLINE_DEMO: "1" }, stdio: "inherit", timeout: 240000 }
+    );
+    if (rec.status !== 0) throw new Error(`hero termrec record failed (exit ${rec.status})`);
+
+    const ren = spawnSync(
+      "termrec",
+      ["render", castPath, lightSvg, "--theme", "minimal-light", "--title", "up.ml"],
+      { cwd: rootDir, stdio: "inherit", timeout: 60000 }
+    );
+    if (ren.status !== 0) throw new Error(`hero termrec render light failed (exit ${ren.status})`);
+
+    const castContent = fs.readFileSync(castPath, "utf8");
+    fs.writeFileSync(
+      castUpx,
+      "// Auto-generated from genuine termrec PTY capture in website/public/demos/ml-quickstart.cast\n" +
+        `export const ML_DEMO_CAST = ${JSON.stringify(castContent)}\n`,
+      "utf8"
+    );
+    console.log("[record-termrecs] Updated docs/assets/demo_{dark,light}.svg + ml-quickstart.cast + demoCast.upx.");
+  }
+
+  const chosen =
+    filterIds.length > 0
+      ? TARGETS.filter((t) => filterIds.includes(t.id))
+      : recordHero
+        ? []
+        : TARGETS;
+
+  for (const t of chosen) {
     const exDir = path.join(rootDir, "examples", t.id);
+    const outBase = t.outBase || "termrec";
     const scriptPath = path.join(tmpDir, `${t.id}.sh`);
     const castPath = path.join(tmpDir, `${t.id}.cast`);
-    const darkSvg = path.join(exDir, "termrec_dark.svg");
-    const lightSvg = path.join(exDir, "termrec_light.svg");
+    const darkSvg = path.join(exDir, `${outBase}_dark.svg`);
+    const lightSvg = path.join(exDir, `${outBase}_light.svg`);
 
     fs.writeFileSync(scriptPath, `up run -O3 examples/${t.id}/main.up\n`, "utf8");
 
@@ -67,7 +149,7 @@ try {
         cwd: rootDir,
         env: { ...process.env, UP_ML_OFFLINE_DEMO: "1" },
         stdio: "inherit",
-        timeout: 120000,
+        timeout: 240000,
       }
     );
     if (rec.status !== 0) {
@@ -76,26 +158,14 @@ try {
 
     const ren = spawnSync(
       "termrec",
-      [
-        "render",
-        castPath,
-        lightSvg,
-        "--theme",
-        "minimal-light",
-        "--title",
-        t.title,
-      ],
-      {
-        cwd: rootDir,
-        stdio: "inherit",
-        timeout: 60000,
-      }
+      ["render", castPath, lightSvg, "--theme", "minimal-light", "--title", t.title],
+      { cwd: rootDir, stdio: "inherit", timeout: 60000 }
     );
     if (ren.status !== 0) {
       throw new Error(`termrec render failed for ${t.id} (exit ${ren.status})`);
     }
   }
-  console.log(`[record-termrecs] Done: recorded ${TARGETS.length * 2} SVGs.`);
+  console.log(`[record-termrecs] Done: recorded ${chosen.length * 2} example SVGs.`);
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
