@@ -1,63 +1,32 @@
 # Classical ML: StandardScaler, PCA Projection, KMeans Clustering, and KNN Metrics
+# Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/05_classical_ml/main.up
 
-import bytes
-import file
 import up.ml
+import up.plot
 
-func renderScatterSvg(proj: List<List<float>>, labels: List<int>, title: str, subtitle: str, dark: bool) -> str {
-    bg = dark ? "#000000" : "#ffffff"
-    panel = dark ? "#0a0a0a" : "#fafafa"
-    ink = dark ? "#ffffff" : "#101216"
-    muted = dark ? "#a1a1aa" : "#52525b"
-    border = dark ? "#262626" : "#eaeaea"
-    grid = dark ? "#1c1c20" : "#e4e4e7"
-
-    minX = proj[0][0]
-    maxX = proj[0][0]
-    minY = proj[0][1]
-    maxY = proj[0][1]
+func buildScatterFigure(proj: List<List<float>>, labels: List<int>, subtitle: str, th: PlotTheme) -> Figure {
+    c0x = List<float>()
+    c0y = List<float>()
+    c1x = List<float>()
+    c1y = List<float>()
     for i in range(len(proj)) {
-        if proj[i][0] < minX { minX = proj[i][0] }
-        if proj[i][0] > maxX { maxX = proj[i][0] }
-        if proj[i][1] < minY { minY = proj[i][1] }
-        if proj[i][1] > maxY { maxY = proj[i][1] }
-    }
-    dx = maxX - minX
-    dy = maxY - minY
-    if dx < 0.001 { dx = 1.0 }
-    if dy < 0.001 { dy = 1.0 }
-
-    x0 = 60.0
-    y0 = 104.0
-    w = 520.0
-    h = 216.0
-
-    sb = StrBuf()
-    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-label=\"" + title + "\">\n")
-    sb.append("<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\n")
-    sb.append("<rect width=\"640\" height=\"400\" fill=\"" + bg + "\"/>\n")
-    sb.append("<rect x=\"20\" y=\"20\" width=\"600\" height=\"360\" rx=\"8\" fill=\"" + panel + "\" stroke=\"" + border + "\"/>\n")
-    sb.append("<text x=\"40\" y=\"54\" fill=\"" + ink + "\" font-size=\"15\" font-weight=\"700\">" + title + "</text>\n")
-    sb.append("<text x=\"40\" y=\"76\" fill=\"" + muted + "\" font-size=\"11\">" + subtitle + "</text>\n")
-
-    for g in range(5) {
-        gy = y0 + h * float(g) / 4.0
-        sb.append("<line x1=\"48\" y1=\"" + formatFloat(gy, 1) + "\" x2=\"592\" y2=\"" + formatFloat(gy, 1) + "\" stroke=\"" + grid + "\"/>\n")
-    }
-
-    for i in range(len(proj)) {
-        px = x0 + ((proj[i][0] - minX) / dx) * w
-        py = y0 + h - ((proj[i][1] - minY) / dy) * h
         if labels[i] == 0 {
-            sb.append("<circle cx=\"" + formatFloat(px, 1) + "\" cy=\"" + formatFloat(py, 1) + "\" r=\"6\" fill=\"" + ink + "\"/>\n")
+            c0x.push(proj[i][0])
+            c0y.push(proj[i][1])
         } else {
-            sb.append("<circle cx=\"" + formatFloat(px, 1) + "\" cy=\"" + formatFloat(py, 1) + "\" r=\"6\" fill=\"" + bg + "\" stroke=\"" + ink + "\" stroke-width=\"2.2\"/>\n")
+            c1x.push(proj[i][0])
+            c1y.push(proj[i][1])
         }
     }
-    sb.append("<text x=\"40\" y=\"364\" fill=\"" + muted + "\" font-size=\"10\">Computed natively by up.ml (StandardScaler + Pca + KMeans + KnnClassifier)</text>\n")
-    sb.append("</svg>\n")
-    return sb.str()
+    return figureSize(680, 400)
+        .setTheme(th)
+        .setTitle("PCA 2D Projection and KMeans Clustering")
+        .setSubtitle(subtitle)
+        .setXLabel("Principal Component 1")
+        .setYLabel("Principal Component 2")
+        .addScatter("Cluster 0", c0x, c0y, "")
+        .addScatter("Cluster 1", c1x, c1y, "")
 }
 
 func main() {
@@ -85,9 +54,9 @@ func main() {
     acc = accuracyScore(ys, preds)
     f1 = f1Score(ys, preds, 1)
 
-    sub = "12 samples (3D -> 2D PCA)  KNN accuracy=" + formatFloat(acc, 2) + "  F1=" + formatFloat(f1, 2)
-    _ = file.writeBytes("examples/05_classical_ml/pca_clusters_dark.svg", bytes.fromStr(renderScatterSvg(proj, ys, "PCA 2D Projection and KMeans Clustering", sub, true)))
-    _ = file.writeBytes("examples/05_classical_ml/pca_clusters_light.svg", bytes.fromStr(renderScatterSvg(proj, ys, "PCA 2D Projection and KMeans Clustering", sub, false)))
+    sub = "12 samples (3D -> 2D PCA) | KNN accuracy=" + formatFloat(acc, 2) + " | F1=" + formatFloat(f1, 2)
+    saveSvg("examples/05_classical_ml/pca_clusters_dark.svg", buildScatterFigure(proj, ys, sub, themeDark()))
+    saveSvg("examples/05_classical_ml/pca_clusters_light.svg", buildScatterFigure(proj, ys, sub, themeLight()))
 
     print("knn_accuracy=" + formatFloat(acc, 4) + " f1=" + formatFloat(f1, 4))
     print("kmeans_clusters=" + str(len(clusters)))

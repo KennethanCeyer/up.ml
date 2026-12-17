@@ -1,11 +1,23 @@
 # Training Visualization, up.num NdArrayView Interop, and Live for-Loop Progress Bar Animation
+# Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/08_training_viz_and_progress/main.up
 
-import bytes
 import file
 import os
 import time
 import up.ml
+import up.plot
+
+func buildTrainValFigure(steps: List<float>, trainLosses: List<float>, valLosses: List<float>, subtitle: str, th: PlotTheme) -> Figure {
+    return figureSize(680, 400)
+        .setTheme(th)
+        .setTitle("Training and Validation Loss Curve")
+        .setSubtitle(subtitle)
+        .setXLabel("Step")
+        .setYLabel("Huber Loss")
+        .addArea("Train Loss", steps, trainLosses, "")
+        .addDashedLine("Validation Loss", steps, valLosses, "")
+}
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -33,6 +45,7 @@ func main() {
     totalSteps = 40
     animateDelay = os.env("UP_ML_DEMO_ANIM").trim() == "1"
     pb = ProgressBar(totalSteps, 24, "mlp-train", false)
+    steps = List<float>()
     trainLosses = List<float>()
     valLosses = List<float>()
 
@@ -42,6 +55,7 @@ func main() {
         pred = fc2.forward(eng, eng.silu(fc1.forward(eng, xs)))
         loss = eng.huberLoss(pred, ys, 1.0)
         trL = loss.item()
+        steps.push(float(step))
         trainLosses.push(trL)
         eng.backward(loss)
         _ = clipGradNorm(params, 1.0)
@@ -68,10 +82,10 @@ func main() {
     print("loss_sparkline=" + sparkline(trainLosses))
     print(confusionMatrixAscii([0, 0, 1, 1, 1, 0], [0, 0, 1, 1, 0, 0], 2))
 
-    # Export SVG charts and CSV metrics (for up.num / up.plot / docs)
+    # Export SVG charts with up.plot
     if file.exists("examples/08_training_viz_and_progress") {
-        sub = "40 steps  train=" + formatFloat(trainLosses[0], 3) + "->" + formatFloat(trainLosses[totalSteps - 1], 4) + "  val=" + formatFloat(valLosses[totalSteps - 1], 4)
-        _ = file.writeBytes("examples/08_training_viz_and_progress/train_val_curve_dark.svg", bytes.fromStr(exportLossCurveSvg(trainLosses, valLosses, "Training & Validation Loss Curve", sub, true)))
-        _ = file.writeBytes("examples/08_training_viz_and_progress/train_val_curve_light.svg", bytes.fromStr(exportLossCurveSvg(trainLosses, valLosses, "Training & Validation Loss Curve", sub, false)))
+        sub = "40 steps | train=" + formatFloat(trainLosses[0], 3) + "->" + formatFloat(trainLosses[totalSteps - 1], 4) + " | val=" + formatFloat(valLosses[totalSteps - 1], 4)
+        saveSvg("examples/08_training_viz_and_progress/train_val_curve_dark.svg", buildTrainValFigure(steps, trainLosses, valLosses, sub, themeDark()))
+        saveSvg("examples/08_training_viz_and_progress/train_val_curve_light.svg", buildTrainValFigure(steps, trainLosses, valLosses, sub, themeLight()))
     }
 }

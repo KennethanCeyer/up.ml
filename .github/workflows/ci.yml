@@ -101,6 +101,17 @@ jobs:
           set -euo pipefail
           node scripts/check-snippets.mjs
 
+      - name: Verify all 11 up.ml + up.plot examples (-O3), zero raw <svg>, and website sync
+        if: matrix.coverage_gate
+        working-directory: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Bootstrap up HEAD (includes keyword-leading dotted package import fixes 1b23005 + 2034555)
+          UP_BACKEND=embedded UP_RUNTIME_DIR="$PWD/../up/runtime" up build -O0 --no-cache -o "${RUNNER_TEMP:-/tmp}/up-head" ../up/src/main.up
+          chmod +x "${RUNNER_TEMP:-/tmp}/up-head"
+          UP_BIN="${RUNNER_TEMP:-/tmp}/up-head" UP_BACKEND=embedded UP_RUNTIME_DIR="$PWD/../up/runtime" node scripts/sync-examples.mjs --run --check
+
       - name: Run full test suite with coverage gate (>= 95%) (Linux standalone)
         if: matrix.coverage_gate
         working-directory: pkg
@@ -295,8 +306,10 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Verify 100% docstring coverage and reference sync
-        run: node scripts/gen-docs.mjs --check
+      - name: Verify 100% docstring coverage, example sync, and zero raw <svg>
+        run: |
+          node scripts/gen-docs.mjs --check
+          node scripts/sync-examples.mjs --check
 
       - name: Install website dependencies
         working-directory: website

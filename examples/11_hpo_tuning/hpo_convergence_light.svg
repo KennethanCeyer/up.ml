@@ -1,15 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="HPO Best-So-Far Convergence">
-<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>
-<rect width="640" height="400" fill="#ffffff"/>
-<rect x="20" y="20" width="600" height="360" rx="8" fill="#fafafa" stroke="#eaeaea"/>
-<text x="40" y="54" fill="#101216" font-size="15" font-weight="700">HPO Best-So-Far Convergence</text>
-<text x="40" y="76" fill="#52525b" font-size="11">18 trials (TPE + GP-UCB + MedianPruner)  best_loss=0.00235  pruned=6</text>
-<line x1="52" y1="104.0" x2="592" y2="104.0" stroke="#e4e4e7"/>
-<line x1="52" y1="158.0" x2="592" y2="158.0" stroke="#e4e4e7"/>
-<line x1="52" y1="212.0" x2="592" y2="212.0" stroke="#e4e4e7"/>
-<line x1="52" y1="266.0" x2="592" y2="266.0" stroke="#e4e4e7"/>
-<line x1="52" y1="320.0" x2="592" y2="320.0" stroke="#e4e4e7"/>
-<path d="M 52.0 320.0 L 52.0 116.0 L 83.8 116.0 L 115.5 116.0 L 147.3 256.2 L 179.1 256.2 L 210.8 256.2 L 242.6 296.6 L 274.4 296.6 L 306.1 296.6 L 337.9 296.6 L 369.6 296.6 L 401.4 296.6 L 433.2 296.6 L 464.9 296.6 L 496.7 296.6 L 528.5 296.6 L 560.2 296.6 L 592.0 296.6 L 592.0 320.0 Z" fill="#101216" fill-opacity="0.10"/>
-<polyline fill="none" stroke="#101216" stroke-width="2.2" points="52.0,116.0 83.8,116.0 115.5,116.0 147.3,256.2 179.1,256.2 210.8,256.2 242.6,296.6 274.4,296.6 306.1,296.6 337.9,296.6 369.6,296.6 401.4,296.6 433.2,296.6 464.9,296.6 496.7,296.6 528.5,296.6 560.2,296.6 592.0,296.6"/>
-<text x="40" y="364" fill="#52525b" font-size="10">Generated natively by up.ml (src/viz.up — solid: train, dashed: val)</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 400" width="680" height="400" role="img" aria-label="HPO Best-So-Far Convergence">
+<rect width="680" height="400" rx="8" fill="#ffffff" stroke="#e0e0e0" stroke-width="1" />
+<text x="28" y="34" fill="#111111" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">HPO Best-So-Far Convergence</text>
+<text x="28" y="53" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">18 trials (TPE + GP-UCB + MedianPruner) | best_loss=0.00235 | pruned=6</text>
+<rect x="72.0" y="78.0" width="580.0" height="264.0" fill="#fafafa" stroke="#e0e0e0" stroke-width="1" />
+<line x1="72.0" y1="342.0" x2="652.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
+<text x="62.0" y="346.0" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
+<line x1="72.0" y1="254.0" x2="652.0" y2="254.0" stroke="#e5e5e5" stroke-width="1" />
+<text x="62.0" y="258.0" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.01</text>
+<line x1="72.0" y1="166.0" x2="652.0" y2="166.0" stroke="#e5e5e5" stroke-width="1" />
+<text x="62.0" y="170.0" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.02</text>
+<line x1="72.0" y1="78.0" x2="652.0" y2="78.0" stroke="#e5e5e5" stroke-width="1" />
+<text x="62.0" y="82.0" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.03</text>
+<line x1="72.0" y1="78.0" x2="72.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
+<text x="72.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
+<line x1="217.0" y1="78.0" x2="217.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
+<text x="217.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">5</text>
+<line x1="362.0" y1="78.0" x2="362.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
+<text x="362.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">10</text>
+<line x1="507.0" y1="78.0" x2="507.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
+<text x="507.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">15</text>
+<line x1="652.0" y1="78.0" x2="652.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
+<text x="652.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">20</text>
+<polygon points="101.0,342.0 101.0,161.7 130.0,161.7 159.0,161.7 188.0,285.6 217.0,285.6 246.0,285.6 275.0,321.3 304.0,321.3 333.0,321.3 362.0,321.3 391.0,321.3 420.0,321.3 449.0,321.3 478.0,321.3 507.0,321.3 536.0,321.3 565.0,321.3 594.0,321.3 594.0,342.0" fill="#111111" fill-opacity="0.22" />
+<polyline fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="101.0,161.7 130.0,161.7 159.0,161.7 188.0,285.6 217.0,285.6 246.0,285.6 275.0,321.3 304.0,321.3 333.0,321.3 362.0,321.3 391.0,321.3 420.0,321.3 449.0,321.3 478.0,321.3 507.0,321.3 536.0,321.3 565.0,321.3 594.0,321.3" />
+<circle cx="275.0" cy="321.3" r="4" fill="#111111" />
+<text x="283.0" y="313.3" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">best #6 (0.00235)</text>
+<text x="362.0" y="386.0" text-anchor="middle" fill="#666666" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Trial</text>
+<text x="18" y="210.0" text-anchor="middle" transform="rotate(-90 18 210.0)" fill="#666666" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Best Huber Loss</text>
+<rect x="512.8" y="22.0" width="10" height="10" rx="2" fill="#111111" />
+<text x="526.8" y="30.0" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Best-So-Far Loss</text>
 </svg>

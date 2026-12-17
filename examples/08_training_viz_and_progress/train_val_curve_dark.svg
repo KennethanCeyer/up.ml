@@ -1,16 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="Training & Validation Loss Curve">
-<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>
-<rect width="640" height="400" fill="#000000"/>
-<rect x="20" y="20" width="600" height="360" rx="8" fill="#0a0a0a" stroke="#262626"/>
-<text x="40" y="54" fill="#ffffff" font-size="15" font-weight="700">Training & Validation Loss Curve</text>
-<text x="40" y="76" fill="#a1a1aa" font-size="11">40 steps  train=0.429->0.0052  val=0.0269</text>
-<line x1="52" y1="104.0" x2="592" y2="104.0" stroke="#1c1c20"/>
-<line x1="52" y1="158.0" x2="592" y2="158.0" stroke="#1c1c20"/>
-<line x1="52" y1="212.0" x2="592" y2="212.0" stroke="#1c1c20"/>
-<line x1="52" y1="266.0" x2="592" y2="266.0" stroke="#1c1c20"/>
-<line x1="52" y1="320.0" x2="592" y2="320.0" stroke="#1c1c20"/>
-<path d="M 52.0 320.0 L 52.0 116.0 L 65.8 129.0 L 79.7 153.6 L 93.5 187.1 L 107.4 225.2 L 121.2 261.3 L 135.1 274.4 L 148.9 263.7 L 162.8 246.3 L 176.6 240.7 L 190.5 249.4 L 204.3 265.5 L 218.2 281.5 L 232.0 292.7 L 245.8 297.9 L 259.7 298.5 L 273.5 297.3 L 287.4 296.5 L 301.2 297.0 L 315.1 298.9 L 328.9 301.6 L 342.8 304.8 L 356.6 307.9 L 370.5 310.6 L 384.3 312.8 L 398.2 314.4 L 412.0 315.4 L 425.8 316.1 L 439.7 316.4 L 453.5 316.5 L 467.4 316.6 L 481.2 316.6 L 495.1 316.6 L 508.9 316.7 L 522.8 316.8 L 536.6 317.0 L 550.5 317.1 L 564.3 317.3 L 578.2 317.4 L 592.0 317.5 L 592.0 320.0 Z" fill="#ffffff" fill-opacity="0.14"/>
-<polyline fill="none" stroke="#ffffff" stroke-width="2.2" points="52.0,116.0 65.8,129.0 79.7,153.6 93.5,187.1 107.4,225.2 121.2,261.3 135.1,274.4 148.9,263.7 162.8,246.3 176.6,240.7 190.5,249.4 204.3,265.5 218.2,281.5 232.0,292.7 245.8,297.9 259.7,298.5 273.5,297.3 287.4,296.5 301.2,297.0 315.1,298.9 328.9,301.6 342.8,304.8 356.6,307.9 370.5,310.6 384.3,312.8 398.2,314.4 412.0,315.4 425.8,316.1 439.7,316.4 453.5,316.5 467.4,316.6 481.2,316.6 495.1,316.6 508.9,316.7 522.8,316.8 536.6,317.0 550.5,317.1 564.3,317.3 578.2,317.4 592.0,317.5"/>
-<polyline fill="none" stroke="#71717a" stroke-width="2.0" stroke-dasharray="6,4" points="52.0,250.3 65.8,269.3 79.7,292.5 93.5,312.7 107.4,319.5 121.2,304.7 135.1,274.1 148.9,245.9 162.8,235.1 176.6,241.4 190.5,257.4 204.3,275.9 218.2,292.2 232.0,304.3 245.8,312.0 259.7,316.3 273.5,318.4 287.4,319.1 301.2,318.9 315.1,318.2 328.9,317.3 342.8,316.3 356.6,315.1 370.5,313.9 384.3,312.6 398.2,311.2 412.0,309.9 425.8,308.6 439.7,307.5 453.5,306.6 467.4,306.0 481.2,305.7 495.1,305.6 508.9,305.6 522.8,305.8 536.6,306.1 550.5,306.3 564.3,306.6 578.2,306.9 592.0,307.2"/>
-<text x="40" y="364" fill="#a1a1aa" font-size="10">Generated natively by up.ml (src/viz.up — solid: train, dashed: val)</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 400" width="680" height="400" role="img" aria-label="Training and Validation Loss Curve">
+<rect width="680" height="400" rx="8" fill="#0a0a0a" stroke="#262626" stroke-width="1" />
+<text x="28" y="34" fill="#f5f5f5" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Training and Validation Loss Curve</text>
+<text x="28" y="53" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">40 steps | train=0.429-&gt;0.0052 | val=0.0269</text>
+<rect x="72.0" y="78.0" width="580.0" height="264.0" fill="#111111" stroke="#262626" stroke-width="1" />
+<line x1="72.0" y1="342.0" x2="652.0" y2="342.0" stroke="#222222" stroke-width="1" />
+<text x="62.0" y="346.0" text-anchor="end" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
+<line x1="72.0" y1="289.2" x2="652.0" y2="289.2" stroke="#222222" stroke-width="1" />
+<text x="62.0" y="293.2" text-anchor="end" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.1</text>
+<line x1="72.0" y1="236.4" x2="652.0" y2="236.4" stroke="#222222" stroke-width="1" />
+<text x="62.0" y="240.4" text-anchor="end" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.2</text>
+<line x1="72.0" y1="183.6" x2="652.0" y2="183.6" stroke="#222222" stroke-width="1" />
+<text x="62.0" y="187.6" text-anchor="end" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.3</text>
+<line x1="72.0" y1="130.8" x2="652.0" y2="130.8" stroke="#222222" stroke-width="1" />
+<text x="62.0" y="134.8" text-anchor="end" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.4</text>
+<line x1="72.0" y1="78.0" x2="652.0" y2="78.0" stroke="#222222" stroke-width="1" />
+<text x="62.0" y="82.0" text-anchor="end" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.5</text>
+<line x1="72.0" y1="78.0" x2="72.0" y2="342.0" stroke="#222222" stroke-width="1" />
+<text x="72.0" y="362.0" text-anchor="middle" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
+<line x1="217.0" y1="78.0" x2="217.0" y2="342.0" stroke="#222222" stroke-width="1" />
+<text x="217.0" y="362.0" text-anchor="middle" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">10</text>
+<line x1="362.0" y1="78.0" x2="362.0" y2="342.0" stroke="#222222" stroke-width="1" />
+<text x="362.0" y="362.0" text-anchor="middle" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">20</text>
+<line x1="507.0" y1="78.0" x2="507.0" y2="342.0" stroke="#222222" stroke-width="1" />
+<text x="507.0" y="362.0" text-anchor="middle" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">30</text>
+<line x1="652.0" y1="78.0" x2="652.0" y2="342.0" stroke="#222222" stroke-width="1" />
+<text x="652.0" y="362.0" text-anchor="middle" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">40</text>
+<polygon points="72.0,342.0 72.0,115.7 86.5,130.1 101.0,157.4 115.5,194.6 130.0,236.8 144.5,276.9 159.0,291.4 173.5,279.5 188.0,260.2 202.5,254.0 217.0,263.7 231.5,281.5 246.0,299.2 260.5,311.7 275.0,317.5 289.5,318.2 304.0,316.9 318.5,315.9 333.0,316.5 347.5,318.6 362.0,321.6 376.5,325.1 391.0,328.5 405.5,331.5 420.0,334.0 434.5,335.7 449.0,336.9 463.5,337.6 478.0,338.0 492.5,338.1 507.0,338.2 521.5,338.2 536.0,338.3 550.5,338.3 565.0,338.5 579.5,338.6 594.0,338.8 608.5,339.0 623.0,339.1 637.5,339.3 637.5,342.0" fill="#ffffff" fill-opacity="0.22" />
+<polyline fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="72.0,115.7 86.5,130.1 101.0,157.4 115.5,194.6 130.0,236.8 144.5,276.9 159.0,291.4 173.5,279.5 188.0,260.2 202.5,254.0 217.0,263.7 231.5,281.5 246.0,299.2 260.5,311.7 275.0,317.5 289.5,318.2 304.0,316.9 318.5,315.9 333.0,316.5 347.5,318.6 362.0,321.6 376.5,325.1 391.0,328.5 405.5,331.5 420.0,334.0 434.5,335.7 449.0,336.9 463.5,337.6 478.0,338.0 492.5,338.1 507.0,338.2 521.5,338.2 536.0,338.3 550.5,338.3 565.0,338.5 579.5,338.6 594.0,338.8 608.5,339.0 623.0,339.1 637.5,339.3" />
+<polyline fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" points="72.0,264.7 86.5,285.8 101.0,311.5 115.5,333.9 130.0,341.5 144.5,325.1 159.0,291.1 173.5,259.8 188.0,247.8 202.5,254.8 217.0,272.6 231.5,293.1 246.0,311.2 260.5,324.5 275.0,333.1 289.5,337.9 304.0,340.2 318.5,341.0 333.0,340.8 347.5,340.0 362.0,339.0 376.5,337.8 391.0,336.6 405.5,335.2 420.0,333.8 434.5,332.3 449.0,330.8 463.5,329.4 478.0,328.1 492.5,327.2 507.0,326.5 521.5,326.1 536.0,326.0 550.5,326.1 565.0,326.3 579.5,326.5 594.0,326.8 608.5,327.2 623.0,327.5 637.5,327.8" />
+<text x="362.0" y="386.0" text-anchor="middle" fill="#8c8c8c" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Step</text>
+<text x="18" y="210.0" text-anchor="middle" transform="rotate(-90 18 210.0)" fill="#8c8c8c" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Huber Loss</text>
+<rect x="520.0" y="22.0" width="10" height="10" rx="2" fill="#38bdf8" />
+<text x="534.0" y="30.0" fill="#f5f5f5" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Validation Loss</text>
+<rect x="414.0" y="22.0" width="10" height="10" rx="2" fill="#ffffff" />
+<text x="428.0" y="30.0" fill="#f5f5f5" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Train Loss</text>
 </svg>

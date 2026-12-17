@@ -1,6 +1,12 @@
 # up.ml Examples
 
-Every folder below is a self-contained runnable example compiled natively with `up run -O3`. Heavy open-weight LLM checkpoints are fetched externally at runtime via `up.ml.hub.huggingface` and `up.ml.hub.kaggle` rather than committed into git.
+Every folder below is a self-contained runnable example compiled natively with `up run -O3`, with charts rendered via the official [`up.plot`](https://plot.uplang.dev) visualization library (`github.com/KennethanCeyer/up.plot@v0.1.0`). Install example dependencies once before running:
+
+```bash
+(cd examples && up pkg install)
+```
+
+Heavy open-weight LLM checkpoints are fetched externally at runtime via `up.ml.hub.huggingface` and `up.ml.hub.kaggle` rather than committed into git.
 
 | Example | Description | Run Command |
 | --- | --- | --- |

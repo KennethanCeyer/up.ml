@@ -1,43 +1,18 @@
 # Distributed & Parallel Training: DDP, ZeRO-1/2/3 (FSDP), Megatron Tensor Parallel, Pipeline (GPipe/1F1B), Ring Context Parallel, MoE Expert Parallel, and 3D DeviceMesh
+# Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/10_distributed_parallelism/main.up
 
-import bytes
 import file
-import math
 import up.ml
+import up.plot
 
-func renderParallelSvg(labels: List<str>, memGb: List<float>, title: str, sub: str, dark: bool) -> str {
-    bg = dark ? "#000000" : "#ffffff"
-    panel = dark ? "#0a0a0a" : "#fafafa"
-    ink = dark ? "#ffffff" : "#101216"
-    muted = dark ? "#a1a1aa" : "#52525b"
-    border = dark ? "#262626" : "#eaeaea"
-    track = dark ? "#18181b" : "#f4f4f5"
-
-    maxV = 1.0
-    for i in range(len(memGb)) { if memGb[i] > maxV { maxV = memGb[i] } }
-
-    sb = StrBuf()
-    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-label=\"" + title + "\">\n")
-    sb.append("<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\n")
-    sb.append("<rect width=\"640\" height=\"400\" fill=\"" + bg + "\"/>\n")
-    sb.append("<rect x=\"20\" y=\"20\" width=\"600\" height=\"360\" rx=\"8\" fill=\"" + panel + "\" stroke=\"" + border + "\"/>\n")
-    sb.append("<text x=\"40\" y=\"52\" fill=\"" + ink + "\" font-size=\"15\" font-weight=\"700\">" + title + "</text>\n")
-    sb.append("<text x=\"40\" y=\"72\" fill=\"" + muted + "\" font-size=\"11\">" + sub + "</text>\n")
-    sb.append("<line x1=\"40\" y1=\"88\" x2=\"600\" y2=\"88\" stroke=\"" + border + "\"/>\n")
-
-    for i in range(len(memGb)) {
-        y = 110 + i * 44
-        bw = int(math.round((memGb[i] / maxV) * 260.0))
-        if bw < 6 { bw = 6 }
-        sb.append("<text x=\"40\" y=\"" + str(y + 16) + "\" fill=\"" + muted + "\" font-size=\"11\">" + labels[i] + "</text>\n")
-        sb.append("<rect x=\"245\" y=\"" + str(y + 2) + "\" width=\"260\" height=\"18\" rx=\"3\" fill=\"" + track + "\"/>\n")
-        sb.append("<rect x=\"245\" y=\"" + str(y + 2) + "\" width=\"" + str(bw) + "\" height=\"18\" rx=\"3\" fill=\"" + ink + "\"/>\n")
-        sb.append("<text x=\"516\" y=\"" + str(y + 16) + "\" fill=\"" + ink + "\" font-size=\"11\" font-weight=\"600\">" + formatFloat(memGb[i], 1) + " GB</text>\n")
-    }
-    sb.append("<text x=\"40\" y=\"366\" fill=\"" + muted + "\" font-size=\"10\">Computed natively by up.ml (src/distributed.up — BF16 weights+grads + FP32 AdamW states)</text>\n")
-    sb.append("</svg>\n")
-    return sb.str()
+func buildParallelFigure(labels: List<str>, mems: List<float>, subtitle: str, th: PlotTheme) -> Figure {
+    return figureSize(680, 380)
+        .setTheme(th)
+        .setTitle("Per-GPU Memory Across Parallel Strategies")
+        .setSubtitle(subtitle)
+        .setXLabel("Static Memory per GPU (GB)")
+        .addHorizontalBar("Memory (GB)", labels, mems, "")
 }
 
 func main() {
@@ -94,12 +69,12 @@ func main() {
     mZ3 = estimateParallelMemoryMb(7000.0, 8, 1, 1, 3, true) / 1024.0
     m3d = estimateParallelMemoryMb(7000.0, 2, 2, 2, 3, true) / 1024.0
 
-    labels = ["DDP (8x DP, ZeRO-0)", "ZeRO-1 (Opt Sharded)", "ZeRO-2 (+Grad Sharded)", "ZeRO-3 / FSDP (Full)", "3D Hybrid (DP2 TP2 PP2)"]
+    labels = ["DDP (8x DP)", "ZeRO-1 (Opt)", "ZeRO-2 (+Grad)", "ZeRO-3 / FSDP", "3D (DP2 TP2 PP2)"]
     mems = [mDdp, mZ1, mZ2, mZ3, m3d]
     if file.exists("examples/10_distributed_parallelism") {
         sub = "7B LLM static per-GPU memory (8 GPUs, BF16 + FP32 AdamW) — lower is better"
-        _ = file.writeBytes("examples/10_distributed_parallelism/parallel_memory_dark.svg", bytes.fromStr(renderParallelSvg(labels, mems, "Per-GPU Memory Across Parallel Strategies", sub, true)))
-        _ = file.writeBytes("examples/10_distributed_parallelism/parallel_memory_light.svg", bytes.fromStr(renderParallelSvg(labels, mems, "Per-GPU Memory Across Parallel Strategies", sub, false)))
+        saveSvg("examples/10_distributed_parallelism/parallel_memory_dark.svg", buildParallelFigure(labels, mems, sub, themeDark()))
+        saveSvg("examples/10_distributed_parallelism/parallel_memory_light.svg", buildParallelFigure(labels, mems, sub, themeLight()))
     }
 
     print("tp_max_diff=" + formatFloat(maxDiff, 9) + " zero3_w0=" + formatFloat(syncedW[0], 4))

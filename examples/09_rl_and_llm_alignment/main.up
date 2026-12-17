@@ -1,43 +1,18 @@
 # Expanded RL (Q-Learning, SARSA, Double DQN, REINFORCE, A2C, PPO, TD3, SAC) & LLM Alignment (DoRA, QLoRA, SFT, RM, DPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, DAPO)
+# Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/09_rl_and_llm_alignment/main.up
 
-import bytes
 import file
-import math
 import up.ml
+import up.plot
 
-func renderAlignSvg(names: List<str>, vals: List<float>, title: str, sub: str, dark: bool) -> str {
-    bg = dark ? "#000000" : "#ffffff"
-    panel = dark ? "#0a0a0a" : "#fafafa"
-    ink = dark ? "#ffffff" : "#101216"
-    muted = dark ? "#a1a1aa" : "#52525b"
-    border = dark ? "#262626" : "#eaeaea"
-    track = dark ? "#18181b" : "#f4f4f5"
-
-    maxV = 0.001
-    for i in range(len(vals)) { if abs(vals[i]) > maxV { maxV = abs(vals[i]) } }
-
-    sb = StrBuf()
-    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-label=\"" + title + "\">\n")
-    sb.append("<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\n")
-    sb.append("<rect width=\"640\" height=\"400\" fill=\"" + bg + "\"/>\n")
-    sb.append("<rect x=\"20\" y=\"20\" width=\"600\" height=\"360\" rx=\"8\" fill=\"" + panel + "\" stroke=\"" + border + "\"/>\n")
-    sb.append("<text x=\"40\" y=\"52\" fill=\"" + ink + "\" font-size=\"15\" font-weight=\"700\">" + title + "</text>\n")
-    sb.append("<text x=\"40\" y=\"72\" fill=\"" + muted + "\" font-size=\"11\">" + sub + "</text>\n")
-    sb.append("<line x1=\"40\" y1=\"86\" x2=\"600\" y2=\"86\" stroke=\"" + border + "\"/>\n")
-
-    for i in range(len(vals)) {
-        y = 104 + i * 32
-        bw = int(math.round((abs(vals[i]) / maxV) * 290.0))
-        if bw < 6 { bw = 6 }
-        sb.append("<text x=\"40\" y=\"" + str(y + 14) + "\" fill=\"" + muted + "\" font-size=\"11\">" + names[i] + "</text>\n")
-        sb.append("<rect x=\"215\" y=\"" + str(y + 1) + "\" width=\"290\" height=\"16\" rx=\"3\" fill=\"" + track + "\"/>\n")
-        sb.append("<rect x=\"215\" y=\"" + str(y + 1) + "\" width=\"" + str(bw) + "\" height=\"16\" rx=\"3\" fill=\"" + ink + "\"/>\n")
-        sb.append("<text x=\"518\" y=\"" + str(y + 14) + "\" fill=\"" + ink + "\" font-size=\"11\" font-weight=\"600\">" + formatFloat(vals[i], 4) + "</text>\n")
-    }
-    sb.append("<text x=\"40\" y=\"368\" fill=\"" + muted + "\" font-size=\"10\">Computed natively by up.ml (src/finetune.up + src/rl.up)</text>\n")
-    sb.append("</svg>\n")
-    return sb.str()
+func buildAlignFigure(names: List<str>, vals: List<float>, subtitle: str, th: PlotTheme) -> Figure {
+    return figureSize(680, 420)
+        .setTheme(th)
+        .setTitle("LLM Alignment Objectives and PEFT Suite")
+        .setSubtitle(subtitle)
+        .setXLabel("Objective Loss")
+        .addHorizontalBar("Objective Loss", names, vals, "")
 }
 
 func main() {
@@ -110,9 +85,9 @@ func main() {
     names = ["SFT (masked)", "DPO (beta=0.1)", "IPO (beta=0.2)", "KTO (unpaired)", "ORPO (ref-free)", "SimPO (ref-free)", "CPO (ref-free)", "Bradley-Terry RM"]
     vals = [sftL, dpoL, ipoL, ktoL, orpoL, simpoL, cpoL, btL]
     if file.exists("examples/09_rl_and_llm_alignment") {
-        sub = "DoRA params=" + str(len(dora.trainableParams())) + "  QLoRA=" + formatFloat(qlora.baseCompressionRatio(), 2) + "x  Best-of-N=#" + str(bestIdx)
-        _ = file.writeBytes("examples/09_rl_and_llm_alignment/alignment_rl_dark.svg", bytes.fromStr(renderAlignSvg(names, vals, "LLM Alignment Objectives & PEFT Suite", sub, true)))
-        _ = file.writeBytes("examples/09_rl_and_llm_alignment/alignment_rl_light.svg", bytes.fromStr(renderAlignSvg(names, vals, "LLM Alignment Objectives & PEFT Suite", sub, false)))
+        sub = "DoRA params=" + str(len(dora.trainableParams())) + " | QLoRA=" + formatFloat(qlora.baseCompressionRatio(), 2) + "x | Best-of-N=#" + str(bestIdx)
+        saveSvg("examples/09_rl_and_llm_alignment/alignment_rl_dark.svg", buildAlignFigure(names, vals, sub, themeDark()))
+        saveSvg("examples/09_rl_and_llm_alignment/alignment_rl_light.svg", buildAlignFigure(names, vals, sub, themeLight()))
     }
 
     print("rl_ppo=" + formatFloat(ppoLoss, 4) + " rl_td3=" + formatFloat(td3Loss, 4) + " rl_sac=" + formatFloat(sacLoss, 4))

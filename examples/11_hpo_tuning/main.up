@@ -1,10 +1,23 @@
 # Hyperparameter Optimization (HPO): Grid, Random, TPE Bayesian, GP-UCB, MedianPruner, Hyperband, and PBT
+# Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/11_hpo_tuning/main.up
 
-import bytes
 import file
-import math
 import up.ml
+import up.plot
+
+func buildHpoFigure(trials: List<float>, bestCurve: List<float>, bestTrialIdx: int, subtitle: str, th: PlotTheme) -> Figure {
+    idx = bestTrialIdx
+    if idx < 0 || idx >= len(bestCurve) { idx = len(bestCurve) / 2 }
+    return figureSize(680, 400)
+        .setTheme(th)
+        .setTitle("HPO Best-So-Far Convergence")
+        .setSubtitle(subtitle)
+        .setXLabel("Trial")
+        .setYLabel("Best Huber Loss")
+        .addArea("Best-So-Far Loss", trials, bestCurve, "")
+        .addAnnotation(trials[idx], bestCurve[idx], "best #" + str(bestTrialIdx) + " (" + formatFloat(bestCurve[idx], 5) + ")")
+}
 
 func evaluateMlpTrial(cfg: TrialConfig, steps: int, pruner: MedianPruner) -> List<float> {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -57,6 +70,7 @@ func main() {
     gp = BayesianGpSampler(space, 31, 0.35, 1e-4, 1.96, 5)
     pruner = MedianPruner(6, 3, true)
 
+    trials = List<float>()
     bestCurve = List<float>()
     prunedCount = 0
     for t in range(18) {
@@ -66,6 +80,7 @@ func main() {
         if st == "pruned" { prunedCount += 1 }
         _ = study.record(cfg, res[0], st)
         if study.bestIndex() >= 0 {
+            trials.push(float(t + 1))
             bestCurve.push(study.bestScore())
         }
     }
@@ -77,9 +92,9 @@ func main() {
     pbtNext = pbt.stepPopulation([0.003, 0.02, 0.05, 0.12], [0.40, 0.02, 0.15, 0.85], 0.001, 0.2)
 
     if file.exists("examples/11_hpo_tuning") {
-        sub = "18 trials (TPE + GP-UCB + MedianPruner)  best_loss=" + formatFloat(best.score, 5) + "  pruned=" + str(prunedCount)
-        _ = file.writeBytes("examples/11_hpo_tuning/hpo_convergence_dark.svg", bytes.fromStr(exportLossCurveSvg(bestCurve, List<float>(), "HPO Best-So-Far Convergence", sub, true)))
-        _ = file.writeBytes("examples/11_hpo_tuning/hpo_convergence_light.svg", bytes.fromStr(exportLossCurveSvg(bestCurve, List<float>(), "HPO Best-So-Far Convergence", sub, false)))
+        sub = "18 trials (TPE + GP-UCB + MedianPruner) | best_loss=" + formatFloat(best.score, 5) + " | pruned=" + str(prunedCount)
+        saveSvg("examples/11_hpo_tuning/hpo_convergence_dark.svg", buildHpoFigure(trials, bestCurve, best.trialId, sub, themeDark()))
+        saveSvg("examples/11_hpo_tuning/hpo_convergence_light.svg", buildHpoFigure(trials, bestCurve, best.trialId, sub, themeLight()))
     }
 
     print("best_trial=#" + str(best.trialId) + " best_loss=" + formatFloat(best.score, 5) + " pruned=" + str(prunedCount))

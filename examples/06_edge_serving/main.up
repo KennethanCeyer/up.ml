@@ -1,43 +1,19 @@
 # Edge Serving: INT8/INT4 Quantization, OpenAI SSE Engine, Batch Telemetry, and Devices
+# Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/06_edge_serving/main.up
 
-import bytes
-import file
 import math
 import up.ml
+import up.plot
 
-func renderQuantSvg(ratios: List<float>, title: str, subtitle: str, dark: bool) -> str {
-    bg = dark ? "#000000" : "#ffffff"
-    panel = dark ? "#0a0a0a" : "#fafafa"
-    ink = dark ? "#ffffff" : "#101216"
-    muted = dark ? "#a1a1aa" : "#52525b"
-    border = dark ? "#262626" : "#eaeaea"
-    track = dark ? "#18181b" : "#f4f4f5"
-
+func buildQuantFigure(ratios: List<float>, subtitle: str, th: PlotTheme) -> Figure {
     names = ["FP32 Baseline", "INT8 Per-Channel", "INT4 Group-32"]
-    maxV = 7.0
-
-    sb = StrBuf()
-    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-label=\"" + title + "\">\n")
-    sb.append("<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\n")
-    sb.append("<rect width=\"640\" height=\"400\" fill=\"" + bg + "\"/>\n")
-    sb.append("<rect x=\"20\" y=\"20\" width=\"600\" height=\"360\" rx=\"8\" fill=\"" + panel + "\" stroke=\"" + border + "\"/>\n")
-    sb.append("<text x=\"40\" y=\"54\" fill=\"" + ink + "\" font-size=\"15\" font-weight=\"700\">" + title + "</text>\n")
-    sb.append("<text x=\"40\" y=\"76\" fill=\"" + muted + "\" font-size=\"11\">" + subtitle + "</text>\n")
-    sb.append("<line x1=\"40\" y1=\"92\" x2=\"600\" y2=\"92\" stroke=\"" + border + "\"/>\n")
-
-    for i in range(3) {
-        y = 132 + i * 66
-        bw = int(math.round((ratios[i] / maxV) * 320.0))
-        if bw < 8 { bw = 8 }
-        sb.append("<text x=\"40\" y=\"" + str(y + 18) + "\" fill=\"" + muted + "\" font-size=\"12\">" + names[i] + "</text>\n")
-        sb.append("<rect x=\"190\" y=\"" + str(y + 2) + "\" width=\"320\" height=\"22\" rx=\"3\" fill=\"" + track + "\"/>\n")
-        sb.append("<rect x=\"190\" y=\"" + str(y + 2) + "\" width=\"" + str(bw) + "\" height=\"22\" rx=\"3\" fill=\"" + ink + "\"/>\n")
-        sb.append("<text x=\"522\" y=\"" + str(y + 18) + "\" fill=\"" + ink + "\" font-size=\"12\" font-weight=\"600\">" + formatFloat(ratios[i], 2) + "x</text>\n")
-    }
-    sb.append("<text x=\"40\" y=\"364\" fill=\"" + muted + "\" font-size=\"10\">Computed natively by up.ml (QuantizedLinearInt8/Int4 + EdgeServingEngine + BatchInferenceQueue)</text>\n")
-    sb.append("</svg>\n")
-    return sb.str()
+    return figureSize(680, 360)
+        .setTheme(th)
+        .setTitle("Edge Quantization Compression Ratios")
+        .setSubtitle(subtitle)
+        .setXLabel("Compression Ratio vs FP32 (x)")
+        .addHorizontalBar("Compression (x)", names, ratios, "")
 }
 
 func main() {
@@ -65,9 +41,9 @@ func main() {
         print("sse_prefix=" + sse.readN(0, 32).toStr())
     }
 
-    sub = "128x128 layer  INT8=" + formatFloat(r8, 2) + "x  INT4=" + formatFloat(r4, 2) + "x compression vs FP32"
-    _ = file.writeBytes("examples/06_edge_serving/quant_compression_dark.svg", bytes.fromStr(renderQuantSvg([1.0, r8, r4], "Edge Quantization Compression Ratios", sub, true)))
-    _ = file.writeBytes("examples/06_edge_serving/quant_compression_light.svg", bytes.fromStr(renderQuantSvg([1.0, r8, r4], "Edge Quantization Compression Ratios", sub, false)))
+    sub = "128x128 layer | INT8=" + formatFloat(r8, 2) + "x | INT4=" + formatFloat(r4, 2) + "x compression vs FP32"
+    saveSvg("examples/06_edge_serving/quant_compression_dark.svg", buildQuantFigure([1.0, r8, r4], sub, themeDark()))
+    saveSvg("examples/06_edge_serving/quant_compression_light.svg", buildQuantFigure([1.0, r8, r4], sub, themeLight()))
 
     print("int8_ratio=" + formatFloat(r8, 2) + "x int4_ratio=" + formatFloat(r4, 2) + "x")
 }

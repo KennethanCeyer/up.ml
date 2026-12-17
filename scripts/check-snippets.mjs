@@ -175,17 +175,8 @@ for (const rel of mdFiles) {
   });
 }
 
-// 5. All categorized examples/0* and examples/1* main.up
-for (const d of fs.readdirSync(path.join(ROOT, "examples")).filter((x) => /^\d{2}_/.test(x)).sort()) {
-  const mf = path.join(ROOT, "examples", d, "main.up");
-  if (fs.existsSync(mf)) {
-    snippets.push({
-      source: `examples/${d}/main.up`,
-      code: fs.readFileSync(mf, "utf8").trim(),
-      compileOnly: false,
-    });
-  }
-}
+// Note: examples/0* and examples/1* import up.plot via examples/upkg.toml and are
+// compiled & executed at -O3 by scripts/sync-examples.mjs --run --check.
 
 let passed = 0;
 let failed = 0;

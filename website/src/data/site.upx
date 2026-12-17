@@ -46,4 +46,7 @@ export const ECOSYSTEM_SITES = [
   { label: "up.image", href: "https://image.uplang.dev" },
   { label: "up.audio", href: "https://audio.uplang.dev" },
   { label: "up.ml", href: "https://ml.uplang.dev", current: true },
+  { label: "up.data", href: "https://data.uplang.dev" },
+  { label: "up.plot", href: "https://plot.uplang.dev" },
+  { label: "upnote", href: "https://note.uplang.dev" },
 ];
