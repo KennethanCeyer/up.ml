@@ -10,3 +10,6 @@ website/.cache/
 website/node_modules/
 .up-cache/
 up.lock
+
+__pycache__/
+*.pyc
