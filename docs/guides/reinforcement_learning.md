@@ -64,7 +64,10 @@ func main() {
     per = PrioritizedReplayBuffer(128, 0.6, 17)
 
     st = env.reset()
-    sts = List<List<float>>(); acts = List<int>(); rews = List<float>(); dns = List<float>()
+    sts = List<List<float>>()
+    acts = List<int>()
+    rews = List<float>()
+    dns = List<float>()
     for step in range(16) {
         a = step % 2
         res = env.step(a)
@@ -72,7 +75,10 @@ func main() {
         done = res[5] > 0.5
         tdLoss = ddqn.trainStep(st, a, res[4], ns, done, 0.99)
         per.push(st, a, res[4], ns, done, abs(tdLoss) + 0.01)
-        sts.push(st); acts.push(a); rews.push(res[4]); dns.push(res[5])
+        sts.push(st)
+        acts.push(a)
+        rews.push(res[4])
+        dns.push(res[5])
         st = done ? env.reset() : ns
     }
     ppoLoss = ppo.updateRollout(sts, acts, rews, dns, 0.99, 0.95)

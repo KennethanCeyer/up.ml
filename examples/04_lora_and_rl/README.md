@@ -16,9 +16,11 @@ func main() {
     target = eng.randnTensor([4, 4], 0.5, false)
 
     for step in range(30) {
-        eng.clearTape(); opt.zeroGrad()
+        eng.clearTape()
+        opt.zeroGrad()
         loss = eng.mseLoss(lora.forward(eng, x), target)
-        eng.backward(loss); opt.step()
+        eng.backward(loss)
+        opt.step()
     }
     preMerge = lora.forward(eng, x)
     mergedW = lora.mergeIntoBase()

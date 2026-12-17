@@ -24,7 +24,8 @@ func main() {
     _ = saveUpGraph(upPath, gOpt)
     _ = saveOnnx(onnxPath, gOpt)
 
-    feed = Map<str, List<float>>(); feed["x"] = [0.5, -0.2, 0.8, 0.1]
+    feed = Map<str, List<float>>()
+    feed["x"] = [0.5, -0.2, 0.8, 0.1]
     yUp   = loadInferenceSession(upPath).run(feed)["logits"]
     yOnnx = GraphInferenceSession(loadOnnx(onnxPath)).run(feed)["logits"]
     print("fused=" + str(len(gOpt.nodes)) + " up0=" + formatFloat(yUp[0], 4) + " onnx0=" + formatFloat(yOnnx[0], 4))

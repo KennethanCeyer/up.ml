@@ -11,7 +11,9 @@ import up.ml
 func main() {
     workDir = file.tempDir() + "/upml_snip14"
     tracker = ExperimentTracker(TrackerConfig("upml-mlp-exp", "silu_mlp_v1", workDir + "/logs"))
-    m = Map<str, float>(); m["train/loss"] = 0.0061; m["val/loss"] = 0.0090
+    m = Map<str, float>()
+    m["train/loss"] = 0.0061
+    m["val/loss"] = 0.0090
     tracker.logMetrics(25, m)
     _ = tracker.finish("completed")
 

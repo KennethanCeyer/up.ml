@@ -12,7 +12,8 @@ func main() {
     fc1 = LinearLayer(eng, 4, 16)
     fc2 = LinearLayer(eng, 16, 1)
     params = List<Tensor>()
-    params.extend(fc1.params()); params.extend(fc2.params())
+    params.extend(fc1.params())
+    params.extend(fc2.params())
     opt = AdamWOptimizer(params, 0.025, 0.9, 0.999, 1e-8, 0.01)
     sched = CosineAnnealingScheduler(5, 60, 0.025, 0.002)
 
@@ -23,11 +24,13 @@ func main() {
     ys = eng.makeTensor([4, 1], [1.5, -0.5, 2.0, -1.0], false)
 
     for step in range(60) {
-        eng.clearTape(); opt.zeroGrad()
+        eng.clearTape()
+        opt.zeroGrad()
         loss = eng.huberLoss(fc2.forward(eng, eng.silu(fc1.forward(eng, xs))), ys, 1.0)
         eng.backward(loss)
         _ = clipGradNorm(params, 1.0)
-        _ = sched.stepAdamW(opt); opt.step()
+        _ = sched.stepAdamW(opt)
+        opt.step()
     }
     q = eng.makeTensor([1, 4], [0.5, 0.5, 0.1, -0.1], false)
     y = fc2.forward(eng, eng.silu(fc1.forward(eng, q)))

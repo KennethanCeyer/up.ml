@@ -13,10 +13,13 @@ func main() {
         [4.8, 5.1, 4.9], [5.2, 4.9, 5.1], [5.0, 5.3, 4.8]
     ]
     ys = [0, 0, 0, 1, 1, 1]
-    scaler = StandardScaler(); scaler.fit(raw)
+    scaler = StandardScaler()
+    scaler.fit(raw)
     xs = scaler.transform(raw)
-    pca = Pca(2); pca.fit(xs, 30)
-    knn = KnnClassifier(3); knn.fit(xs, ys)
+    pca = Pca(2)
+    pca.fit(xs, 30)
+    knn = KnnClassifier(3)
+    knn.fit(xs, ys)
 
     qScaled = scaler.transform([[0.2, 0.15, 0.1], [5.1, 4.9, 5.0]])
     qProj = pca.transform(qScaled)

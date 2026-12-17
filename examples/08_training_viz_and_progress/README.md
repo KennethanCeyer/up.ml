@@ -9,8 +9,11 @@ import up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
-    fc1 = LinearLayer(eng, 4, 16); fc2 = LinearLayer(eng, 16, 1)
-    ps = List<Tensor>(); ps.extend(fc1.params()); ps.extend(fc2.params())
+    fc1 = LinearLayer(eng, 4, 16)
+    fc2 = LinearLayer(eng, 16, 1)
+    ps = List<Tensor>()
+    ps.extend(fc1.params())
+    ps.extend(fc2.params())
     opt = AdamWOptimizer(ps, 0.03, 0.9, 0.999, 1e-8, 0.01)
     xs = eng.makeTensor([2, 4], [1.0, 0.0, 0.5, -0.5, -1.0, 0.5, 0.0, 1.0], false)
     ys = eng.makeTensor([2, 1], [1.5, -1.0], false)
@@ -18,10 +21,13 @@ func main() {
     pb = ProgressBar(10, 16, "mlp-train", false)
     losses = List<float>()
     for step in range(10) {
-        eng.clearTape(); opt.zeroGrad()
+        eng.clearTape()
+        opt.zeroGrad()
         loss = eng.huberLoss(fc2.forward(eng, eng.silu(fc1.forward(eng, xs))), ys, 1.0)
-        lv = loss.item(); losses.push(lv)
-        eng.backward(loss); opt.step()
+        lv = loss.item()
+        losses.push(lv)
+        eng.backward(loss)
+        opt.step()
         pb.update(step + 1, lv, "loss=" + formatFloat(lv, 4))
     }
     pb.finish("done")
