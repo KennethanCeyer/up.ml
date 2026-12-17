@@ -2,7 +2,7 @@
 
 import file
 import math
-import mod
+import { Adafactor, Adam, AdamW, AdaptiveAvgPool2d, AsyncDataLoader, AvgPool2d, BCEWithLogitsLoss, BatchNorm1d, BatchNorm2d, Conv1d, Conv2d, ConvTranspose2d, CosineAnnealingLR, CosineEmbeddingLoss, CrossEntropyLoss, Embedding, Flatten, GRU, GroupNorm, HuberLoss, InfoNCELoss, KLDivLoss, L1Loss, LSTM, LayerNorm, Linear, Lion, MSELoss, MaxPool2d, MlFlowPool, MultiheadAttention, OneCycleLR, PyTree, RMSNorm, RMSprop, ReactiveTrainer, ReduceLROnPlateau, Residual, RoPE, SGD, ScaledDotProductAttention, ScanStepResult, SmoothL1Loss, StateDict, StepLR, SwiGLU, Tensor, TransformerDecoderLayer, TransformerEncoderLayer, WarmupCosineLR, deviceCpu, eye, geluModule, grad, gradCheck, initKaimingNormalTensor, initKaimingUniformTensor, initNormal, initOrthogonal, initUniform, initXavierNormalTensor, initXavierUniformTensor, jacfwd, jacrev, jit, ones, parallelRolloutEpisodes, prngKey, randn, reluModule, scan, sequential, sigmoidModule, siluModule, tanhModule, toTensor, treeFlatten, treeLeaves, treeMap, treeMap2, treeParamCount, treeUnflatten, valueAndGrad, valueAndGradTree, vmap, zeros } from mod
 
 func assertNear(a: float, b: float, tol: float) -> nil {
     assertTrue(abs(a - b) <= tol)

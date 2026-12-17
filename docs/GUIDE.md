@@ -49,7 +49,7 @@ Because `up` uses deterministic scope-based memory management, always follow thi
 3. **`noGrad(eng)`** during evaluation and token generation to skip tape node allocation completely (`guard = noGrad(eng); ...; guard.close()`).
 
 ```up
-import up.ml
+import { AutogradEngine, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -69,7 +69,7 @@ The `nn` module provides `LinearLayer`, `BatchNorm1dLayer`, `DropoutLayer`, `Lay
 Each module exposes `params()` returning its trainable leaf tensors. Combine `AdamWOptimizer` (decoupled weight decay) with `clipGradNorm(params, maxNorm)` and `cosineWarmupLr` for stable Transformer training:
 
 ```up
-import up.ml
+import { AdamWOptimizer, AutogradEngine, TransformerBlock, clipGradNorm, cosineWarmupLr, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 7)
@@ -98,7 +98,7 @@ func main() {
 - **Architecture parity**: Supports Grouped-Query Attention (GQA), Rotary Position Embeddings (RoPE with configurable theta), Qwen3 QK-Norm, Gemma3 Pre+Post RMSNorm (`+1` offset), SwiGLU/GeGLU MLPs, and incremental `KvCache` decoding with greedy, Top-K, and Top-P sampling.
 
 ```up no-run
-import up.ml
+import { compactGenerateGreedy, deviceAuto, loadCompactLlm, loadHfTokenizer } from up.ml
 
 func main() {
     tk = loadHfTokenizer("./model/tokenizer.json")
@@ -120,7 +120,7 @@ See [docs/guides/llm_architectures.md](./guides/llm_architectures.md) for archit
 `LoRALinear` freezes the base weight matrix `W` and trains a rank-`r` decomposition `W' = W + (alpha / r) * (B @ A)`, where `A` is Kaiming-initialized and `B` is zero-initialized so the adapter starts as an exact identity perturbation. After training, `mergeIntoBase()` folds the low-rank update directly into `W` for zero inference latency penalty.
 
 ```up
-import up.ml
+import { AdamWOptimizer, AutogradEngine, LoRALinear, deviceCpu, dpoLossScalar } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)

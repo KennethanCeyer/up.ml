@@ -5,9 +5,9 @@ import file
 import json
 import math
 import time
-import graph_ir
-import graph_codec
-import graph_opt
+import { GraphAttr, GraphDType, GraphNode, GraphTensorSpec, GraphWeight, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrInts, graphAttrStr } from graph_ir
+import { UpBinReader, UpBinWriter, decodeUpGraph, encodeUpGraph } from graph_codec
+import { optimizeModelGraph } from graph_opt
 
 ## Convert a GraphDType to its official ONNX TensorProto.DataType integer code.
 ## @param dt GraphDType variant.

@@ -5,7 +5,7 @@ Standardizes 3D feature vectors, projects them to 2D via PCA, clusters with KMea
 ## Core Code
 
 ```up
-import up.ml
+import { KnnClassifier, Pca, StandardScaler } from up.ml
 
 func main() {
     raw = [

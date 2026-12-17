@@ -13,7 +13,7 @@ import NdArrayView from context
 ## @param values Sequence of scalar measurements (for example, per-step training loss).
 ## @return Unicode block sparkline string (using ▁▂▃▄▅▆▇█).
 ## @example
-## import up.ml
+## import { sparkline } from up.ml
 ## func main() {
 ##     print(sparkline([0.9, 0.7, 0.5, 0.35, 0.2, 0.12, 0.08]))
 ## }
@@ -159,7 +159,7 @@ class ProgressBar {
 ## @param title Chart header title.
 ## @return Multi-line formatted terminal chart string.
 ## @example
-## import up.ml
+## import { asciiLineChart } from up.ml
 ## func main() {
 ##     print(asciiLineChart([1.0, 0.72, 0.45, 0.28, 0.15, 0.08], 32, 6, "Training Loss"))
 ## }

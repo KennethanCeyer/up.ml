@@ -8,7 +8,7 @@ import Tensor from tensor
 ## @param maxNorm Maximum allowed L2 gradient norm.
 ## @return Unclipped global L2 gradient norm before scaling.
 ## @example
-## import up.ml
+## import { AutogradEngine, clipGradNorm, deviceCpu } from up.ml
 ## func main() {
 ##     eng = AutogradEngine(deviceCpu(), 42)
 ##     w = eng.makeTensor([2], [1.0, 2.0], true)
@@ -175,7 +175,7 @@ class AdamWOptimizer {
 ## @param minLr Floor learning rate reached at totalSteps.
 ## @return Scheduled learning rate for step.
 ## @example
-## import up.ml
+## import { cosineWarmupLr } from up.ml
 ## func main() {
 ##     lr = cosineWarmupLr(100, 50, 1000, 3e-4, 1e-5)
 ##     print("lr=" + formatFloat(lr, 6))

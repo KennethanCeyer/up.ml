@@ -2,8 +2,8 @@
 # Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/05_classical_ml/main.up
 
-import up.ml
-import up.plot
+import { KMeans, KnnClassifier, Pca, StandardScaler, accuracyScore, f1Score } from up.ml
+import { Figure, PlotTheme, figureSize, saveSvg, themeDark, themeLight } from up.plot
 
 func buildScatterFigure(proj: List<List<float>>, labels: List<int>, subtitle: str, th: PlotTheme) -> Figure {
     c0x = List<float>()

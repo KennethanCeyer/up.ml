@@ -1,41 +1,60 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 400" width="680" height="400" role="img" aria-label="Checkpoint and Exact Training Resume (AdamW)">
-<rect width="680" height="400" rx="8" fill="#ffffff" stroke="#e0e0e0" stroke-width="1" />
-<text x="28" y="34" fill="#111111" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Checkpoint and Exact Training Resume (AdamW)</text>
-<text x="28" y="53" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Phase 1: 0.4013 -&gt; 0.0180 | Resumed Phase 2 -&gt; 0.00101 | FNV-64a verified</text>
-<rect x="72.0" y="78.0" width="580.0" height="264.0" fill="#fafafa" stroke="#e0e0e0" stroke-width="1" />
-<line x1="72.0" y1="342.0" x2="652.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="346.0" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
-<line x1="72.0" y1="289.2" x2="652.0" y2="289.2" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="293.2" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.1</text>
-<line x1="72.0" y1="236.4" x2="652.0" y2="236.4" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="240.4" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.2</text>
-<line x1="72.0" y1="183.6" x2="652.0" y2="183.6" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="187.6" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.3</text>
-<line x1="72.0" y1="130.8" x2="652.0" y2="130.8" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="134.8" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.4</text>
-<line x1="72.0" y1="78.0" x2="652.0" y2="78.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="82.0" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.5</text>
-<line x1="72.0" y1="78.0" x2="72.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="72.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
-<line x1="188.0" y1="78.0" x2="188.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="188.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">10</text>
-<line x1="304.0" y1="78.0" x2="304.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="304.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">20</text>
-<line x1="420.0" y1="78.0" x2="420.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="420.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">30</text>
-<line x1="536.0" y1="78.0" x2="536.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="536.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">40</text>
-<line x1="652.0" y1="78.0" x2="652.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="652.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">50</text>
-<polygon points="83.6,342.0 83.6,130.1 95.2,189.5 106.8,231.3 118.4,260.9 130.0,282.1 141.6,297.6 153.2,309.2 164.8,318.0 176.4,324.3 188.0,328.4 199.6,330.2 211.2,330.1 222.8,328.7 234.4,326.7 246.0,325.0 257.6,324.3 269.2,324.5 280.8,325.5 292.4,326.9 304.0,328.4 315.6,329.7 327.2,330.8 338.8,331.6 350.4,332.2 362.0,332.5 362.0,342.0" fill="#111111" fill-opacity="0.22" />
-<polyline fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="83.6,130.1 95.2,189.5 106.8,231.3 118.4,260.9 130.0,282.1 141.6,297.6 153.2,309.2 164.8,318.0 176.4,324.3 188.0,328.4 199.6,330.2 211.2,330.1 222.8,328.7 234.4,326.7 246.0,325.0 257.6,324.3 269.2,324.5 280.8,325.5 292.4,326.9 304.0,328.4 315.6,329.7 327.2,330.8 338.8,331.6 350.4,332.2 362.0,332.5" />
-<polyline fill="none" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" points="373.6,332.6 385.2,332.9 396.8,333.4 408.4,335.1 420.0,335.3 431.6,335.9 443.2,336.6 454.8,337.6 466.4,338.5 478.0,338.8 489.6,339.2 501.2,339.8 512.8,340.5 524.4,341.1 536.0,341.2 547.6,341.4 559.2,341.6 570.8,341.9 582.4,341.9 594.0,341.8 605.6,341.7 617.2,341.7 628.8,341.7 640.4,341.6 652.0,341.5" />
-<circle cx="362.0" cy="332.5" r="4" fill="#111111" />
-<text x="370.0" y="324.5" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">resumed @ step 25</text>
-<text x="362.0" y="386.0" text-anchor="middle" fill="#666666" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Global Step</text>
-<text x="18" y="210.0" text-anchor="middle" transform="rotate(-90 18 210.0)" fill="#666666" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">MSE Loss</text>
-<rect x="412.0" y="22.0" width="10" height="10" rx="2" fill="#0284c7" />
-<text x="426.0" y="30.0" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Phase 2 Resumed (Steps 26..50)</text>
-<rect x="226.8" y="22.0" width="10" height="10" rx="2" fill="#111111" />
-<text x="240.8" y="30.0" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Phase 1 (Steps 1..25)</text>
+<style>.up-mark{transition:opacity .15s ease}.up-mark:hover{opacity:.82}</style>
+<rect width="680" height="400" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="1" />
+<text x="28" y="34" fill="#101216" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="600" letter-spacing="-0.02em">Checkpoint and Exact Training Resume (AdamW)</text>
+<text x="28" y="52" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Phase 1: 0.4013 -&gt; 0.0180 | Resumed Phase 2 -&gt; 0.00101 | FNV-64a verified</text>
+<rect class="up-plot-area" data-ml="68.0" data-mt="78.0" data-pw="580.0" data-ph="266.0" x="68.0" y="78.0" width="580.0" height="266.0" rx="10" fill="#f6f7f9" />
+<line x1="64.0" y1="344.0" x2="68.0" y2="344.0" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="348.0" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
+<line x1="68.0" y1="290.8" x2="648.0" y2="290.8" stroke="#e7ebf1" stroke-width="1" />
+<line x1="64.0" y1="290.8" x2="68.0" y2="290.8" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="294.8" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.1</text>
+<line x1="68.0" y1="237.6" x2="648.0" y2="237.6" stroke="#e7ebf1" stroke-width="1" />
+<line x1="64.0" y1="237.6" x2="68.0" y2="237.6" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="241.6" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.2</text>
+<line x1="68.0" y1="184.4" x2="648.0" y2="184.4" stroke="#e7ebf1" stroke-width="1" />
+<line x1="64.0" y1="184.4" x2="68.0" y2="184.4" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="188.4" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.3</text>
+<line x1="68.0" y1="131.2" x2="648.0" y2="131.2" stroke="#e7ebf1" stroke-width="1" />
+<line x1="64.0" y1="131.2" x2="68.0" y2="131.2" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="135.2" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.4</text>
+<line x1="64.0" y1="78.0" x2="68.0" y2="78.0" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="82.0" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.5</text>
+<line x1="68.0" y1="78.0" x2="68.0" y2="344.0" stroke="#101216" stroke-width="1.2" />
+<line x1="68.0" y1="344.0" x2="648.0" y2="344.0" stroke="#101216" stroke-width="1.2" />
+<line x1="68.0" y1="344.0" x2="68.0" y2="348.0" stroke="#101216" stroke-width="1" />
+<text x="68.0" y="366.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
+<line x1="184.0" y1="344.0" x2="184.0" y2="348.0" stroke="#101216" stroke-width="1" />
+<text x="184.0" y="366.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">10</text>
+<line x1="300.0" y1="344.0" x2="300.0" y2="348.0" stroke="#101216" stroke-width="1" />
+<text x="300.0" y="366.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">20</text>
+<line x1="416.0" y1="344.0" x2="416.0" y2="348.0" stroke="#101216" stroke-width="1" />
+<text x="416.0" y="366.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">30</text>
+<line x1="532.0" y1="344.0" x2="532.0" y2="348.0" stroke="#101216" stroke-width="1" />
+<text x="532.0" y="366.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">40</text>
+<line x1="648.0" y1="344.0" x2="648.0" y2="348.0" stroke="#101216" stroke-width="1" />
+<text x="648.0" y="366.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">50</text>
+<g data-series-group="0">
+<path class="up-area-fill" d="M 79.6 130.5 L 91.2 190.4 L 102.8 232.5 L 114.4 262.3 L 126.0 283.6 L 137.6 299.2 L 149.2 311.0 L 160.8 319.8 L 172.4 326.2 L 184.0 330.3 L 195.6 332.1 L 207.2 332.0 L 218.8 330.6 L 230.4 328.6 L 242.0 326.9 L 253.6 326.1 L 265.2 326.4 L 276.8 327.4 L 288.4 328.8 L 300.0 330.3 L 311.6 331.7 L 323.2 332.7 L 334.8 333.6 L 346.4 334.1 L 358.0 334.4 L 358.0 344.0 L 79.6 344.0 Z" fill="#101216" fill-opacity="0.05" />
+<path class="up-line-path" data-series="Phase 1 (Steps 1..25)" fill="none" stroke="#101216" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M 79.6 130.5 L 91.2 190.4 L 102.8 232.5 L 114.4 262.3 L 126.0 283.6 L 137.6 299.2 L 149.2 311.0 L 160.8 319.8 L 172.4 326.2 L 184.0 330.3 L 195.6 332.1 L 207.2 332.0 L 218.8 330.6 L 230.4 328.6 L 242.0 326.9 L 253.6 326.1 L 265.2 326.4 L 276.8 327.4 L 288.4 328.8 L 300.0 330.3 L 311.6 331.7 L 323.2 332.7 L 334.8 333.6 L 346.4 334.1 L 358.0 334.4" />
+</g>
+<g data-series-group="1">
+<path class="up-line-path" data-series="Phase 2 Resumed (Steps 26..50)" fill="none" stroke="#8c94a3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4" d="M 369.6 334.5 L 381.2 334.8 L 392.8 335.3 L 404.4 337.1 L 416.0 337.3 L 427.6 337.8 L 439.2 338.5 L 450.8 339.5 L 462.4 340.4 L 474.0 340.8 L 485.6 341.2 L 497.2 341.8 L 508.8 342.5 L 520.4 343.1 L 532.0 343.2 L 543.6 343.4 L 555.2 343.6 L 566.8 343.9 L 578.4 343.9 L 590.0 343.8 L 601.6 343.7 L 613.2 343.7 L 624.8 343.7 L 636.4 343.6 L 648.0 343.5" />
+</g>
+<g class="up-annotation">
+<circle cx="358.0" cy="334.4" r="7.5" fill="none" stroke="#101216" stroke-width="1.4" opacity="0.42" />
+<circle cx="358.0" cy="334.4" r="4.0" fill="#101216" stroke="#ffffff" stroke-width="1.8" />
+<rect x="216.4" y="310.4" width="131.6" height="20" rx="5" fill="#ffffff" stroke="#e5e7eb" stroke-width="1" />
+<text x="282.2" y="323.9" text-anchor="middle" fill="#101216" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">resumed @ step 25</text>
+</g>
+<text x="358.0" y="386.0" text-anchor="middle" fill="#6b7280" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Global Step</text>
+<text x="18" y="211.0" text-anchor="middle" transform="rotate(-90 18 211.0)" fill="#6b7280" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">MSE Loss</text>
+<g class="up-legend-item" data-series-idx="1" style="cursor:pointer">
+<rect x="424.0" y="23.5" width="9" height="9" rx="2" fill="#8c94a3" stroke="none" stroke-width="1" />
+<text x="438.0" y="32.0" fill="#101216" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Phase 2 Resumed (Steps 26..50)</text>
+</g>
+<g class="up-legend-item" data-series-idx="0" style="cursor:pointer">
+<rect x="245.2" y="23.5" width="9" height="9" rx="2" fill="#101216" stroke="none" stroke-width="1" />
+<text x="259.2" y="32.0" fill="#101216" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Phase 1 (Steps 1..25)</text>
+</g>
 </svg>

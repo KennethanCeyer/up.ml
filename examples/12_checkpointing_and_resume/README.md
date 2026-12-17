@@ -6,7 +6,7 @@ Persists weights, optimizer step, LR, and RNG seed with FNV-64a integrity checks
 
 ```up
 import file
-import up.ml
+import { AutogradEngine, CheckpointBundle, CheckpointManager, CheckpointMeta, LinearLayer, deviceCpu } from up.ml
 
 func main() {
     ckptDir = file.tempDir() + "/upml_snip12_ckpts"

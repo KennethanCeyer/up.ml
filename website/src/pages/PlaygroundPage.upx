@@ -433,7 +433,7 @@ export func PlaygroundPage() {
     setSampledToken(picked);
   };
 
-  const trainCode = `import up.ml
+  const trainCode = `import { ${optKind === "sgd" ? "SgdOptimizer" : "AdamWOptimizer"}, AutogradEngine, ${schedKind === "cosine" ? "CosineAnnealingScheduler, " : ""}LinearLayer, Tensor, clipGradNorm, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -466,7 +466,7 @@ ${schedKind === "cosine" ? "        opt.lr = sched.step()\n" : ""}        opt.st
     print("final_loss=" + formatFloat(lastLoss, 4))
 }`;
 
-  const llmCode = `import up.ml
+  const llmCode = `import { AutogradEngine, LoRALinear, ${precision === "int4" ? "QuantizedLinearInt4" : "QuantizedLinearInt8"}, deviceCpu, ${family === "llama" ? "llamaConfig" : family === "qwen3" ? "qwenConfig" : "gemmaConfig"}, llmInitWeights } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -481,7 +481,7 @@ func main() {
     print("layers=" + str(cfg.numLayers) + " lora_params=" + str(len(lora.trainableParams())) + " ratio=" + formatFloat(qProj.compressionRatio(), 2) + "x")
 }`;
 
-  const samplingCode = `import up.ml
+  const samplingCode = `import { LlmModel, QuantizedLinearInt4, QuantizedLinearInt8, deviceCpu, llmGenerateSampled, llmInitWeights, qwenConfig } from up.ml
 
 func main() {
     cfg = qwenConfig(256, 32, 96, 2, 4, 2, true)

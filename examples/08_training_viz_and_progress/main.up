@@ -5,8 +5,8 @@
 import file
 import os
 import time
-import up.ml
-import up.plot
+import { AdamWOptimizer, AutogradEngine, CosineAnnealingScheduler, LinearLayer, NdArrayView, ProgressBar, Tensor, asciiLineChart, clipGradNorm, confusionMatrixAscii, deviceCpu, ndArrayViewToTensor, noGrad, sparkline, tensorToNdArrayView } from up.ml
+import { Figure, PlotTheme, figureSize, saveSvg, themeDark, themeLight } from up.plot
 
 func buildTrainValFigure(steps: List<float>, trainLosses: List<float>, valLosses: List<float>, subtitle: str, th: PlotTheme) -> Figure {
     return figureSize(680, 400)

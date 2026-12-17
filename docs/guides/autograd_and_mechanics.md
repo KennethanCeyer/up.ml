@@ -39,7 +39,7 @@ $$\frac{\partial \mathcal{L}}{\partial x_i} \approx \frac{\mathcal{L}(x + \varep
 3. **Step 3**: Confirm `report.passed == true` and inspect `report.maxAbsError` (typically $< 10^{-7}$).
 
 ```up
-import up.ml
+import { AutogradEngine, deviceCpu, numericalGradCheck } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -79,7 +79,7 @@ $$\operatorname{Var}(W) = \frac{2}{(1 + a^2) n_{\text{in}}} \implies W \sim \mat
 ### Step-by-Step Implementation
 
 ```up
-import up.ml
+import { AutogradEngine, LinearLayer, deviceCpu, initConstant, initKaimingNormal, initXavierUniform } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 7)
@@ -127,7 +127,7 @@ $$\eta_t = \eta_{\min} + \frac{1}{2}(\eta_{\max} - \eta_{\min})\left(1 + \cos\!\
 ### Step-by-Step Implementation
 
 ```up
-import up.ml
+import { AdamWOptimizer, AutogradEngine, GradScaler, OneCycleLrScheduler, clipGradValue, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 11)

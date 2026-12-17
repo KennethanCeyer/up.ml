@@ -7,7 +7,7 @@ Quantizes a 128x128 layer to INT8 (3.88x) and group-32 INT4 (6.40x), compares FP
 ```up
 import math
 import time
-import up.ml
+import { BatchInferenceQueue, EdgeServingEngine, QuantizedLinearInt4, QuantizedLinearInt8 } from up.ml
 
 func main() {
     w = listFill(128 * 128, 0.0)
@@ -47,7 +47,7 @@ up run -O3 examples/06_edge_serving/main.up
 y[0]: FP32=-1.4001, INT8=-1.4036 (max_err=0.0064), INT4=-1.4319 (max_err=0.0652); queue records measured CPU matvec latency.
 
 ```text
-compute=cpu flushed=2 measured_matvec_p95_us=1019.5
+compute=cpu flushed=2 measured_matvec_p95_us=1078.2
 infer y[0]: fp32=-1.4001 int8=-1.4036 (max_err=0.0064) int4=-1.4319 (max_err=0.0652)
 sse_chunk=data: {"id":"req-1","object":"chat.completion.chunk","model":"smollm2-13...
 compression: int8=3.88x int4=6.40x

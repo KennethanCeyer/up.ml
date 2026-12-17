@@ -29,7 +29,7 @@ const EXAMPLES = [
     termrecBase: "termrec",
     thumbBase: "loss_curve",
     extraSvgs: ["termrec"],
-    snippet: `import up.ml
+    snippet: `import { AdamWOptimizer, AutogradEngine, CosineAnnealingScheduler, LinearLayer, Tensor, clipGradNorm, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -72,7 +72,7 @@ func main() {
     termrecBase: "termrec",
     thumbBase: "arch_metrics",
     extraSvgs: ["termrec"],
-    snippet: `import up.ml
+    snippet: `import { AutogradEngine, GruLayer, LstmLayer, SimpleCnn, Tensor, TransformerBlock, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 11)
@@ -102,7 +102,7 @@ func main() {
     termrecBase: "termrec",
     thumbBase: "llm_decode",
     extraSvgs: ["termrec"],
-    snippet: `import up.ml
+    snippet: `import { LlmModel, deviceCpu, gemmaConfig, llamaConfig, llmGenerateSampled, qwenConfig } from up.ml
 
 func main() {
     # Micro-config: 4 layers, hidden=96, inter=256, vocab=1024 (~0.50M random FP32 params)
@@ -128,7 +128,7 @@ func main() {
     termrecBase: "termrec",
     thumbBase: "lora_rl",
     extraSvgs: ["termrec"],
-    snippet: `import up.ml
+    snippet: `import { AdamWOptimizer, AutogradEngine, LinearLayer, LoRALinear, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 7)
@@ -162,7 +162,7 @@ func main() {
     termrecBase: "termrec",
     thumbBase: "pca_clusters",
     extraSvgs: ["termrec"],
-    snippet: `import up.ml
+    snippet: `import { KnnClassifier, Pca, StandardScaler } from up.ml
 
 func main() {
     raw = [
@@ -197,7 +197,7 @@ func main() {
     extraSvgs: ["termrec"],
     snippet: `import math
 import time
-import up.ml
+import { BatchInferenceQueue, EdgeServingEngine, QuantizedLinearInt4, QuantizedLinearInt8 } from up.ml
 
 func main() {
     w = listFill(128 * 128, 0.0)
@@ -229,8 +229,8 @@ func main() {
     thumbBase: "termrec_llama",
     extraSvgs: ["termrec_llama", "termrec_qwen", "termrec_gemma"],
     snippet: `import up.ml
-import up.ml.hub.huggingface
-import up.ml.hub.kaggle
+import { hfResolveUrl } from up.ml.hub.huggingface
+import { parseKaggleHandle } from up.ml.hub.kaggle
 
 func main() {
     # Resolve external open-weight URLs (zero model weights committed to Git)
@@ -253,7 +253,7 @@ func main() {
     termrecBase: "termrec_progress",
     thumbBase: "termrec_progress",
     extraSvgs: ["termrec_progress"],
-    snippet: `import up.ml
+    snippet: `import { AdamWOptimizer, AutogradEngine, LinearLayer, ProgressBar, Tensor, asciiLineChart, confusionMatrixAscii, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -294,7 +294,7 @@ func main() {
     termrecBase: "termrec_rl_align",
     thumbBase: "alignment_rl",
     extraSvgs: ["termrec_rl_align"],
-    snippet: `import up.ml
+    snippet: `import { AutogradEngine, DoRALinear, QLoRALinear, bestOfNSelect, deviceCpu, dpoLossScalar, ktoLossScalar, orpoLossScalar, simpoLossScalar } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 29)
@@ -321,7 +321,7 @@ func main() {
     termrecBase: "termrec_distributed",
     thumbBase: "parallel_memory",
     extraSvgs: ["termrec_distributed"],
-    snippet: `import up.ml
+    snippet: `import { ColumnParallelLinear, DeviceMesh, ProcessGroup, RowParallelLinear, estimateParallelMemoryMb, llmInitWeights, pipelineBubbleRatio } from up.ml
 
 func main() {
     pg = ProcessGroup(4, "in-process")
@@ -350,7 +350,7 @@ func main() {
     termrecBase: "termrec_hpo",
     thumbBase: "hpo_convergence",
     extraSvgs: ["termrec_hpo"],
-    snippet: `import up.ml
+    snippet: `import { BayesianGpSampler, HpoStudy, MedianPruner, SearchSpace, TpeSampler } from up.ml
 
 func main() {
     space = SearchSpace()
@@ -384,7 +384,7 @@ func main() {
     thumbBase: "ckpt_resume",
     extraSvgs: ["termrec"],
     snippet: `import file
-import up.ml
+import { AutogradEngine, CheckpointBundle, CheckpointManager, CheckpointMeta, LinearLayer, deviceCpu } from up.ml
 
 func main() {
     ckptDir = file.tempDir() + "/upml_snip12_ckpts"
@@ -416,7 +416,7 @@ func main() {
     thumbBase: "graph_formats",
     extraSvgs: ["termrec"],
     snippet: `import file
-import up.ml
+import { GraphDType, GraphInferenceSession, GraphNode, ModelGraph, loadInferenceSession, loadOnnx, optimizeModelGraph, saveOnnx, saveUpGraph } from up.ml
 
 func main() {
     g = ModelGraph("edge_mlp", 18)
@@ -453,7 +453,7 @@ func main() {
     thumbBase: "tracking_report",
     extraSvgs: ["termrec"],
     snippet: `import file
-import up.ml
+import { ArtifactRegistry, ExperimentTracker, GraphDType, GraphNode, ModelArtifact, ModelCard, ModelGraph, TrackerConfig, saveUpGraph } from up.ml
 
 func main() {
     workDir = file.tempDir() + "/upml_snip14"
@@ -570,7 +570,7 @@ for (const upFile of collectUpFiles(examplesDir)) {
 for (const ex of EXAMPLES) {
   const srcPath = path.join(examplesDir, ex.id, "main.up");
   const code = fs.readFileSync(srcPath, "utf8");
-  if (!code.includes("import up.plot")) {
+  if (!/\b(?:import|from)\s+up\.plot\b/.test(code)) {
     console.error(`[sync-examples] FAIL: examples/${ex.id}/main.up must import up.plot for chart rendering.`);
     process.exit(1);
   }

@@ -3,8 +3,8 @@
 # Run from repo root: up run -O3 examples/10_distributed_parallelism/main.up
 
 import file
-import up.ml
-import up.plot
+import { ColumnParallelLinear, DeviceMesh, ExpertParallelRouter, ProcessGroup, RowParallelLinear, ZeroOptimizerShard, estimateParallelMemoryMb, llmInitWeights, pipelineBubbleRatio, pipelineSchedule1f1b, ringAttentionStep } from up.ml
+import { Figure, PlotTheme, figureSize, saveSvg, themeDark, themeLight } from up.plot
 
 func buildParallelFigure(labels: List<str>, mems: List<float>, subtitle: str, th: PlotTheme) -> Figure {
     return figureSize(680, 380)

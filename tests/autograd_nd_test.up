@@ -1,7 +1,7 @@
 # Comprehensive analytic vs finite-difference gradCheck suite for EVERY N-D dynamic autograd op, receiver extension & scope
 
 import math
-import mod
+import { arange, autocastScope, cat, deviceCuda, deviceMps, deviceRocm, deviceTpu, deviceVulkan, deviceXpu, einsum, enableGradScope, eye, full, gradCheck, linspace, mlCurrentDevice, noGradScope, ones, rand, randn, stack, toTensor, whereTensor, withDeviceScope } from mod
 
 func assertNear(a: float, b: float, tol: float) -> nil {
     assertTrue(abs(a - b) <= tol)

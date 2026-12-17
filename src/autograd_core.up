@@ -98,7 +98,7 @@ func mlCurrentDevice() -> Device {
 ## Execute a trailing block with dynamic gradient recording temporarily disabled.
 ## @param body Trailing block executed with gradients disabled.
 ## @example
-## import up.ml
+## import { noGradScope, toTensor } from up.ml
 ## func main() {
 ##     noGradScope {
 ##         t = [1.0, 2.0].toTensor(requiresGrad = true)
@@ -306,7 +306,7 @@ func eye(n: int, requiresGrad: bool = false) -> Tensor {
 ## @param requiresGrad Whether to track gradients.
 ## @return Dynamic Tensor.
 ## @example
-## import up.ml
+## import { toTensor } from up.ml
 ## func main() {
 ##     t = [1.0, 2.0, 3.0, 4.0].toTensor([2, 2], requiresGrad = true)
 ##     print(t.shape[0], t.shape[1])

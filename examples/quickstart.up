@@ -1,4 +1,4 @@
-import up.ml
+import { AutogradEngine, LinearLayer, deviceCpu, upMlVersion } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)

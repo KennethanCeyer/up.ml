@@ -7,7 +7,7 @@ This guide explains the functional and systems primitives built directly into `u
 Native `up` slices convert directly to tensors through type receiver extensions (`[float].toTensor()`, `[[float]].toTensor()`, and `NdArrayView.toTensor()`). Execution state such as gradient tracking, mixed precision, and device placement stays scoped to trailing blocks so resources clean up automatically on block exit.
 
 ```up
-import up.ml
+import { autocastScope, noGradScope, randn, toTensor, zeros } from up.ml
 
 func main() {
     x = [[1.0, -0.5, 0.2], [0.4, 0.8, -0.3]].toTensor()
@@ -41,7 +41,7 @@ loss=0.0566 dtype=bf16
 `PRNGKey` splits deterministically via SplitMix64 mixing so parallel workers never share mutable random state. `PyTree` organizes named parameter dictionaries for `treeMap`, `treeFlatten`, and `treeUnflatten`. Higher-order transforms (`grad`, `valueAndGrad`, `jacrev`, `jacfwd`, `vmap`, and `scan`) compose cleanly on pure tensor functions.
 
 ```up
-import up.ml
+import { jacfwd, jacrev, prngKey, toTensor, vmap } from up.ml
 
 func main() {
     keys = prngKey(42).split(2)
@@ -65,7 +65,7 @@ jac_diff=0.00000000 vmap0=3.00
 Calling `Tensor.lazy()` builds a deferred computation graph that fuses multiply-add chains, linear-bias-activation blocks (`relu`, `gelu`, `silu`), residual LayerNorm, and LogSoftmax with NLL loss without allocating intermediate activation buffers. Wrapping a lazy pipeline with `jit(fn)` caches the fused execution plan and reuses `FusedBufferPool` scratch memory across calls.
 
 ```up
-import up.ml
+import { jit, ones, randn, zeros } from up.ml
 
 func main() {
     x = randn([8, 16], seed = 1, scale = 0.3)
@@ -94,7 +94,7 @@ kernels=2 eliminated=3 cacheHits=1 y0=-0.6251
 `MlFlowPool` dispatches matrix multiplications, attention heads, data prefetching (`AsyncDataLoader`), RL episode rollouts (`parallelRolloutEpisodes`), and asynchronous `.safetensors` writes (`saveCheckpointAsync`) across native `upflow` worker threads. `ReactiveTrainer` exposes scalar streams (`WatchScalar` and `MetricStream`) for exponential moving averages, NaN guards, and early stopping.
 
 ```up
-import up.ml
+import { MlFlowPool, ReactiveTrainer, parallelRolloutEpisodes, randn } from up.ml
 
 func main() {
     pool = MlFlowPool(workers = 2)
@@ -115,7 +115,7 @@ For production training loops, combine explicit initializers (`initKaimingNormal
 
 ```up
 import file
-import up.ml
+import { AdamWOptimizer, AutogradEngine, EarlyStopping, GradScaler, LinearLayer, ModelEma, OneCycleLrScheduler, StateDict, Tensor, TensorDataset, WeightedRandomSampler, clipGradNorm, deviceCpu, initKaimingNormal, initXavierUniform } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)

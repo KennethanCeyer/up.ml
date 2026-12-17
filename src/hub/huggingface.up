@@ -58,7 +58,7 @@ func hfSanitizeRepoId(repoId: str) -> str {
 ## @param endpoint Hub base URL (defaults to hfDefaultEndpoint()).
 ## @return Direct HTTPS resolve URL.
 ## @example
-## import up.ml.hub.huggingface
+## import { hfResolveUrl } from up.ml.hub.huggingface
 ## func main() {
 ##     url = hfResolveUrl("Qwen/Qwen2.5-0.5B-Instruct", "config.json")
 ##     print(url)

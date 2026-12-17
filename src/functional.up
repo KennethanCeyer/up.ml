@@ -116,7 +116,7 @@ class PRNGKey {
 ## @param seed Initial integer seed.
 ## @return PRNGKey instance.
 ## @example
-## import up.ml
+## import { prngKey } from up.ml
 ## func main() {
 ##     keys = prngKey(42).split(2)
 ##     a = keys[0].normal([2, 2])

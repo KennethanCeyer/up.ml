@@ -1,6 +1,6 @@
 import file
 import math
-import mod
+import { GraphDType, GraphInferenceSession, GraphNode, GraphSubgraph, ModelGraph, WeightEncoding, benchmarkGraphFormats, bf16BitsToFloat, compressGraphWeights, encodeUpGraph, exportToOnnxBytes, f16BitsToFloat, floatToBf16Bits, floatToF16Bits, fuseGraphOperators, graphAttrFloat, graphAttrInt, graphAttrInts, graphAttrStr, graphDTypeFromTag, graphDTypeName, graphDTypeTag, graphDTypeToOnnx, importFromOnnxBytes, inspectUpGraph, loadInferenceSession, loadOnnx, loadUpGraph, onnxToGraphDType, optimizeModelGraph, parseGraphDType, saveOnnx, saveUpGraph, weightEncodingFromTag, weightEncodingTag } from mod
 
 func buildDemoMlpGraph() -> ModelGraph {
     g = ModelGraph("demo_mlp_graph", 18)

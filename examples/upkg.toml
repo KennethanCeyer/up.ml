@@ -7,5 +7,5 @@ edition = "2026"
 up = "0.3.0"
 
 [dependencies]
-"up.plot" = "github.com/KennethanCeyer/up.plot@v0.1.0"
+"up.plot" = "github.com/KennethanCeyer/up.plot@main"
 "up.ml" = "../"

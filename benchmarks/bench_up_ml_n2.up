@@ -6,7 +6,7 @@ import time
 import math
 import os
 import file
-import src.mod
+import { AdamWOptimizer, AutogradEngine, GraphDType, GraphNode, KvCache, LinearLayer, LlmModel, MlFlowPool, ModelGraph, QuantizedLinearInt8, Tensor, benchmarkGraphFormats, deviceCpu, gemmaConfig, jit, llamaConfig, ones, qwenConfig, randn, tensor, zeros } from src.mod
 
 func readRssMb() -> float {
     if file.exists("/proc/self/status") {

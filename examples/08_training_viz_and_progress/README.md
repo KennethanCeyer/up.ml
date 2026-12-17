@@ -5,7 +5,7 @@ Animates an in-place ANSI ProgressBar with sparklines, renders terminal ASCII lo
 ## Core Code
 
 ```up
-import up.ml
+import { AdamWOptimizer, AutogradEngine, LinearLayer, ProgressBar, Tensor, asciiLineChart, confusionMatrixAscii, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -56,11 +56,11 @@ up run -O3 examples/08_training_viz_and_progress/main.up
 
 ```text
 ⠙ mlp-train [▓░░░░░░░░░░░░░░░░░░░░░░░] 1/40 (2.5%) 1000.0 it/s eta 0.0s | loss=0.4286 val=0.1464 lr=0.0060
-⠹ mlp-train [█▓░░░░░░░░░░░░░░░░░░░░░░] 2/40 (5.0%) 166.7 it/s eta 0.2s █▁ | loss=0.4014 val=0.1064 lr=0.0120
-⠸ mlp-train [█▓░░░░░░░░░░░░░░░░░░░░░░] 3/40 (7.5%) 250.0 it/s eta 0.1s █▆▁ | loss=0.3496 val=0.0577 lr=0.0180
+⠹ mlp-train [█▓░░░░░░░░░░░░░░░░░░░░░░] 2/40 (5.0%) 2000.0 it/s eta 0.0s █▁ | loss=0.4014 val=0.1064 lr=0.0120
+⠸ mlp-train [█▓░░░░░░░░░░░░░░░░░░░░░░] 3/40 (7.5%) 3000.0 it/s eta 0.0s █▆▁ | loss=0.3496 val=0.0577 lr=0.0180
   ... (steps 4..39 animated in-place) ...
-✓ mlp-train [████████████████████████] 40/40 (100.0%) 1379.3 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0.0052 val=0.0269 lr=0.0021
-✓ mlp-train [████████████████████████] 40/40 (100.0%) 1379.3 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0.0052 val=0.0269
+✓ mlp-train [████████████████████████] 40/40 (100.0%) 4444.4 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0.0052 val=0.0269 lr=0.0021
+✓ mlp-train [████████████████████████] 40/40 (100.0%) 4444.4 it/s eta 0.0s ██▇▇▇▆▅▄▃▂▁▁ | loss=0.0052 val=0.0269
 
 Training Huber Loss (40 steps)  [min=0.0052, max=0.4286, n=40]
    0.429 ┤●●                                            

@@ -60,7 +60,7 @@ At decode step $t$, temperature $\tau > 0$ rescales logits $p_i = \operatorname{
 3. **Step 3**: Generate tokens with incremental `KvCache` using both deterministic greedy decoding (`llmGenerateGreedy`) and Top-K/Top-P nucleus sampling (`llmGenerateSampled`).
 
 ```up
-import up.ml
+import { LlmModel, applyRopeInPlace, deviceCpu, llmGenerateGreedy, llmGenerateSampled, qwenConfig, rmsNormVec } from up.ml
 
 func main() {
     # Step 1: RMSNorm and RoPE primitives
@@ -84,8 +84,8 @@ func main() {
 Use `up.ml.hub.huggingface` (`hfLoadCompactLlm`, `hfLoadTokenizer`) or `up.ml.hub.kaggle` (`kaggleLoadCompactLlm`, `kaggleLoadTokenizer`) so checkpoints are fetched on demand into `~/.cache/up.ml/` instead of stored in your repository:
 
 ```up no-run
-import up.ml
-import up.ml.hub.huggingface
+import { compactGenerateGreedy, deviceAuto } from up.ml
+import { hfLoadCompactLlm, hfLoadTokenizer } from up.ml.hub.huggingface
 
 func main() {
     repo = "HuggingFaceTB/SmolLM2-135M-Instruct" # or "Qwen/Qwen2.5-0.5B-Instruct" / "unsloth/gemma-3-270m-it"

@@ -38,7 +38,7 @@ web_report_html_bytes=5885
 ## Runnable Tracking and Artifact Publishing Example
 
 ```up
-import up.ml
+import { ArtifactRegistry, ExperimentTracker, ModelArtifact, ModelCard, TrackerConfig } from up.ml
 import file
 
 func main() {

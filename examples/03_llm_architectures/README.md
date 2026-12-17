@@ -5,7 +5,7 @@ Exercises Llama 3 (SwiGLU), Qwen 3 (QK-Norm), and Gemma 3 (GeGLU) KV-Cache decod
 ## Core Code
 
 ```up
-import up.ml
+import { LlmModel, deviceCpu, gemmaConfig, llamaConfig, llmGenerateSampled, qwenConfig } from up.ml
 
 func main() {
     # Micro-config: 4 layers, hidden=96, inter=256, vocab=1024 (~0.50M random FP32 params)
@@ -41,9 +41,9 @@ Micro-config (504,672 random params, 4L d=96 V=1024) decodes 24 tokens with Top-
 
 ```text
 config=micro_4L_d96_V1024 params=504672 init=random_fp32 prompt=[1, 17, 42] decode_len=24
-llama3_arch: ms_tok=6.25 (160.1 tok/s) ids=[737, 611, 12, 919, 125, 972, 989, 972, ...]
-qwen3_arch:  ms_tok=6.47 (154.6 tok/s) ids=[370, 883, 574, 126, 929, 575, 504, 39, ...]
-gemma3_arch: ms_tok=6.06 (165.1 tok/s) ids=[728, 355, 597, 313, 728, 541, 295, 357, ...]
+llama3_arch: ms_tok=1.63 (615.1 tok/s) ids=[737, 611, 12, 919, 125, 972, 989, 972, ...]
+qwen3_arch:  ms_tok=1.56 (639.6 tok/s) ids=[370, 883, 574, 126, 929, 575, 504, 39, ...]
+gemma3_arch: ms_tok=1.49 (672.4 tok/s) ids=[728, 355, 597, 313, 728, 541, 295, 357, ...]
 ```
 
 ## Chart (`up.plot`)

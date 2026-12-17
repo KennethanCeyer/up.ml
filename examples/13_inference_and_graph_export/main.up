@@ -2,8 +2,8 @@
 # Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/13_inference_and_graph_export/main.up
 
-import up.ml
-import up.plot
+import { GraphDType, GraphInferenceSession, GraphNode, ModelGraph, benchmarkGraphFormats, loadInferenceSession, loadOnnx, optimizeModelGraph, saveOnnx, saveUpGraph } from up.ml
+import { Figure, PlotTheme, figureSize, saveSvg, themeDark, themeLight } from up.plot
 import file
 import math
 

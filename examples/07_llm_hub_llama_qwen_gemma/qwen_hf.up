@@ -4,8 +4,8 @@
 
 import os
 import time
-import up.ml
-import up.ml.hub.huggingface
+import { compactGenerateGreedy, deviceAuto, loadCompactLlm, loadHfTokenizer } from up.ml
+import { HfRepoSpec, hfDownloadLlm } from up.ml.hub.huggingface
 
 func main() {
     repoId = os.env("UP_ML_QWEN_REPO").trim()

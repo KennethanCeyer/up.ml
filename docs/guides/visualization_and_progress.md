@@ -7,7 +7,7 @@ During multi-epoch training loops, `src/viz.up` lets you render smooth in-place 
 Wrap any `for step in range(totalSteps)` training loop with `ProgressBar(totalSteps, width, title)`. Calling `pb.update(step + 1, lossVal, metricsText)` overwrites the current terminal line in place using ANSI `\r\x1b[K` + `io.flush()`, animating the spinner, progress bar, percentage, iterations/sec, ETA, and an inline Unicode sparkline (`██▇▆▄▃▂▁`) of recent losses:
 
 ```up
-import up.ml
+import { AdamWOptimizer, AutogradEngine, LinearLayer, ProgressBar, asciiLineChart, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -45,7 +45,7 @@ func main() {
   - `exportMetricsCsv(path, headers, rows)`: standard CSV export for `up.num` statistical analysis or `up.plot` charts
 
 ```up
-import up.ml
+import { AutogradEngine, deviceCpu, ndArrayViewToTensor, sparkline, tensorToNdArrayView } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 7)

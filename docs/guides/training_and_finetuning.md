@@ -33,7 +33,7 @@ $$W_{\text{DoRA}} = m \odot \frac{W_0 + \frac{\alpha}{r} B A}{\left\| W_0 + \fra
 3. **Step 3**: Optimize only `adapter.trainableParams()` with `AdamWOptimizer`, then merge into the base weight for deployment.
 
 ```up
-import up.ml
+import { AdamWOptimizer, AutogradEngine, DoRALinear, LoRALinear, QLoRALinear, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -124,7 +124,7 @@ $$\mathcal{L}_{\text{DAPO}} = -\frac{1}{G}\sum_{i=1}^{G}\min\!\left(r_i \hat{A}_
 ### Step-by-Step Alignment Implementation
 
 ```up
-import up.ml
+import { AdaptiveKlController, AutogradEngine, bestOfNSelect, cpoLossScalar, dapoClipHigherLoss, deviceCpu, dpoBatchLoss, ipoLossScalar, ktoLossScalar, orpoLossScalar, sftMaskedCrossEntropy, simpoLossScalar } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)

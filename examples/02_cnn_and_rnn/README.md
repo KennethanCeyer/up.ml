@@ -5,7 +5,7 @@ Runs forward inference across a 2D image classifier (SimpleCnn), sequence encode
 ## Core Code
 
 ```up
-import up.ml
+import { AutogradEngine, GruLayer, LstmLayer, SimpleCnn, Tensor, TransformerBlock, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 11)

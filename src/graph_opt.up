@@ -2,8 +2,8 @@
 
 import math
 import time
-import graph_ir
-import graph_codec
+import { GraphNode, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrStr } from graph_ir
+import { decodeUpGraph, encodeUpGraph, loadUpGraph } from graph_codec
 
 ## Result summary of running optimization passes on a ModelGraph.
 class GraphOptReport {

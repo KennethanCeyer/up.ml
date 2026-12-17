@@ -5,7 +5,7 @@ Optimizes lr, weight decay, hidden width, and activation across 18 neural trials
 ## Core Code
 
 ```up
-import up.ml
+import { BayesianGpSampler, HpoStudy, MedianPruner, SearchSpace, TpeSampler } from up.ml
 
 func main() {
     space = SearchSpace()

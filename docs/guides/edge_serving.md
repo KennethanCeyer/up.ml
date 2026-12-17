@@ -8,7 +8,7 @@
 - `QuantizedLinearInt4(weights, outDim, inDim, groupSize)`: group-wise symmetric INT4 quantization (`~8x` weight memory reduction) for edge devices and mobile NPU/CPU targets.
 
 ```up
-import up.ml
+import { QuantizedLinearInt8, llmInitWeights } from up.ml
 
 func main() {
     fp32Weights = llmInitWeights(64 * 64, 33)
@@ -24,7 +24,7 @@ func main() {
 Combine `EdgeServingEngine` with `up`'s built-in `http` / `tcp` stdlib or `uplift` to serve `/v1/chat/completions` and Server-Sent Events (`text/event-stream`) token streams:
 
 ```up
-import up.ml
+import { EdgeServingEngine } from up.ml
 
 func main() {
     srv = EdgeServingEngine("smollm2-135m", 8192)

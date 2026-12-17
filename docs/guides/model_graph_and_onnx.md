@@ -41,7 +41,7 @@ expressivity_score_upgraph=76 vs_onnx=52
 The snippet below constructs a symbolic-shape graph, fuses `MatMul`, `Add`, and `Gelu` into a single `FusedLinearBiasAct` operator, writes both `.upgraph` (FP16) and standard `.onnx`, reloads the `.upgraph` archive into `GraphInferenceSession`, and executes a zero-tape forward pass.
 
 ```up
-import up.ml
+import { GraphDType, GraphNode, ModelGraph, loadInferenceSession, optimizeModelGraph, saveOnnx, saveUpGraph } from up.ml
 import file
 
 func main() {

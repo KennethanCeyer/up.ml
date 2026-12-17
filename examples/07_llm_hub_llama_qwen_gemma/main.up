@@ -10,10 +10,10 @@
 import file
 import os
 import time
-import up.ml
-import up.ml.hub.huggingface
-import up.ml.hub.kaggle
-import up.plot
+import { compactGenerateGreedy, deviceCpu, llmInitWeights, saveSafetensorsF32 } from up.ml
+import { HfRepoSpec, hfLoadCompactLlm, hfLoadTokenizer, hfOpenWeightPresets, hfResolveUrl } from up.ml.hub.huggingface
+import { kaggleLoadCompactLlm, kaggleOpenWeightPresets, parseKaggleHandle } from up.ml.hub.kaggle
+import { Figure, PlotTheme, figureSize, saveSvg, themeDark, themeLight } from up.plot
 
 func seedSmokeFixture(dir: str, arch: str, seed: int) -> nil {
     file.mkdirAll(dir)

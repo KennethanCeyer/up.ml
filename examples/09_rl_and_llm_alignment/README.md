@@ -5,7 +5,7 @@ Steps GridWorld, CartPole, and ContinuousPendulum with PPO/TD3/SAC, then evaluat
 ## Core Code
 
 ```up
-import up.ml
+import { AutogradEngine, DoRALinear, QLoRALinear, bestOfNSelect, deviceCpu, dpoLossScalar, ktoLossScalar, orpoLossScalar, simpoLossScalar } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 29)

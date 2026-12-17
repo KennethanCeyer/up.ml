@@ -3,7 +3,7 @@
 import bytes
 import file
 import math
-import graph_ir
+import { GraphNode, GraphSubgraph, GraphWeight, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrInts, graphAttrStr, graphDTypeFromTag, graphDTypeTag, weightEncodingFromTag, weightEncodingTag } from graph_ir
 import bf16BitsToFloat, f16BitsToFloat from weights
 
 ## Compute a deterministic FNV-1a 64 bit integrity hash (masked to positive 62 bit int) over raw bytes.

@@ -10,7 +10,7 @@ Never commit multi-hundred-MB `.safetensors` or `.gguf` weight files into Git re
 
 ```up
 import up.ml
-import up.ml.hub.huggingface
+import { HfRepoSpec, hfOpenWeightPresets } from up.ml.hub.huggingface
 
 func main() {
     presets = hfOpenWeightPresets()
@@ -24,8 +24,8 @@ func main() {
 To download and run inference in 4 lines (reusing local cache automatically on repeat runs):
 
 ```up no-run
-import up.ml
-import up.ml.hub.huggingface
+import { compactGenerateGreedy, deviceAuto } from up.ml
+import { hfLoadCompactLlm, hfLoadTokenizer } from up.ml.hub.huggingface
 
 func main() {
     model = hfLoadCompactLlm("HuggingFaceTB/SmolLM2-135M-Instruct", deviceAuto())
@@ -43,7 +43,7 @@ func main() {
 
 ```up
 import up.ml
-import up.ml.hub.kaggle
+import { kaggleOpenWeightPresets, parseKaggleHandle } from up.ml.hub.kaggle
 
 func main() {
     spec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it")

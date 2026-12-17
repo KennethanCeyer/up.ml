@@ -166,7 +166,7 @@ func deviceXpu(index: int) -> Device {
 ## Select the highest-priority available compute device on this host, falling back to CPU.
 ## @return Selected Device instance.
 ## @example
-## import up.ml
+## import { deviceAuto } from up.ml
 ## func main() {
 ##     dev = deviceAuto()
 ##     print(dev.toStr())
@@ -256,7 +256,7 @@ func mlClamp(x: float, lo: float, hi: float) -> float {
 ## @param dev Device to activate while the scope is open.
 ## @return DeviceScope guard whose close method restores the previous device.
 ## @example
-## import up.ml
+## import { DeviceContext, deviceAuto, withDevice } from up.ml
 ## func main() {
 ##     ctx = DeviceContext()
 ##     scope = withDevice(ctx, deviceAuto())

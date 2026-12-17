@@ -1,34 +1,49 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 400" width="680" height="400" role="img" aria-label="LoRA Fine-Tuning Convergence and RL">
-<rect width="680" height="400" rx="8" fill="#ffffff" stroke="#e0e0e0" stroke-width="1" />
-<text x="28" y="34" fill="#111111" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">LoRA Fine-Tuning Convergence and RL</text>
-<text x="28" y="53" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">LoRA r=2 30 steps (0.480 -&gt; 0.070) | DPO=0.621 | GRPO=-0.089</text>
-<rect x="72.0" y="78.0" width="580.0" height="264.0" fill="#fafafa" stroke="#e0e0e0" stroke-width="1" />
-<line x1="72.0" y1="342.0" x2="652.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="346.0" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
-<line x1="72.0" y1="289.2" x2="652.0" y2="289.2" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="293.2" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.1</text>
-<line x1="72.0" y1="236.4" x2="652.0" y2="236.4" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="240.4" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.2</text>
-<line x1="72.0" y1="183.6" x2="652.0" y2="183.6" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="187.6" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.3</text>
-<line x1="72.0" y1="130.8" x2="652.0" y2="130.8" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="134.8" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.4</text>
-<line x1="72.0" y1="78.0" x2="652.0" y2="78.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="62.0" y="82.0" text-anchor="end" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.5</text>
-<line x1="72.0" y1="78.0" x2="72.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="72.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
-<line x1="265.3" y1="78.0" x2="265.3" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="265.3" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">10</text>
-<line x1="458.7" y1="78.0" x2="458.7" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="458.7" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">20</text>
-<line x1="652.0" y1="78.0" x2="652.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="652.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">30</text>
-<polygon points="72.0,342.0 72.0,88.3 91.3,104.1 110.7,121.9 130.0,141.4 149.3,161.6 168.7,181.3 188.0,198.9 207.3,212.8 226.7,222.3 246.0,227.5 265.3,230.0 284.7,231.7 304.0,234.5 323.3,239.3 342.7,246.3 362.0,254.9 381.3,264.2 400.7,273.5 420.0,282.3 439.3,289.9 458.7,296.3 478.0,301.2 497.3,304.3 516.7,305.7 536.0,305.8 555.3,305.0 574.7,304.2 594.0,303.9 613.3,304.2 632.7,305.0 632.7,342.0" fill="#111111" fill-opacity="0.22" />
-<polyline fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="72.0,88.3 91.3,104.1 110.7,121.9 130.0,141.4 149.3,161.6 168.7,181.3 188.0,198.9 207.3,212.8 226.7,222.3 246.0,227.5 265.3,230.0 284.7,231.7 304.0,234.5 323.3,239.3 342.7,246.3 362.0,254.9 381.3,264.2 400.7,273.5 420.0,282.3 439.3,289.9 458.7,296.3 478.0,301.2 497.3,304.3 516.7,305.7 536.0,305.8 555.3,305.0 574.7,304.2 594.0,303.9 613.3,304.2 632.7,305.0" />
-<circle cx="362.0" cy="254.9" r="4" fill="#111111" />
-<text x="370.0" y="246.9" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">step 15: 0.165</text>
-<text x="362.0" y="386.0" text-anchor="middle" fill="#666666" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Adapter Step</text>
-<text x="18" y="210.0" text-anchor="middle" transform="rotate(-90 18 210.0)" fill="#666666" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">MSE Loss</text>
-<rect x="534.4" y="22.0" width="10" height="10" rx="2" fill="#111111" />
-<text x="548.4" y="30.0" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">LoRA r=2 Loss</text>
+<style>.up-mark{transition:opacity .15s ease}.up-mark:hover{opacity:.82}</style>
+<rect width="680" height="400" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="1" />
+<text x="28" y="34" fill="#101216" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="600" letter-spacing="-0.02em">LoRA Fine-Tuning Convergence and RL</text>
+<text x="28" y="52" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">LoRA r=2 30 steps (0.480 -&gt; 0.070) | DPO=0.621 | GRPO=-0.089</text>
+<rect class="up-plot-area" data-ml="68.0" data-mt="78.0" data-pw="580.0" data-ph="266.0" x="68.0" y="78.0" width="580.0" height="266.0" rx="10" fill="#f6f7f9" />
+<line x1="64.0" y1="344.0" x2="68.0" y2="344.0" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="348.0" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
+<line x1="68.0" y1="290.8" x2="648.0" y2="290.8" stroke="#e7ebf1" stroke-width="1" />
+<line x1="64.0" y1="290.8" x2="68.0" y2="290.8" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="294.8" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.1</text>
+<line x1="68.0" y1="237.6" x2="648.0" y2="237.6" stroke="#e7ebf1" stroke-width="1" />
+<line x1="64.0" y1="237.6" x2="68.0" y2="237.6" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="241.6" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.2</text>
+<line x1="68.0" y1="184.4" x2="648.0" y2="184.4" stroke="#e7ebf1" stroke-width="1" />
+<line x1="64.0" y1="184.4" x2="68.0" y2="184.4" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="188.4" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.3</text>
+<line x1="68.0" y1="131.2" x2="648.0" y2="131.2" stroke="#e7ebf1" stroke-width="1" />
+<line x1="64.0" y1="131.2" x2="68.0" y2="131.2" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="135.2" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.4</text>
+<line x1="64.0" y1="78.0" x2="68.0" y2="78.0" stroke="#101216" stroke-width="1" />
+<text x="58.0" y="82.0" text-anchor="end" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0.5</text>
+<line x1="68.0" y1="78.0" x2="68.0" y2="344.0" stroke="#101216" stroke-width="1.2" />
+<line x1="68.0" y1="344.0" x2="648.0" y2="344.0" stroke="#101216" stroke-width="1.2" />
+<line x1="68.0" y1="344.0" x2="68.0" y2="348.0" stroke="#101216" stroke-width="1" />
+<text x="68.0" y="366.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
+<line x1="261.3" y1="344.0" x2="261.3" y2="348.0" stroke="#101216" stroke-width="1" />
+<text x="261.3" y="366.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">10</text>
+<line x1="454.7" y1="344.0" x2="454.7" y2="348.0" stroke="#101216" stroke-width="1" />
+<text x="454.7" y="366.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">20</text>
+<line x1="648.0" y1="344.0" x2="648.0" y2="348.0" stroke="#101216" stroke-width="1" />
+<text x="648.0" y="366.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">30</text>
+<g data-series-group="0">
+<path class="up-area-fill" d="M 68.0 88.4 L 87.3 104.3 L 106.7 122.2 L 126.0 141.9 L 145.3 162.2 L 164.7 182.1 L 184.0 199.8 L 203.3 213.8 L 222.7 223.4 L 242.0 228.7 L 261.3 231.2 L 280.7 232.9 L 300.0 235.7 L 319.3 240.6 L 338.7 247.6 L 358.0 256.2 L 377.3 265.6 L 396.7 275.0 L 416.0 283.8 L 435.3 291.6 L 454.7 298.0 L 474.0 302.9 L 493.3 306.0 L 512.7 307.5 L 532.0 307.5 L 551.3 306.7 L 570.7 305.9 L 590.0 305.6 L 609.3 305.9 L 628.7 306.8 L 628.7 344.0 L 68.0 344.0 Z" fill="#101216" fill-opacity="0.05" />
+<path class="up-line-path" data-series="LoRA r=2 Loss" fill="none" stroke="#101216" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M 68.0 88.4 L 87.3 104.3 L 106.7 122.2 L 126.0 141.9 L 145.3 162.2 L 164.7 182.1 L 184.0 199.8 L 203.3 213.8 L 222.7 223.4 L 242.0 228.7 L 261.3 231.2 L 280.7 232.9 L 300.0 235.7 L 319.3 240.6 L 338.7 247.6 L 358.0 256.2 L 377.3 265.6 L 396.7 275.0 L 416.0 283.8 L 435.3 291.6 L 454.7 298.0 L 474.0 302.9 L 493.3 306.0 L 512.7 307.5 L 532.0 307.5 L 551.3 306.7 L 570.7 305.9 L 590.0 305.6 L 609.3 305.9 L 628.7 306.8" />
+</g>
+<g class="up-annotation">
+<circle cx="358.0" cy="256.2" r="7.5" fill="none" stroke="#101216" stroke-width="1.4" opacity="0.42" />
+<circle cx="358.0" cy="256.2" r="4.0" fill="#101216" stroke="#ffffff" stroke-width="1.8" />
+<rect x="236.8" y="232.2" width="111.2" height="20" rx="5" fill="#ffffff" stroke="#e5e7eb" stroke-width="1" />
+<text x="292.4" y="245.7" text-anchor="middle" fill="#101216" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">step 15: 0.165</text>
+</g>
+<text x="358.0" y="386.0" text-anchor="middle" fill="#6b7280" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Adapter Step</text>
+<text x="18" y="211.0" text-anchor="middle" transform="rotate(-90 18 211.0)" fill="#6b7280" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">MSE Loss</text>
+<g class="up-legend-item" data-series-idx="0" style="cursor:pointer">
+<rect x="539.6" y="23.5" width="9" height="9" rx="2" fill="#101216" stroke="none" stroke-width="1" />
+<text x="553.6" y="32.0" fill="#101216" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">LoRA r=2 Loss</text>
+</g>
 </svg>

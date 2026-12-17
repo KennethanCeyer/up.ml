@@ -5,7 +5,7 @@ Trains a 2-layer SiLU MLP with Huber loss, gradient clipping, AdamW, and cosine 
 ## Core Code
 
 ```up
-import up.ml
+import { AdamWOptimizer, AutogradEngine, CosineAnnealingScheduler, LinearLayer, Tensor, clipGradNorm, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)

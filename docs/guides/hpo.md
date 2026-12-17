@@ -54,7 +54,7 @@ Given maximum per-trial budget $R$ and reduction factor $\eta > 1$ (typically $\
 
 ```up
 import math
-import up.ml
+import { BayesianGpSampler, HpoStudy, MedianPruner, SearchSpace, TpeSampler } from up.ml
 
 func main() {
     space = SearchSpace()

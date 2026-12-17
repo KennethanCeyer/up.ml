@@ -297,7 +297,7 @@ class Sequential {
 ## @param builder Trailing block receiving a Sequential container to populate.
 ## @return Constructed Sequential model.
 ## @example
-## import up.ml
+## import { Linear, geluModule, randn, sequential } from up.ml
 ## func main() {
 ##     net = sequential { s =>
 ##         _ = s.add(Linear(4, 8).asModule()).add(geluModule()).add(Linear(8, 2).asModule())

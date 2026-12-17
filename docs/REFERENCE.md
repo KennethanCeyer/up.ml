@@ -56,7 +56,7 @@ Return the semantic version string of the up.ml package.
 Returns: Package version string (for example, "0.1.0").
 
 ```up
-import up.ml
+import { upMlVersion } from up.ml
 func main() {
     print(upMlVersion())
 }
@@ -207,7 +207,7 @@ Select the highest-priority available compute device on this host, falling back 
 Returns: Selected Device instance.
 
 ```up
-import up.ml
+import { deviceAuto } from up.ml
 func main() {
     dev = deviceAuto()
     print(dev.toStr())
@@ -281,7 +281,7 @@ Parameters:
 Returns: DeviceScope guard whose close method restores the previous device.
 
 ```up
-import up.ml
+import { DeviceContext, deviceAuto, withDevice } from up.ml
 func main() {
     ctx = DeviceContext()
     scope = withDevice(ctx, deviceAuto())
@@ -907,7 +907,7 @@ Parameters:
 - `body`: Trailing block executed with gradients disabled.
 
 ```up
-import up.ml
+import { noGradScope, toTensor } from up.ml
 func main() {
     noGradScope {
         t = [1.0, 2.0].toTensor(requiresGrad = true)
@@ -1088,7 +1088,7 @@ Parameters:
 Returns: Dynamic Tensor.
 
 ```up
-import up.ml
+import { toTensor } from up.ml
 func main() {
     t = [1.0, 2.0, 3.0, 4.0].toTensor([2, 2], requiresGrad = true)
     print(t.shape[0], t.shape[1])
@@ -1926,7 +1926,7 @@ Parameters:
 Returns: PRNGKey instance.
 
 ```up
-import up.ml
+import { prngKey } from up.ml
 func main() {
     keys = prngKey(42).split(2)
     a = keys[0].normal([2, 2])
@@ -3069,7 +3069,7 @@ Parameters:
 - `body`: Trailing block invoked with gradient tracking disabled.
 
 ```up
-import up.ml
+import { MlRuntime, noGradBlock } from up.ml
 func main() {
     rt = MlRuntime()
     noGradBlock(rt) { r =>
@@ -3384,7 +3384,7 @@ Parameters:
 Returns: Constructed Sequential model.
 
 ```up
-import up.ml
+import { Linear, geluModule, randn, sequential } from up.ml
 func main() {
     net = sequential { s =>
         _ = s.add(Linear(4, 8).asModule()).add(geluModule()).add(Linear(8, 2).asModule())
@@ -5512,7 +5512,7 @@ Parameters:
 Returns: Unclipped global L2 gradient norm before scaling.
 
 ```up
-import up.ml
+import { AutogradEngine, clipGradNorm, deviceCpu } from up.ml
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
     w = eng.makeTensor([2], [1.0, 2.0], true)
@@ -5585,7 +5585,7 @@ Parameters:
 Returns: Scheduled learning rate for step.
 
 ```up
-import up.ml
+import { cosineWarmupLr } from up.ml
 func main() {
     lr = cosineWarmupLr(100, 50, 1000, 3e-4, 1e-5)
     print("lr=" + formatFloat(lr, 6))
@@ -6756,7 +6756,7 @@ Parameters:
 Returns: Direct HTTPS resolve URL.
 
 ```up
-import up.ml.hub.huggingface
+import { hfResolveUrl } from up.ml.hub.huggingface
 func main() {
     url = hfResolveUrl("Qwen/Qwen2.5-0.5B-Instruct", "config.json")
     print(url)
@@ -6949,7 +6949,7 @@ Parameters:
 Returns: Parsed KaggleModelSpec.
 
 ```up
-import up.ml.hub.kaggle
+import { parseKaggleHandle } from up.ml.hub.kaggle
 func main() {
     spec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it")
     print(spec.downloadUrl())
@@ -7227,7 +7227,7 @@ Parameters:
 Returns: Non-negative scalar DPO loss value.
 
 ```up
-import up.ml
+import { dpoLossScalar } from up.ml
 func main() {
     loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)
     print("loss=" + formatFloat(loss, 4))
@@ -8787,7 +8787,7 @@ Parameters:
 - `rankParams`: Parameter lists indexed by rank.
 
 ```up
-import up.ml
+import { AutogradEngine, ProcessGroup, ddpSyncGrads, deviceCpu } from up.ml
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
     p0 = eng.makeTensor([2], [1.0, 2.0], true)
@@ -9331,7 +9331,7 @@ Parameters:
 Returns: Unicode block sparkline string (using ▁▂▃▄▅▆▇█).
 
 ```up
-import up.ml
+import { sparkline } from up.ml
 func main() {
     print(sparkline([0.9, 0.7, 0.5, 0.35, 0.2, 0.12, 0.08]))
 }
@@ -9405,7 +9405,7 @@ Parameters:
 Returns: Multi-line formatted terminal chart string.
 
 ```up
-import up.ml
+import { asciiLineChart } from up.ml
 func main() {
     print(asciiLineChart([1.0, 0.72, 0.45, 0.28, 0.15, 0.08], 32, 6, "Training Loss"))
 }

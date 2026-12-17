@@ -24,7 +24,7 @@ phase2_resumed_loss=0.017787 -> 0.001013
 ## Runnable Checkpoint and Restore Example
 
 ```up
-import up.ml
+import { AutogradEngine, CheckpointBundle, CheckpointManager, CheckpointMeta, LinearLayer, deviceCpu } from up.ml
 import file
 
 func main() {

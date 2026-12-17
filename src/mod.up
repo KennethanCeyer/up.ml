@@ -41,7 +41,7 @@ import hub.mod
 ## Return the semantic version string of the up.ml package.
 ## @return Package version string (for example, "0.1.0").
 ## @example
-## import up.ml
+## import { upMlVersion } from up.ml
 ## func main() {
 ##     print(upMlVersion())
 ## }

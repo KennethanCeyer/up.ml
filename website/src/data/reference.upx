@@ -23,7 +23,7 @@ export const referenceModules = [
         "summary": "Return the semantic version string of the up.ml package.",
         "params": [],
         "returns": "Package version string (for example, \"0.1.0\").",
-        "example": "import up.ml\nfunc main() {\n    print(upMlVersion())\n}",
+        "example": "import { upMlVersion } from up.ml\nfunc main() {\n    print(upMlVersion())\n}",
         "members": []
       }
     ]
@@ -421,7 +421,7 @@ export const referenceModules = [
         "summary": "Select the highest-priority available compute device on this host, falling back to CPU.",
         "params": [],
         "returns": "Selected Device instance.",
-        "example": "import up.ml\nfunc main() {\n    dev = deviceAuto()\n    print(dev.toStr())\n}",
+        "example": "import { deviceAuto } from up.ml\nfunc main() {\n    dev = deviceAuto()\n    print(dev.toStr())\n}",
         "members": []
       },
       {
@@ -584,7 +584,7 @@ export const referenceModules = [
           }
         ],
         "returns": "DeviceScope guard whose close method restores the previous device.",
-        "example": "import up.ml\nfunc main() {\n    ctx = DeviceContext()\n    scope = withDevice(ctx, deviceAuto())\n    print(ctx.current.toStr())\n    scope.close()\n}",
+        "example": "import { DeviceContext, deviceAuto, withDevice } from up.ml\nfunc main() {\n    ctx = DeviceContext()\n    scope = withDevice(ctx, deviceAuto())\n    print(ctx.current.toStr())\n    scope.close()\n}",
         "members": []
       }
     ]
@@ -2799,7 +2799,7 @@ export const referenceModules = [
           }
         ],
         "returns": "",
-        "example": "import up.ml\nfunc main() {\n    noGradScope {\n        t = [1.0, 2.0].toTensor(requiresGrad = true)\n        y = t.scale(2.0)\n        print(y.requiresGrad)\n    }\n}",
+        "example": "import { noGradScope, toTensor } from up.ml\nfunc main() {\n    noGradScope {\n        t = [1.0, 2.0].toTensor(requiresGrad = true)\n        y = t.scale(2.0)\n        print(y.requiresGrad)\n    }\n}",
         "members": []
       },
       {
@@ -3188,7 +3188,7 @@ export const referenceModules = [
           }
         ],
         "returns": "Dynamic Tensor.",
-        "example": "import up.ml\nfunc main() {\n    t = [1.0, 2.0, 3.0, 4.0].toTensor([2, 2], requiresGrad = true)\n    print(t.shape[0], t.shape[1])\n}",
+        "example": "import { toTensor } from up.ml\nfunc main() {\n    t = [1.0, 2.0, 3.0, 4.0].toTensor([2, 2], requiresGrad = true)\n    print(t.shape[0], t.shape[1])\n}",
         "members": []
       },
       {
@@ -4929,7 +4929,7 @@ export const referenceModules = [
           }
         ],
         "returns": "PRNGKey instance.",
-        "example": "import up.ml\nfunc main() {\n    keys = prngKey(42).split(2)\n    a = keys[0].normal([2, 2])\n    print(a.shape[0], a.shape[1])\n}",
+        "example": "import { prngKey } from up.ml\nfunc main() {\n    keys = prngKey(42).split(2)\n    a = keys[0].normal([2, 2])\n    print(a.shape[0], a.shape[1])\n}",
         "members": []
       },
       {
@@ -7583,7 +7583,7 @@ export const referenceModules = [
           }
         ],
         "returns": "",
-        "example": "import up.ml\nfunc main() {\n    rt = MlRuntime()\n    noGradBlock(rt) { r =>\n        t = r.tensor([1.0, 2.0], [2], requiresGrad = true)\n        print(t.requiresGrad)\n    }\n}",
+        "example": "import { MlRuntime, noGradBlock } from up.ml\nfunc main() {\n    rt = MlRuntime()\n    noGradBlock(rt) { r =>\n        t = r.tensor([1.0, 2.0], [2], requiresGrad = true)\n        print(t.requiresGrad)\n    }\n}",
         "members": []
       },
       {
@@ -8230,7 +8230,7 @@ export const referenceModules = [
           }
         ],
         "returns": "Constructed Sequential model.",
-        "example": "import up.ml\nfunc main() {\n    net = sequential { s =>\n        _ = s.add(Linear(4, 8).asModule()).add(geluModule()).add(Linear(8, 2).asModule())\n    }\n    y = net.forward(randn([2, 4]))\n    print(y.shape[0], y.shape[1])\n}",
+        "example": "import { Linear, geluModule, randn, sequential } from up.ml\nfunc main() {\n    net = sequential { s =>\n        _ = s.add(Linear(4, 8).asModule()).add(geluModule()).add(Linear(8, 2).asModule())\n    }\n    y = net.forward(randn([2, 4]))\n    print(y.shape[0], y.shape[1])\n}",
         "members": []
       },
       {
@@ -13053,7 +13053,7 @@ export const referenceModules = [
           }
         ],
         "returns": "Unclipped global L2 gradient norm before scaling.",
-        "example": "import up.ml\nfunc main() {\n    eng = AutogradEngine(deviceCpu(), 42)\n    w = eng.makeTensor([2], [1.0, 2.0], true)\n    w.grad = [3.0, 4.0]\n    norm = clipGradNorm([w], 1.0)\n    print(\"norm=\" + formatFloat(norm, 2))\n}",
+        "example": "import { AutogradEngine, clipGradNorm, deviceCpu } from up.ml\nfunc main() {\n    eng = AutogradEngine(deviceCpu(), 42)\n    w = eng.makeTensor([2], [1.0, 2.0], true)\n    w.grad = [3.0, 4.0]\n    norm = clipGradNorm([w], 1.0)\n    print(\"norm=\" + formatFloat(norm, 2))\n}",
         "members": []
       },
       {
@@ -13226,7 +13226,7 @@ export const referenceModules = [
           }
         ],
         "returns": "Scheduled learning rate for step.",
-        "example": "import up.ml\nfunc main() {\n    lr = cosineWarmupLr(100, 50, 1000, 3e-4, 1e-5)\n    print(\"lr=\" + formatFloat(lr, 6))\n}",
+        "example": "import { cosineWarmupLr } from up.ml\nfunc main() {\n    lr = cosineWarmupLr(100, 50, 1000, 3e-4, 1e-5)\n    print(\"lr=\" + formatFloat(lr, 6))\n}",
         "members": []
       },
       {
@@ -15942,7 +15942,7 @@ export const referenceModules = [
           }
         ],
         "returns": "Direct HTTPS resolve URL.",
-        "example": "import up.ml.hub.huggingface\nfunc main() {\n    url = hfResolveUrl(\"Qwen/Qwen2.5-0.5B-Instruct\", \"config.json\")\n    print(url)\n}",
+        "example": "import { hfResolveUrl } from up.ml.hub.huggingface\nfunc main() {\n    url = hfResolveUrl(\"Qwen/Qwen2.5-0.5B-Instruct\", \"config.json\")\n    print(url)\n}",
         "members": []
       },
       {
@@ -16377,7 +16377,7 @@ export const referenceModules = [
           }
         ],
         "returns": "Parsed KaggleModelSpec.",
-        "example": "import up.ml.hub.kaggle\nfunc main() {\n    spec = parseKaggleHandle(\"google/gemma-3/transformers/gemma-3-1b-it\")\n    print(spec.downloadUrl())\n}",
+        "example": "import { parseKaggleHandle } from up.ml.hub.kaggle\nfunc main() {\n    spec = parseKaggleHandle(\"google/gemma-3/transformers/gemma-3-1b-it\")\n    print(spec.downloadUrl())\n}",
         "members": []
       },
       {
@@ -16991,7 +16991,7 @@ export const referenceModules = [
           }
         ],
         "returns": "Non-negative scalar DPO loss value.",
-        "example": "import up.ml\nfunc main() {\n    loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)\n    print(\"loss=\" + formatFloat(loss, 4))\n}",
+        "example": "import { dpoLossScalar } from up.ml\nfunc main() {\n    loss = dpoLossScalar(-1.2, -3.4, -1.5, -3.0, 0.1)\n    print(\"loss=\" + formatFloat(loss, 4))\n}",
         "members": []
       },
       {
@@ -20537,7 +20537,7 @@ export const referenceModules = [
           }
         ],
         "returns": "",
-        "example": "import up.ml\nfunc main() {\n    eng = AutogradEngine(deviceCpu(), 42)\n    p0 = eng.makeTensor([2], [1.0, 2.0], true)\n    p1 = eng.makeTensor([2], [1.0, 2.0], true)\n    p0.grad = [2.0, 4.0]\n    p1.grad = [6.0, 8.0]\n    pg = ProcessGroup(2, \"ring\")\n    ddpSyncGrads(pg, [[p0], [p1]])\n    print(\"synced=\" + formatFloat(p0.grad[0], 1))\n}",
+        "example": "import { AutogradEngine, ProcessGroup, ddpSyncGrads, deviceCpu } from up.ml\nfunc main() {\n    eng = AutogradEngine(deviceCpu(), 42)\n    p0 = eng.makeTensor([2], [1.0, 2.0], true)\n    p1 = eng.makeTensor([2], [1.0, 2.0], true)\n    p0.grad = [2.0, 4.0]\n    p1.grad = [6.0, 8.0]\n    pg = ProcessGroup(2, \"ring\")\n    ddpSyncGrads(pg, [[p0], [p1]])\n    print(\"synced=\" + formatFloat(p0.grad[0], 1))\n}",
         "members": []
       }
     ]
@@ -21741,7 +21741,7 @@ export const referenceModules = [
           }
         ],
         "returns": "Unicode block sparkline string (using ▁▂▃▄▅▆▇█).",
-        "example": "import up.ml\nfunc main() {\n    print(sparkline([0.9, 0.7, 0.5, 0.35, 0.2, 0.12, 0.08]))\n}",
+        "example": "import { sparkline } from up.ml\nfunc main() {\n    print(sparkline([0.9, 0.7, 0.5, 0.35, 0.2, 0.12, 0.08]))\n}",
         "members": []
       },
       {
@@ -21894,7 +21894,7 @@ export const referenceModules = [
           }
         ],
         "returns": "Multi-line formatted terminal chart string.",
-        "example": "import up.ml\nfunc main() {\n    print(asciiLineChart([1.0, 0.72, 0.45, 0.28, 0.15, 0.08], 32, 6, \"Training Loss\"))\n}",
+        "example": "import { asciiLineChart } from up.ml\nfunc main() {\n    print(asciiLineChart([1.0, 0.72, 0.45, 0.28, 0.15, 0.08], 32, 6, \"Training Loss\"))\n}",
         "members": []
       },
       {

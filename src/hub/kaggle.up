@@ -77,7 +77,7 @@ class KaggleModelSpec {
 ## @param cacheDir Optional local cache root override.
 ## @return Parsed KaggleModelSpec.
 ## @example
-## import up.ml.hub.kaggle
+## import { parseKaggleHandle } from up.ml.hub.kaggle
 ## func main() {
 ##     spec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it")
 ##     print(spec.downloadUrl())

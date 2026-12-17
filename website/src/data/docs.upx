@@ -19,7 +19,7 @@ export const DOC_CHAPTERS = [
         body: "Convert native slices and up.num views directly via [float].toTensor(), [[float]].toTensor(), and NdArrayView.toTensor(), chain N-D broadcasted operations fluently, and scope execution with trailing blocks (noGradScope, enableGradScope, withDeviceScope, autocastScope, sequential).",
         codeTitle: "fluent_chain.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { CrossEntropyLoss, autocastScope, noGradScope, randn, toTensor, zeros } from up.ml
 
 func main() {
     x = [[1.0, -0.5, 0.2], [0.4, 0.8, -0.3]].toTensor()
@@ -46,7 +46,7 @@ func main() {
         body: "Differentiate pure functions with grad, valueAndGrad, jacrev, and jacfwd, vectorize across batches with vmap, unroll state with scan, map parameter trees via treeMap/treeFlatten/treeUnflatten, and split deterministic PRNGKey streams.",
         codeTitle: "functional_transforms.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { jacfwd, jacrev, prngKey, toTensor, vmap } from up.ml
 
 func main() {
     keys = prngKey(42).split(2)
@@ -64,7 +64,7 @@ func main() {
         body: "Tensor.lazy() fuses mul+add into FMA, linear+bias+relu/gelu/silu into tiled row-panel GEMM epilogues, residual+layerNorm into a single pass, and logSoftmax+nllLoss into online LogSumExp without intermediate allocations. jit(fn) caches the plan and reuses FusedBufferPool scratch buffers.",
         codeTitle: "lazy_jit.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { jit, ones, randn, zeros } from up.ml
 
 func main() {
     x = randn([8, 16], seed = 1, scale = 0.3)
@@ -87,7 +87,7 @@ func main() {
         body: "Scale matmul, batched matmul, multi-head attention, gradient accumulation, prefetching DataLoaders, RL rollouts, and async .safetensors checkpointing across native upflow worker threads, while wiring early stopping and NaN guards declaratively onto ReactiveTrainer.loss.stream().",
         codeTitle: "upflow_reactive.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { MlFlowPool, ReactiveTrainer, parallelRolloutEpisodes, randn } from up.ml
 
 func main() {
     pool = MlFlowPool(workers = 2)
@@ -157,7 +157,7 @@ up = "0.3.0"
         body: "Import up.ml in src/main.up and run it with up run (or compile with up build -O3 for full LLVM optimization).",
         codeTitle: "src/main.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { AutogradEngine, deviceAuto } from up.ml
 
 func main() {
     dev = deviceAuto()
@@ -206,7 +206,7 @@ func main() {
         body: "Create src/main.up to train a 2 layer regressor with Huber loss, AdamW, gradient clipping, and CosineAnnealingScheduler. Compile with up build -O3 and inspect the decreasing loss.",
         codeTitle: "src/main.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { AdamWOptimizer, AutogradEngine, CosineAnnealingScheduler, LinearLayer, Tensor, clipGradNorm, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -307,7 +307,7 @@ func main() {
         codeTitle: "training_lifecycle.up",
         codeLang: "up",
         code: `import file
-import up.ml
+import { AdamWOptimizer, AutogradEngine, EarlyStopping, GradScaler, LinearLayer, ModelEma, OneCycleLrScheduler, StateDict, Tensor, TensorDataset, WeightedRandomSampler, clipGradNorm, deviceCpu, initKaimingNormal, initXavierUniform } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -394,7 +394,7 @@ func main() {
         ],
         codeTitle: "gradcheck_verify.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { AutogradEngine, deviceCpu, numericalGradCheck } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -430,7 +430,7 @@ func main() {
         },
         codeTitle: "init_adamw_amp.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { AdamWOptimizer, AutogradEngine, OneCycleLrScheduler, clipGradValue, deviceCpu, initKaimingNormal } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 11)
@@ -492,7 +492,7 @@ func main() {
         body: "For tabular workloads, src/regression.up ships StandardScaler, trainTestSplit, DataLoader minibatching, Pca dimensionality reduction, KnnClassifier, KMeans, LinearRegression, LogisticRegression, and full classification metrics.",
         codeTitle: "tabular_pipeline.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { KnnClassifier, Pca, accuracyScore, f1Score, trainTestSplit } from up.ml
 
 func main() {
     xs = [[0.0, 0.1], [0.2, 0.0], [0.1, 0.2], [4.9, 5.1], [5.2, 4.8], [5.0, 5.0]]
@@ -568,7 +568,7 @@ func main() {
         ],
         codeTitle: "llm_sampling.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { LlmModel, deviceCpu, llmGenerateSampled, qwenConfig } from up.ml
 
 func main() {
     cfg = qwenConfig(2048, 128, 384, 4, 4, 2, true)
@@ -613,7 +613,7 @@ func main() {
         codeTitle: "hf_hub.up",
         codeLang: "up",
         code: `import up.ml
-import up.ml.hub.huggingface
+import { HfRepoSpec, hfOpenWeightPresets } from up.ml.hub.huggingface
 
 func main() {
     presets = hfOpenWeightPresets()
@@ -636,7 +636,7 @@ func main() {
         codeTitle: "kaggle_hub.up",
         codeLang: "up",
         code: `import up.ml
-import up.ml.hub.kaggle
+import { kaggleOpenWeightPresets, parseKaggleHandle } from up.ml.hub.kaggle
 
 func main() {
     spec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it")
@@ -667,7 +667,7 @@ func main() {
         },
         codeTitle: "peft_adapters.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { AutogradEngine, DoRALinear, LoRALinear, QLoRALinear, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 21)
@@ -723,7 +723,7 @@ func main() {
         },
         codeTitle: "alignment_suite.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { dapoClipHigherLoss, dpoBatchLoss, ipoLossScalar, ktoLossScalar, orpoLossScalar, simpoLossScalar } from up.ml
 
 func main() {
     dpo = dpoBatchLoss([-1.2], [-3.4], [-1.5], [-3.0], 0.1, 0.05)
@@ -769,7 +769,7 @@ func main() {
         },
         codeTitle: "rl_discrete.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { AutogradEngine, CartPoleEnv, DoubleDqnAgent, PrioritizedReplayBuffer, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 13)
@@ -796,7 +796,7 @@ func main() {
         body: "Use Td3Agent (twin critics + delayed policy) and SacAgent (maximum-entropy continuous control) on ContinuousPendulumEnv, and grpoLoss for critic-free LLM reasoning RL.",
         codeTitle: "rl_td3_sac_grpo.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { AutogradEngine, ContinuousPendulumEnv, SacAgent, deviceCpu, grpoLoss } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 19)
@@ -851,7 +851,7 @@ func main() {
         codeTitle: "hpo_search.up",
         codeLang: "up",
         code: `import math
-import up.ml
+import { HpoStudy, SearchSpace, TpeSampler } from up.ml
 
 func main() {
     space = SearchSpace()
@@ -892,7 +892,7 @@ func main() {
         },
         codeTitle: "live_progress_viz.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { ProgressBar, asciiLineChart, sparkline } from up.ml
 
 func main() {
     pb = ProgressBar(10, 20, "train", true)
@@ -923,7 +923,7 @@ func main() {
         body: "deviceAuto selects the highest-priority available accelerator on the host and falls back to native LLVM O3 CPU execution. Use DeviceContext and withDevice (or MlRuntime with autocast) to scope placement cleanly.",
         codeTitle: "devices.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { DeviceContext, deviceAuto, listAvailableDevices, withDevice } from up.ml
 
 func main() {
     for dev in listAvailableDevices() {
@@ -986,7 +986,7 @@ func main() {
         },
         codeTitle: "distributed_parallel.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { ColumnParallelLinear, DeviceMesh, ProcessGroup, RowParallelLinear, estimateParallelMemoryMb } from up.ml
 
 func main() {
     pg = ProcessGroup(2, "nccl")
@@ -1033,7 +1033,7 @@ func main() {
         },
         codeTitle: "graph_onnx.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { GraphDType, GraphNode, ModelGraph, loadInferenceSession, optimizeModelGraph, saveOnnx, saveUpGraph } from up.ml
 import file
 
 func main() {
@@ -1080,7 +1080,7 @@ func main() {
         },
         codeTitle: "checkpoint_resume.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { AutogradEngine, CheckpointBundle, CheckpointManager, CheckpointMeta, LinearLayer, deviceCpu } from up.ml
 import file
 
 func main() {
@@ -1121,7 +1121,7 @@ func main() {
         },
         codeTitle: "tracking_artifact.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { ArtifactRegistry, ExperimentTracker, ModelArtifact, ModelCard, TrackerConfig } from up.ml
 import file
 
 func main() {
@@ -1157,7 +1157,7 @@ func main() {
         body: "QuantizedLinearInt8 achieves 3.94x compression with near-zero MSE, while QuantizedLinearInt4 achieves 6.40x compression at group size 32. Pair them with BatchInferenceQueue and LatencyTelemetry to serve OpenAI-compatible payloads with exact p50, p95, and p99 tracking.",
         codeTitle: "quantize_serve.up",
         codeLang: "up",
-        code: `import up.ml
+        code: `import { BatchInferenceQueue, EdgeServingEngine, QuantizedLinearInt4, QuantizedLinearInt8, llmInitWeights } from up.ml
 
 func main() {
     w = llmInitWeights(256 * 256, 33)

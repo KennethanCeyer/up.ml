@@ -46,7 +46,7 @@ up = "0.3.0"
 Define a 2 layer SiLU network with `sequential { ... }`, optimize with `AdamW` and `WarmupCosineLR`, clip gradients, and track convergence in `main.up`:
 
 ```up
-import up.ml
+import { AdamW, HuberLoss, Linear, ReactiveTrainer, WarmupCosineLR, clipGradNorm, sequential, siluModule, toTensor } from up.ml
 
 func main() {
     model = sequential { s =>
@@ -92,7 +92,7 @@ start_loss=0.4286 final_loss=0.0001
 `.upgraph` (`UPGR v1`) stores symbolic dynamic shapes, control-flow subgraphs (`If`, `Loop`, `Scan`), fused operators (`FusedLinearBiasAct`, `FusedResidualRMSNorm`), adaptive weight packing (FP16, BF16, INT8, INT4, Sparse CSR, Delta RLE), training metadata, and an FNV-64a integrity checksum trailer. Exporting via `saveOnnx()` lowers fused nodes back into standard ONNX Opset 18 operators automatically.
 
 ```up
-import up.ml
+import { GraphDType, GraphNode, ModelGraph, loadInferenceSession, optimizeModelGraph, saveOnnx, saveUpGraph } from up.ml
 import file
 
 func main() {

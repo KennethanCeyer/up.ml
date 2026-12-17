@@ -1,32 +1,34 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 400" width="680" height="400" role="img" aria-label="Model Graph Size: .upgraph vs ONNX vs Safetensors">
-<rect width="680" height="400" rx="8" fill="#ffffff" stroke="#e0e0e0" stroke-width="1" />
-<text x="28" y="34" fill="#111111" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Model Graph Size: .upgraph vs ONNX vs Safetensors</text>
-<text x="28" y="53" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">FP16 2.00x | INT8 3.95x | INT4 7.76x smaller than ONNX</text>
-<rect x="160.0" y="78.0" width="472.0" height="266.0" fill="#fafafa" stroke="#e0e0e0" stroke-width="1" />
-<line x1="160.0" y1="78.0" x2="160.0" y2="344.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="160.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
-<line x1="278.0" y1="78.0" x2="278.0" y2="344.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="278.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">20</text>
-<line x1="396.0" y1="78.0" x2="396.0" y2="344.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="396.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">40</text>
-<line x1="514.0" y1="78.0" x2="514.0" y2="344.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="514.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">60</text>
-<line x1="632.0" y1="78.0" x2="632.0" y2="344.0" stroke="#e5e5e5" stroke-width="1" />
-<text x="632.0" y="362.0" text-anchor="middle" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">80</text>
-<text x="150.0" y="107.8" text-anchor="end" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Safetensors + JSON</text>
-<rect x="160.0" y="86.4" width="439.0" height="36.3" rx="2" fill="#111111" />
-<text x="605.0" y="112.3" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">74.406</text>
-<text x="150.0" y="161.0" text-anchor="end" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">ONNX Protobuf (IR9)</text>
-<rect x="160.0" y="139.6" width="433.5" height="36.3" rx="2" fill="#111111" />
-<text x="599.5" y="165.5" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">73.476</text>
-<text x="150.0" y="214.2" text-anchor="end" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">.upgraph (FP16)</text>
-<rect x="160.0" y="192.8" width="217.3" height="36.3" rx="2" fill="#111111" />
-<text x="383.3" y="218.7" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">36.829</text>
-<text x="150.0" y="267.4" text-anchor="end" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">.upgraph (INT8)</text>
-<rect x="160.0" y="246.0" width="109.6" height="36.3" rx="2" fill="#111111" />
-<text x="275.6" y="271.9" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">18.583</text>
-<text x="150.0" y="320.6" text-anchor="end" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">.upgraph (INT4)</text>
-<rect x="160.0" y="299.2" width="55.9" height="36.3" rx="2" fill="#111111" />
-<text x="221.9" y="325.1" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">9.47</text>
-<text x="396.0" y="386.0" text-anchor="middle" fill="#666666" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Serialized Size (KB, lower is better)</text>
+<style>.up-mark{transition:opacity .15s ease}.up-mark:hover{opacity:.82}</style>
+<rect width="680" height="400" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="1" />
+<text x="28" y="34" fill="#101216" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="600" letter-spacing="-0.02em">Model Graph Size: .upgraph vs ONNX vs Safetensors</text>
+<text x="28" y="52" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">FP16 2.00x | INT8 3.95x | INT4 7.76x smaller than ONNX</text>
+<rect x="156.0" y="80.0" width="462.0" height="266.0" rx="10" fill="#f6f7f9" />
+<line x1="156.0" y1="80.0" x2="156.0" y2="346.0" stroke="#e7ebf1" stroke-width="1" />
+<text x="156.0" y="364.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
+<line x1="271.5" y1="80.0" x2="271.5" y2="346.0" stroke="#e7ebf1" stroke-width="1" />
+<text x="271.5" y="364.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">20</text>
+<line x1="387.0" y1="80.0" x2="387.0" y2="346.0" stroke="#e7ebf1" stroke-width="1" />
+<text x="387.0" y="364.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">40</text>
+<line x1="502.5" y1="80.0" x2="502.5" y2="346.0" stroke="#e7ebf1" stroke-width="1" />
+<text x="502.5" y="364.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">60</text>
+<line x1="618.0" y1="80.0" x2="618.0" y2="346.0" stroke="#e7ebf1" stroke-width="1" />
+<text x="618.0" y="364.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">80</text>
+<line x1="156.0" y1="80.0" x2="156.0" y2="346.0" stroke="#101216" stroke-width="1.2" />
+<text x="142.0" y="109.8" text-anchor="end" fill="#101216" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="500">Safetensors + JSON</text>
+<rect class="up-mark" data-series="Format Size (KB)" data-label="Safetensors + JSON" data-value="74.406" x="156.0" y="91.6" width="429.7" height="30.0" rx="3" fill="#101216"><title>Format Size (KB) - Safetensors + JSON: 74.406</title></rect>
+<text x="594.7" y="112.5" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">74.406</text>
+<text x="142.0" y="163.0" text-anchor="end" fill="#101216" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="500">ONNX Protobuf (IR9)</text>
+<rect class="up-mark" data-series="Format Size (KB)" data-label="ONNX Protobuf (IR9)" data-value="73.476" x="156.0" y="144.8" width="424.3" height="30.0" rx="3" fill="#101216"><title>Format Size (KB) - ONNX Protobuf (IR9): 73.476</title></rect>
+<text x="589.3" y="165.7" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">73.476</text>
+<text x="142.0" y="216.2" text-anchor="end" fill="#101216" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="500">.upgraph (FP16)</text>
+<rect class="up-mark" data-series="Format Size (KB)" data-label=".upgraph (FP16)" data-value="36.829" x="156.0" y="198.0" width="212.7" height="30.0" rx="3" fill="#101216"><title>Format Size (KB) - .upgraph (FP16): 36.829</title></rect>
+<text x="377.7" y="218.9" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">36.829</text>
+<text x="142.0" y="269.4" text-anchor="end" fill="#101216" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="500">.upgraph (INT8)</text>
+<rect class="up-mark" data-series="Format Size (KB)" data-label=".upgraph (INT8)" data-value="18.583" x="156.0" y="251.2" width="107.3" height="30.0" rx="3" fill="#101216"><title>Format Size (KB) - .upgraph (INT8): 18.583</title></rect>
+<text x="272.3" y="272.1" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">18.583</text>
+<text x="142.0" y="322.6" text-anchor="end" fill="#101216" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="500">.upgraph (INT4)</text>
+<rect class="up-mark" data-series="Format Size (KB)" data-label=".upgraph (INT4)" data-value="9.47" x="156.0" y="304.4" width="54.7" height="30.0" rx="3" fill="#101216"><title>Format Size (KB) - .upgraph (INT4): 9.47</title></rect>
+<text x="219.7" y="325.3" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">9.47</text>
+<text x="387.0" y="386.0" text-anchor="middle" fill="#6b7280" font-family="'Gilroy', 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Serialized Size (KB, lower is better)</text>
 </svg>

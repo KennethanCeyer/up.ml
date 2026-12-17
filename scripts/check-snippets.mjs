@@ -203,7 +203,11 @@ function runOne(i) {
       .replace(/^import\s+up\.ml\.hub\.huggingface\b/gm, "import src.hub.huggingface")
       .replace(/^import\s+up\.ml\.hub\.kaggle\b/gm, "import src.hub.kaggle")
       .replace(/^import\s+up\.ml\.hub\b/gm, "import src.hub.mod")
-      .replace(/^import\s+up\.ml\b/gm, "import src.mod");
+      .replace(/^import\s+up\.ml\b/gm, "import src.mod")
+      .replace(/\bfrom\s+up\.ml\.hub\.huggingface\b/gm, "from src.hub.huggingface")
+      .replace(/\bfrom\s+up\.ml\.hub\.kaggle\b/gm, "from src.hub.kaggle")
+      .replace(/\bfrom\s+up\.ml\.hub\b/gm, "from src.hub.mod")
+      .replace(/\bfrom\s+up\.ml\b/gm, "from src.mod");
     const tmpFile = path.join(TMP_DIR, `snip_${i}.up`);
     fs.writeFileSync(tmpFile, rewritten + "\n");
 

@@ -5,7 +5,7 @@ Fine-tunes a rank-2 LoRA adapter, verifies bit-exact inference after mergeIntoBa
 ## Core Code
 
 ```up
-import up.ml
+import { AdamWOptimizer, AutogradEngine, LinearLayer, LoRALinear, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 7)

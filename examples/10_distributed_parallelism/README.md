@@ -5,7 +5,7 @@ Verifies exact Megatron Column/Row TP math (max_diff=0.000000000), ZeRO-3 sharde
 ## Core Code
 
 ```up
-import up.ml
+import { ColumnParallelLinear, DeviceMesh, ProcessGroup, RowParallelLinear, estimateParallelMemoryMb, llmInitWeights, pipelineBubbleRatio } from up.ml
 
 func main() {
     pg = ProcessGroup(4, "in-process")

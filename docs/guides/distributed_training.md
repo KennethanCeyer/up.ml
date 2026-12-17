@@ -37,7 +37,7 @@ $$M_{\text{static}}(\Psi, N_{\text{DP}}, s) = \begin{cases} 2\Psi + 2\Psi + 12\P
 3. **Step 3**: Materialize synchronized full weights for the next forward pass with `pg.allGather(updated)`.
 
 ```up
-import up.ml
+import { ProcessGroup, ZeroOptimizerShard } from up.ml
 
 func main() {
     pg = ProcessGroup(4, "nccl")
@@ -70,7 +70,7 @@ This identity is **mathematically exact** (zero approximation error) and require
 ### Step-by-Step Megatron TP Implementation
 
 ```up
-import up.ml
+import { ColumnParallelLinear, ProcessGroup, RowParallelLinear } from up.ml
 
 func main() {
     pg = ProcessGroup(2, "nccl")
@@ -108,7 +108,7 @@ $$\mathcal{L}_{\text{aux}} = E \sum_{i=1}^{E} f_i P_i$$
 ### Step-by-Step 5D Parallelism Planning
 
 ```up
-import up.ml
+import { DeviceMesh, ExpertParallelRouter, estimateParallelMemoryMb, pipelineBubbleRatio, pipelineSchedule1f1b, ringAttentionStep } from up.ml
 
 func main() {
     mesh = DeviceMesh(2, 4, 2, 2, 1)

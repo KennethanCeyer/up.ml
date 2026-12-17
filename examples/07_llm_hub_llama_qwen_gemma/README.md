@@ -6,8 +6,8 @@ Resolves external HuggingFace and Kaggle open-weight checkpoints. Real BF16 CPU 
 
 ```up
 import up.ml
-import up.ml.hub.huggingface
-import up.ml.hub.kaggle
+import { hfResolveUrl } from up.ml.hub.huggingface
+import { parseKaggleHandle } from up.ml.hub.kaggle
 
 func main() {
     # Resolve external open-weight URLs (zero model weights committed to Git)
@@ -44,9 +44,9 @@ hf_llama_url=https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/resolve/
 hf_qwen_url=https://huggingface.co/Qwen/Qwen3-0.6B/resolve/main/model.safetensors
 kaggle_gemma_url=https://www.kaggle.com/api/v1/models/google/gemma-3/transformers/gemma-3-1b-it/1/download
 fixture=offline_smoke_2L_d16_V32 (real 135M-500M weights: run llama_hf.up / qwen_hf.up / gemma_hf.up)
-llama_arch=llama decoded=12 elapsed_ms=34.56
-qwen_arch=qwen3 decoded=12 elapsed_ms=38.91
-gemma_arch=gemma3_text decoded=2 elapsed_ms=31.55
+llama_arch=llama decoded=12 elapsed_ms=21.65
+qwen_arch=qwen3 decoded=12 elapsed_ms=29.35
+gemma_arch=gemma3_text decoded=2 elapsed_ms=22.40
 ```
 
 ## Chart (`up.plot`)

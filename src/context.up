@@ -82,7 +82,7 @@ class MlRuntime {
 ## @param rt Active MlRuntime instance.
 ## @param body Trailing block invoked with gradient tracking disabled.
 ## @example
-## import up.ml
+## import { MlRuntime, noGradBlock } from up.ml
 ## func main() {
 ##     rt = MlRuntime()
 ##     noGradBlock(rt) { r =>

@@ -6,7 +6,7 @@ Fuses a 6-node graph into 3 FusedLinearBiasAct/RMSNorm ops, exports .upgraph (up
 
 ```up
 import file
-import up.ml
+import { GraphDType, GraphInferenceSession, GraphNode, ModelGraph, loadInferenceSession, loadOnnx, optimizeModelGraph, saveOnnx, saveUpGraph } from up.ml
 
 func main() {
     g = ModelGraph("edge_mlp", 18)

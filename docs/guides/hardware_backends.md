@@ -17,7 +17,7 @@
 ## Idiomatic Placement & Lexical Device Scoping
 
 ```up
-import up.ml
+import { AutogradEngine, DeviceContext, deviceAuto, deviceMps, deviceTpu, withDevice } from up.ml
 
 func main() {
     # Automatically select the best available accelerator (CUDA -> MPS -> TPU -> ROCm -> XPU -> Vulkan -> CPU)

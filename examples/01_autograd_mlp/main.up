@@ -2,8 +2,8 @@
 # Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/01_autograd_mlp/main.up
 
-import up.ml
-import up.plot
+import { AdamWOptimizer, AutogradEngine, CosineAnnealingScheduler, LinearLayer, Tensor, clipGradNorm, deviceCpu } from up.ml
+import { Figure, PlotTheme, figureSize, saveSvg, themeDark, themeLight } from up.plot
 
 func buildLossFigure(steps: List<float>, losses: List<float>, subtitle: str, th: PlotTheme) -> Figure {
     midIdx = len(losses) / 2

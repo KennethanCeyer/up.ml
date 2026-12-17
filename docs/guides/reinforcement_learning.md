@@ -54,7 +54,7 @@ $$\mathcal{L}_{\text{PPO}}(\theta) = -\mathbb{E}_t\!\left[\min\!\left(\rho_t(\th
 3. **Step 3**: Update `ppo` on the collected trajectory via GAE (`gamma = 0.99`, `lambda = 0.95`).
 
 ```up
-import up.ml
+import { AutogradEngine, CartPoleEnv, DoubleDqnAgent, PpoAgent, PrioritizedReplayBuffer, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 42)
@@ -103,7 +103,7 @@ $$J(\pi) = \sum_{t} \mathbb{E}_{(s_t, a_t) \sim \rho_\pi}\!\left[r(s_t, a_t) + \
 ### Step-by-Step Continuous Control Implementation
 
 ```up
-import up.ml
+import { AutogradEngine, ContinuousPendulumEnv, SacAgent, Td3Agent, deviceCpu } from up.ml
 
 func main() {
     eng = AutogradEngine(deviceCpu(), 19)
@@ -137,7 +137,7 @@ $$\hat{A}_i = \frac{r_i - \operatorname{mean}(\{r_1,\dots,r_G\})}{\operatorname{
 $$\mathcal{L}_{\text{GRPO}}(\theta) = -\frac{1}{G}\sum_{i=1}^{G}\left[\min\!\left(\rho_i \hat{A}_i,\; \operatorname{clip}(\rho_i, 1-\epsilon, 1+\epsilon)\hat{A}_i\right) - \beta\, \mathbb{D}_{\text{KL}}(\pi_\theta \| \pi_{\text{ref}})\right]$$
 
 ```up
-import up.ml
+import { grpoGroupAdvantages, grpoLoss } from up.ml
 
 func main() {
     newLogps = [-1.0, -1.8, -0.7, -1.3]

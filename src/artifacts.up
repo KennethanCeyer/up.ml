@@ -4,9 +4,9 @@ import file
 import json
 import math
 import time
-import graph_ir
-import graph_codec
-import tracking
+import { ModelGraph } from graph_ir
+import { upGraphChecksum } from graph_codec
+import { ExperimentTracker } from tracking
 
 ## Reference to a single serialized file belonging to a ModelArtifact (weights, graph, ONNX, or report).
 class ArtifactFileRef {

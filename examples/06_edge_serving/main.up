@@ -4,8 +4,8 @@
 
 import math
 import time
-import up.ml
-import up.plot
+import { BatchInferenceQueue, DeviceContext, EdgeServingEngine, QuantizedLinearInt4, QuantizedLinearInt8, deviceCpu, withDevice } from up.ml
+import { Figure, PlotTheme, figureSize, saveSvg, themeDark, themeLight } from up.plot
 
 func buildQuantFigure(ratios: List<float>, subtitle: str, th: PlotTheme) -> Figure {
     names = ["FP32 Baseline", "INT8 Per-Channel", "INT4 Group-32"]

@@ -4,7 +4,7 @@ import math
 import mlClamp from device
 import Tensor from tensor
 import mlDynTensor, DynOp from autograd_core
-import autograd_ops
+import { whereTensor } from autograd_ops
 import autograd_reduce
 
 ## Cross-Entropy Loss supporting label smoothing and ignoreIndex masking with full dynamic autograd.

@@ -1,4 +1,4 @@
 config=micro_4L_d96_V1024 params=504672 init=random_fp32 prompt=[1, 17, 42] decode_len=24
-llama3_arch: ms_tok=6.25 (160.1 tok/s) ids=[737, 611, 12, 919, 125, 972, 989, 972, ...]
-qwen3_arch:  ms_tok=6.47 (154.6 tok/s) ids=[370, 883, 574, 126, 929, 575, 504, 39, ...]
-gemma3_arch: ms_tok=6.06 (165.1 tok/s) ids=[728, 355, 597, 313, 728, 541, 295, 357, ...]
+llama3_arch: ms_tok=1.63 (615.1 tok/s) ids=[737, 611, 12, 919, 125, 972, 989, 972, ...]
+qwen3_arch:  ms_tok=1.56 (639.6 tok/s) ids=[370, 883, 574, 126, 929, 575, 504, 39, ...]
+gemma3_arch: ms_tok=1.49 (672.4 tok/s) ids=[728, 355, 597, 313, 728, 541, 295, 357, ...]

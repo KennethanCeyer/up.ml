@@ -588,7 +588,7 @@ func estimateParallelMemoryMb(numParamsMillions: float, dpSize: int = 1, tpSize:
 ## @param pg Active ProcessGroup.
 ## @param rankParams Parameter lists indexed by rank.
 ## @example
-## import up.ml
+## import { AutogradEngine, ProcessGroup, ddpSyncGrads, deviceCpu } from up.ml
 ## func main() {
 ##     eng = AutogradEngine(deviceCpu(), 42)
 ##     p0 = eng.makeTensor([2], [1.0, 2.0], true)
