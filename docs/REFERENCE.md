@@ -367,6 +367,58 @@ External native 2x-unrolled L2-resident AdamW parameter sweep with interleaved F
 
 External native fused SGD parameter update with momentum and weight decay.
 
+### `func extUpmlZeroF32(n: int64, dst: Ptr) -> nil`
+
+External native zero-fill routine for contiguous float32 buffers.
+
+### `func extUpmlF64ToF32(n: int64, src: Ptr, dst: Ptr) -> nil`
+
+External native vectorized float64-to-float32 buffer conversion.
+
+### `func extUpmlF32ToF64(n: int64, src: Ptr, dst: Ptr) -> nil`
+
+External native vectorized float32-to-float64 buffer conversion.
+
+### `func extUpmlSumF32(n: int64, src: Ptr) -> float64`
+
+External native vectorized FP64-accumulated sum over a contiguous float32 buffer.
+
+### `func extUpmlReadF32Elem(src: Ptr, idx: int64) -> float64`
+
+External native single-element float32 read helper.
+
+### `func extUpmlWriteF32Elem(dst: Ptr, idx: int64, val: float64) -> nil`
+
+External native single-element float32 write helper.
+
+### `func extUpmlLinearBiasActF32(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, bias: Ptr, hasBias: int32, actTag: int32, out: Ptr) -> nil`
+
+External native direct FP32 fused linear + bias + activation kernel.
+
+### `func extUpmlLinearBwdF32(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, dOut: Ptr, needBias: int32, dBias: Ptr, needDx: int32, dX: Ptr, needDw: int32, dW: Ptr) -> nil`
+
+External native direct FP32 linear backward kernel (dBias, dX, dW).
+
+### `func extUpmlReluFwdF32(n: int64, x: Ptr, out: Ptr) -> nil`
+
+External native direct FP32 ReLU forward kernel.
+
+### `func extUpmlReluBwdF32(n: int64, x: Ptr, dOut: Ptr, dIn: Ptr, overwrite: int32) -> nil`
+
+External native direct FP32 ReLU backward kernel with overwrite mode.
+
+### `func extUpmlMseFwdF32(n: int64, pred: Ptr, tgt: Ptr) -> float64`
+
+External native direct FP32 MSE loss forward kernel.
+
+### `func extUpmlMseBwdF32(n: int64, pred: Ptr, tgt: Ptr, scale: float64, dPred: Ptr, overwrite: int32) -> nil`
+
+External native direct FP32 MSE loss backward kernel with overwrite mode.
+
+### `func extUpmlAdamwStepF32(n: int64, p: Ptr, g: Ptr, mv: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil`
+
+External native direct FP32 L2-resident bias-corrected AdamW parameter sweep.
+
 ### `func mlNativeProbeMode() -> int`
 
 Probe and cache availability of the optional native C/SIMD kernel library at runtime. Honors UP_ML_NO_NATIVE=1 to force pure-up execution and UP_ML_NATIVE_LIB=/path/to/lib for custom builds.
@@ -453,6 +505,40 @@ Parameters:
 - `requiresGrad`: Whether gradients should be accumulated during backward.
 - `dev`: Compute device descriptor.
 
+#### `Tensor.gradF32Ptr() -> Ptr => this.gradF32.ptr().offset(128)`
+
+Return the 128-byte staggered native pointer to the FP32 gradient buffer (avoids 4KB L1D aliasing with dataF32).
+
+Returns: Native pointer to the first float32 gradient element.
+
+#### `Tensor.toF32() -> Tensor`
+
+Convert this tensor in place to compact 4-byte native IEEE-754 FP32 storage when native SIMD is active.
+
+Returns: This tensor (chainable).
+
+#### `Tensor.toF64() -> Tensor`
+
+Materialize native FP32 data and gradient buffers back into List<float> FP64 storage.
+
+Returns: This tensor (chainable).
+
+#### `Tensor.setDataF32(vals: List<float>) -> nil`
+
+Populate tensor values from a List<float> into native FP32 storage (or FP64 when pure-up fallback is active).
+
+Parameters:
+
+- `vals`: Flat row-major element values matching tensor size.
+
+#### `Tensor.setGradF32(vals: List<float>) -> nil`
+
+Populate tensor gradients from a List<float> into native FP32 storage (or FP64 when pure-up fallback is active).
+
+Parameters:
+
+- `vals`: Flat row-major gradient values matching tensor size.
+
 #### `Tensor.zeroGrad() -> nil`
 
 Reset every element of the gradient buffer to 0.0.
@@ -478,6 +564,12 @@ Returns: Element count.
 Return the first scalar element of the tensor (or 0.0 if empty).
 
 Returns: Scalar float value.
+
+#### `Tensor.sumValue() -> float`
+
+Return the FP64-accumulated sum of all elements in the tensor (works in both FP32 and FP64 modes).
+
+Returns: Scalar sum of all tensor elements.
 
 #### `Tensor.to(dev: Device) -> Tensor`
 
@@ -538,6 +630,14 @@ Parameters:
 - `dev`: Target Device descriptor.
 - `seed`: Non-zero PRNG seed (0 defaults to 42).
 
+#### `AutogradEngine.setPrecision(prec: str) -> nil`
+
+Set default tensor storage precision ("fp32" for compact native 4-byte float32 SIMD, or "fp64" for List<float>).
+
+Parameters:
+
+- `prec`: Target precision identifier ("fp32" or "fp64").
+
 #### `AutogradEngine.randFloat() -> float`
 
 Draw a uniform pseudo-random float in [0.0, 1.0).
@@ -584,6 +684,18 @@ Parameters:
 - `zeroData`: When true, zero-initialize reused data buffers.
 
 Returns: Registered intermediate Tensor ready to be filled in place.
+
+#### `AutogradEngine.acquireTapeTensorF32(shape: List<int>, sz: int, requiresGrad: bool) -> Tensor`
+
+Acquire or allocate an intermediate native FP32 op output tensor eligible for O(1) LIFO recycling.
+
+Parameters:
+
+- `shape`: Tensor dimensions.
+- `sz`: Flat element count matching shape.
+- `requiresGrad`: Whether to track gradients.
+
+Returns: Registered intermediate native FP32 Tensor ready to be filled in place.
 
 #### `AutogradEngine.zeros(shape: List<int>, requiresGrad: bool) -> Tensor`
 

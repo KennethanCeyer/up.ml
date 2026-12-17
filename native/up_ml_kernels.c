@@ -15,6 +15,8 @@
 #define UPML_EXPORT __attribute__((visibility("default")))
 #endif
 
+#include "up_ml_f32.h"
+
 UPML_EXPORT int32_t upml_native_version(void) {
     return 2;
 }
@@ -874,14 +876,7 @@ UPML_EXPORT void upml_adamw_step_f64_mv32(int64_t n, double *p, const double *g,
     const __m512 ves = _mm512_set1_ps((float)eff_step), vee = _mm512_set1_ps((float)eff_eps);
     const __m512d vdec = _mm512_set1_pd(decay);
     const __m512 vzero = _mm512_setzero_ps();
-    const int stream_g = (n >= 32768);
     for (; i + 32 <= n; i += 32) {
-        if (stream_g) {
-            _mm_prefetch((const char *)(g + i + 64), _MM_HINT_NTA);
-            _mm_prefetch((const char *)(g + i + 72), _MM_HINT_NTA);
-            _mm_prefetch((const char *)(g + i + 80), _MM_HINT_NTA);
-            _mm_prefetch((const char *)(g + i + 88), _MM_HINT_NTA);
-        }
         float *mv0 = mv + (size_t)i * 2u;
         float *mv1 = mv0 + 32;
 
@@ -931,12 +926,7 @@ UPML_EXPORT void upml_adamw_step_f64_mv32(int64_t n, double *p, const double *g,
     const __m256 ves = _mm256_set1_ps((float)eff_step), vee = _mm256_set1_ps((float)eff_eps);
     const __m256d vdec = _mm256_set1_pd(decay);
     const __m256 vhalf = _mm256_set1_ps(0.5f), v15 = _mm256_set1_ps(1.5f), vzero = _mm256_setzero_ps();
-    const int stream_g = (n >= 32768);
     for (; i + 16 <= n; i += 16) {
-        if (stream_g) {
-            _mm_prefetch((const char *)(g + i + 64), _MM_HINT_NTA);
-            _mm_prefetch((const char *)(g + i + 72), _MM_HINT_NTA);
-        }
         float *mv0 = mv + (size_t)i * 2u;
         __m256 vg0 = _mm256_insertf128_ps(_mm256_castps128_ps256(_mm256_cvtpd_ps(_mm256_loadu_pd(g + i +  0))),
                                           _mm256_cvtpd_ps(_mm256_loadu_pd(g + i +  4)), 1);

@@ -292,7 +292,68 @@ test "up.ml native-simd vs pure-up fallback exact numerical parity across all ac
     ro = sess.run(fm)
     assertEq(len(ro["y"]), 8)
 
+    # Exercise pure-up setDataF32/setGradF32/toF32/sumValue fallback
+    tPure = eng.makeTensor([4], [1.0, -2.0, 3.0, -4.0], true)
+    tPure.setDataF32([2.0, -1.0, 4.0, -3.0])
+    tPure.setGradF32([0.5, -0.5, 0.25, -0.25])
+    assertTrue(abs(tPure.sumValue() - 2.0) < 1e-6)
+
     # Restore default native probing
     mlSetForcePureUp(false)
+}
+
+test "up.ml native FP32 autograd, LIFO tape recycling, and AdamW numerical parity" {
+    # Compare native FP32 AutogradEngine + AdamW against FP64 reference across 2 training steps
+    w1Data = listFill(8 * 16, 0.0)
+    w2Data = listFill(16 * 8, 0.0)
+    xData = listFill(4 * 8, 0.0)
+    yData = listFill(4 * 8, 0.0)
+    for i in range(len(w1Data)) { w1Data[i] = float((i % 9) - 4) * 0.05 }
+    for i in range(len(w2Data)) { w2Data[i] = float((i % 7) - 3) * 0.05 }
+    for i in range(len(xData)) { xData[i] = float((i % 5) - 2) * 0.2 }
+    for i in range(len(yData)) { yData[i] = float((i % 3) - 1) * 0.15 }
+
+    eng64 = AutogradEngine(deviceCpu(), 11)
+    l1a = LinearLayer(eng64, 8, 16); l2a = LinearLayer(eng64, 16, 8)
+    l1a.weight.data = w1Data.clone(); l1a.bias.data = listFill(16, 0.0)
+    l2a.weight.data = w2Data.clone(); l2a.bias.data = listFill(8, 0.0)
+    psa = List<Tensor>(); psa.extend(l1a.params()); psa.extend(l2a.params())
+    opta = AdamWOptimizer(psa, 1e-3, 0.9, 0.999, 1e-8, 0.01)
+    xa = eng64.makeTensor([4, 8], xData.clone(), false)
+    ya = eng64.makeTensor([4, 8], yData.clone(), false)
+
+    eng32 = AutogradEngine(deviceCpu(), 11)
+    eng32.setPrecision("fp32")
+    l1b = LinearLayer(eng32, 8, 16); l2b = LinearLayer(eng32, 16, 8)
+    l1b.weight.setDataF32(w1Data.clone()); l1b.bias.setDataF32(listFill(16, 0.0))
+    l2b.weight.setDataF32(w2Data.clone()); l2b.bias.setDataF32(listFill(8, 0.0))
+    psb = List<Tensor>(); psb.extend(l1b.params()); psb.extend(l2b.params())
+    optb = AdamWOptimizer(psb, 1e-3, 0.9, 0.999, 1e-8, 0.01)
+    xb = eng32.makeTensor([4, 8], xData.clone(), false)
+    yb = eng32.makeTensor([4, 8], yData.clone(), false)
+
+    for step in range(3) {
+        eng64.clearTape(); opta.zeroGrad()
+        la = eng64.mseLoss(l2a.forward(eng64, eng64.relu(l1a.forward(eng64, xa))), ya)
+        eng64.backward(la); opta.step()
+
+        eng32.clearTape(); optb.zeroGrad()
+        lb = eng32.mseLoss(l2b.forward(eng32, eng32.relu(l1b.forward(eng32, xb))), yb)
+        eng32.backward(lb); optb.step()
+
+        assertTrue(abs(la.item() - lb.item()) < 1e-4)
+        assertTrue(abs(l1a.weight.sumValue() - l1b.weight.sumValue()) < 1e-3)
+        assertTrue(abs(l2a.weight.sumValue() - l2b.weight.sumValue()) < 1e-3)
+    }
+
+    # Verify round-trip toF32 / toF64 / ensureGrad / setGradF32
+    _ = l1b.weight.toF64()
+    assertTrue(!l1b.weight.isF32)
+    assertEq(len(l1b.weight.data), 8 * 16)
+    _ = l1b.weight.toF32()
+    l1b.weight.ensureGrad()
+    l1b.weight.setGradF32(listFill(8 * 16, 0.02))
+    optb.step()
+    assertTrue(abs(l1b.weight.sumValue()) < 100.0)
 }
 

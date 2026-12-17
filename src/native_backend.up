@@ -75,6 +75,58 @@ func extUpmlAdamwStepF64Mv32(n: int64, p: Ptr, g: Ptr, mv: Ptr, b1: float64, om1
 @c.extern(lib = "up_ml_native", sym = "upml_sgd_step_f64")
 func extUpmlSgdStepF64(n: int64, p: Ptr, g: Ptr, vel: Ptr, lr: float64, momentum: float64, weightDecay: float64) -> nil
 
+## External native zero-fill routine for contiguous float32 buffers.
+@c.extern(lib = "up_ml_native", sym = "upml_zero_f32")
+func extUpmlZeroF32(n: int64, dst: Ptr) -> nil
+
+## External native vectorized float64-to-float32 buffer conversion.
+@c.extern(lib = "up_ml_native", sym = "upml_f64_to_f32")
+func extUpmlF64ToF32(n: int64, src: Ptr, dst: Ptr) -> nil
+
+## External native vectorized float32-to-float64 buffer conversion.
+@c.extern(lib = "up_ml_native", sym = "upml_f32_to_f64")
+func extUpmlF32ToF64(n: int64, src: Ptr, dst: Ptr) -> nil
+
+## External native vectorized FP64-accumulated sum over a contiguous float32 buffer.
+@c.extern(lib = "up_ml_native", sym = "upml_sum_f32")
+func extUpmlSumF32(n: int64, src: Ptr) -> float64
+
+## External native single-element float32 read helper.
+@c.extern(lib = "up_ml_native", sym = "upml_read_f32_elem")
+func extUpmlReadF32Elem(src: Ptr, idx: int64) -> float64
+
+## External native single-element float32 write helper.
+@c.extern(lib = "up_ml_native", sym = "upml_write_f32_elem")
+func extUpmlWriteF32Elem(dst: Ptr, idx: int64, val: float64) -> nil
+
+## External native direct FP32 fused linear + bias + activation kernel.
+@c.extern(lib = "up_ml_native", sym = "upml_linear_bias_act_f32")
+func extUpmlLinearBiasActF32(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, bias: Ptr, hasBias: int32, actTag: int32, out: Ptr) -> nil
+
+## External native direct FP32 linear backward kernel (dBias, dX, dW).
+@c.extern(lib = "up_ml_native", sym = "upml_linear_bwd_f32")
+func extUpmlLinearBwdF32(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, dOut: Ptr, needBias: int32, dBias: Ptr, needDx: int32, dX: Ptr, needDw: int32, dW: Ptr) -> nil
+
+## External native direct FP32 ReLU forward kernel.
+@c.extern(lib = "up_ml_native", sym = "upml_relu_fwd_f32")
+func extUpmlReluFwdF32(n: int64, x: Ptr, out: Ptr) -> nil
+
+## External native direct FP32 ReLU backward kernel with overwrite mode.
+@c.extern(lib = "up_ml_native", sym = "upml_relu_bwd_f32")
+func extUpmlReluBwdF32(n: int64, x: Ptr, dOut: Ptr, dIn: Ptr, overwrite: int32) -> nil
+
+## External native direct FP32 MSE loss forward kernel.
+@c.extern(lib = "up_ml_native", sym = "upml_mse_fwd_f32")
+func extUpmlMseFwdF32(n: int64, pred: Ptr, tgt: Ptr) -> float64
+
+## External native direct FP32 MSE loss backward kernel with overwrite mode.
+@c.extern(lib = "up_ml_native", sym = "upml_mse_bwd_f32")
+func extUpmlMseBwdF32(n: int64, pred: Ptr, tgt: Ptr, scale: float64, dPred: Ptr, overwrite: int32) -> nil
+
+## External native direct FP32 L2-resident bias-corrected AdamW parameter sweep.
+@c.extern(lib = "up_ml_native", sym = "upml_adamw_step_f32")
+func extUpmlAdamwStepF32(n: int64, p: Ptr, g: Ptr, mv: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil
+
 ## Probe and cache availability of the optional native C/SIMD kernel library at runtime.
 ##
 ## Honors UP_ML_NO_NATIVE=1 to force pure-up execution and UP_ML_NATIVE_LIB=/path/to/lib for custom builds.

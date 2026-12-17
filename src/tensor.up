@@ -1,9 +1,10 @@
 # up.ml: Tape-based reverse-mode autograd engine and N-dimensional Tensor
 
+import bytes
 import c
 import math
 import Device, deviceCpu, mlClamp from device
-import extUpmlGemmF64, extUpmlLinearBiasActF64, extUpmlLinearBwdF64, extUpmlGeluF64, extUpmlReluFwdF64, extUpmlReluBwdF64, extUpmlMseFwdF64, extUpmlMseBwdF64, extUpmlZeroF64, mlNativeIsAvailable, mlPadeTanh from native_backend
+import extUpmlF32ToF64, extUpmlF64ToF32, extUpmlGemmF64, extUpmlGeluF64, extUpmlLinearBiasActF32, extUpmlLinearBiasActF64, extUpmlLinearBwdF32, extUpmlLinearBwdF64, extUpmlMseBwdF32, extUpmlMseBwdF64, extUpmlMseFwdF32, extUpmlMseFwdF64, extUpmlReadF32Elem, extUpmlReluBwdF32, extUpmlReluBwdF64, extUpmlReluFwdF32, extUpmlReluFwdF64, extUpmlSumF32, extUpmlWriteF32Elem, extUpmlZeroF32, extUpmlZeroF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 
 ## Operation tag recorded on the reverse-mode autograd tape.
 enum OpKind {
@@ -83,6 +84,9 @@ class Tensor {
     auxFloats: List<float>
     dagVisited: bool
     gradZeroed: bool
+    isF32: bool
+    dataF32: Bytes
+    gradF32: Bytes
 
     ## Construct a Tensor with an explicit tape ID, shape, backing buffer, and device.
     ## @param id AutogradEngine tensor identifier (-1 for standalone dynamic-graph tensors).
@@ -110,26 +114,94 @@ class Tensor {
         this.auxFloats = List<float>()
         this.dagVisited = false
         this.gradZeroed = false
+        this.isF32 = false
+        this.dataF32 = bytes.alloc(0)
+        this.gradF32 = bytes.alloc(0)
+    }
+
+    ## Return the 128-byte staggered native pointer to the FP32 gradient buffer (avoids 4KB L1D aliasing with dataF32).
+    ## @return Native pointer to the first float32 gradient element.
+    func gradF32Ptr() -> Ptr => this.gradF32.ptr().offset(128)
+
+    ## Convert this tensor in place to compact 4-byte native IEEE-754 FP32 storage when native SIMD is active.
+    ## @return This tensor (chainable).
+    func toF32() -> Tensor {
+        if this.isF32 || !mlNativeIsAvailable() { return this }
+        sz = this.size
+        if sz > 0 {
+            this.dataF32 = bytes.alloc(sz * 4)
+            if len(this.data) == sz { extUpmlF64ToF32(sz, this.data.cPtr(), this.dataF32.ptr()) }
+            if this.requiresGrad {
+                this.gradF32 = bytes.alloc(sz * 4 + 128)
+                if len(this.grad) == sz { extUpmlF64ToF32(sz, this.grad.cPtr(), this.gradF32.ptr().offset(128)) }
+            }
+        }
+        this.isF32 = true; this.dtype = "fp32"; this.data = List<float>(); this.grad = List<float>()
+        return this
+    }
+
+    ## Materialize native FP32 data and gradient buffers back into List<float> FP64 storage.
+    ## @return This tensor (chainable).
+    func toF64() -> Tensor {
+        if !this.isF32 { return this }
+        sz = this.size
+        if sz > 0 && mlNativeIsAvailable() {
+            d = listFill(sz, 0.0); extUpmlF32ToF64(sz, this.dataF32.ptr(), d.cPtr()); this.data = d
+            if this.requiresGrad && len(this.gradF32) >= sz * 4 + 128 {
+                g = listFill(sz, 0.0); extUpmlF32ToF64(sz, this.gradF32.ptr().offset(128), g.cPtr()); this.grad = g
+            } else { this.grad = List<float>() }
+        }
+        this.isF32 = false; this.dtype = "fp64"; this.dataF32 = bytes.alloc(0); this.gradF32 = bytes.alloc(0)
+        return this
+    }
+
+    ## Populate tensor values from a List<float> into native FP32 storage (or FP64 when pure-up fallback is active).
+    ## @param vals Flat row-major element values matching tensor size.
+    func setDataF32(vals: List<float>) -> nil {
+        sz = len(vals); this.size = sz
+        if mlNativeIsAvailable() && sz > 0 {
+            if len(this.dataF32) < sz * 4 { this.dataF32 = bytes.alloc(sz * 4) }
+            extUpmlF64ToF32(sz, vals.cPtr(), this.dataF32.ptr())
+            if this.requiresGrad && len(this.gradF32) < sz * 4 + 128 { this.gradF32 = bytes.alloc(sz * 4 + 128) }
+            this.isF32 = true; this.dtype = "fp32"; this.data = List<float>(); this.grad = List<float>()
+            return
+        }
+        this.isF32 = false; this.data = vals
+        if this.requiresGrad && len(this.grad) != sz { this.grad = listFill(sz, 0.0) }
+    }
+
+    ## Populate tensor gradients from a List<float> into native FP32 storage (or FP64 when pure-up fallback is active).
+    ## @param vals Flat row-major gradient values matching tensor size.
+    func setGradF32(vals: List<float>) -> nil {
+        sz = len(vals); this.gradZeroed = false
+        if this.isF32 && mlNativeIsAvailable() && sz > 0 {
+            if len(this.gradF32) < sz * 4 + 128 { this.gradF32 = bytes.alloc(sz * 4 + 128) }
+            extUpmlF64ToF32(sz, vals.cPtr(), this.gradF32.ptr().offset(128))
+            return
+        }
+        this.grad = vals
     }
 
     ## Reset every element of the gradient buffer to 0.0.
     func zeroGrad() -> nil {
-        g = this.grad
-        n = len(g)
         this.gradZeroed = true
-        if n == 0 { return }
-        if mlNativeIsAvailable() {
-            extUpmlZeroF64(n, g.cPtr())
+        if this.isF32 {
+            if this.size > 0 && len(this.gradF32) >= this.size * 4 + 128 && mlNativeIsAvailable() { extUpmlZeroF32(this.size, this.gradF32.ptr().offset(128)) }
             return
         }
+        g = this.grad; n = len(g)
+        if n == 0 { return }
+        if mlNativeIsAvailable() { extUpmlZeroF64(n, g.cPtr()); return }
         for i in range(n) { g[i] = 0.0 }
     }
 
     ## Ensure the gradient buffer is allocated with length matching size.
     func ensureGrad() -> nil {
-        if len(this.grad) != this.size {
-            this.grad = listFill(this.size, 0.0)
+        if this.isF32 {
+            if this.size > 0 && len(this.gradF32) < this.size * 4 + 128 { this.gradF32 = bytes.alloc(this.size * 4 + 128) }
+            return
         }
+        if len(this.grad) != this.size { this.grad = listFill(this.size, 0.0) }
     }
 
     ## Return the number of dimensions (rank) of the tensor.
@@ -148,7 +220,23 @@ class Tensor {
     ## @return Scalar float value.
     func item() -> float {
         if this.size == 0 { return 0.0 }
+        if this.isF32 && mlNativeIsAvailable() {
+            return extUpmlReadF32Elem(this.dataF32.ptr(), 0)
+        }
         return this.data[0]
+    }
+
+    ## Return the FP64-accumulated sum of all elements in the tensor (works in both FP32 and FP64 modes).
+    ## @return Scalar sum of all tensor elements.
+    func sumValue() -> float {
+        if this.size == 0 { return 0.0 }
+        if this.isF32 && mlNativeIsAvailable() {
+            return extUpmlSumF32(this.size, this.dataF32.ptr())
+        }
+        acc = 0.0
+        td = this.data
+        for i in range(this.size) { acc += td[i] }
+        return acc
     }
 
     ## Clone the tensor and its gradient buffer onto a target compute device.
@@ -223,6 +311,7 @@ class AutogradEngine {
     rngState: int
     recycledTensors: List<Tensor>
     recycledCount: int
+    precision: str
 
     ## Initialize an AutogradEngine bound to a device and deterministic PRNG seed.
     ## @param dev Target Device descriptor.
@@ -237,6 +326,13 @@ class AutogradEngine {
         if this.rngState == 0 { this.rngState = 42 }
         this.recycledTensors = List<Tensor>()
         this.recycledCount = 0
+        this.precision = "fp64"
+    }
+
+    ## Set default tensor storage precision ("fp32" for compact native 4-byte float32 SIMD, or "fp64" for List<float>).
+    ## @param prec Target precision identifier ("fp32" or "fp64").
+    func setPrecision(prec: str) -> nil {
+        this.precision = prec == "fp32" ? "fp32" : "fp64"
     }
 
     ## Draw a uniform pseudo-random float in [0.0, 1.0).
@@ -281,6 +377,9 @@ class AutogradEngine {
     func makeTensor(shape: List<int>, data: List<float>, requiresGrad: bool) -> Tensor {
         tid = len(this.tensors)
         t = Tensor(tid, shape, data, requiresGrad, this.device)
+        if this.precision == "fp32" && mlNativeIsAvailable() {
+            _ = t.toF32()
+        }
         this.tensors.push(t)
         this.isTapeOut.push(false)
         return t
@@ -295,7 +394,7 @@ class AutogradEngine {
     func acquireTapeTensor(shape: List<int>, sz: int, requiresGrad: bool, zeroData: bool) -> Tensor {
         tid = len(this.tensors)
         nr = len(this.recycledTensors)
-        if nr > 0 && this.recycledTensors[nr - 1].size == sz {
+        if nr > 0 && !this.recycledTensors[nr - 1].isF32 && this.recycledTensors[nr - 1].size == sz {
             t = this.recycledTensors.pop()
             t.id = tid
             t.shape = shape
@@ -328,6 +427,26 @@ class AutogradEngine {
         t.gradZeroed = requiresGrad
         this.tensors.push(t)
         this.isTapeOut.push(true)
+        return t
+    }
+
+    ## Acquire or allocate an intermediate native FP32 op output tensor eligible for O(1) LIFO recycling.
+    ## @param shape Tensor dimensions.
+    ## @param sz Flat element count matching shape.
+    ## @param requiresGrad Whether to track gradients.
+    ## @return Registered intermediate native FP32 Tensor ready to be filled in place.
+    func acquireTapeTensorF32(shape: List<int>, sz: int, requiresGrad: bool) -> Tensor {
+        tid = len(this.tensors); nr = len(this.recycledTensors)
+        if nr > 0 && this.recycledTensors[nr - 1].isF32 && this.recycledTensors[nr - 1].size == sz {
+            t = this.recycledTensors.pop(); t.id = tid; t.shape = shape; t.requiresGrad = requiresGrad
+            if requiresGrad { if len(t.gradF32) < sz * 4 + 128 { t.gradF32 = bytes.alloc(sz * 4 + 128) }; t.gradZeroed = true }
+            this.recycledCount += 1; this.tensors.push(t); this.isTapeOut.push(true)
+            return t
+        }
+        t = Tensor(tid, shape, List<float>(), false, this.device)
+        t.size = sz; t.requiresGrad = requiresGrad; t.isF32 = true; t.dtype = "fp32"; t.dataF32 = bytes.alloc(max(1, sz) * 4)
+        if requiresGrad { t.gradF32 = bytes.alloc(max(1, sz) * 4 + 128); t.gradZeroed = true }
+        this.tensors.push(t); this.isTapeOut.push(true)
         return t
     }
 
@@ -486,6 +605,12 @@ class AutogradEngine {
         mn = m * n
         needGrad = this.gradEnabled && (x.requiresGrad || weight.requiresGrad || bias.requiresGrad)
         if mlNativeIsAvailable() && mn > 0 {
+            if x.isF32 && weight.isF32 && bias.isF32 {
+                t = this.acquireTapeTensorF32([m, n], mn, needGrad)
+                extUpmlLinearBiasActF32(m, n, k, x.dataF32.ptr(), weight.dataF32.ptr(), bias.dataF32.ptr(), 1, 0, t.dataF32.ptr())
+                this.record(OpKind.Linear, x.id, weight.id, t, 0.0, [m, k, n, bias.id], List<float>())
+                return t
+            }
             t = this.acquireTapeTensor([m, n], mn, needGrad, false)
             extUpmlLinearBiasActF64(m, n, k, x.data.cPtr(), weight.data.cPtr(), bias.data.cPtr(), 1, 0, t.data.cPtr())
             this.record(OpKind.Linear, x.id, weight.id, t, 0.0, [m, k, n, bias.id], List<float>())
@@ -534,6 +659,12 @@ class AutogradEngine {
     ## @return Activated tensor.
     func relu(a: Tensor) -> Tensor {
         n = a.size
+        if a.isF32 && mlNativeIsAvailable() && n > 0 {
+            t = this.acquireTapeTensorF32(a.shape, n, this.gradEnabled && a.requiresGrad)
+            extUpmlReluFwdF32(n, a.dataF32.ptr(), t.dataF32.ptr())
+            this.record(OpKind.Relu, a.id, -1, t, 0.0, List<int>(), List<float>())
+            return t
+        }
         t = this.acquireTapeTensor(a.shape, n, this.gradEnabled && a.requiresGrad, false)
         if mlNativeIsAvailable() && n > 0 {
             extUpmlReluFwdF64(n, a.data.cPtr(), t.data.cPtr())
@@ -815,6 +946,12 @@ class AutogradEngine {
     ## @return Scalar [1] MSE loss tensor.
     func mseLoss(pred: Tensor, target: Tensor) -> Tensor {
         n = pred.size
+        if pred.isF32 && target.isF32 && mlNativeIsAvailable() && n > 0 {
+            t = this.acquireTapeTensorF32([1], 1, this.gradEnabled && pred.requiresGrad)
+            extUpmlWriteF32Elem(t.dataF32.ptr(), 0, extUpmlMseFwdF32(n, pred.dataF32.ptr(), target.dataF32.ptr()))
+            this.record(OpKind.MseLoss, pred.id, target.id, t, 0.0, List<int>(), List<float>())
+            return t
+        }
         t = this.acquireTapeTensor([1], 1, this.gradEnabled && pred.requiresGrad, false)
         if mlNativeIsAvailable() && n > 0 {
             t.data[0] = extUpmlMseFwdF64(n, pred.data.cPtr(), target.data.cPtr())
@@ -986,7 +1123,11 @@ class AutogradEngine {
     ## Run reverse-mode automatic differentiation from loss across the recorded tape.
     ## @param loss Scalar loss tensor whose gradient is seeded to 1.0.
     func backward(loss: Tensor) -> nil {
-        loss.grad[0] = 1.0
+        if loss.isF32 && mlNativeIsAvailable() {
+            extUpmlWriteF32Elem(loss.gradF32Ptr(), 0, 1.0)
+        } else {
+            loss.grad[0] = 1.0
+        }
         idx = len(this.tape) - 1
         while idx >= 0 {
             nd = this.tape[idx]
@@ -1029,56 +1170,68 @@ class AutogradEngine {
             } else if op == OpKind.Matmul || op == OpKind.Linear {
                 b = this.tensors[nd.inB]
                 m = nd.auxInts[0]; k = nd.auxInts[1]; n = nd.auxInts[2]
-                og = out.grad; ad = a.data; bd = b.data
                 hasBias = op == OpKind.Linear
-                needBias = false
-                modeBias = 0
-                pBias = c.null()
-                if hasBias {
-                    bias = this.tensors[nd.auxInts[3]]
-                    if bias.requiresGrad {
-                        needBias = true
-                        modeBias = bias.gradZeroed ? 2 : 1
-                        pBias = bias.grad.cPtr()
-                        bias.gradZeroed = false
+                if out.isF32 && a.isF32 && b.isF32 && mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
+                    modeBias = 0; pBias = c.null()
+                    if hasBias {
+                        bias = this.tensors[nd.auxInts[3]]
+                        if bias.requiresGrad { modeBias = bias.gradZeroed ? 2 : 1; pBias = bias.gradF32Ptr(); bias.gradZeroed = false }
                     }
-                }
-                if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
-                    modeDx = a.requiresGrad ? (a.gradZeroed ? 2 : 1) : 0
-                    modeDw = b.requiresGrad ? (b.gradZeroed ? 2 : 1) : 0
-                    pAg = a.requiresGrad ? a.grad.cPtr() : c.null()
-                    pBg = b.requiresGrad ? b.grad.cPtr() : c.null()
-                    if a.requiresGrad { a.gradZeroed = false }
-                    if b.requiresGrad { b.gradZeroed = false }
-                    extUpmlLinearBwdF64(m, n, k, ad.cPtr(), bd.cPtr(), og.cPtr(), modeBias, pBias, modeDx, pAg, modeDw, pBg)
+                    modeDx = a.requiresGrad ? (a.gradZeroed ? 2 : 1) : 0; modeDw = b.requiresGrad ? (b.gradZeroed ? 2 : 1) : 0
+                    pAg = a.requiresGrad ? a.gradF32Ptr() : c.null(); pBg = b.requiresGrad ? b.gradF32Ptr() : c.null()
+                    if a.requiresGrad { a.gradZeroed = false }; if b.requiresGrad { b.gradZeroed = false }
+                    extUpmlLinearBwdF32(m, n, k, a.dataF32.ptr(), b.dataF32.ptr(), out.gradF32Ptr(), modeBias, pBias, modeDx, pAg, modeDw, pBg)
                 } else {
-                    if a.requiresGrad { a.gradZeroed = false }
-                    if b.requiresGrad { b.gradZeroed = false }
-                    if needBias {
-                        biasg = this.tensors[nd.auxInts[3]].grad
-                        for i in range(m) {
-                            oBase = i * n
-                            for j in range(n) { biasg[j] += og[oBase + j] }
+                    og = out.grad; ad = a.data; bd = b.data
+                    needBias = false
+                    modeBias = 0
+                    pBias = c.null()
+                    if hasBias {
+                        bias = this.tensors[nd.auxInts[3]]
+                        if bias.requiresGrad {
+                            needBias = true
+                            modeBias = bias.gradZeroed ? 2 : 1
+                            pBias = bias.grad.cPtr()
+                            bias.gradZeroed = false
                         }
                     }
-                    if a.requiresGrad {
-                        ag = a.grad
-                        for i in range(m) {
-                            oBase = i * n; aBase = i * k
-                            for p in range(k) {
-                                bBase = p * n; s0 = 0.0
-                                for j in range(n) { s0 += og[oBase + j] * bd[bBase + j] }
-                                ag[aBase + p] += s0
+                    if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
+                        modeDx = a.requiresGrad ? (a.gradZeroed ? 2 : 1) : 0
+                        modeDw = b.requiresGrad ? (b.gradZeroed ? 2 : 1) : 0
+                        pAg = a.requiresGrad ? a.grad.cPtr() : c.null()
+                        pBg = b.requiresGrad ? b.grad.cPtr() : c.null()
+                        if a.requiresGrad { a.gradZeroed = false }
+                        if b.requiresGrad { b.gradZeroed = false }
+                        extUpmlLinearBwdF64(m, n, k, ad.cPtr(), bd.cPtr(), og.cPtr(), modeBias, pBias, modeDx, pAg, modeDw, pBg)
+                    } else {
+                        if a.requiresGrad { a.gradZeroed = false }
+                        if b.requiresGrad { b.gradZeroed = false }
+                        if needBias {
+                            biasg = this.tensors[nd.auxInts[3]].grad
+                            for i in range(m) {
+                                oBase = i * n
+                                for j in range(n) { biasg[j] += og[oBase + j] }
                             }
                         }
-                    }
-                    if b.requiresGrad {
-                        bg = b.grad
-                        for p in range(k) {
-                            bg0 = p * n
+                        if a.requiresGrad {
+                            ag = a.grad
                             for i in range(m) {
-                                av = ad[i * k + p]; oBase = i * n
-                                for j in range(n) { bg[bg0 + j] += av * og[oBase + j] }
+                                oBase = i * n; aBase = i * k
+                                for p in range(k) {
+                                    bBase = p * n; s0 = 0.0
+                                    for j in range(n) { s0 += og[oBase + j] * bd[bBase + j] }
+                                    ag[aBase + p] += s0
+                                }
+                            }
+                        }
+                        if b.requiresGrad {
+                            bg = b.grad
+                            for p in range(k) {
+                                bg0 = p * n
+                                for i in range(m) {
+                                    av = ad[i * k + p]; oBase = i * n
+                                    for j in range(n) { bg[bg0 + j] += av * og[oBase + j] }
+                                }
                             }
                         }
                     }
@@ -1096,9 +1249,15 @@ class AutogradEngine {
                 }
             } else if op == OpKind.Relu {
                 if a.requiresGrad {
-                    if mlNativeIsAvailable() && out.size > 0 {
+                    if a.isF32 && out.isF32 && mlNativeIsAvailable() && out.size > 0 {
+                        ov = a.gradZeroed ? 1 : 0
+                        a.gradZeroed = false
+                        extUpmlReluBwdF32(out.size, a.dataF32.ptr(), out.gradF32Ptr(), a.gradF32Ptr(), ov)
+                    } else if mlNativeIsAvailable() && out.size > 0 {
+                        a.gradZeroed = false
                         extUpmlReluBwdF64(out.size, a.data.cPtr(), out.grad.cPtr(), a.grad.cPtr())
                     } else {
+                        a.gradZeroed = false
                         ad2 = a.data; og2 = out.grad; ag2 = a.grad
                         for i in range(out.size) {
                             if ad2[i] > 0.0 { ag2[i] += og2[i] }
@@ -1247,11 +1406,19 @@ class AutogradEngine {
             } else if op == OpKind.MseLoss {
                 tgt = this.tensors[nd.inB]
                 if a.requiresGrad {
-                    sc = 2.0 * out.grad[0] / float(max(1, a.size))
-                    if mlNativeIsAvailable() && a.size > 0 {
-                        extUpmlMseBwdF64(a.size, a.data.cPtr(), tgt.data.cPtr(), sc, a.grad.cPtr())
+                    if a.isF32 && tgt.isF32 && out.isF32 && mlNativeIsAvailable() && a.size > 0 {
+                        sc = 2.0 * extUpmlReadF32Elem(out.gradF32Ptr(), 0) / float(max(1, a.size))
+                        ov = a.gradZeroed ? 1 : 0
+                        a.gradZeroed = false
+                        extUpmlMseBwdF32(a.size, a.dataF32.ptr(), tgt.dataF32.ptr(), sc, a.gradF32Ptr(), ov)
                     } else {
-                        for i in range(a.size) { a.grad[i] += sc * (a.data[i] - tgt.data[i]) }
+                        sc = 2.0 * out.grad[0] / float(max(1, a.size))
+                        a.gradZeroed = false
+                        if mlNativeIsAvailable() && a.size > 0 {
+                            extUpmlMseBwdF64(a.size, a.data.cPtr(), tgt.data.cPtr(), sc, a.grad.cPtr())
+                        } else {
+                            for i in range(a.size) { a.grad[i] += sc * (a.data[i] - tgt.data[i]) }
+                        }
                     }
                 }
             } else if op == OpKind.HuberLoss {

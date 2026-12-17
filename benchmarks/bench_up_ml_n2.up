@@ -65,12 +65,13 @@ func maxAbsDiff(a: List<float>, b: List<float>) -> float {
 
 func benchMlpStep() -> List<float> {
     eng = AutogradEngine(deviceCpu(), 42)
+    eng.setPrecision("fp32")
     l1 = LinearLayer(eng, 64, 128)
     l2 = LinearLayer(eng, 128, 64)
-    l1.weight.data = detList(64 * 128, 1, 0.08)
-    l1.bias.data = listFill(128, 0.0)
-    l2.weight.data = detList(128 * 64, 2, 0.08)
-    l2.bias.data = listFill(64, 0.0)
+    l1.weight.setDataF32(detList(64 * 128, 1, 0.08))
+    l1.bias.setDataF32(listFill(128, 0.0))
+    l2.weight.setDataF32(detList(128 * 64, 2, 0.08))
+    l2.bias.setDataF32(listFill(64, 0.0))
     ps = List<Tensor>()
     ps.extend(l1.params()); ps.extend(l2.params())
     opt = AdamWOptimizer(ps, 1e-3, 0.9, 0.999, 1e-8, 0.01)
@@ -79,9 +80,9 @@ func benchMlpStep() -> List<float> {
 
     eng.clearTape(); opt.zeroGrad()
     loss1 = eng.mseLoss(l2.forward(eng, eng.relu(l1.forward(eng, xs))), ys)
-    parityMlpLoss = loss1.data[0]
+    parityMlpLoss = loss1.item()
     eng.backward(loss1); opt.step()
-    parityMlpW1Sum = sumList(l1.weight.data)
+    parityMlpW1Sum = l1.weight.sumValue()
 
     for w in range(10) {
         eng.clearTape(); opt.zeroGrad()
@@ -250,12 +251,15 @@ func benchInt8Gemv() -> List<float> {
 
 func benchAdamwSweep() -> List<float> {
     engA = AutogradEngine(deviceCpu(), 55)
+    engA.setPrecision("fp32")
     pBig = engA.makeTensor([65536], detList(65536, 55, 0.1), true)
-    for i in range(65536) { pBig.grad[i] = 0.01 * float((i % 17) - 8) }
+    gBig = listFill(65536, 0.0)
+    for i in range(65536) { gBig[i] = 0.01 * float((i % 17) - 8) }
+    pBig.setGradF32(gBig)
     optBig = AdamWOptimizer([pBig], 1e-3, 0.9, 0.999, 1e-8, 0.01)
 
     optBig.step()
-    parityAdamwSum = sumList(pBig.data)
+    parityAdamwSum = pBig.sumValue()
 
     for w in range(5) { optBig.step() }
     adamSamples = List<float>()
