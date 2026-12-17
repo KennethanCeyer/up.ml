@@ -15,23 +15,43 @@ func buildLlmFigure(names: List<str>, tps: List<float>, subtitle: str, th: PlotT
         .addHorizontalBar("Throughput (tok/s)", names, tps, "")
 }
 
-func benchFamily(cfg: LlmConfig, seed: int) -> float {
-    model = LlmModel(cfg, deviceCpu(), seed)
-    t0 = time.nowUs()
-    out = llmGenerateSampled(model, [1, 17, 42], 24, 0.7, 32, 0.90, 2026)
-    dtSec = float(time.nowUs() - t0) / 1000000.0
-    if dtSec <= 0.000001 { dtSec = 0.000001 }
-    return float(len(out)) / dtSec
+func formatTokenSlice(ids: List<int>, maxN: int) -> str {
+    out = "["
+    n = len(ids) < maxN ? len(ids) : maxN
+    for i in range(n) {
+        if i > 0 { out += ", " }
+        out += str(ids[i])
+    }
+    if len(ids) > maxN { out += ", ..." }
+    return out + "]"
 }
 
 func main() {
     llamaCfg = llamaConfig(1024, 96, 256, 4, 4, 2)
     qwenCfg = qwenConfig(1024, 96, 256, 4, 4, 2, true)
     gemmaCfg = gemmaConfig(1024, 96, 256, 4, 4, 2)
+    prompt = [1, 17, 42]
 
-    tLlama = benchFamily(llamaCfg, 11)
-    tQwen = benchFamily(qwenCfg, 17)
-    tGemma = benchFamily(gemmaCfg, 23)
+    mLlama = LlmModel(llamaCfg, deviceCpu(), 11)
+    t0 = time.nowUs()
+    outLlama = llmGenerateSampled(mLlama, prompt, 24, 0.7, 32, 0.90, 2026)
+    dt0 = float(time.nowUs() - t0) / 1000000.0
+    if dt0 <= 0.000001 { dt0 = 0.000001 }
+    tLlama = float(len(outLlama)) / dt0
+
+    mQwen = LlmModel(qwenCfg, deviceCpu(), 17)
+    t1 = time.nowUs()
+    outQwen = llmGenerateSampled(mQwen, prompt, 24, 0.7, 32, 0.90, 2026)
+    dt1 = float(time.nowUs() - t1) / 1000000.0
+    if dt1 <= 0.000001 { dt1 = 0.000001 }
+    tQwen = float(len(outQwen)) / dt1
+
+    mGemma = LlmModel(gemmaCfg, deviceCpu(), 23)
+    t2 = time.nowUs()
+    outGemma = llmGenerateSampled(mGemma, prompt, 24, 0.7, 32, 0.90, 2026)
+    dt2 = float(time.nowUs() - t2) / 1000000.0
+    if dt2 <= 0.000001 { dt2 = 0.000001 }
+    tGemma = float(len(outGemma)) / dt2
 
     names = ["Llama 3 (SwiGLU)", "Qwen 3 (QK-Norm)", "Gemma 3 (GeGLU)"]
     tps = [tLlama, tQwen, tGemma]
@@ -39,7 +59,8 @@ func main() {
     saveSvg("examples/03_llm_architectures/llm_decode_dark.svg", buildLlmFigure(names, tps, sub, themeDark()))
     saveSvg("examples/03_llm_architectures/llm_decode_light.svg", buildLlmFigure(names, tps, sub, themeLight()))
 
-    print("llama3_tok_s=" + formatFloat(tLlama, 1))
-    print("qwen3_tok_s=" + formatFloat(tQwen, 1))
-    print("gemma3_tok_s=" + formatFloat(tGemma, 1))
+    print("prompt_ids=[1, 17, 42] decode_len=24 (top_k=32 top_p=0.90 temp=0.7)")
+    print("llama3: tok_s=" + formatFloat(tLlama, 1) + " decoded=" + formatTokenSlice(outLlama, 8))
+    print("qwen3:  tok_s=" + formatFloat(tQwen, 1) + " decoded=" + formatTokenSlice(outQwen, 8))
+    print("gemma3: tok_s=" + formatFloat(tGemma, 1) + " decoded=" + formatTokenSlice(outGemma, 8))
 }

@@ -9,8 +9,8 @@ const VALID_TABS = ["digit", "conv", "mlp", "attn"]
 export func ExamplesPage({ theme }) {
     const [labTab, setLabTab] = useState("digit")
     const [activeCat, setActiveCat] = useState("all")
-    const [openCodeId, setOpenCodeId] = useState("")
-    const [openOutId, setOpenOutId] = useState("")
+    const [mediaMode, setMediaMode] = useState({})
+    const [codeMode, setCodeMode] = useState({})
     const [zoomItem, setZoomItem] = useState(null)
 
     useEffect(() => {
@@ -19,7 +19,10 @@ export func ExamplesPage({ theme }) {
         if VALID_TABS.indexOf(h) >= 0 {
             setLabTab(h)
         } else if h !== "" {
-            setOpenCodeId(h)
+            const target = document.getElementById(h)
+            if target && target.scrollIntoView {
+                target.scrollIntoView({ behavior: "smooth", block: "start" })
+            }
         }
     }, [])
 
@@ -41,6 +44,18 @@ export func ExamplesPage({ theme }) {
         }
     }
 
+    const setMediaFor = (id, mode) => {
+        const next = Object.assign({}, mediaMode)
+        next[id] = mode
+        setMediaMode(next)
+    }
+
+    const setCodeFor = (id, mode) => {
+        const next = Object.assign({}, codeMode)
+        next[id] = mode
+        setCodeMode(next)
+    }
+
     return <div className="eco-page-wrap">
         <section id="interactive-lab" className="ml-ex-block">
             <h1 className="eco-h2" style={{ marginBottom: 20 }}>Interactive ML</h1>
@@ -54,7 +69,7 @@ export func ExamplesPage({ theme }) {
 
         <section className="ml-ex-block">
             <div className="eco-section-head">
-                <h2 className="eco-h2">CLI Examples</h2>
+                <h2 className="eco-h2">Runnable CLI Examples</h2>
                 <div className="eco-tab-strip" role="tablist" aria-label="Filter CLI examples">
                     {categories.map((cat) => <button
                         key={cat}
@@ -69,23 +84,24 @@ export func ExamplesPage({ theme }) {
                 </div>
             </div>
 
-            <div className="ml-cli-grid">
+            <div className="ml-cli-list">
                 {visible.map((ex) => {
-                    const imgSrc = theme === "dark" ? ex.thumbDark : ex.thumbLight
-                    const codeOpen = openCodeId === ex.id
-                    const outOpen = openOutId === ex.id
-                    return <article key={ex.id} id={ex.id} className="ml-cli-item">
-                        <button
-                            type="button"
-                            className="ml-cli-media"
-                            onClick={() => setZoomItem({ src: imgSrc, alt: ex.name, title: ex.name, caption: ex.runCmd })}
-                            aria-label={"Inspect " + ex.name}
-                        >
-                            <img src={imgSrc} alt={ex.name} loading="lazy" decoding="async" />
-                        </button>
+                    const mMode = mediaMode[ex.id] || "termrec"
+                    const cMode = codeMode[ex.id] || "snippet"
+                    const termSrc = theme === "dark" ? ex.termrecDark : ex.termrecLight
+                    const chartSrc = theme === "dark" ? ex.chartDark : ex.chartLight
+                    const activeImg = mMode === "chart" ? chartSrc : termSrc
+                    const activeLabel = mMode === "chart" ? "up.plot Chart" : "termrec Recording"
 
-                        <div className="ml-cli-head">
-                            <h3 className="ml-cli-title">{ex.name}</h3>
+                    return <article key={ex.id} id={ex.id} className="ml-cli-row">
+                        <div className="ml-cli-top">
+                            <div className="ml-cli-info">
+                                <div className="ml-cli-title-row">
+                                    <span className="ml-cli-num">{ex.id.slice(0, 2)}</span>
+                                    <h3 className="ml-cli-title">{ex.name}</h3>
+                                </div>
+                                <p className="ml-cli-summary">{ex.summary}</p>
+                            </div>
                             <a
                                 href={ex.githubUrl}
                                 target="_blank"
@@ -93,33 +109,77 @@ export func ExamplesPage({ theme }) {
                                 className="eco-text-link"
                             >
                                 <i className="ri-github-line" aria-hidden="true" />
-                                <span>{ex.id}</span>
+                                <span>{ex.repoPath}</span>
                             </a>
                         </div>
 
-                        <div className="ml-cli-bar">
+                        <div className="ml-cli-cmdbar">
                             <code className="ml-cli-cmd">{ex.runCmd}</code>
-                            <div className="ml-cli-btns">
-                                <CopyButton text={ex.runCmd} />
-                                <button
-                                    type="button"
-                                    className={outOpen ? "ml-chip is-active" : "ml-chip"}
-                                    onClick={() => setOpenOutId(outOpen ? "" : ex.id)}
-                                >
-                                    Output
-                                </button>
-                                <button
-                                    type="button"
-                                    className={codeOpen ? "ml-chip is-active" : "ml-chip"}
-                                    onClick={() => setOpenCodeId(codeOpen ? "" : ex.id)}
-                                >
-                                    Code
-                                </button>
-                            </div>
+                            <CopyButton text={ex.runCmd} />
                         </div>
 
-                        {outOpen && <pre className="eco-stdout">{ex.output}</pre>}
-                        {codeOpen && <CodeBlock title={ex.repoPath} lang="up" code={ex.code} />}
+                        <div className="ml-cli-split">
+                            <div className="ml-cli-visual">
+                                <div className="ml-cli-subtabs">
+                                    <button
+                                        type="button"
+                                        className={mMode === "termrec" ? "ml-chip is-active" : "ml-chip"}
+                                        onClick={() => setMediaFor(ex.id, "termrec")}
+                                    >
+                                        Terminal (termrec)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={mMode === "chart" ? "ml-chip is-active" : "ml-chip"}
+                                        onClick={() => setMediaFor(ex.id, "chart")}
+                                    >
+                                        Chart (up.plot)
+                                    </button>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    className="ml-cli-media"
+                                    onClick={() => setZoomItem({ src: activeImg, alt: ex.name + " " + activeLabel, title: ex.name, caption: ex.runCmd })}
+                                    aria-label={"Inspect " + ex.name + " " + activeLabel}
+                                >
+                                    <img src={activeImg} alt={ex.name + " " + activeLabel} loading="lazy" decoding="async" />
+                                </button>
+
+                                <p className="ml-cli-infer">
+                                    <span className="ml-cli-infer-lbl">Inference:</span> {ex.inferenceNote}
+                                </p>
+                            </div>
+
+                            <div className="ml-cli-codecol">
+                                <div className="ml-cli-subtabs">
+                                    <button
+                                        type="button"
+                                        className={cMode === "snippet" ? "ml-chip is-active" : "ml-chip"}
+                                        onClick={() => setCodeFor(ex.id, "snippet")}
+                                    >
+                                        Snippet &amp; Output
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={cMode === "full" ? "ml-chip is-active" : "ml-chip"}
+                                        onClick={() => setCodeFor(ex.id, "full")}
+                                    >
+                                        Full Source
+                                    </button>
+                                </div>
+
+                                {cMode === "snippet" && <div className="ml-cli-stack">
+                                    <CodeBlock title={ex.repoPath} lang="up" code={ex.snippet} />
+                                    <div className="ml-cli-outwrap">
+                                        <span className="ml-cli-outlbl">Verified stdout</span>
+                                        <pre className="eco-stdout">{ex.output}</pre>
+                                    </div>
+                                </div>}
+
+                                {cMode === "full" && <CodeBlock title={ex.repoPath} lang="up" code={ex.code} />}
+                            </div>
+                        </div>
                     </article>
                 })}
             </div>

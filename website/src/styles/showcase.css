@@ -539,18 +539,108 @@
     background: var(--text-primary);
 }
 
-/* Flat CLI Examples Grid (no heavy card boxes, collapsed source/stdout) */
-.ml-cli-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 32px 28px;
+/* Flat CLI Examples List (borderless, immediate snippet + stdout + termrec/chart) */
+.ml-cli-list {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
 }
 
-.ml-cli-item {
+.ml-cli-row {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding-top: 32px;
+    border-top: 1px solid var(--border-subtle);
+    min-width: 0;
+}
+
+.ml-cli-row:first-child {
+    padding-top: 8px;
+    border-top: none;
+}
+
+.ml-cli-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.ml-cli-info {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 760px;
+}
+
+.ml-cli-title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+}
+
+.ml-cli-num {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-tertiary);
+}
+
+.ml-cli-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.ml-cli-summary {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--text-secondary);
+}
+
+.ml-cli-cmdbar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 6px 8px 6px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+}
+
+.ml-cli-cmd {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--text-primary);
+    overflow-x: auto;
+    white-space: nowrap;
+}
+
+.ml-cli-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: 28px;
+    align-items: start;
+}
+
+.ml-cli-visual,
+.ml-cli-codecol {
     display: flex;
     flex-direction: column;
     gap: 12px;
     min-width: 0;
+}
+
+.ml-cli-subtabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
 }
 
 .ml-cli-media {
@@ -568,47 +658,43 @@
     display: block;
     width: 100%;
     height: auto;
-    aspect-ratio: 16 / 10;
-    object-fit: cover;
 }
 
-.ml-cli-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 12px;
+.ml-cli-infer {
+    margin: 2px 0 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text-secondary);
 }
 
-.ml-cli-title {
-    margin: 0;
-    font-size: 16px;
+.ml-cli-infer-lbl {
+    font-family: var(--font-mono);
+    font-size: 12px;
     font-weight: 700;
     color: var(--text-primary);
 }
 
-.ml-cli-bar {
+.ml-cli-stack {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
 }
 
-.ml-cli-cmd {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--text-secondary);
-    overflow-x: auto;
-    white-space: nowrap;
-}
-
-.ml-cli-btns {
+.ml-cli-outwrap {
     display: flex;
-    align-items: center;
+    flex-direction: column;
     gap: 6px;
+    min-width: 0;
+}
+
+.ml-cli-outlbl {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-tertiary);
 }
 
 /* Benchmarks & Flat Blocks */
@@ -1000,7 +1086,7 @@
 
 @media (max-width: 960px) {
     .eco-hero-inner,
-    .ml-cli-grid,
+    .ml-cli-split,
     .ml-lab-split,
     .eco-split-2,
     .eco-sponsor-grid {

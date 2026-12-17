@@ -1,2 +1,3 @@
-knn_accuracy=1.0000 f1=1.0000
-kmeans_clusters=12
+eval: knn_accuracy=1.0000 f1=1.0000 kmeans_clusters=12
+infer [0.20, 0.15, 0.10] -> pca=[-1.75, -0.01] pred_class=0
+infer [5.10, 4.90, 5.00] -> pca=[1.71, -0.06] pred_class=1

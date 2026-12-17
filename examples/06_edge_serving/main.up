@@ -27,6 +27,26 @@ func main() {
     r8 = q8.compressionRatio()
     r4 = q4.compressionRatio()
 
+    # Run concrete FP32 vs INT8 vs INT4 quantized linear inference on sample input vector
+    xIn = listFill(128, 0.0)
+    for i in range(128) { xIn[i] = math.cos(float(i) * 0.09) * 0.5 }
+    yFp32 = listFill(128, 0.0)
+    for r in range(128) {
+        acc = 0.0
+        for c in range(128) { acc += w[r * 128 + c] * xIn[c] }
+        yFp32[r] = acc
+    }
+    yQ8 = q8.matvec(xIn)
+    yQ4 = q4.matvec(xIn)
+    err8 = 0.0
+    err4 = 0.0
+    for i in range(128) {
+        d8 = abs(yFp32[i] - yQ8[i])
+        d4 = abs(yFp32[i] - yQ4[i])
+        if d8 > err8 { err8 = d8 }
+        if d4 > err4 { err4 = d4 }
+    }
+
     # 2. Scoped hardware device selection + EdgeServingEngine + BatchInferenceQueue
     ctx = DeviceContext()
     with withDevice(ctx, deviceAuto()) as dev {
@@ -36,14 +56,14 @@ func main() {
         queue.enqueue("req-2", "Explain INT4 group quantization")
         resps = queue.flushBatch(srv, 118.4)
         sse = srv.formatSseDelta("req-1", "KV-Cache reuses past keys and values.")
-        print("device=" + dev.dev.toStr())
-        print("flushed=" + str(len(resps)) + " p95_us=" + formatFloat(queue.telemetry.p95Us(), 1))
-        print("sse_prefix=" + sse.readN(0, 32).toStr())
+        print("device=" + dev.dev.toStr() + " flushed=" + str(len(resps)) + " p95_us=" + formatFloat(queue.telemetry.p95Us(), 1))
+        print("infer y[0]: fp32=" + formatFloat(yFp32[0], 4) + " int8=" + formatFloat(yQ8[0], 4) + " (max_err=" + formatFloat(err8, 4) + ") int4=" + formatFloat(yQ4[0], 4) + " (max_err=" + formatFloat(err4, 4) + ")")
+        print("sse_chunk=" + sse.readN(0, 72).toStr() + "...")
     }
 
     sub = "128x128 layer | INT8=" + formatFloat(r8, 2) + "x | INT4=" + formatFloat(r4, 2) + "x compression vs FP32"
     saveSvg("examples/06_edge_serving/quant_compression_dark.svg", buildQuantFigure([1.0, r8, r4], sub, themeDark()))
     saveSvg("examples/06_edge_serving/quant_compression_light.svg", buildQuantFigure([1.0, r8, r4], sub, themeLight()))
 
-    print("int8_ratio=" + formatFloat(r8, 2) + "x int4_ratio=" + formatFloat(r4, 2) + "x")
+    print("compression: int8=" + formatFloat(r8, 2) + "x int4=" + formatFloat(r4, 2) + "x")
 }

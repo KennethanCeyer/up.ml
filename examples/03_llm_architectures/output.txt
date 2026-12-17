@@ -1,3 +1,4 @@
-llama3_tok_s=707.0
-qwen3_tok_s=682.1
-gemma3_tok_s=681.4
+prompt_ids=[1, 17, 42] decode_len=24 (top_k=32 top_p=0.90 temp=0.7)
+llama3: tok_s=889.9 decoded=[737, 611, 12, 919, 125, 972, 989, 972, ...]
+qwen3:  tok_s=824.4 decoded=[370, 883, 574, 126, 929, 575, 504, 39, ...]
+gemma3: tok_s=671.8 decoded=[728, 355, 597, 313, 728, 541, 295, 357, ...]

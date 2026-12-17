@@ -71,6 +71,11 @@ func main() {
     verified = mgr.verify(ckptDir + "/latest.json")
     resumed = mgr.loadLatest()
 
+    # Inference right before reload vs right after reload (bit-identical check)
+    eng1.clearTape()
+    qPre = eng1.makeTensor([1, 4], [0.2, 0.5, -0.3, 0.8], false)
+    predBeforeSave = fc2.forward(eng1, eng1.silu(fc1.forward(eng1, qPre))).data[0]
+
     # Phase 2: Fresh engine and model restored directly from verified checkpoint at step 25
     eng2 = AutogradEngine(deviceCpu(), resumed.meta.rngSeed)
     rFc1 = LinearLayer(eng2, 4, 12)
@@ -85,6 +90,9 @@ func main() {
     params2.extend(rp1)
     params2.extend(rp2)
     opt2 = AdamWOptimizer(params2, resumed.meta.learningRate, 0.9, 0.999, 1e-8, 0.01)
+
+    qPost = eng2.makeTensor([1, 4], [0.2, 0.5, -0.3, 0.8], false)
+    predAfterLoad = rFc2.forward(eng2, eng2.silu(rFc1.forward(eng2, qPost))).data[0]
 
     steps2 = List<float>()
     loss2 = List<float>()
@@ -102,16 +110,20 @@ func main() {
         loss2.push(lossVal)
     }
 
+    eng2.clearTape()
+    qFinal = eng2.makeTensor([1, 4], [0.2, 0.5, -0.3, 0.8], false)
+    predFinal = rFc2.forward(eng2, eng2.silu(rFc1.forward(eng2, qFinal))).data[0]
+
     p1Start = loss1[0]
     p1End = loss1[len(loss1) - 1]
     p2Start = loss2[0]
     p2End = loss2[len(loss2) - 1]
 
-    print("checkpoint_verified=" + str(verified))
-    print("resumed_step=" + str(resumed.meta.step))
-    print("best_step=" + str(mgr.bestStep))
+    print("checkpoint_verified=" + str(verified) + " resumed_step=" + str(resumed.meta.step) + " best_step=" + str(mgr.bestStep))
     print("phase1_loss=" + formatFloat(p1Start, 6) + " -> " + formatFloat(p1End, 6))
     print("phase2_resumed_loss=" + formatFloat(p2Start, 6) + " -> " + formatFloat(p2End, 6))
+    print("infer [0.2, 0.5, -0.3, 0.8] @step25: pre_save=" + formatFloat(predBeforeSave, 5) + " post_load=" + formatFloat(predAfterLoad, 5) + " diff=" + formatFloat(abs(predBeforeSave - predAfterLoad), 6))
+    print("infer [0.2, 0.5, -0.3, 0.8] @step50: pred=" + formatFloat(predFinal, 5) + " (target=0.65000)")
 
     sub = "Phase 1: " + formatFloat(p1Start, 4) + " -> " + formatFloat(p1End, 4) + " | Resumed Phase 2 -> " + formatFloat(p2End, 5) + " | FNV-64a verified"
     saveSvg("examples/12_checkpointing_and_resume/ckpt_resume_dark.svg", buildResumeFigure(steps1, loss1, steps2, loss2, sub, themeDark()))

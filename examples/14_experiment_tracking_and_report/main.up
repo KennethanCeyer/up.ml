@@ -55,7 +55,7 @@ func main() {
     _ = g.addInput("x", GraphDType.F32, [-1, 32], ["batch", ""])
     _ = g.addOutput("y", GraphDType.F32, [-1, 4], ["batch", ""])
     _ = g.addWeight("fc.w", [32, 4], listFill(128, 0.05))
-    _ = g.addWeight("fc.b", [4], [0.0, 0.0, 0.0, 0.0])
+    _ = g.addWeight("fc.b", [4], [-0.20, 0.35, -0.05, 0.10])
     _ = g.addNode(GraphNode("gemm", "Gemm", ["x", "fc.w", "fc.b"], ["y"]))
 
     gPath = workDir + "/silu_mlp_v1.upgraph"
@@ -78,10 +78,21 @@ func main() {
     reportOk = reg.verifyArtifact("silu_mlp_v1_0_0")
     htmlBytes = len(file.readAll(reportPath))
 
+    # Load published .upgraph artifact and run standalone inference
+    sess = loadInferenceSession(gPath)
+    feed = Map<str, List<float>>()
+    sampleX = listFill(32, 0.25)
+    feed["x"] = sampleX
+    logits = sess.run(feed)["y"]
+    predCls = 0
+    for i in range(len(logits)) {
+        if logits[i] > logits[predCls] { predCls = i }
+    }
+
     print("run_id=" + summ.runId + " status=" + summ.status + " total_steps=" + str(summ.totalSteps))
     print("final_train_loss=" + formatFloat(trainLoss[len(trainLoss) - 1], 5) + " final_val_loss=" + formatFloat(valLoss[len(valLoss) - 1], 5))
-    print("artifact_verified=" + str(reportOk) + " files_attached=" + str(len(art.files)))
-    print("web_report_html_bytes=" + str(htmlBytes))
+    print("artifact_verified=" + str(reportOk) + " files_attached=" + str(len(art.files)) + " web_report_html_bytes=" + str(htmlBytes))
+    print("artifact_infer in=[32] -> logits=[" + formatFloat(logits[0], 3) + ", " + formatFloat(logits[1], 3) + ", " + formatFloat(logits[2], 3) + ", " + formatFloat(logits[3], 3) + "] pred_class=" + str(predCls))
 
     sub = "Run " + summ.status + " | 20 epochs | HTML report " + str(htmlBytes) + "B | FNV-64a verified"
     saveSvg("examples/14_experiment_tracking_and_report/tracking_report_dark.svg", buildReportFigure(steps, trainLoss, valLoss, sub, themeDark()))

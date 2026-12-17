@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Syncs runnable up.ml + up.plot examples into website/public/examples/ and website/src/data/examples.upx.
+// Syncs runnable up.ml + up.plot + termrec examples into website/public/examples/ and website/src/data/examples.upx.
 // Modes:
 //   node scripts/sync-examples.mjs          # sync SVGs and examples.upx from current examples/
-//   node scripts/sync-examples.mjs --run    # install up.plot dep, run all 11 examples with -O3, then sync
+//   node scripts/sync-examples.mjs --run    # install up.plot dep, run all 14 examples with -O3, then sync
 //   node scripts/sync-examples.mjs --check  # verify zero raw <svg> in examples/**/*.up and website sync parity
-//   node scripts/sync-examples.mjs --run --check  # verify sync parity, then install & run all 11 examples at -O3
+//   node scripts/sync-examples.mjs --run --check  # verify sync parity, then install & run all 14 examples at -O3
 
 import fs from "node:fs";
 import path from "node:path";
@@ -21,142 +21,317 @@ const EXAMPLES = [
   {
     id: "01_autograd_mlp",
     category: "Autograd MLP",
-    name: "Reverse-Mode Tape Training",
-    summary: "Train a 2 layer SiLU MLP with Huber loss, gradient clipping, AdamW, and cosine warmup, charted with up.plot.",
-    platforms: ["Autograd", "AdamW", "up.plot"],
+    name: "Reverse-Mode Tape Training & Inference",
+    summary: "Trains a 2-layer SiLU MLP with Huber loss, gradient clipping, AdamW, and cosine annealing, then runs inference on trained and unseen vectors.",
+    inferenceNote: "Input [1.0, 0.0, 0.5, -0.5] predicts 1.4966 (target 1.5000); unseen [0.5, 0.5, 0.1, -0.1] predicts 0.9811.",
+    platforms: ["Autograd", "AdamW", "Inference"],
     chartBase: "loss_curve",
+    termrecBase: "termrec",
     thumbBase: "loss_curve",
-    extraSvgs: [],
+    extraSvgs: ["termrec"],
+    snippet: `eng = AutogradEngine(deviceCpu(), 42)
+fc1 = LinearLayer(eng, 4, 16)
+fc2 = LinearLayer(eng, 16, 1)
+opt = AdamWOptimizer(params, 0.025, 0.9, 0.999, 1e-8, 0.01)
+sched = CosineAnnealingScheduler(5, 60, 0.025, 0.002)
+
+for step in range(60) {
+    eng.clearTape(); opt.zeroGrad()
+    pred = fc2.forward(eng, eng.silu(fc1.forward(eng, xs)))
+    loss = eng.huberLoss(pred, ys, 1.0)
+    eng.backward(loss)
+    _ = clipGradNorm(params, 1.0)
+    _ = sched.stepAdamW(opt); opt.step()
+}
+
+# Inference on unseen input
+q = eng.makeTensor([1, 4], [0.5, 0.5, 0.1, -0.1], false)
+y = fc2.forward(eng, eng.silu(fc1.forward(eng, q)))`,
   },
   {
     id: "02_cnn_and_rnn",
     category: "CNN & RNN",
-    name: "Conv2d, LSTM, GRU, Transformer",
-    summary: "Run forward passes across SimpleCnn, LSTM, GRU, and pre-norm TransformerBlock, charted with up.plot.",
-    platforms: ["CNN", "LSTM", "GRU", "up.plot"],
+    name: "Conv2d, LSTM, GRU & Transformer Forward",
+    summary: "Runs forward inference across a 2D image classifier (SimpleCnn), sequence encoders (LSTM, GRU), and a pre-norm TransformerBlock.",
+    inferenceNote: "SimpleCnn([1,6,6]) outputs logits [-0.3575, 0.8714] -> pred_class=1; LSTM/GRU/Transformer emit sequence states.",
+    platforms: ["CNN", "LSTM", "GRU", "Transformer"],
     chartBase: "arch_metrics",
+    termrecBase: "termrec",
     thumbBase: "arch_metrics",
-    extraSvgs: [],
+    extraSvgs: ["termrec"],
+    snippet: `eng = AutogradEngine(deviceCpu(), 11)
+
+cnn = SimpleCnn(eng, 1, 6, 6, 2)
+cnnOut = cnn.forward(eng, eng.randnTensor([1, 6, 6], 0.5, false))
+
+lstm = LstmLayer(eng, 8, 8)
+gru = GruLayer(eng, 8, 8)
+lstmOut = lstm.forwardSeq(eng, seq)
+gruOut = gru.forwardSeq(eng, seq)
+
+tb = TransformerBlock(eng, 16, 32)
+tbOut = tb.forward(eng, eng.randnTensor([4, 16], 0.3, false))`,
   },
   {
     id: "03_llm_architectures",
     category: "LLM Decode",
-    name: "Llama 3, Qwen 3, and Gemma 3",
-    summary: "Decode with GQA, RoPE, KV-Cache, and Top-K/Top-P nucleus sampling across 3 families, charted with up.plot.",
-    platforms: ["Llama", "Qwen", "Gemma", "up.plot"],
+    name: "Llama 3, Qwen 3 & Gemma 3 KV-Cache Decode",
+    summary: "Decodes 24 autoregressive tokens from prompt IDs [1, 17, 42] using GQA, RoPE, KV-Cache, and Top-K/Top-P nucleus sampling across 3 LLM families.",
+    inferenceNote: "Prompt [1, 17, 42] decodes 24 tokens with Top-K=32, Top-P=0.90, T=0.7 at 670-890 tok/s on CPU.",
+    platforms: ["Llama 3", "Qwen 3", "Gemma 3", "KV-Cache"],
     chartBase: "llm_decode",
+    termrecBase: "termrec",
     thumbBase: "llm_decode",
-    extraSvgs: [],
+    extraSvgs: ["termrec"],
+    snippet: `llamaCfg = llamaConfig(1024, 96, 256, 4, 4, 2)
+qwenCfg  = qwenConfig(1024, 96, 256, 4, 4, 2, true)
+gemmaCfg = gemmaConfig(1024, 96, 256, 4, 4, 2)
+
+prompt = [1, 17, 42]
+outLlama = llmGenerateSampled(LlmModel(llamaCfg, deviceCpu(), 11), prompt, 24, 0.7, 32, 0.90, 2026)
+outQwen  = llmGenerateSampled(LlmModel(qwenCfg,  deviceCpu(), 17), prompt, 24, 0.7, 32, 0.90, 2026)
+outGemma = llmGenerateSampled(LlmModel(gemmaCfg, deviceCpu(), 23), prompt, 24, 0.7, 32, 0.90, 2026)`,
   },
   {
     id: "04_lora_and_rl",
     category: "LoRA & RL",
-    name: "LoRA Adapter, DPO, PPO, GRPO",
-    summary: "Train and merge a rank 2 LoRA adapter, compute DPO/PPO/GRPO loss, step CartPole, and chart convergence with up.plot.",
-    platforms: ["LoRA", "DPO", "RL", "up.plot"],
+    name: "LoRA Adapter Merge, DPO/PPO/GRPO & DQN",
+    summary: "Fine-tunes a rank-2 LoRA adapter, verifies bit-exact inference after mergeIntoBase(), computes DPO/PPO/GRPO losses, and steps a CartPole DQN policy.",
+    inferenceNote: "Pre-merge and post-merge LoRA outputs match exactly (max_diff=0.000000); DQN selects initial action 1.",
+    platforms: ["LoRA", "DPO", "GRPO", "DQN"],
     chartBase: "lora_rl",
+    termrecBase: "termrec",
     thumbBase: "lora_rl",
-    extraSvgs: [],
+    extraSvgs: ["termrec"],
+    snippet: `base = LinearLayer(eng, 8, 4)
+lora = LoRALinear(eng, base.weight, 2, 4.0)
+opt = AdamWOptimizer(lora.trainableParams(), 0.03, 0.9, 0.999, 1e-8, 0.0)
+for step in range(30) {
+    eng.clearTape(); opt.zeroGrad()
+    loss = eng.mseLoss(lora.forward(eng, x), target)
+    eng.backward(loss); opt.step()
+}
+preMerge = lora.forward(eng, x)
+mergedW = lora.mergeIntoBase()
+postMerge = eng.matmul(x, mergedW)  # max_diff == 0.000000`,
   },
   {
     id: "05_classical_ml",
     category: "Classical ML",
-    name: "PCA, KMeans, and KNN Metrics",
-    summary: "Standardize features, project to 2D via PCA, cluster with KMeans, score F1, and scatter-plot with up.plot.",
-    platforms: ["PCA", "KMeans", "KNN", "up.plot"],
+    name: "StandardScaler, PCA, KMeans & KNN Inference",
+    summary: "Standardizes 3D feature vectors, projects them to 2D via PCA, clusters with KMeans, and classifies two unseen 3D queries with KNN.",
+    inferenceNote: "Unseen [0.20, 0.15, 0.10] projects to [-1.75, -0.01] -> class 0; [5.10, 4.90, 5.00] -> class 1.",
+    platforms: ["PCA", "KMeans", "KNN"],
     chartBase: "pca_clusters",
+    termrecBase: "termrec",
     thumbBase: "pca_clusters",
-    extraSvgs: [],
+    extraSvgs: ["termrec"],
+    snippet: `scaler = StandardScaler(); scaler.fit(raw)
+xs = scaler.transform(raw)
+pca = Pca(2); pca.fit(xs, 30)
+knn = KnnClassifier(3); knn.fit(xs, ys)
+
+# Inference on unseen 3D feature vectors
+queries = [[0.2, 0.15, 0.1], [5.1, 4.9, 5.0]]
+qScaled = scaler.transform(queries)
+qProj = pca.transform(qScaled)
+qPreds = knn.predict(qScaled)  # [0, 1]`,
   },
   {
     id: "06_edge_serving",
     category: "Edge Serving",
-    name: "INT8/INT4 Quant and OpenAI SSE",
-    summary: "Quantize a linear layer to INT8 and INT4, stream OpenAI SSE deltas, record p95, and chart ratios with up.plot.",
-    platforms: ["INT4", "SSE", "Device", "up.plot"],
+    name: "INT8/INT4 Quantized Inference & OpenAI SSE",
+    summary: "Quantizes a 128x128 layer to INT8 (3.88x) and group-32 INT4 (6.40x), compares FP32/INT8/INT4 matvec inference error, and streams OpenAI SSE deltas.",
+    inferenceNote: "y[0]: FP32=-1.4001, INT8=-1.4036 (max_err=0.0064), INT4=-1.4319 (max_err=0.0652) + SSE chunk stream.",
+    platforms: ["INT8", "INT4", "SSE", "Device"],
     chartBase: "quant_compression",
+    termrecBase: "termrec",
     thumbBase: "quant_compression",
-    extraSvgs: [],
+    extraSvgs: ["termrec"],
+    snippet: `q8 = QuantizedLinearInt8(w, 128, 128)
+q4 = QuantizedLinearInt4(w, 128, 128, 32)
+yQ8 = q8.matvec(xIn)
+yQ4 = q4.matvec(xIn)
+
+with withDevice(DeviceContext(), deviceAuto()) as dev {
+    srv = EdgeServingEngine("llama-3.2-1b-int4", 8192)
+    queue = BatchInferenceQueue(4)
+    queue.enqueue("req-1", "Summarize KV-Cache decoding")
+    resps = queue.flushBatch(srv, 118.4)
+    sse = srv.formatSseDelta("req-1", "KV-Cache reuses past keys.")
+}`,
   },
   {
     id: "07_llm_hub_llama_qwen_gemma",
     category: "Model Hub LLMs",
     name: "HuggingFace & Kaggle Hub (Llama / Qwen / Gemma)",
-    summary: "Fetch open-weight Llama, Qwen, and Gemma checkpoints externally via up.ml.hub.huggingface and up.ml.hub.kaggle with zero weights in git.",
-    platforms: ["HF Hub", "Kaggle", "Safetensors", "up.plot"],
+    summary: "Resolves and caches external open-weight Safetensors checkpoints via up.ml.hub.huggingface and up.ml.hub.kaggle, then decodes Llama, Qwen, and Gemma 3.",
+    inferenceNote: "Resolves HF/Kaggle model URLs, loads cached Safetensors weights, and decodes Llama (12 tok), Qwen (12 tok), Gemma 3.",
+    platforms: ["HF Hub", "Kaggle", "Safetensors"],
     chartBase: "hub_llm_overview",
+    termrecBase: "termrec_llama",
     thumbBase: "termrec_llama",
     extraSvgs: ["termrec_llama", "termrec_qwen", "termrec_gemma"],
+    snippet: `import up.ml.hub.huggingface
+import up.ml.hub.kaggle
+
+# Resolve & cache open-weight checkpoints externally (zero weights in git)
+llamaUrl = hfResolveUrl("HuggingFaceTB/SmolLM2-135M-Instruct", "model.safetensors")
+qwenUrl  = hfResolveUrl("Qwen/Qwen3-0.6B", "model.safetensors")
+gemmaUrl = kaggleResolveModelUrl("google", "gemma-3", "transformers", "gemma-3-1b-it", 1)
+
+# Load local cached Safetensors checkpoint and decode with KV-Cache
+loaded = loadLlmFromDir(cacheDir, deviceCpu())
+outIds = llmGenerateSampled(loaded.model, promptIds, 12, 0.7, 32, 0.90, 42)`,
   },
   {
     id: "08_training_viz_and_progress",
     category: "Viz & Progress",
-    name: "Live for-Loop ProgressBar & up.num Interop",
-    summary: "Animate in-place training progress with ETA and inline sparkline, render ASCII charts, exchange NdArrayView with up.num, and export SVGs via up.plot.",
-    platforms: ["ProgressBar", "up.num", "up.plot"],
+    name: "Live for-Loop ProgressBar, ASCII Chart & up.num",
+    summary: "Animates an in-place ANSI ProgressBar with sparklines, renders terminal ASCII loss curves and confusion matrices, and shares NdArrayView with up.num.",
+    inferenceNote: "40 steps drop loss 0.4286 -> 0.0052; prints confusion matrix (5/6 correct) and zero-copy NdArrayView [4, 16].",
+    platforms: ["ProgressBar", "ASCII Plot", "up.num"],
     chartBase: "train_val_curve",
+    termrecBase: "termrec_progress",
     thumbBase: "termrec_progress",
     extraSvgs: ["termrec_progress"],
+    snippet: `bar = ProgressBar("mlp-train", 40)
+for step in range(40) {
+    # ... forward, backward, AdamW step ...
+    bar.update(step + 1, lossVal, "val=" + formatFloat(valLoss, 4))
+}
+bar.finish()
+print(asciiLineChart("Training Huber Loss (40 steps)", losses, 46, 7))
+print(confusionMatrixAscii(yTrue, yPred, ["c0", "c1"]))`,
   },
   {
     id: "09_rl_and_llm_alignment",
     category: "RL & Alignment",
-    name: "Full RL Suite & LLM Alignment (DPO/IPO/KTO/ORPO/SimPO)",
-    summary: "Run Q-Learning, SARSA, Double DQN, PPO, TD3, SAC alongside DoRA, QLoRA, SFT masking, RM, DPO, IPO, KTO, ORPO, SimPO, CPO, and DAPO.",
-    platforms: ["TD3/SAC", "DoRA/QLoRA", "KTO/ORPO", "up.plot"],
+    name: "RL Suite (PPO/TD3/SAC) & Alignment (DPO/KTO/ORPO/SimPO)",
+    summary: "Steps GridWorld, CartPole, and ContinuousPendulum with PPO/TD3/SAC, then evaluates DoRA, QLoRA (5.33x), SFT, DPO, IPO, KTO, ORPO, SimPO, CPO, DAPO, and Best-of-N.",
+    inferenceNote: "QLoRA compresses base weights 5.33x; Best-of-N scorer selects response #1 (score 0.91).",
+    platforms: ["PPO/TD3/SAC", "DoRA/QLoRA", "DPO/KTO/ORPO"],
     chartBase: "alignment_rl",
+    termrecBase: "termrec_rl_align",
     thumbBase: "alignment_rl",
     extraSvgs: ["termrec_rl_align"],
+    snippet: `dora  = DoRALinear(eng, baseW, 4, 8.0)
+qlora = QLoRALinear(eng, baseW.data, 16, 16, 4, 8.0, 16)
+dpoL   = dpoLossScalar(-1.1, -2.9, -1.5, -2.1, 0.1)
+ktoL   = ktoLossScalar(-1.1, -1.5, 0.05, true, 0.1, 1.0, 1.0)
+orpoL  = orpoLossScalar(0.9, -0.5, -1.7, 0.1)
+simpoL = simpoLossScalar(-0.5, -1.7, 2.0, 0.5)
+bestIdx = bestOfNSelect(["resp_A", "resp_B", "resp_C"], [0.42, 0.91, 0.68])`,
   },
   {
     id: "10_distributed_parallelism",
     category: "Distributed",
-    name: "DDP, ZeRO-3 FSDP, Megatron TP, PP 1F1B, Ring CP, MoE EP",
-    summary: "Verify Megatron Column/Row TP equivalence, ZeRO-3 sharded AdamW, GPipe vs 1F1B schedules, Ring Attention CP, MoE EP, and 3D DeviceMesh memory.",
-    platforms: ["FSDP", "TP/PP", "MoE EP", "up.plot"],
+    name: "DDP, ZeRO-3 FSDP, Megatron TP, 1F1B PP & MoE EP",
+    summary: "Verifies exact Megatron Column/Row TP equivalence (max_diff=0.000000000), ZeRO-3 sharded AdamW, 1F1B pipeline scheduling, Ring CP, MoE EP, and 7B per-GPU memory.",
+    inferenceNote: "Sharded 2-way Megatron TP forward matches unsharded MLP exactly (max_diff=0.000000000); FSDP cuts 7B RAM 104.3 -> 13.0 GB/GPU.",
+    platforms: ["FSDP", "Megatron TP", "1F1B PP", "MoE EP"],
     chartBase: "parallel_memory",
+    termrecBase: "termrec_distributed",
     thumbBase: "parallel_memory",
     extraSvgs: ["termrec_distributed"],
+    snippet: `colTp = ColumnParallelLinear(w1, 2)
+rowTp = RowParallelLinear(w2, 2)
+ySharded = rowTp.forwardAllReduce(colTp.forwardSharded(x))  # max_diff == 0.000000000
+
+bubble = pipelineBubbleRatio(4, 16)
+sched  = pipelineSchedule1f1b(0, 4, 8)
+mesh   = DeviceMesh(2, 4, 2, 2, 1)  # 32 ranks
+fsdpGb = estimateParallelMemoryMb(7000.0, 8, 1, 1, 3, true) / 1024.0`,
   },
   {
     id: "11_hpo_tuning",
     category: "HPO Tuning",
     name: "TPE Bayesian, GP-UCB, MedianPruner, Hyperband & PBT",
-    summary: "Optimize a real neural network using TPE, Gaussian Process Bayesian Optimization, MedianPruner, parameter importance, Hyperband, and PBT.",
-    platforms: ["TPE", "GP-UCB", "Hyperband", "up.plot"],
+    summary: "Optimizes lr, weight decay, hidden width, and activation across 18 neural trials with TPE, GP-UCB, MedianPruner, parameter importance, Hyperband, and PBT.",
+    inferenceNote: "Trial #6 achieves best_loss=0.00235 (lr=0.08, hid=12, act=silu) while pruning 6 underperforming trials.",
+    platforms: ["TPE", "GP-UCB", "MedianPruner", "PBT"],
     chartBase: "hpo_convergence",
+    termrecBase: "termrec_hpo",
     thumbBase: "hpo_convergence",
     extraSvgs: ["termrec_hpo"],
+    snippet: `tpe = TpeSampler(space, 42)
+gp  = BayesianGpSampler(space, 2.0, 42)
+pruner = MedianPruner(2, 6)
+
+for t in range(18) {
+    cfg = t < 12 ? tpe.suggest(study) : gp.suggest(study, 24)
+    res = evaluateMlpTrial(cfg, 24, pruner)
+    _ = study.record(cfg, res[0], res[1] > 0.5 ? "pruned" : "completed")
+}
+best = study.bestTrial()
+imp  = study.paramImportance()`,
   },
   {
     id: "12_checkpointing_and_resume",
     category: "Checkpointing",
     name: "Atomic Checkpoints, Best-K Rotation & Exact Resume",
-    summary: "Persist model weights, optimizer state, LR, and RNG seed with FNV-64a verification, keep-last-K rotation, and seamless phase 2 resume.",
-    platforms: ["Checkpoint", "Safetensors", "Resume", "up.plot"],
+    summary: "Persists weights, optimizer step, LR, and RNG seed with FNV-64a integrity checks and best-K rotation, then verifies bit-exact inference after reload and phase-2 resume.",
+    inferenceNote: "Inference on [0.2, 0.5, -0.3, 0.8] matches before/after reload (0.46020, diff=0.000000) and converges at step 50.",
+    platforms: ["Checkpoint", "FNV-64a", "Resume"],
     chartBase: "ckpt_resume",
+    termrecBase: "termrec",
     thumbBase: "ckpt_resume",
-    extraSvgs: [],
+    extraSvgs: ["termrec"],
+    snippet: `mgr = CheckpointManager(ckptDir, 2, true)
+meta = CheckpointMeta(step, 1, "train/loss", lossVal, 0.025, 42 + step)
+bd = CheckpointBundle(meta)
+bd.addModelTensor("fc1.w", fc1.params()[0])
+bd.addModelTensor("fc2.w", fc2.params()[0])
+_ = mgr.save(bd)
+
+verified = mgr.verify(ckptDir + "/latest.json")
+resumed  = mgr.loadLatest()
+_ = resumed.restoreModelTensor("fc1.w", rFc1.params()[0])
+_ = resumed.restoreModelTensor("fc2.w", rFc2.params()[0])`,
   },
   {
     id: "13_inference_and_graph_export",
     category: "Graph & ONNX",
     name: "Native .upgraph Fusion, Compression & ONNX Export",
-    summary: "Fuse operators into FusedLinearBiasAct, export .upgraph and ONNX IR v9, run zero-tape GraphInferenceSession, and compare compression ratios.",
-    platforms: [".upgraph", "ONNX", "Inference", "up.plot"],
+    summary: "Fuses a 6-node graph into 3 FusedLinearBiasAct/RMSNorm ops, exports .upgraph (up to 7.76x smaller than ONNX) and ONNX IR v9, and runs zero-tape GraphInferenceSession.",
+    inferenceNote: "Zero-tape .upgraph session and ONNX round-trip both predict class 0 (parity max_diff=0.000001 for ONNX, 7.76x INT4 compression).",
+    platforms: [".upgraph", "ONNX IR9", "Inference"],
     chartBase: "graph_formats",
+    termrecBase: "termrec",
     thumbBase: "graph_formats",
-    extraSvgs: [],
+    extraSvgs: ["termrec"],
+    snippet: `gOpt = optimizeModelGraph(g, "fp16")  # 6 nodes -> 3 fused ops
+_ = saveUpGraph(upPath, gOpt)
+_ = saveOnnx(onnxPath, gOpt)          # ONNX Protobuf IR v9, Opset 18
+
+# Standalone zero-tape inference on both formats
+sUp   = loadInferenceSession(upPath)
+sOnnx = GraphInferenceSession(loadOnnx(onnxPath))
+yUp   = sUp.run(feed)["logits"]       # class 0 (logit=0.0233)
+yOnnx = sOnnx.run(feed)["logits"]     # class 0 (logit=0.0228)`,
   },
   {
     id: "14_experiment_tracking_and_report",
     category: "Artifacts & Web Report",
-    name: "Remote Telemetry & Interactive HTML Model Report",
-    summary: "Track metrics and system telemetry via JSONL/HTTP/MLflow/W&B sinks, publish verified ModelArtifacts, and generate an interactive HTML5 web report.",
-    platforms: ["Tracking", "Artifacts", "HTML Report", "up.plot"],
+    name: "Experiment Tracking, Verified Artifacts & HTML Report",
+    summary: "Logs metrics and telemetry to JSONL/remote sinks, bundles .upgraph and ONNX files into a FNV-64a verified ModelArtifact with an HTML5 report, and runs inference from the artifact.",
+    inferenceNote: "Publishes verified 3-file ModelArtifact + 5,885 B HTML5 report; loaded .upgraph predicts class 1 (logits=[0.200, 0.750, 0.350, 0.500]).",
+    platforms: ["Tracking", "Artifacts", "HTML Report"],
     chartBase: "tracking_report",
+    termrecBase: "termrec",
     thumbBase: "tracking_report",
-    extraSvgs: [],
+    extraSvgs: ["termrec"],
+    snippet: `tracker = ExperimentTracker(TrackerConfig("upml-vision-bench", "silu_mlp_v1", logDir))
+tracker.logMetrics(ep, m)
+tracker.logSystemTelemetry(ep, 0.34, 2940.0, 23.2)
+
+art = ModelArtifact("silu_mlp_v1_0_0", ModelCard("SiLU MLP v1", "v1.0.0", "2L SiLU", "Synth"))
+art.populateFromTracker(tracker, "train/loss", "val/loss")
+art.attachFile("graph", gPath, "upgraph")
+reportPath = ArtifactRegistry(regDir).publish(art)
+
+# Reload published artifact & run standalone inference
+logits = loadInferenceSession(gPath).run(feed)["y"]  # pred_class=1`,
   },
 ];
 
@@ -174,7 +349,6 @@ function collectUpFiles(dir) {
 }
 
 function cleanStdoutForDisplay(raw) {
-  // Strip ANSI escape sequences and carriage-return overwrites for readable output.txt
   return raw
     .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
     .replace(/\r/g, "\n")
@@ -182,8 +356,17 @@ function cleanStdoutForDisplay(raw) {
     .trimStart();
 }
 
+function compactOutputPreview(id, output) {
+  if (id !== "08_training_viz_and_progress") return output;
+  const lines = output.split("\n");
+  const head = lines.slice(0, 3);
+  const doneIdx = lines.findIndex((l) => l.startsWith("✓ "));
+  const tail = doneIdx >= 0 ? lines.slice(doneIdx) : lines.slice(-18);
+  return [...head, "  ... (steps 4..39 animated in-place) ...", ...tail].join("\n");
+}
+
 function allSvgBases(ex) {
-  return [...new Set([ex.chartBase, ex.thumbBase, ...ex.extraSvgs])];
+  return [...new Set([ex.chartBase, ex.termrecBase, ex.thumbBase, ...ex.extraSvgs])];
 }
 
 function buildExpectedUpx() {
@@ -195,21 +378,28 @@ function buildExpectedUpx() {
       category: ex.category,
       name: ex.name,
       summary: ex.summary,
+      inferenceNote: ex.inferenceNote,
       platforms: ex.platforms,
       thumbDark: `/examples/${ex.id}/${ex.thumbBase}_dark.svg`,
       thumbLight: `/examples/${ex.id}/${ex.thumbBase}_light.svg`,
+      chartDark: `/examples/${ex.id}/${ex.chartBase}_dark.svg`,
+      chartLight: `/examples/${ex.id}/${ex.chartBase}_light.svg`,
+      termrecDark: `/examples/${ex.id}/${ex.termrecBase}_dark.svg`,
+      termrecLight: `/examples/${ex.id}/${ex.termrecBase}_light.svg`,
       audioSrc: null,
       runCmd: `up run -O3 examples/${ex.id}/main.up`,
       repoPath: `examples/${ex.id}/main.up`,
       href: `/examples#${ex.id}`,
       githubUrl: `https://github.com/KennethanCeyer/up.ml/tree/main/examples/${ex.id}`,
+      snippet: ex.snippet,
       code,
-      output,
+      output: compactOutputPreview(ex.id, output),
+      fullOutput: output,
     };
   });
 
   return (
-    "// Auto-generated from runnable examples/*/main.up (rendered with up.plot) and verified stdout outputs.\n\n" +
+    "// Auto-generated from runnable examples/*/main.up (rendered with up.plot + termrec) and verified stdout outputs.\n\n" +
     "export const SHOWCASE_EXAMPLES = " +
     JSON.stringify(entries, null, 4) +
     "\n"
@@ -241,7 +431,6 @@ for (const ex of EXAMPLES) {
 }
 
 // 2. When --check is requested, verify committed examples/ and website/ are in sync BEFORE running
-//    (since benchmark examples like 03 and 07 record live tok/s throughput when re-executed).
 if (doCheck) {
   const expectedUpx = buildExpectedUpx();
   const currentUpx = fs.readFileSync(webDataPath, "utf8");
@@ -272,7 +461,7 @@ if (doCheck) {
   }
 }
 
-// 3. Optional execution of all 11 examples at -O3
+// 3. Optional execution of all 14 examples at -O3
 if (doRun) {
   const snapshots = new Map();
   if (doCheck) {
@@ -331,7 +520,7 @@ if (doRun) {
 // 4. Write synced assets when not in --check mode
 if (doCheck) {
   console.log(
-    `[sync-examples] OK: all ${EXAMPLES.length} examples use up.plot (0 raw <svg> in examples/**/*.up) and website assets are in sync.`
+    `[sync-examples] OK: all ${EXAMPLES.length} examples use up.plot + termrec (0 raw <svg> in examples/**/*.up) and website assets are in sync.`
   );
 } else {
   let svgCount = 0;

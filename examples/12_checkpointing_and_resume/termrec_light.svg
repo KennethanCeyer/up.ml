@@ -1,0 +1,229 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 853 323" width="853" height="323" role="img" aria-label="up.ml — Atomic Checkpoint &amp; Exact Resume">
+<style>
+text { font-family: Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; white-space: pre; }
+.b { font-weight: 600; } .d { opacity: 0.58; } .i { font-style: italic; } .u { text-decoration: underline; }
+.fr { opacity: 0; }
+@keyframes k0 { 0%, 3.278% { opacity: 1; } 3.279%, 100% { opacity: 0; } }
+#f0 { animation: k0 5.490s linear infinite; }
+@keyframes k1 { 0%, 3.278% { opacity: 0; } 3.279%, 4.225% { opacity: 1; } 4.226%, 100% { opacity: 0; } }
+#f1 { animation: k1 5.490s linear infinite; }
+@keyframes k2 { 0%, 4.225% { opacity: 0; } 4.226%, 5.172% { opacity: 1; } 5.173%, 100% { opacity: 0; } }
+#f2 { animation: k2 5.490s linear infinite; }
+@keyframes k3 { 0%, 5.172% { opacity: 0; } 5.173%, 6.119% { opacity: 1; } 6.120%, 100% { opacity: 0; } }
+#f3 { animation: k3 5.490s linear infinite; }
+@keyframes k4 { 0%, 6.119% { opacity: 0; } 6.120%, 7.066% { opacity: 1; } 7.067%, 100% { opacity: 0; } }
+#f4 { animation: k4 5.490s linear infinite; }
+@keyframes k5 { 0%, 7.066% { opacity: 0; } 7.067%, 8.014% { opacity: 1; } 8.015%, 100% { opacity: 0; } }
+#f5 { animation: k5 5.490s linear infinite; }
+@keyframes k6 { 0%, 8.014% { opacity: 0; } 8.015%, 8.961% { opacity: 1; } 8.962%, 100% { opacity: 0; } }
+#f6 { animation: k6 5.490s linear infinite; }
+@keyframes k7 { 0%, 8.961% { opacity: 0; } 8.962%, 9.908% { opacity: 1; } 9.909%, 100% { opacity: 0; } }
+#f7 { animation: k7 5.490s linear infinite; }
+@keyframes k8 { 0%, 9.908% { opacity: 0; } 9.909%, 10.855% { opacity: 1; } 10.856%, 100% { opacity: 0; } }
+#f8 { animation: k8 5.490s linear infinite; }
+@keyframes k9 { 0%, 10.855% { opacity: 0; } 10.856%, 11.802% { opacity: 1; } 11.803%, 100% { opacity: 0; } }
+#f9 { animation: k9 5.490s linear infinite; }
+@keyframes k10 { 0%, 11.802% { opacity: 0; } 11.803%, 12.749% { opacity: 1; } 12.750%, 100% { opacity: 0; } }
+#f10 { animation: k10 5.490s linear infinite; }
+@keyframes k11 { 0%, 12.749% { opacity: 0; } 12.750%, 13.697% { opacity: 1; } 13.698%, 100% { opacity: 0; } }
+#f11 { animation: k11 5.490s linear infinite; }
+@keyframes k12 { 0%, 13.697% { opacity: 0; } 13.698%, 14.644% { opacity: 1; } 14.645%, 100% { opacity: 0; } }
+#f12 { animation: k12 5.490s linear infinite; }
+@keyframes k13 { 0%, 14.644% { opacity: 0; } 14.645%, 15.591% { opacity: 1; } 15.592%, 100% { opacity: 0; } }
+#f13 { animation: k13 5.490s linear infinite; }
+@keyframes k14 { 0%, 15.591% { opacity: 0; } 15.592%, 16.538% { opacity: 1; } 16.539%, 100% { opacity: 0; } }
+#f14 { animation: k14 5.490s linear infinite; }
+@keyframes k15 { 0%, 16.538% { opacity: 0; } 16.539%, 17.485% { opacity: 1; } 17.486%, 100% { opacity: 0; } }
+#f15 { animation: k15 5.490s linear infinite; }
+@keyframes k16 { 0%, 17.485% { opacity: 0; } 17.486%, 18.433% { opacity: 1; } 18.434%, 100% { opacity: 0; } }
+#f16 { animation: k16 5.490s linear infinite; }
+@keyframes k17 { 0%, 18.433% { opacity: 0; } 18.434%, 19.380% { opacity: 1; } 19.381%, 100% { opacity: 0; } }
+#f17 { animation: k17 5.490s linear infinite; }
+@keyframes k18 { 0%, 19.380% { opacity: 0; } 19.381%, 20.327% { opacity: 1; } 20.328%, 100% { opacity: 0; } }
+#f18 { animation: k18 5.490s linear infinite; }
+@keyframes k19 { 0%, 20.327% { opacity: 0; } 20.328%, 21.274% { opacity: 1; } 21.275%, 100% { opacity: 0; } }
+#f19 { animation: k19 5.490s linear infinite; }
+@keyframes k20 { 0%, 21.274% { opacity: 0; } 21.275%, 22.221% { opacity: 1; } 22.222%, 100% { opacity: 0; } }
+#f20 { animation: k20 5.490s linear infinite; }
+@keyframes k21 { 0%, 22.221% { opacity: 0; } 22.222%, 23.168% { opacity: 1; } 23.169%, 100% { opacity: 0; } }
+#f21 { animation: k21 5.490s linear infinite; }
+@keyframes k22 { 0%, 23.168% { opacity: 0; } 23.169%, 24.116% { opacity: 1; } 24.117%, 100% { opacity: 0; } }
+#f22 { animation: k22 5.490s linear infinite; }
+@keyframes k23 { 0%, 24.116% { opacity: 0; } 24.117%, 25.063% { opacity: 1; } 25.064%, 100% { opacity: 0; } }
+#f23 { animation: k23 5.490s linear infinite; }
+@keyframes k24 { 0%, 25.063% { opacity: 0; } 25.064%, 26.010% { opacity: 1; } 26.011%, 100% { opacity: 0; } }
+#f24 { animation: k24 5.490s linear infinite; }
+@keyframes k25 { 0%, 26.010% { opacity: 0; } 26.011%, 26.957% { opacity: 1; } 26.958%, 100% { opacity: 0; } }
+#f25 { animation: k25 5.490s linear infinite; }
+@keyframes k26 { 0%, 26.957% { opacity: 0; } 26.958%, 27.904% { opacity: 1; } 27.905%, 100% { opacity: 0; } }
+#f26 { animation: k26 5.490s linear infinite; }
+@keyframes k27 { 0%, 27.904% { opacity: 0; } 27.905%, 28.851% { opacity: 1; } 28.852%, 100% { opacity: 0; } }
+#f27 { animation: k27 5.490s linear infinite; }
+@keyframes k28 { 0%, 28.851% { opacity: 0; } 28.852%, 31.875% { opacity: 1; } 31.876%, 100% { opacity: 0; } }
+#f28 { animation: k28 5.490s linear infinite; }
+@keyframes k29 { 0%, 31.875% { opacity: 0; } 31.876%, 32.895% { opacity: 1; } 32.896%, 100% { opacity: 0; } }
+#f29 { animation: k29 5.490s linear infinite; }
+@keyframes k30 { 0%, 32.895% { opacity: 0; } 32.896%, 33.915% { opacity: 1; } 33.916%, 100% { opacity: 0; } }
+#f30 { animation: k30 5.490s linear infinite; }
+@keyframes k31 { 0%, 33.915% { opacity: 0; } 33.916%, 67.212% { opacity: 1; } 67.213%, 100% { opacity: 0; } }
+#f31 { animation: k31 5.490s linear infinite; }
+@keyframes k32 { 0%, 67.212% { opacity: 0; } 67.213%, 100% { opacity: 1; } }
+#f32 { animation: k32 5.490s linear infinite; }
+</style>
+<rect x="0.5" y="0.5" width="852" height="322" rx="10" fill="#ffffff" stroke="#eaeaea" stroke-width="1"/>
+<path d="M 1 10.5 Q 1 1 10.5 1 L 842 1 Q 852 1 852 10.5 L 852 38 L 1 38 Z" fill="#fafafa"/>
+<line x1="1" y1="38" x2="852" y2="38" stroke="#eaeaea" stroke-width="1"/>
+<circle cx="20" cy="19" r="4.5" fill="#101216" opacity="0.22"/>
+<circle cx="35" cy="19" r="4.5" fill="#101216" opacity="0.22"/>
+<circle cx="50" cy="19" r="4.5" fill="#101216" opacity="0.22"/>
+<text x="426" y="23" text-anchor="middle" fill="#101216" opacity="0.62" font-size="12">up.ml — Atomic Checkpoint &amp; Exact Resume</text>
+<g id="f0" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$</text>
+<rect x="38.9" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f1" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text>
+<rect x="55.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f2" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">r</text>
+<rect x="72.6" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f3" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text>
+<rect x="89.4" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f4" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-</text>
+<rect x="106.3" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f5" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text>
+<rect x="123.1" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f6" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> e</text>
+<rect x="140.0" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f7" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> exa</text>
+<rect x="156.8" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f8" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examp</text>
+<rect x="173.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f9" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> example</text>
+<rect x="190.6" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f10" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/</text>
+<rect x="207.4" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f11" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12</text>
+<rect x="224.3" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f12" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_c</text>
+<rect x="241.1" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f13" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_che</text>
+<rect x="258.0" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f14" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_check</text>
+<rect x="274.8" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f15" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpo</text>
+<rect x="291.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f16" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpoin</text>
+<rect x="308.6" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f17" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointi</text>
+<rect x="325.4" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f18" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing</text>
+<rect x="342.3" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f19" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_a</text>
+<rect x="359.1" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f20" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and</text>
+<rect x="376.0" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f21" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_r</text>
+<rect x="392.8" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f22" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_res</text>
+<rect x="409.7" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f23" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_resum</text>
+<rect x="426.5" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f24" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_resume/</text>
+<rect x="443.4" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f25" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_resume/ma</text>
+<rect x="460.3" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f26" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_resume/main</text>
+<rect x="477.1" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f27" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_resume/main.u</text>
+<rect x="494.0" y="58.0" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f28" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_resume/main.up</text>
+<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f29" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_resume/main.up</text>
+<text x="22.0" y="90.7" fill="#101216">checkpoint_verified=true resumed_step=25 best_step=25</text>
+<text x="22.0" y="111.4" fill="#101216">phase1_loss=0.401340 -&gt; 0.018045</text>
+<rect x="22.0" y="120.2" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f30" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_resume/main.up</text>
+<text x="22.0" y="90.7" fill="#101216">checkpoint_verified=true resumed_step=25 best_step=25</text>
+<text x="22.0" y="111.4" fill="#101216">phase1_loss=0.401340 -&gt; 0.018045</text>
+<text x="22.0" y="132.2" fill="#101216">phase2_resumed_loss=0.017787 -&gt; 0.001013</text>
+<text x="22.0" y="152.9" fill="#101216">infer [0.2, 0.5, -0.3, 0.8] @step25: pre_save=0.46020 post_load=0.46020 diff=0.000000</text>
+<rect x="22.0" y="161.6" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f31" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_resume/main.up</text>
+<text x="22.0" y="90.7" fill="#101216">checkpoint_verified=true resumed_step=25 best_step=25</text>
+<text x="22.0" y="111.4" fill="#101216">phase1_loss=0.401340 -&gt; 0.018045</text>
+<text x="22.0" y="132.2" fill="#101216">phase2_resumed_loss=0.017787 -&gt; 0.001013</text>
+<text x="22.0" y="152.9" fill="#101216">infer [0.2, 0.5, -0.3, 0.8] @step25: pre_save=0.46020 post_load=0.46020 diff=0.000000</text>
+<text x="22.0" y="173.6" fill="#101216">infer [0.2, 0.5, -0.3, 0.8] @step50: pred=0.70184 (target=0.65000)</text>
+<rect x="22.0" y="182.3" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+<g id="f32" class="fr">
+<text x="22.0" y="70.0" fill="#101216">$ </text><text x="38.9" y="70.0" fill="#101216" class="b">up</text><text x="55.7" y="70.0" fill="#101216"> </text><text x="64.1" y="70.0" fill="#0891b2">run</text><text x="89.4" y="70.0" fill="#101216"> </text><text x="97.9" y="70.0" fill="#ca8a04">-O3</text><text x="123.1" y="70.0" fill="#101216"> examples/12_checkpointing_and_resume/main.up</text>
+<text x="22.0" y="90.7" fill="#101216">checkpoint_verified=true resumed_step=25 best_step=25</text>
+<text x="22.0" y="111.4" fill="#101216">phase1_loss=0.401340 -&gt; 0.018045</text>
+<text x="22.0" y="132.2" fill="#101216">phase2_resumed_loss=0.017787 -&gt; 0.001013</text>
+<text x="22.0" y="152.9" fill="#101216">infer [0.2, 0.5, -0.3, 0.8] @step25: pre_save=0.46020 post_load=0.46020 diff=0.000000</text>
+<text x="22.0" y="173.6" fill="#101216">infer [0.2, 0.5, -0.3, 0.8] @step50: pred=0.70184 (target=0.65000)</text>
+<text x="22.0" y="194.3" fill="#101216">$</text>
+<rect x="38.9" y="182.3" width="8.4" height="16.7" fill="#101216" opacity="0.78"/>
+</g>
+</svg>

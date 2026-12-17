@@ -38,7 +38,17 @@ func main() {
         eng.backward(loss)
         opt.step()
     }
-    lora.mergeIntoBase()
+    # Verify exact inference parity before and after mergeIntoBase()
+    eng.clearTape()
+    preMerge = lora.forward(eng, x)
+    mergedW = lora.mergeIntoBase()
+    eng.clearTape()
+    postMerge = eng.matmul(x, mergedW)
+    mergeDiff = 0.0
+    for i in range(len(preMerge.data)) {
+        d = abs(preMerge.data[i] - postMerge.data[i])
+        if d > mergeDiff { mergeDiff = d }
+    }
 
     # 2. DPO, PPO, and GRPO scalar objectives
     dpo = dpoLossScalar(-1.1, -2.8, -1.5, -1.7, 0.1)
@@ -49,6 +59,7 @@ func main() {
     env = CartPoleEnv()
     agent = DqnAgent(eng, 4, 16, 2, 0.01)
     st = env.reset()
+    firstAct = agent.selectAction(st, 0.0)
     totalReward = 0.0
     for s in range(40) {
         act = agent.selectAction(st, 0.1)
@@ -62,7 +73,8 @@ func main() {
     saveSvg("examples/04_lora_and_rl/lora_rl_dark.svg", buildLoraFigure(steps, loraLosses, sub, themeDark()))
     saveSvg("examples/04_lora_and_rl/lora_rl_light.svg", buildLoraFigure(steps, loraLosses, sub, themeLight()))
 
-    print("lora_start=" + formatFloat(loraLosses[0], 4) + " lora_end=" + formatFloat(loraLosses[29], 4))
-    print("dpo_loss=" + formatFloat(dpo, 4) + " ppo_loss=" + formatFloat(ppo, 4) + " grpo_loss=" + formatFloat(grpo, 4))
-    print("cartpole_reward=" + formatFloat(totalReward, 1))
+    print("lora_train: start=" + formatFloat(loraLosses[0], 4) + " end=" + formatFloat(loraLosses[29], 4))
+    print("lora_infer: pre_merge[0]=" + formatFloat(preMerge.data[0], 4) + " post_merge[0]=" + formatFloat(postMerge.data[0], 4) + " max_diff=" + formatFloat(mergeDiff, 6))
+    print("align_loss: dpo=" + formatFloat(dpo, 4) + " ppo=" + formatFloat(ppo, 4) + " grpo=" + formatFloat(grpo, 4))
+    print("dqn_infer:  cartpole_init_action=" + str(firstAct) + " rollout_reward=" + formatFloat(totalReward, 1))
 }

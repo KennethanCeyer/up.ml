@@ -1,3 +1,6 @@
-start_loss=0.428580
-mid_loss=0.006906
-final_loss=0.000137
+train: start_loss=0.428580 mid_loss=0.006906 final_loss=0.000137
+infer [1.0, 0.0, 0.5, -0.5] -> pred=1.4966 (target=1.5000)
+infer [0.0, 1.0, -0.5, 0.5] -> pred=-0.5108 (target=-0.5000)
+infer [1.0, 1.0, 0.2, 0.2]  -> pred=1.9745 (target=2.0000)
+infer [-1.0, 0.5, 0.0, 1.0] -> pred=-0.9914 (target=-1.0000)
+infer unseen [0.5, 0.5, 0.1, -0.1] -> pred=0.9811

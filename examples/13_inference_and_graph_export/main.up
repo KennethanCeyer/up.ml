@@ -76,11 +76,15 @@ func main() {
 
     maxDiffUp = 0.0
     maxDiffOnnx = 0.0
+    bestUpIdx = 0
+    bestOnnxIdx = 0
     for i in range(len(yOrig)) {
         d1 = abs(yOrig[i] - yUp[i])
         d2 = abs(yOrig[i] - yOnnx[i])
         if d1 > maxDiffUp { maxDiffUp = d1 }
         if d2 > maxDiffOnnx { maxDiffOnnx = d2 }
+        if yUp[i] > yUp[bestUpIdx] { bestUpIdx = i }
+        if yOnnx[i] > yOnnx[bestOnnxIdx] { bestOnnxIdx = i }
     }
 
     print("nodes_before_opt=" + str(len(g.nodes)) + " nodes_after_fusion=" + str(len(gOpt.nodes)))
@@ -89,6 +93,7 @@ func main() {
     print("upgraph_fp16_bytes=" + str(cmp.upGraphFp16Bytes) + " (" + formatFloat(cmp.fp16RatioVsOnnx, 2) + "x vs ONNX)")
     print("upgraph_int8_bytes=" + str(cmp.upGraphInt8Bytes) + " (" + formatFloat(cmp.int8RatioVsOnnx, 2) + "x vs ONNX)")
     print("upgraph_int4_bytes=" + str(cmp.upGraphInt4Bytes) + " (" + formatFloat(cmp.int4RatioVsOnnx, 2) + "x vs ONNX)")
+    print("infer x[0..2]=[0.00, 0.10, 0.19] -> upgraph_class=" + str(bestUpIdx) + " (logit=" + formatFloat(yUp[bestUpIdx], 4) + ") onnx_class=" + str(bestOnnxIdx) + " (logit=" + formatFloat(yOnnx[bestOnnxIdx], 4) + ")")
     print("parity_max_diff_upgraph=" + formatFloat(maxDiffUp, 6) + " parity_max_diff_onnx=" + formatFloat(maxDiffOnnx, 6))
     print("expressivity_score_upgraph=" + str(cmp.upGraphExpressivityScore) + " vs_onnx=" + str(cmp.onnxExpressivityScore))
 

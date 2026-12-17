@@ -127,6 +127,7 @@ upgraph_lossless_bytes=74048 (1.02x vs ONNX)
 upgraph_fp16_bytes=37713 (2.00x vs ONNX)
 upgraph_int8_bytes=19029 (3.95x vs ONNX)
 upgraph_int4_bytes=9697 (7.76x vs ONNX)
+infer x[0..2]=[0.00, 0.10, 0.19] -> upgraph_class=0 (logit=0.0233) onnx_class=0 (logit=0.0228)
 parity_max_diff_upgraph=0.002816 parity_max_diff_onnx=0.000001
 expressivity_score_upgraph=76 vs_onnx=52
 ```

@@ -48,8 +48,9 @@ func main() {
     saveSvg("examples/02_cnn_and_rnn/arch_metrics_dark.svg", buildArchFigure(names, vals, sub, themeDark()))
     saveSvg("examples/02_cnn_and_rnn/arch_metrics_light.svg", buildArchFigure(names, vals, sub, themeLight()))
 
-    print("cnn_energy=" + formatFloat(l1, 4))
-    print("lstm_energy=" + formatFloat(l2, 4))
-    print("gru_energy=" + formatFloat(l3, 4))
-    print("transformer_energy=" + formatFloat(l4, 4))
+    cnnCls = cnnOut.data[1] > cnnOut.data[0] ? 1 : 0
+    print("cnn_infer   in=[1,6,6] -> logits=[" + formatFloat(cnnOut.data[0], 4) + ", " + formatFloat(cnnOut.data[1], 4) + "] pred_class=" + str(cnnCls) + " energy=" + formatFloat(l1, 4))
+    print("lstm_infer  in=[4,8]   -> h_last[0..2]=[" + formatFloat(lstmOut.data[0], 4) + ", " + formatFloat(lstmOut.data[1], 4) + ", " + formatFloat(lstmOut.data[2], 4) + "] energy=" + formatFloat(l2, 4))
+    print("gru_infer   in=[4,8]   -> h_last[0..2]=[" + formatFloat(gruOut.data[0], 4) + ", " + formatFloat(gruOut.data[1], 4) + ", " + formatFloat(gruOut.data[2], 4) + "] energy=" + formatFloat(l3, 4))
+    print("xform_infer in=[4,16]  -> tok0[0..2]=[" + formatFloat(tbOut.data[0], 4) + ", " + formatFloat(tbOut.data[1], 4) + ", " + formatFloat(tbOut.data[2], 4) + "] energy=" + formatFloat(l4, 4))
 }

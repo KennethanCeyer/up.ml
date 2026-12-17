@@ -1,3 +1,4 @@
-lora_start=0.4805 lora_end=0.0700
-dpo_loss=0.6210 ppo_loss=-1.1052 grpo_loss=-0.0889
-cartpole_reward=10.0
+lora_train: start=0.4805 end=0.0700
+lora_infer: pre_merge[0]=-0.0223 post_merge[0]=-0.0223 max_diff=0.000000
+align_loss: dpo=0.6210 ppo=-1.1052 grpo=-0.0889
+dqn_infer:  cartpole_init_action=1 rollout_reward=10.0

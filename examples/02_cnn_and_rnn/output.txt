@@ -1,4 +1,4 @@
-cnn_energy=0.4435
-lstm_energy=0.0091
-gru_energy=0.0217
-transformer_energy=0.9926
+cnn_infer   in=[1,6,6] -> logits=[-0.3575, 0.8714] pred_class=1 energy=0.4435
+lstm_infer  in=[4,8]   -> h_last[0..2]=[0.2103, -0.0435, -0.0084] energy=0.0091
+gru_infer   in=[4,8]   -> h_last[0..2]=[0.0732, 0.3207, 0.0487] energy=0.0217
+xform_infer in=[4,16]  -> tok0[0..2]=[0.8882, 1.2195, 1.4380] energy=0.9926

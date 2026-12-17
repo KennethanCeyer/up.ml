@@ -1,4 +1,4 @@
-device=vulkan:0
-flushed=2 p95_us=118.4
-sse_prefix=data: {"id":"req-1","object":"ch
-int8_ratio=3.88x int4_ratio=6.40x
+device=vulkan:0 flushed=2 p95_us=118.4
+infer y[0]: fp32=-1.4001 int8=-1.4036 (max_err=0.0064) int4=-1.4319 (max_err=0.0652)
+sse_chunk=data: {"id":"req-1","object":"chat.completion.chunk","model":"llama-3.2-...
+compression: int8=3.88x int4=6.40x

@@ -52,11 +52,19 @@ func main() {
         opt.step()
     }
 
+    # Concrete inference on trained samples + an unseen query vector
+    predAll = fc2.forward(eng, eng.silu(fc1.forward(eng, xs)))
+    qUnseen = eng.makeTensor([1, 4], [0.5, 0.5, 0.1, -0.1], false)
+    predUnseen = fc2.forward(eng, eng.silu(fc1.forward(eng, qUnseen)))
+
     sub = "60 steps | start=" + formatFloat(losses[0], 4) + " | final=" + formatFloat(losses[59], 4) + " | AdamW + CosineAnnealing"
     saveSvg("examples/01_autograd_mlp/loss_curve_dark.svg", buildLossFigure(steps, losses, sub, themeDark()))
     saveSvg("examples/01_autograd_mlp/loss_curve_light.svg", buildLossFigure(steps, losses, sub, themeLight()))
 
-    print("start_loss=" + formatFloat(losses[0], 6))
-    print("mid_loss=" + formatFloat(losses[30], 6))
-    print("final_loss=" + formatFloat(losses[59], 6))
+    print("train: start_loss=" + formatFloat(losses[0], 6) + " mid_loss=" + formatFloat(losses[30], 6) + " final_loss=" + formatFloat(losses[59], 6))
+    print("infer [1.0, 0.0, 0.5, -0.5] -> pred=" + formatFloat(predAll.data[0], 4) + " (target=1.5000)")
+    print("infer [0.0, 1.0, -0.5, 0.5] -> pred=" + formatFloat(predAll.data[1], 4) + " (target=-0.5000)")
+    print("infer [1.0, 1.0, 0.2, 0.2]  -> pred=" + formatFloat(predAll.data[2], 4) + " (target=2.0000)")
+    print("infer [-1.0, 0.5, 0.0, 1.0] -> pred=" + formatFloat(predAll.data[3], 4) + " (target=-1.0000)")
+    print("infer unseen [0.5, 0.5, 0.1, -0.1] -> pred=" + formatFloat(predUnseen.data[0], 4))
 }
