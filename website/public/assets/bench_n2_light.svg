@@ -18,24 +18,24 @@
     <line x1="337.0" y1="24" x2="337.0" y2="186" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="386.0" y1="24" x2="386.0" y2="186" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="190" y1="24" x2="190" y2="186" stroke="#09090b" stroke-width="1.5"/>
-    <text x="180" y="41.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
-    <rect x="190" y="30" width="12.7" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="210.7" y="41.0" class="val">37.1 us</text>
-    <text x="180" y="67.0" text-anchor="end" class="lbl">ONNX Runtime 1.32.0 (CPU)</text>
-    <rect x="190" y="56" width="54.9" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="252.9" y="67.0" class="val">159.9 us</text>
-    <text x="180" y="93.0" text-anchor="end" class="lbl">JAX 0.12.1 (jit)</text>
-    <rect x="190" y="82" width="62.3" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="260.3" y="93.0" class="val">181.5 us</text>
-    <text x="180" y="119.0" text-anchor="end" class="lbl-hi">up.ml (-O3)</text>
-    <rect x="190" y="108" width="116.4" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
-    <text x="314.4" y="119.0" class="val-hi">339.2 us</text>
+    <text x="180" y="41.0" text-anchor="end" class="lbl-hi">up.ml (-O3)</text>
+    <rect x="190" y="30" width="12.2" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="210.2" y="41.0" class="val-hi">34.8 us</text>
+    <text x="180" y="67.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
+    <rect x="190" y="56" width="13.0" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="211.0" y="67.0" class="val">37.1 us</text>
+    <text x="180" y="93.0" text-anchor="end" class="lbl">ONNX Runtime 1.32.0 (CPU)</text>
+    <rect x="190" y="82" width="57.3" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="255.3" y="93.0" class="val">163.5 us</text>
+    <text x="180" y="119.0" text-anchor="end" class="lbl">JAX 0.12.1 (jit)</text>
+    <rect x="190" y="108" width="63.4" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="261.4" y="119.0" class="val">180.8 us</text>
     <text x="180" y="145.0" text-anchor="end" class="lbl">TensorFlow 2.22.0 (CPU)</text>
-    <rect x="190" y="134" width="128.9" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="326.9" y="145.0" class="val">375.6 us</text>
+    <rect x="190" y="134" width="114.9" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="312.9" y="145.0" class="val">327.5 us</text>
     <text x="180" y="171.0" text-anchor="end" class="lbl">PyTorch 2.16.0 (CPU)</text>
     <rect x="190" y="160" width="196.0" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="394.0" y="171.0" class="val">571.0 us</text>
+    <text x="394.0" y="171.0" class="val">558.8 us</text>
   </g>
   <g transform="translate(522,78)">
     <text x="0" y="14" class="panel">RMSNorm + Causal MHA seq=32 dim=64 (lower is better)</text>
@@ -44,27 +44,27 @@
     <line x1="337.0" y1="24" x2="337.0" y2="212" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="386.0" y1="24" x2="386.0" y2="212" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="190" y1="24" x2="190" y2="212" stroke="#09090b" stroke-width="1.5"/>
-    <text x="180" y="41.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
-    <rect x="190" y="30" width="6.6" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="204.6" y="41.0" class="val">34.0 us</text>
-    <text x="180" y="67.0" text-anchor="end" class="lbl">JAX 0.12.1 (jit)</text>
-    <rect x="190" y="56" width="10.4" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="208.4" y="67.0" class="val">53.4 us</text>
-    <text x="180" y="93.0" text-anchor="end" class="lbl">ONNX Runtime 1.32.0 (CPU)</text>
-    <rect x="190" y="82" width="10.7" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="208.7" y="93.0" class="val">55.2 us</text>
-    <text x="180" y="119.0" text-anchor="end" class="lbl">PyTorch 2.16.0 (CPU)</text>
-    <rect x="190" y="108" width="16.7" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="214.7" y="119.0" class="val">85.8 us</text>
-    <text x="180" y="145.0" text-anchor="end" class="lbl">TensorFlow 2.22.0 (CPU)</text>
-    <rect x="190" y="134" width="43.6" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="241.6" y="145.0" class="val">224.3 us</text>
-    <text x="180" y="171.0" text-anchor="end" class="lbl">up.ml (-O3, upflow 4t)</text>
-    <rect x="190" y="160" width="138.3" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="336.3" y="171.0" class="val">712.0 us</text>
-    <text x="180" y="197.0" text-anchor="end" class="lbl-hi">up.ml (-O3, 1 thread)</text>
-    <rect x="190" y="186" width="196.0" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
-    <text x="394.0" y="197.0" class="val-hi">1009.0 us</text>
+    <text x="180" y="41.0" text-anchor="end" class="lbl-hi">up.ml (-O3, 1 thread)</text>
+    <rect x="190" y="30" width="26.5" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="224.5" y="41.0" class="val-hi">30.0 us</text>
+    <text x="180" y="67.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
+    <rect x="190" y="56" width="30.3" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="228.3" y="67.0" class="val">34.4 us</text>
+    <text x="180" y="93.0" text-anchor="end" class="lbl">up.ml (-O3, upflow 4t)</text>
+    <rect x="190" y="82" width="35.3" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="233.3" y="93.0" class="val">40.0 us</text>
+    <text x="180" y="119.0" text-anchor="end" class="lbl">JAX 0.12.1 (jit)</text>
+    <rect x="190" y="108" width="47.4" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="245.4" y="119.0" class="val">53.7 us</text>
+    <text x="180" y="145.0" text-anchor="end" class="lbl">ONNX Runtime 1.32.0 (CPU)</text>
+    <rect x="190" y="134" width="49.0" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="247.0" y="145.0" class="val">55.5 us</text>
+    <text x="180" y="171.0" text-anchor="end" class="lbl">PyTorch 2.16.0 (CPU)</text>
+    <rect x="190" y="160" width="76.8" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="274.8" y="171.0" class="val">87.1 us</text>
+    <text x="180" y="197.0" text-anchor="end" class="lbl">TensorFlow 2.22.0 (CPU)</text>
+    <rect x="190" y="186" width="196.0" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="394.0" y="197.0" class="val">222.2 us</text>
   </g>
   <g transform="translate(24,314)">
     <text x="0" y="14" class="panel">INT8 Quantized GEMV 4x 512x512 (lower is better)</text>
@@ -73,24 +73,24 @@
     <line x1="337.0" y1="24" x2="337.0" y2="186" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="386.0" y1="24" x2="386.0" y2="186" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="190" y1="24" x2="190" y2="186" stroke="#09090b" stroke-width="1.5"/>
-    <text x="180" y="41.0" text-anchor="end" class="lbl">PyTorch 2.16.0 (CPU)</text>
-    <rect x="190" y="30" width="44.7" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="242.7" y="41.0" class="val">286.1 us</text>
+    <text x="180" y="41.0" text-anchor="end" class="lbl-hi">up.ml (-O3)</text>
+    <rect x="190" y="30" width="7.2" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="205.2" y="41.0" class="val-hi">46.0 us</text>
     <text x="180" y="67.0" text-anchor="end" class="lbl">JAX 0.12.1 (jit)</text>
-    <rect x="190" y="56" width="46.7" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="244.7" y="67.0" class="val">298.7 us</text>
-    <text x="180" y="93.0" text-anchor="end" class="lbl">TensorFlow 2.22.0 (CPU)</text>
-    <rect x="190" y="82" width="59.4" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="257.4" y="93.0" class="val">380.4 us</text>
-    <text x="180" y="119.0" text-anchor="end" class="lbl-hi">up.ml (-O3)</text>
-    <rect x="190" y="108" width="81.9" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
-    <text x="279.9" y="119.0" class="val-hi">524.0 us</text>
+    <rect x="190" y="56" width="42.4" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="240.4" y="67.0" class="val">271.0 us</text>
+    <text x="180" y="93.0" text-anchor="end" class="lbl">PyTorch 2.16.0 (CPU)</text>
+    <rect x="190" y="82" width="43.7" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="241.7" y="93.0" class="val">279.3 us</text>
+    <text x="180" y="119.0" text-anchor="end" class="lbl">TensorFlow 2.22.0 (CPU)</text>
+    <rect x="190" y="108" width="55.4" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="253.4" y="119.0" class="val">354.4 us</text>
     <text x="180" y="145.0" text-anchor="end" class="lbl">ONNX Runtime 1.32.0 (CPU)</text>
-    <rect x="190" y="134" width="144.6" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="342.6" y="145.0" class="val">925.6 us</text>
+    <rect x="190" y="134" width="145.0" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="343.0" y="145.0" class="val">927.3 us</text>
     <text x="180" y="171.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
     <rect x="190" y="160" width="196.0" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="394.0" y="171.0" class="val">1254.7 us</text>
+    <text x="394.0" y="171.0" class="val">1253.8 us</text>
   </g>
   <g transform="translate(522,314)">
     <text x="0" y="14" class="panel">AdamW Sweep 65,536 Weights (lower is better)</text>
@@ -99,24 +99,24 @@
     <line x1="337.0" y1="24" x2="337.0" y2="186" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="386.0" y1="24" x2="386.0" y2="186" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="190" y1="24" x2="190" y2="186" stroke="#09090b" stroke-width="1.5"/>
-    <text x="180" y="41.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
-    <rect x="190" y="30" width="17.0" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="215.0" y="41.0" class="val">28.9 us</text>
-    <text x="180" y="67.0" text-anchor="end" class="lbl">JAX 0.12.1 (jit)</text>
-    <rect x="190" y="56" width="103.1" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="301.1" y="67.0" class="val">175.5 us</text>
-    <text x="180" y="93.0" text-anchor="end" class="lbl-hi">up.ml (-O3)</text>
-    <rect x="190" y="82" width="118.1" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
-    <text x="316.1" y="93.0" class="val-hi">201.0 us</text>
-    <text x="180" y="119.0" text-anchor="end" class="lbl">ONNX Runtime 1.32.0 (CPU)</text>
-    <rect x="190" y="108" width="119.0" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="317.0" y="119.0" class="val">202.6 us</text>
-    <text x="180" y="145.0" text-anchor="end" class="lbl">PyTorch 2.16.0 (CPU)</text>
-    <rect x="190" y="134" width="142.4" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="340.4" y="145.0" class="val">242.4 us</text>
+    <text x="180" y="41.0" text-anchor="end" class="lbl-hi">up.ml (-O3)</text>
+    <rect x="190" y="30" width="19.5" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="217.5" y="41.0" class="val-hi">28.0 us</text>
+    <text x="180" y="67.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
+    <rect x="190" y="56" width="21.5" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="219.5" y="67.0" class="val">30.9 us</text>
+    <text x="180" y="93.0" text-anchor="end" class="lbl">ONNX Runtime 1.32.0 (CPU)</text>
+    <rect x="190" y="82" width="140.8" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="338.8" y="93.0" class="val">202.6 us</text>
+    <text x="180" y="119.0" text-anchor="end" class="lbl">PyTorch 2.16.0 (CPU)</text>
+    <rect x="190" y="108" width="163.5" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="361.5" y="119.0" class="val">235.3 us</text>
+    <text x="180" y="145.0" text-anchor="end" class="lbl">JAX 0.12.1 (jit)</text>
+    <rect x="190" y="134" width="163.6" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="361.6" y="145.0" class="val">235.5 us</text>
     <text x="180" y="171.0" text-anchor="end" class="lbl">TensorFlow 2.22.0 (CPU)</text>
     <rect x="190" y="160" width="196.0" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="394.0" y="171.0" class="val">333.6 us</text>
+    <text x="394.0" y="171.0" class="val">282.1 us</text>
   </g>
   <g transform="translate(24,550)">
     <text x="0" y="14" class="panel">128x128 Linear + Bias + GELU (lower is better)</text>
@@ -125,27 +125,27 @@
     <line x1="337.0" y1="24" x2="337.0" y2="212" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="386.0" y1="24" x2="386.0" y2="212" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="190" y1="24" x2="190" y2="212" stroke="#09090b" stroke-width="1.5"/>
-    <text x="180" y="41.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
-    <rect x="190" y="30" width="9.9" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="207.9" y="41.0" class="val">58.7 us</text>
-    <text x="180" y="67.0" text-anchor="end" class="lbl">ONNX Runtime 1.32.0 (CPU)</text>
-    <rect x="190" y="56" width="12.7" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="210.7" y="67.0" class="val">75.3 us</text>
-    <text x="180" y="93.0" text-anchor="end" class="lbl">PyTorch 2.16.0 (CPU)</text>
-    <rect x="190" y="82" width="14.9" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="212.9" y="93.0" class="val">88.1 us</text>
-    <text x="180" y="119.0" text-anchor="end" class="lbl">JAX 0.12.1 (jit)</text>
-    <rect x="190" y="108" width="16.2" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="214.2" y="119.0" class="val">96.0 us</text>
-    <text x="180" y="145.0" text-anchor="end" class="lbl">TensorFlow 2.22.0 (CPU)</text>
-    <rect x="190" y="134" width="36.9" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="234.9" y="145.0" class="val">218.3 us</text>
+    <text x="180" y="41.0" text-anchor="end" class="lbl-hi">up.ml (-O3, lazy/jit)</text>
+    <rect x="190" y="30" width="50.4" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="248.4" y="41.0" class="val-hi">54.0 us</text>
+    <text x="180" y="67.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
+    <rect x="190" y="56" width="54.6" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="252.6" y="67.0" class="val">58.5 us</text>
+    <text x="180" y="93.0" text-anchor="end" class="lbl">ONNX Runtime 1.32.0 (CPU)</text>
+    <rect x="190" y="82" width="70.5" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="268.5" y="93.0" class="val">75.5 us</text>
+    <text x="180" y="119.0" text-anchor="end" class="lbl">PyTorch 2.16.0 (CPU)</text>
+    <rect x="190" y="108" width="81.9" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="279.9" y="119.0" class="val">87.7 us</text>
+    <text x="180" y="145.0" text-anchor="end" class="lbl">JAX 0.12.1 (jit)</text>
+    <rect x="190" y="134" width="97.6" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="295.6" y="145.0" class="val">104.5 us</text>
     <text x="180" y="171.0" text-anchor="end" class="lbl">up.ml (-O3, eager)</text>
-    <rect x="190" y="160" width="191.6" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="389.6" y="171.0" class="val">1132.0 us</text>
-    <text x="180" y="197.0" text-anchor="end" class="lbl-hi">up.ml (-O3, lazy/jit)</text>
-    <rect x="190" y="186" width="196.0" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
-    <text x="394.0" y="197.0" class="val-hi">1158.0 us</text>
+    <rect x="190" y="160" width="100.8" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="298.8" y="171.0" class="val">108.0 us</text>
+    <text x="180" y="197.0" text-anchor="end" class="lbl">TensorFlow 2.22.0 (CPU)</text>
+    <rect x="190" y="186" width="196.0" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="394.0" y="197.0" class="val">209.9 us</text>
   </g>
   <g transform="translate(522,550)">
     <text x="0" y="14" class="panel">Process Peak Resident Memory (lower is better)</text>
@@ -154,24 +154,24 @@
     <line x1="337.0" y1="24" x2="337.0" y2="186" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="386.0" y1="24" x2="386.0" y2="186" stroke="#e4e4e7" stroke-width="1"/>
     <line x1="190" y1="24" x2="190" y2="186" stroke="#09090b" stroke-width="1.5"/>
-    <text x="180" y="41.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
-    <rect x="190" y="30" width="4.0" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="202.0" y="41.0" class="val">6.20 MB</text>
-    <text x="180" y="67.0" text-anchor="end" class="lbl-hi">up.ml (-O3)</text>
-    <rect x="190" y="56" width="16.1" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
-    <text x="214.1" y="67.0" class="val-hi">65.1 MB</text>
+    <text x="180" y="41.0" text-anchor="end" class="lbl-hi">up.ml (-O3)</text>
+    <rect x="190" y="30" width="4.0" height="15" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="202.0" y="41.0" class="val-hi">5.50 MB</text>
+    <text x="180" y="67.0" text-anchor="end" class="lbl">C++20 Eigen 3.4.0 (-O3)</text>
+    <rect x="190" y="56" width="4.0" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="202.0" y="67.0" class="val">6.20 MB</text>
     <text x="180" y="93.0" text-anchor="end" class="lbl">ONNX Runtime 1.32.0 (CPU)</text>
     <rect x="190" y="82" width="17.6" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="215.6" y="93.0" class="val">71.2 MB</text>
+    <text x="215.6" y="93.0" class="val">71.1 MB</text>
     <text x="180" y="119.0" text-anchor="end" class="lbl">JAX 0.12.1 (jit)</text>
     <rect x="190" y="108" width="64.7" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="262.7" y="119.0" class="val">261.2 MB</text>
+    <text x="262.7" y="119.0" class="val">260.9 MB</text>
     <text x="180" y="145.0" text-anchor="end" class="lbl">PyTorch 2.16.0 (CPU)</text>
-    <rect x="190" y="134" width="78.4" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="276.4" y="145.0" class="val">316.5 MB</text>
+    <rect x="190" y="134" width="78.5" height="15" rx="3" ry="3" fill="#f4f4f5" stroke="#a1a1aa" stroke-width="1"/>
+    <text x="276.5" y="145.0" class="val">316.5 MB</text>
     <text x="180" y="171.0" text-anchor="end" class="lbl">TensorFlow 2.22.0 (CPU)</text>
     <rect x="190" y="160" width="196.0" height="15" rx="3" ry="3" fill="#e4e4e7" stroke="#a1a1aa" stroke-width="1"/>
-    <text x="394.0" y="171.0" class="val">791.6 MB</text>
+    <text x="394.0" y="171.0" class="val">789.8 MB</text>
   </g>
   <g transform="translate(24,786)">
     <text x="0" y="14" class="panel">Model Graph File Size: .upgraph vs ONNX vs Safetensors</text>

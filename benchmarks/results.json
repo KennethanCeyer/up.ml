@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T03:42:46.725Z",
+  "generatedAt": "2026-12-17T19:36:54.804Z",
   "package": "up.ml",
   "headline": "Fair ML peer benchmarks (PyTorch, JAX, TensorFlow, ONNX Runtime, C++ Eigen) on GCP n2-standard-8",
   "sourceUrl": "https://github.com/KennethanCeyer/up.ml/tree/main/benchmarks",
@@ -12,11 +12,11 @@
     "memoryGb": 31.3,
     "kernel": "7.0.0-1021-gcp",
     "os": "Ubuntu 24.04.5 LTS (x86_64)",
-    "upVersion": "up 0.2.0",
-    "upCommit": "782aa17",
-    "runId": "49969191785",
-    "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/49969191785",
-    "timestampUtc": "2026-12-17T03:41:44Z",
+    "upVersion": "up 0.3.0",
+    "upCommit": "7f34013",
+    "runId": "50138682270",
+    "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/50138682270",
+    "timestampUtc": "2026-12-17T19:36:00Z",
     "methodology": "Isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM, OS page caches dropped before timing, warmup >= 5 iterations, median of 15 to 19 runs, numerical parity verified across up.ml, PyTorch CPU, JAX CPU, TensorFlow CPU, ONNX Runtime CPU, and C++20 Eigen 3.4.",
     "peerLibraries": {
       "torch": "PyTorch 2.16.0+cpu (1 thread)",
@@ -41,13 +41,13 @@
         "passed": true
       },
       "mlp_w1_sum": {
-        "up": 0.151057,
+        "up": 0.151056,
         "torch": 0.151057,
         "jax": 0.151058,
         "ort": 0.151057,
         "tf": 0.151057,
         "cpp_eigen": 0.151057,
-        "maxAbsDiff": 0.000001,
+        "maxAbsDiff": 0.000002,
         "tolerance": 0.02,
         "passed": true
       },
@@ -63,13 +63,13 @@
         "passed": true
       },
       "rmsnorm_mha_sum": {
-        "up": -1.420622,
+        "up": -1.42062,
         "torch": -1.42062,
         "jax": -1.420619,
         "ort": -1.42062,
         "tf": -1.420622,
         "cpp_eigen": -1.42062,
-        "maxAbsDiff": 0.000003,
+        "maxAbsDiff": 0.000002,
         "tolerance": 0.02,
         "passed": true
       },
@@ -85,13 +85,13 @@
         "passed": true
       },
       "adamw_sum": {
-        "up": 0.851047,
+        "up": 0.851048,
         "torch": 0.851049,
         "jax": 0.851049,
         "ort": 0.851048,
         "tf": 0.851047,
         "cpp_eigen": 0.851048,
-        "maxAbsDiff": 0.000002,
+        "maxAbsDiff": 0.000001,
         "tolerance": 0.05,
         "passed": true
       },
@@ -100,49 +100,51 @@
     }
   },
   "upMetrics": {
-    "mlp_step_us": 339.2,
-    "matmul_gelu_eager_us": 1132,
-    "matmul_gelu_fused_us": 1158,
-    "fused_block_eager_us": 1416,
-    "fused_block_lazy_us": 1206,
+    "backend": "native-simd",
+    "mlp_step_us": 34.8,
+    "matmul_gelu_eager_us": 108,
+    "matmul_gelu_fused_us": 54,
+    "fused_block_eager_us": 278,
+    "fused_block_lazy_us": 110,
     "fused_block_eliminated": 3,
-    "rmsnorm_mha_1t_us": 1009,
-    "rmsnorm_mha_4t_us": 712,
-    "int8_gemv_us": 524,
-    "adamw_sweep_us": 201,
-    "par_matmul_256_1t_us": 19887,
-    "par_matmul_256_2t_us": 13778,
-    "par_matmul_256_4t_us": 11114,
-    "llama_ms_tok": 0.823562,
-    "qwen3_ms_tok": 0.850375,
-    "gemma3_ms_tok": 0.94775,
+    "rmsnorm_mha_1t_us": 30,
+    "rmsnorm_mha_4t_us": 40,
+    "int8_gemv_us": 46,
+    "adamw_sweep_us": 28,
+    "par_matmul_256_1t_us": 1044,
+    "par_matmul_256_2t_us": 871,
+    "par_matmul_256_4t_us": 485,
+    "llama_ms_tok": 0.806187,
+    "qwen3_ms_tok": 0.806187,
+    "gemma3_ms_tok": 0.815937,
     "graph_onnx_bytes": 75239,
     "graph_safetensors_bytes": 76192,
     "graph_upgraph_lossless_bytes": 74048,
     "graph_upgraph_fp16_bytes": 37713,
     "graph_upgraph_int8_bytes": 19029,
     "graph_upgraph_int4_bytes": 9697,
-    "graph_upgraph_decode_us": 709,
-    "graph_onnx_decode_us": 607,
-    "rss_mb": 65.1445,
+    "graph_upgraph_decode_us": 675,
+    "graph_onnx_decode_us": 630,
+    "rss_mb": 5.49609,
+    "rss_full_mb": 16.7461,
     "parity_mlp_loss": 0.1254257,
-    "parity_mlp_w1_sum": 0.151057,
+    "parity_mlp_w1_sum": 0.151056,
     "parity_matmul_gelu_sum": -1.054971,
     "parity_matmul_gelu_fused_diff": 0,
-    "parity_rmsnorm_mha_sum": -1.420622,
+    "parity_rmsnorm_mha_sum": -1.42062,
     "parity_rmsnorm_mha_4t_diff": 0,
     "parity_int8_gemv_sum": -97.95125,
-    "parity_adamw_sum": 0.851047
+    "parity_adamw_sum": 0.851048
   },
   "peers": {
     "torch": {
       "version": "PyTorch 2.16.0+cpu (1 thread)",
-      "mlp_step_us": 570.99,
-      "matmul_gelu_128_us": 88.06,
-      "rmsnorm_mha_us": 85.8,
-      "int8_gemv_us": 286.13,
-      "adamw_sweep_us": 242.38,
-      "rss_mb": 316.49,
+      "mlp_step_us": 558.8,
+      "matmul_gelu_128_us": 87.7,
+      "rmsnorm_mha_us": 87.1,
+      "int8_gemv_us": 279.33,
+      "adamw_sweep_us": 235.31,
+      "rss_mb": 316.54,
       "parity": {
         "mlp_loss": 0.12542571,
         "mlp_w1_sum": 0.151057,
@@ -154,12 +156,12 @@
     },
     "jax": {
       "version": "JAX 0.12.1 (CPU jit, 1 thread)",
-      "mlp_step_us": 181.46,
-      "matmul_gelu_128_us": 95.98,
-      "rmsnorm_mha_us": 53.4,
-      "int8_gemv_us": 298.73,
-      "adamw_sweep_us": 175.5,
-      "rss_mb": 261.23,
+      "mlp_step_us": 180.81,
+      "matmul_gelu_128_us": 104.52,
+      "rmsnorm_mha_us": 53.66,
+      "int8_gemv_us": 271.04,
+      "adamw_sweep_us": 235.48,
+      "rss_mb": 260.91,
       "parity": {
         "mlp_loss": 0.12542571,
         "mlp_w1_sum": 0.151058,
@@ -171,12 +173,12 @@
     },
     "ort": {
       "version": "ONNX Runtime 1.32.0 (CPU, 1 thread)",
-      "mlp_step_us": 159.91,
-      "matmul_gelu_128_us": 75.34,
-      "rmsnorm_mha_us": 55.17,
-      "int8_gemv_us": 925.59,
-      "adamw_sweep_us": 202.58,
-      "rss_mb": 71.19,
+      "mlp_step_us": 163.54,
+      "matmul_gelu_128_us": 75.46,
+      "rmsnorm_mha_us": 55.47,
+      "int8_gemv_us": 927.28,
+      "adamw_sweep_us": 202.59,
+      "rss_mb": 71.12,
       "parity": {
         "mlp_loss": 0.12542568,
         "mlp_w1_sum": 0.151057,
@@ -188,12 +190,12 @@
     },
     "tf": {
       "version": "TensorFlow 2.22.0 (CPU graph, 1 thread)",
-      "mlp_step_us": 375.56,
-      "matmul_gelu_128_us": 218.33,
-      "rmsnorm_mha_us": 224.3,
-      "int8_gemv_us": 380.42,
-      "adamw_sweep_us": 333.56,
-      "rss_mb": 791.64,
+      "mlp_step_us": 327.52,
+      "matmul_gelu_128_us": 209.89,
+      "rmsnorm_mha_us": 222.18,
+      "int8_gemv_us": 354.35,
+      "adamw_sweep_us": 282.13,
+      "rss_mb": 789.76,
       "parity": {
         "mlp_loss": 0.1254257,
         "mlp_w1_sum": 0.151057,
@@ -205,12 +207,12 @@
     },
     "cpp_eigen": {
       "version": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
-      "mlp_step_us": 37.067,
-      "matmul_gelu_128_us": 58.702,
-      "rmsnorm_mha_us": 33.98,
-      "int8_gemv_us": 1254.724,
-      "adamw_sweep_us": 28.941,
-      "rss_mb": 6.222656,
+      "mlp_step_us": 37.054,
+      "matmul_gelu_128_us": 58.542,
+      "rmsnorm_mha_us": 34.393,
+      "int8_gemv_us": 1253.812,
+      "adamw_sweep_us": 30.937,
+      "rss_mb": 6.226562,
       "parity": {
         "mlp_loss": 0.125426,
         "mlp_w1_sum": 0.151057,
@@ -229,8 +231,13 @@
       "title": "2 Layer MLP Train Step (Fwd + Bwd + AdamW, us, lower is better)",
       "unit": "us",
       "lowerIsBetter": true,
-      "note": "339.2 us: 0.11x vs C++20 Eigen 3.4.0 (-O3) (37.1 us), 0.47x vs ONNX Runtime 1.32.0 (CPU) (159.9 us), 0.54x vs JAX 0.12.1 (jit) (181.5 us), 1.11x vs TensorFlow 2.22.0 (CPU) (375.6 us), 1.68x vs PyTorch 2.16.0 (CPU) (571.0 us).",
+      "note": "34.8 us: 1.07x vs C++20 Eigen 3.4.0 (-O3) (37.1 us), 4.70x vs ONNX Runtime 1.32.0 (CPU) (163.5 us), 5.20x vs JAX 0.12.1 (jit) (180.8 us), 9.41x vs TensorFlow 2.22.0 (CPU) (327.5 us), 16.06x vs PyTorch 2.16.0 (CPU) (558.8 us).",
       "rows": [
+        {
+          "lang": "up.ml (-O3)",
+          "value": 34.8,
+          "highlight": true
+        },
         {
           "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
           "value": 37.1,
@@ -238,27 +245,22 @@
         },
         {
           "lang": "ONNX Runtime 1.32.0 (CPU, 1 thread)",
-          "value": 159.9,
+          "value": 163.5,
           "peerLib": true
         },
         {
           "lang": "JAX 0.12.1 (CPU jit, 1 thread)",
-          "value": 181.5,
+          "value": 180.8,
           "peerLib": true
         },
         {
-          "lang": "up.ml (-O3)",
-          "value": 339.2,
-          "highlight": true
-        },
-        {
           "lang": "TensorFlow 2.22.0 (CPU graph, 1 thread)",
-          "value": 375.6,
+          "value": 327.5,
           "peerLib": true
         },
         {
           "lang": "PyTorch 2.16.0+cpu (1 thread)",
-          "value": 571,
+          "value": 558.8,
           "peerLib": true
         }
       ]
@@ -270,41 +272,41 @@
       "title": "RMSNorm + Causal Multi-Head Attention (seq=32, dim=64, 4 heads, us, lower is better)",
       "unit": "us",
       "lowerIsBetter": true,
-      "note": "1009.0 us: 0.03x vs C++20 Eigen 3.4.0 (-O3) (34.0 us), 0.05x vs JAX 0.12.1 (jit) (53.4 us), 0.05x vs ONNX Runtime 1.32.0 (CPU) (55.2 us), 0.09x vs PyTorch 2.16.0 (CPU) (85.8 us), 0.22x vs TensorFlow 2.22.0 (CPU) (224.3 us).",
+      "note": "30.0 us: 1.15x vs C++20 Eigen 3.4.0 (-O3) (34.4 us), 1.79x vs JAX 0.12.1 (jit) (53.7 us), 1.85x vs ONNX Runtime 1.32.0 (CPU) (55.5 us), 2.90x vs PyTorch 2.16.0 (CPU) (87.1 us), 7.41x vs TensorFlow 2.22.0 (CPU) (222.2 us).",
       "rows": [
         {
+          "lang": "up.ml (-O3, 1 thread)",
+          "value": 30,
+          "highlight": true
+        },
+        {
           "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
-          "value": 34,
-          "peerLib": true
-        },
-        {
-          "lang": "JAX 0.12.1 (CPU jit, 1 thread)",
-          "value": 53.4,
-          "peerLib": true
-        },
-        {
-          "lang": "ONNX Runtime 1.32.0 (CPU, 1 thread)",
-          "value": 55.2,
-          "peerLib": true
-        },
-        {
-          "lang": "PyTorch 2.16.0+cpu (1 thread)",
-          "value": 85.8,
-          "peerLib": true
-        },
-        {
-          "lang": "TensorFlow 2.22.0 (CPU graph, 1 thread)",
-          "value": 224.3,
+          "value": 34.4,
           "peerLib": true
         },
         {
           "lang": "up.ml (-O3, upflow 4t)",
-          "value": 712
+          "value": 40
         },
         {
-          "lang": "up.ml (-O3, 1 thread)",
-          "value": 1009,
-          "highlight": true
+          "lang": "JAX 0.12.1 (CPU jit, 1 thread)",
+          "value": 53.7,
+          "peerLib": true
+        },
+        {
+          "lang": "ONNX Runtime 1.32.0 (CPU, 1 thread)",
+          "value": 55.5,
+          "peerLib": true
+        },
+        {
+          "lang": "PyTorch 2.16.0+cpu (1 thread)",
+          "value": 87.1,
+          "peerLib": true
+        },
+        {
+          "lang": "TensorFlow 2.22.0 (CPU graph, 1 thread)",
+          "value": 222.2,
+          "peerLib": true
         }
       ]
     },
@@ -315,36 +317,36 @@
       "title": "INT8 Quantized GEMV (4x 512x512 LLM Projections, us, lower is better)",
       "unit": "us",
       "lowerIsBetter": true,
-      "note": "524.0 us: 0.55x vs PyTorch 2.16.0 (CPU) (286.1 us), 0.57x vs JAX 0.12.1 (jit) (298.7 us), 0.73x vs TensorFlow 2.22.0 (CPU) (380.4 us), 1.77x vs ONNX Runtime 1.32.0 (CPU) (925.6 us), 2.39x vs C++20 Eigen 3.4.0 (-O3) (1254.7 us).",
+      "note": "46.0 us: 5.89x vs JAX 0.12.1 (jit) (271.0 us), 6.07x vs PyTorch 2.16.0 (CPU) (279.3 us), 7.70x vs TensorFlow 2.22.0 (CPU) (354.4 us), 20.16x vs ONNX Runtime 1.32.0 (CPU) (927.3 us), 27.26x vs C++20 Eigen 3.4.0 (-O3) (1253.8 us).",
       "rows": [
         {
-          "lang": "PyTorch 2.16.0+cpu (1 thread)",
-          "value": 286.1,
-          "peerLib": true
+          "lang": "up.ml (-O3)",
+          "value": 46,
+          "highlight": true
         },
         {
           "lang": "JAX 0.12.1 (CPU jit, 1 thread)",
-          "value": 298.7,
+          "value": 271,
+          "peerLib": true
+        },
+        {
+          "lang": "PyTorch 2.16.0+cpu (1 thread)",
+          "value": 279.3,
           "peerLib": true
         },
         {
           "lang": "TensorFlow 2.22.0 (CPU graph, 1 thread)",
-          "value": 380.4,
+          "value": 354.4,
           "peerLib": true
         },
         {
-          "lang": "up.ml (-O3)",
-          "value": 524,
-          "highlight": true
-        },
-        {
           "lang": "ONNX Runtime 1.32.0 (CPU, 1 thread)",
-          "value": 925.6,
+          "value": 927.3,
           "peerLib": true
         },
         {
           "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
-          "value": 1254.7,
+          "value": 1253.8,
           "peerLib": true
         }
       ]
@@ -356,22 +358,17 @@
       "title": "AdamW Parameter Sweep (65,536 Weights, us, lower is better)",
       "unit": "us",
       "lowerIsBetter": true,
-      "note": "201.0 us: 0.14x vs C++20 Eigen 3.4.0 (-O3) (28.9 us), 0.87x vs JAX 0.12.1 (jit) (175.5 us), 1.01x vs ONNX Runtime 1.32.0 (CPU) (202.6 us), 1.21x vs PyTorch 2.16.0 (CPU) (242.4 us), 1.66x vs TensorFlow 2.22.0 (CPU) (333.6 us).",
+      "note": "28.0 us: 1.10x vs C++20 Eigen 3.4.0 (-O3) (30.9 us), 7.24x vs ONNX Runtime 1.32.0 (CPU) (202.6 us), 8.40x vs PyTorch 2.16.0 (CPU) (235.3 us), 8.41x vs JAX 0.12.1 (jit) (235.5 us), 10.08x vs TensorFlow 2.22.0 (CPU) (282.1 us).",
       "rows": [
         {
-          "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
-          "value": 28.9,
-          "peerLib": true
-        },
-        {
-          "lang": "JAX 0.12.1 (CPU jit, 1 thread)",
-          "value": 175.5,
-          "peerLib": true
-        },
-        {
           "lang": "up.ml (-O3)",
-          "value": 201,
+          "value": 28,
           "highlight": true
+        },
+        {
+          "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
+          "value": 30.9,
+          "peerLib": true
         },
         {
           "lang": "ONNX Runtime 1.32.0 (CPU, 1 thread)",
@@ -380,12 +377,17 @@
         },
         {
           "lang": "PyTorch 2.16.0+cpu (1 thread)",
-          "value": 242.4,
+          "value": 235.3,
+          "peerLib": true
+        },
+        {
+          "lang": "JAX 0.12.1 (CPU jit, 1 thread)",
+          "value": 235.5,
           "peerLib": true
         },
         {
           "lang": "TensorFlow 2.22.0 (CPU graph, 1 thread)",
-          "value": 333.6,
+          "value": 282.1,
           "peerLib": true
         }
       ]
@@ -397,41 +399,41 @@
       "title": "128x128 Linear + Bias + GELU (Eager vs Lazy/jit vs Peers, us, lower is better)",
       "unit": "us",
       "lowerIsBetter": true,
-      "note": "1158.0 us: 0.05x vs C++20 Eigen 3.4.0 (-O3) (58.7 us), 0.07x vs ONNX Runtime 1.32.0 (CPU) (75.3 us), 0.08x vs PyTorch 2.16.0 (CPU) (88.1 us), 0.08x vs JAX 0.12.1 (jit) (96.0 us), 0.19x vs TensorFlow 2.22.0 (CPU) (218.3 us).",
+      "note": "54.0 us: 1.08x vs C++20 Eigen 3.4.0 (-O3) (58.5 us), 1.40x vs ONNX Runtime 1.32.0 (CPU) (75.5 us), 1.62x vs PyTorch 2.16.0 (CPU) (87.7 us), 1.94x vs JAX 0.12.1 (jit) (104.5 us), 3.89x vs TensorFlow 2.22.0 (CPU) (209.9 us).",
       "rows": [
         {
+          "lang": "up.ml (-O3, lazy/jit)",
+          "value": 54,
+          "highlight": true
+        },
+        {
           "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
-          "value": 58.7,
+          "value": 58.5,
           "peerLib": true
         },
         {
           "lang": "ONNX Runtime 1.32.0 (CPU, 1 thread)",
-          "value": 75.3,
+          "value": 75.5,
           "peerLib": true
         },
         {
           "lang": "PyTorch 2.16.0+cpu (1 thread)",
-          "value": 88.1,
+          "value": 87.7,
           "peerLib": true
         },
         {
           "lang": "JAX 0.12.1 (CPU jit, 1 thread)",
-          "value": 96,
-          "peerLib": true
-        },
-        {
-          "lang": "TensorFlow 2.22.0 (CPU graph, 1 thread)",
-          "value": 218.3,
+          "value": 104.5,
           "peerLib": true
         },
         {
           "lang": "up.ml (-O3, eager)",
-          "value": 1132
+          "value": 108
         },
         {
-          "lang": "up.ml (-O3, lazy/jit)",
-          "value": 1158,
-          "highlight": true
+          "lang": "TensorFlow 2.22.0 (CPU graph, 1 thread)",
+          "value": 209.9,
+          "peerLib": true
         }
       ]
     },
@@ -442,26 +444,26 @@
       "title": "Process Peak Resident Memory (MB, lower is better)",
       "unit": "MB",
       "lowerIsBetter": true,
-      "note": "65.1 MB: 0.10x vs C++20 Eigen 3.4.0 (-O3) (6.2 MB), 1.09x vs ONNX Runtime 1.32.0 (CPU) (71.2 MB), 4.01x vs JAX 0.12.1 (jit) (261.2 MB), 4.86x vs PyTorch 2.16.0 (CPU) (316.5 MB), 12.16x vs TensorFlow 2.22.0 (CPU) (791.6 MB).",
+      "note": "5.5 MB: 1.13x vs C++20 Eigen 3.4.0 (-O3) (6.2 MB), 12.93x vs ONNX Runtime 1.32.0 (CPU) (71.1 MB), 47.44x vs JAX 0.12.1 (jit) (260.9 MB), 57.55x vs PyTorch 2.16.0 (CPU) (316.5 MB), 143.60x vs TensorFlow 2.22.0 (CPU) (789.8 MB).",
       "rows": [
+        {
+          "lang": "up.ml (-O3)",
+          "value": 5.5,
+          "highlight": true
+        },
         {
           "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
           "value": 6.2,
           "peerLib": true
         },
         {
-          "lang": "up.ml (-O3)",
-          "value": 65.1,
-          "highlight": true
-        },
-        {
           "lang": "ONNX Runtime 1.32.0 (CPU, 1 thread)",
-          "value": 71.2,
+          "value": 71.1,
           "peerLib": true
         },
         {
           "lang": "JAX 0.12.1 (CPU jit, 1 thread)",
-          "value": 261.2,
+          "value": 260.9,
           "peerLib": true
         },
         {
@@ -471,7 +473,7 @@
         },
         {
           "lang": "TensorFlow 2.22.0 (CPU graph, 1 thread)",
-          "value": 791.6,
+          "value": 789.8,
           "peerLib": true
         }
       ]
@@ -518,36 +520,36 @@
   "pillarBenchmarks": {
     "lazyFusionBlock": {
       "description": "128x128 Linear + Bias + GELU + Residual + LayerNorm",
-      "eagerUs": 1416,
-      "lazyJitUs": 1206,
-      "speedup": 1.17,
+      "eagerUs": 278,
+      "lazyJitUs": 110,
+      "speedup": 2.53,
       "eliminatedIntermediates": 3
     },
     "upflowParallelMatmul256": {
       "description": "384x384 Matmul via upflow MlFlowPool",
-      "threads1Us": 19887,
-      "threads2Us": 13778,
-      "threads4Us": 11114,
-      "speedup4t": 1.79
+      "threads1Us": 1044,
+      "threads2Us": 871,
+      "threads4Us": 485,
+      "speedup4t": 2.15
     }
   },
   "llmSummary": [
     {
       "family": "Llama 3 micro-arch (4L, d=128, 1.05M random FP32)",
-      "latencyMs": 0.824,
-      "tokensPerSec": 1214.2,
+      "latencyMs": 0.806,
+      "tokensPerSec": 1240.4,
       "notes": "Synthetic micro-config (V=2048, GQA 4:2, RoPE 500k, SwiGLU)"
     },
     {
       "family": "Qwen 3 micro-arch (4L, d=128, 1.05M random FP32)",
-      "latencyMs": 0.85,
-      "tokensPerSec": 1176,
+      "latencyMs": 0.806,
+      "tokensPerSec": 1240.4,
       "notes": "Synthetic micro-config (V=2048, GQA 4:2, QK-Norm, RoPE 1M)"
     },
     {
       "family": "Gemma 3 micro-arch (4L, d=128, 1.05M random FP32)",
-      "latencyMs": 0.948,
-      "tokensPerSec": 1055.1,
+      "latencyMs": 0.816,
+      "tokensPerSec": 1225.6,
       "notes": "Synthetic micro-config (V=2048, +1 RMSNorm, GeGLU)"
     }
   ]

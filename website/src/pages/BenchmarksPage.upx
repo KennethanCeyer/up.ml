@@ -45,7 +45,7 @@ export func BenchmarksPage() {
                                 const r = s.rows[i]
                                 if r.highlight {
                                     upRow = r
-                                } else if bestPeer == null || (s.lowerIsBetter ? r.value < bestPeer.value : r.value > bestPeer.value) {
+                                } else if r.peerLib && (bestPeer == null || (s.lowerIsBetter ? r.value < bestPeer.value : r.value > bestPeer.value)) {
                                     bestPeer = r
                                 }
                             }

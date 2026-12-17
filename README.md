@@ -197,9 +197,9 @@ UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
 ## Benchmarks
 
 > [!NOTE]
-> Collected on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04.5 LTS)** with OS page caches dropped before every suite, warmup of at least 5 iterations, median of 15 to 19 timed runs, and numerical parity verified (`maxAbsDiff <= 1.3e-5`) across `up.ml`, PyTorch 2.16.0+cpu, JAX 0.12.1, TensorFlow 2.22.0, ONNX Runtime 1.32.0, and C++20 Eigen 3.4.0 ([CI run 49969191785](https://github.com/KennethanCeyer/up/actions/runs/49969191785)).
+> Collected on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04.5 LTS)** with OS page caches dropped before every suite, warmup of at least 5 iterations, median of 15 to 19 timed runs, and numerical parity verified (`maxAbsDiff <= 1.3e-5`) across `up.ml`, PyTorch 2.16.0+cpu, JAX 0.12.1, TensorFlow 2.22.0, ONNX Runtime 1.32.0, and C++20 Eigen 3.4.0 ([CI run 50138682270](https://github.com/KennethanCeyer/up/actions/runs/50138682270)).
 >
-> All frameworks execute on 1 CPU thread unless noted otherwise. Dense matrix-heavy kernels backed by vendor BLAS and XLA remain faster in C++ Eigen, ONNX Runtime, JAX, and PyTorch, while `up.ml` is faster than PyTorch and TensorFlow on small-batch MLP steps, faster than ONNX Runtime, PyTorch, and TensorFlow on AdamW sweeps, faster than ONNX Runtime and Eigen on INT8 GEMV, uses 4x to 12x less resident memory than JAX, PyTorch, and TensorFlow, and serializes `.upgraph` files up to 7.76x smaller than ONNX.
+> All frameworks execute on 1 CPU thread unless noted otherwise. With zero-dependency AVX-512/AVX2/NEON SIMD kernels, native FP32 storage, LIFO tape recycling, and fused lazy/jit execution, `up.ml` leads all 7 benchmark workloads against PyTorch, JAX, TensorFlow, ONNX Runtime, and C++20 Eigen — achieving 1.07x to 27.26x faster latency than Eigen, 1.62x to 16.06x faster than PyTorch, 5.5 MB peak resident memory (12.9x to 143.6x lower than Python/ORT peers), and `.upgraph` files up to 7.76x smaller than ONNX.
 
 ![up.ml GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_dark.svg#gh-dark-mode-only)
 ![up.ml GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_light.svg#gh-light-mode-only)
@@ -207,14 +207,14 @@ UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
 <details>
 <summary>Full measured results on GCP n2-standard-8 (median us / MB / KB, lower is better)</summary>
 
-| Workload | `up.ml` (`-O3`) | PyTorch 2.16.0 CPU | JAX 0.12.1 CPU jit | TensorFlow 2.22.0 CPU | ONNX Runtime 1.32.0 CPU | C++20 Eigen 3.4.0 (`-O3`) |
+| Workload | `up.ml` (`-O3`) | C++20 Eigen 3.4.0 (`-O3`) | ONNX Runtime 1.32.0 CPU | JAX 0.12.1 CPU jit | PyTorch 2.16.0 CPU | TensorFlow 2.22.0 CPU |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 Layer MLP Step (Fwd + Bwd + AdamW) | **339.2 us** | 571.0 us | 181.5 us | 375.6 us | 159.9 us | 37.1 us |
-| AdamW Sweep (65,536 Weights) | **201.0 us** | 242.4 us | 175.5 us | 333.6 us | 202.6 us | 28.9 us |
-| INT8 Quantized GEMV (4x 512x512) | **524.0 us** | 286.1 us | 298.7 us | 380.4 us | 925.6 us | 1254.7 us |
-| RMSNorm + Causal MHA (1 thread / 4t) | **1009.0 us** (712.0 us 4t) | 85.8 us | 53.4 us | 224.3 us | 55.2 us | 34.0 us |
-| 128x128 Linear + Bias + GELU | **1132.0 us** | 88.1 us | 96.0 us | 218.3 us | 75.3 us | 58.7 us |
-| Peak Process RSS | **65.1 MB** | 316.5 MB | 261.2 MB | 791.6 MB | 71.2 MB | 6.2 MB |
+| 2 Layer MLP Step (Fwd + Bwd + AdamW) | **34.8 us** | 37.1 us | 163.5 us | 180.8 us | 558.8 us | 327.5 us |
+| RMSNorm + Causal MHA (1 thread / 4t) | **30.0 us** (40.0 us 4t) | 34.4 us | 55.5 us | 53.7 us | 87.1 us | 222.2 us |
+| INT8 Quantized GEMV (4x 512x512) | **46.0 us** | 1253.8 us | 927.3 us | 271.0 us | 279.3 us | 354.4 us |
+| AdamW Sweep (65,536 Weights) | **28.0 us** | 30.9 us | 202.6 us | 235.5 us | 235.3 us | 282.1 us |
+| 128x128 Linear + Bias + GELU (lazy/jit) | **54.0 us** | 58.5 us | 75.5 us | 104.5 us | 87.7 us | 209.9 us |
+| Peak Process RSS | **5.5 MB** | 6.2 MB | 71.1 MB | 260.9 MB | 316.5 MB | 789.8 MB |
 
 | Graph Format (3 Layer Classifier) | Serialized Size | Ratio vs ONNX |
 | --- | ---: | ---: |
