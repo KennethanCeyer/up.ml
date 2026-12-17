@@ -256,7 +256,7 @@ class StepLrScheduler {
     }
 }
 
-## Clamp every element of parameter gradients into [-clipValue, +clipValue] in place (PyTorch clip_grad_value_).
+## Clamp every element of parameter gradients into [-clipValue, +clipValue] in place.
 ## @param params List of trainable Tensor parameters.
 ## @param clipValue Positive upper bound on each scalar gradient magnitude.
 ## @return Total number of gradient elements clamped.
@@ -348,7 +348,7 @@ class OneCycleLrScheduler {
     warmupSteps: int
     currentStep: int
 
-    ## Initialize a OneCycleLrScheduler (PyTorch OneCycleLR parity).
+    ## Initialize a OneCycleLrScheduler.
     ## @param maxLr Peak learning rate reached at pctStart * totalSteps.
     ## @param totalSteps Total training steps in the cycle.
     ## @param pctStart Fraction of totalSteps spent ramping up (typically 0.3).
@@ -402,7 +402,7 @@ class ReduceLrOnPlateau {
     hasBest: bool
     badEpochs: int
 
-    ## Initialize a ReduceLrOnPlateau scheduler (PyTorch ReduceLROnPlateau parity).
+    ## Initialize a ReduceLrOnPlateau scheduler.
     ## @param initialLr Starting learning rate.
     ## @param factor Multiplicative LR reduction factor in (0, 1).
     ## @param patience Number of non-improving epochs before reducing LR.
@@ -454,7 +454,7 @@ class ExponentialLrScheduler {
     gamma: float
     currentStep: int
 
-    ## Initialize an ExponentialLrScheduler (PyTorch ExponentialLR parity).
+    ## Initialize an ExponentialLrScheduler.
     ## @param baseLr Starting learning rate at step 0.
     ## @param gamma Multiplicative decay factor applied per step.
     func init(baseLr: float, gamma: float) {

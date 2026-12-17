@@ -12,16 +12,16 @@ Complete API reference across all 40 modules in `up.ml`.
 - [N-D Softmax, Norms & Reductions (`src/autograd_reduce.up`)](#autograd-reduce): Differentiable N-D softmax, logSoftmax, layerNorm, rmsNorm, sum, mean, variance, std, norm, argmax, argmin, topk, and sortTensor.
 - [Dynamic DAG Backward & gradCheck (`src/autograd_bwd.up`)](#autograd-bwd): Topological reverse-mode Tensor.backward() engine and finite-difference vs analytic gradCheck verifier.
 - [NN & Loss Backward Kernels (`src/autograd_bwd_nn.up`)](#autograd-bwd-nn): Reverse-mode VJP kernels for Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and loss functions.
-- [JAX Functional Transforms & PyTrees (`src/functional.up`)](#functional): Stateless PRNGKey (split/foldIn), PyTree (treeMap/treeFlatten/treeUnflatten), grad, valueAndGrad, jacrev, jacfwd, vmap, and scan.
-- [Lazy Fusion Graph & jit (`src/lazy.up`)](#lazy): Zero-intermediate LazyTensor operator fusion (FMA, linear+bias+act, residual+LayerNorm, logSoftmax+NLL), FusedBufferPool, and JAX-style jit compiler.
+- [Functional Transforms & Parameter Trees (`src/functional.up`)](#functional): Stateless PRNGKey (split/foldIn), PyTree (treeMap/treeFlatten/treeUnflatten), grad, valueAndGrad, jacrev, jacfwd, vmap, and scan.
+- [Lazy Fusion Graph & jit (`src/lazy.up`)](#lazy): Zero-intermediate LazyTensor operator fusion (FMA, linear+bias+act, residual+LayerNorm, logSoftmax+NLL), FusedBufferPool, and cached JIT compiler.
 - [upflow Parallelism & Async Pipelines (`src/parallel.up`)](#parallel): Multi-threaded MlFlowPool (parallelMatmul, parallelBatchedMatmul, parallelMultiHeadAttention, parallelGradAccum), MlPipe, AsyncDataLoader, parallel RL rollouts, and async .safetensors checkpointing.
 - [Reactive watch / .stream() Telemetry (`src/reactive.up`)](#reactive): WatchScalar, MetricStream (.filter/.map/.ema/.windowMean/.takeEvery/.onNaN/.subscribe), and ReactiveTrainer.
 - [Scoped Runtime & NdArray Interop (`src/context.up`)](#context): MlRuntime scoped noGradBlock/enableGrad/autocast contexts and up.num-compatible NdArrayView.
-- [PyTorch-Style nn Modules (`src/nn_modules.up`)](#nn-modules): Module, Sequential (trailing-block sequential { ... }), ModuleList, Linear, LayerNorm, RMSNorm, GroupNorm, BatchNorm1d, BatchNorm2d, Dropout, Embedding, Flatten, and Residual.
-- [Convolutions & Pooling (`src/nn_conv.up`)](#nn-conv): PyTorch-style Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and AdaptiveAvgPool2d with full N-D autograd.
+- [Neural Network Modules (`src/nn_modules.up`)](#nn-modules): Module, Sequential (trailing-block sequential { ... }), ModuleList, Linear, LayerNorm, RMSNorm, GroupNorm, BatchNorm1d, BatchNorm2d, Dropout, Embedding, Flatten, and Residual.
+- [Convolutions & Pooling (`src/nn_conv.up`)](#nn-conv): Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and AdaptiveAvgPool2d with full N-D autograd.
 - [Attention, Transformers & RNNs (`src/nn_transformer.up`)](#nn-transformer): RoPE, ScaledDotProductAttention (standard + tiled FlashAttention path), MultiheadAttention, SwiGLU, TransformerEncoderLayer, TransformerDecoderLayer, LSTM, and GRU.
-- [PyTorch-Style Losses (`src/losses_v2.up`)](#losses-v2): CrossEntropyLoss (label smoothing + ignoreIndex), BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, and InfoNCELoss.
-- [PyTorch/Optax Optimizers & Init (`src/optim_v2.up`)](#optim-v2): SGD (momentum/nesterov), Adam, AdamW, RMSprop, Lion, Adafactor, StepLR, CosineAnnealingLR, WarmupCosineLR, OneCycleLR, ReduceLROnPlateau, and Xavier/Kaiming/Orthogonal initializers.
+- [Loss Functions (`src/losses_v2.up`)](#losses-v2): CrossEntropyLoss (label smoothing + ignoreIndex), BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, and InfoNCELoss.
+- [Optimizers, Schedulers & Initializers (`src/optim_v2.up`)](#optim-v2): SGD (momentum/nesterov), Adam, AdamW, RMSprop, Lion, Adafactor, StepLR, CosineAnnealingLR, WarmupCosineLR, OneCycleLR, ReduceLROnPlateau, and Xavier/Kaiming/Orthogonal initializers.
 - [Legacy Tape Neural Networks (`src/nn.up`)](#nn): Tape-engine LinearLayer, LayerNormLayer, RmsNormLayer, EmbeddingLayer, Conv1d/2d, CNN, RNN, LSTM, GRU, MultiHeadAttentionLayer, SwiGluLayer, and TransformerBlock.
 - [Legacy Optimizers & Schedules (`src/optim.up`)](#optim): Tape-engine SgdOptimizer, RmsPropOptimizer, AdamWOptimizer, clipGradNorm/clipGradValue, and schedulers.
 - [Training Utilities, Init & Checkpointing (`src/training.up`)](#training): Xavier/Kaiming nn.init, finite-difference gradcheck, safetensors StateDict, EarlyStopping, ModelEma, AMP GradScaler, TensorDataset, WeightedRandomSampler, and StepProfiler.
@@ -794,7 +794,7 @@ Returns: Log-probability tensor of shape [rows, cols].
 
 #### `AutogradEngine.concatRows(a: Tensor, b: Tensor) -> Tensor`
 
-Concatenate 2 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).
+Concatenate 2 2D tensors vertically along axis 0.
 
 Parameters:
 
@@ -816,7 +816,7 @@ Returns: Scalar [1] mean L1 loss tensor.
 
 #### `AutogradEngine.bceWithLogitsLoss(logits: Tensor, targets: Tensor) -> Tensor`
 
-Compute numerically stable binary cross-entropy with logits loss (PyTorch BCEWithLogitsLoss).
+Compute numerically stable binary cross-entropy with logits loss.
 
 Parameters:
 
@@ -1133,7 +1133,7 @@ Returns: Zero-copy NdArrayView over this Tensor.
 
 ### `func mlBroadcastShape(aShape: List<int>, bShape: List<int>) -> List<int>`
 
-Compute the NumPy/PyTorch broadcasted output shape for two input shapes.
+Compute the broadcasted output shape for 2 input tensor shapes.
 
 Parameters:
 
@@ -1363,7 +1363,7 @@ Returns: Sliced sub-tensor.
 
 ### `func Tensor.gather(dim: int, indices: List<int>, indexShape: List<int>) -> Tensor`
 
-Gather values along axis dim using flat integer indices of shape indexShape (PyTorch torch.gather) with full autograd.
+Gather values along axis dim using flat integer indices of shape indexShape with full autograd.
 
 Parameters:
 
@@ -1375,7 +1375,7 @@ Returns: Gathered tensor of shape indexShape.
 
 ### `func Tensor.scatter(dim: int, indices: List<int>, indexShape: List<int>, src: Tensor) -> Tensor`
 
-Scatter values from src into a copy of this tensor along axis dim at indices (PyTorch torch.scatter) with full autograd.
+Scatter values from src into a copy of this tensor along axis dim at indices with full autograd.
 
 Parameters:
 
@@ -1388,7 +1388,7 @@ Returns: Tensor with scattered values.
 
 ### `func Tensor.indexSelect(dim: int, indices: List<int>) -> Tensor`
 
-Select slices along axis dim specified by integer index list (PyTorch torch.index_select) with full autograd.
+Select slices along axis dim specified by integer index list with full autograd.
 
 Parameters:
 
@@ -1399,7 +1399,7 @@ Returns: Indexed tensor.
 
 ### `func Tensor.maskedFill(mask: List<int>, value: float) -> Tensor`
 
-Replace elements where mask[i] != 0 with scalar value (PyTorch masked_fill) with full autograd.
+Replace elements where mask[i] != 0 with scalar value with full autograd.
 
 Parameters:
 
@@ -1410,7 +1410,7 @@ Returns: Masked tensor.
 
 ### `func whereTensor(cond: List<int>, x: Tensor, y: Tensor) -> Tensor`
 
-Select elements from x where cond[i] != 0 else from y (PyTorch torch.where) with full autograd.
+Select elements from x where cond[i] != 0 else from y with full autograd.
 
 Parameters:
 
@@ -1422,7 +1422,7 @@ Returns: Selected tensor.
 
 ### `func cat(tensors: List<Tensor>, dim: int = 0) -> Tensor`
 
-Concatenate a list of N-D tensors along any axis dim (PyTorch torch.cat) with full autograd.
+Concatenate a list of N-D tensors along any axis dim with full autograd.
 
 Parameters:
 
@@ -1433,7 +1433,7 @@ Returns: Concatenated tensor.
 
 ### `func stack(tensors: List<Tensor>, dim: int = 0) -> Tensor`
 
-Stack a list of identical-shape tensors along a newly inserted axis dim (PyTorch torch.stack) with full autograd.
+Stack a list of identical-shape tensors along a newly inserted axis dim with full autograd.
 
 Parameters:
 
@@ -1466,7 +1466,7 @@ Returns: List of split sub-tensors.
 
 ### `func Tensor.expand(targetShape: List<int>) -> Tensor`
 
-Broadcast-expand singleton dimensions of this tensor to targetShape (PyTorch expand) with full autograd.
+Broadcast-expand singleton dimensions of this tensor to targetShape with full autograd.
 
 Parameters:
 
@@ -1476,7 +1476,7 @@ Returns: Expanded tensor.
 
 ### `func Tensor.repeatTensor(repeats: List<int>) -> Tensor`
 
-Tile this tensor according to per-axis repeat counts (PyTorch repeat) with full autograd.
+Tile this tensor according to per-axis repeat counts with full autograd.
 
 Parameters:
 
@@ -1733,7 +1733,7 @@ Returns: Flat list of argmin integer indices.
 
 ### `func Tensor.topk(k: int, dim: int = -1, largest: bool = true) -> TopKResult`
 
-Return the k largest (or smallest) elements and their indices along axis dim (PyTorch torch.topk).
+Return the k largest (or smallest) elements and their indices along axis dim.
 
 Parameters:
 
@@ -1745,7 +1745,7 @@ Returns: TopKResult containing values tensor and indices list.
 
 ### `func Tensor.sortTensor(dim: int = -1, descending: bool = false) -> TopKResult`
 
-Sort elements along axis dim in ascending or descending order (PyTorch torch.sort).
+Sort elements along axis dim in ascending or descending order.
 
 Parameters:
 
@@ -1821,13 +1821,13 @@ Parameters:
 
 - `nd`: Output tensor node whose upstream grad is populated.
 
-## JAX Functional Transforms & PyTrees {#functional}
+## Functional Transforms & Parameter Trees {#functional}
 
 Source: `src/functional.up`. Stateless PRNGKey (split/foldIn), PyTree (treeMap/treeFlatten/treeUnflatten), grad, valueAndGrad, jacrev, jacfwd, vmap, and scan.
 
 ### `class PRNGKey`
 
-Stateless splittable PRNG key modeled after JAX jax.random.PRNGKey (SplitMix64 mixing).
+Stateless splittable PRNG key using SplitMix64 mixing.
 
 #### `PRNGKey.init(s0: int, s1: int)`
 
@@ -1850,7 +1850,7 @@ Returns: Mixed 31-bit non-negative integer.
 
 #### `PRNGKey.split(n: int = 2) -> List<PRNGKey>`
 
-Split this PRNGKey into n statistically independent child PRNGKeys (jax.random.split).
+Split this PRNGKey into n statistically independent child PRNGKeys.
 
 Parameters:
 
@@ -1860,7 +1860,7 @@ Returns: List of n independent PRNGKey instances.
 
 #### `PRNGKey.foldIn(data: int) -> PRNGKey`
 
-Fold an integer tag into this PRNGKey to produce a new derived key (jax.random.fold_in).
+Fold an integer tag into this PRNGKey to produce a new derived key.
 
 Parameters:
 
@@ -1917,7 +1917,7 @@ Returns: Bernoulli mask Tensor.
 
 ### `func prngKey(seed: int) -> PRNGKey`
 
-Construct a stateless JAX-style PRNGKey from an integer seed.
+Construct a stateless PRNGKey from an integer seed.
 
 Parameters:
 
@@ -1948,7 +1948,7 @@ Parameters:
 
 ### `class PyTree`
 
-Named parameter PyTree container enabling JAX-style treeMap, treeFlatten, and treeUnflatten.
+Named parameter tree container supporting treeMap, treeFlatten, and treeUnflatten.
 
 #### `PyTree.init()`
 
@@ -1996,7 +1996,7 @@ Parameters:
 
 ### `func treeLeaves(tree: PyTree) -> List<Tensor>`
 
-Extract the ordered list of Tensor leaves from a PyTree (jax.tree_util.tree_leaves).
+Extract the ordered list of Tensor leaves from a PyTree.
 
 Parameters:
 
@@ -2006,7 +2006,7 @@ Returns: List of leaf Tensors.
 
 ### `func treeFlatten(tree: PyTree) -> FlattenedTree`
 
-Flatten a PyTree into its ordered Tensor leaves and structural PyTreeDef (jax.tree_util.tree_flatten).
+Flatten a PyTree into its ordered Tensor leaves and structural PyTreeDef.
 
 Parameters:
 
@@ -2016,7 +2016,7 @@ Returns: FlattenedTree containing leaves and treedef.
 
 ### `func treeUnflatten(treedef: PyTreeDef, leaves: List<Tensor>) -> PyTree`
 
-Reconstruct a PyTree from a PyTreeDef and replacement leaf Tensor list (jax.tree_util.tree_unflatten).
+Reconstruct a PyTree from a PyTreeDef and replacement leaf Tensor list.
 
 Parameters:
 
@@ -2027,7 +2027,7 @@ Returns: Reconstructed PyTree.
 
 ### `func treeMap(fn: (Tensor) -> Tensor, tree: PyTree) -> PyTree`
 
-Apply a unary Tensor transform to every leaf of a PyTree (jax.tree_util.tree_map).
+Apply a unary Tensor transform to every leaf of a PyTree.
 
 Parameters:
 
@@ -2073,7 +2073,7 @@ Parameters:
 
 ### `func valueAndGrad(fn: (Tensor) -> Tensor, x: Tensor) -> ValueGradResult`
 
-Evaluate both the scalar output and analytic gradient of fn at x (JAX jax.value_and_grad).
+Evaluate both the scalar output and analytic gradient of fn at x.
 
 Parameters:
 
@@ -2084,7 +2084,7 @@ Returns: ValueGradResult containing value and grad.
 
 ### `func grad(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor`
 
-Compute the analytic gradient of scalar-valued fn with respect to x (JAX jax.grad).
+Compute the analytic gradient of scalar-valued fn with respect to x.
 
 Parameters:
 
@@ -2108,7 +2108,7 @@ Parameters:
 
 ### `func valueAndGradTree(fn: (List<Tensor>) -> Tensor, params: List<Tensor>) -> TreeValueGradResult`
 
-Evaluate scalar value and analytic gradients with respect to a list of parameter Tensors (JAX value_and_grad on PyTree leaves).
+Evaluate scalar value and analytic gradients with respect to a list of parameter Tensors across parameter tree leaves.
 
 Parameters:
 
@@ -2119,7 +2119,7 @@ Returns: TreeValueGradResult containing value and grads.
 
 ### `func jacrev(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor`
 
-Compute the exact reverse-mode Jacobian matrix [outSize, inSize] of a vector-valued function (JAX jax.jacrev).
+Compute the exact reverse-mode Jacobian matrix [outSize, inSize] of a vector-valued function.
 
 Parameters:
 
@@ -2130,7 +2130,7 @@ Returns: 2D Jacobian Tensor of shape [outSize, x.size].
 
 ### `func jacfwd(fn: (Tensor) -> Tensor, x: Tensor, eps: float = 1e-5) -> Tensor`
 
-Compute the forward-mode Jacobian matrix [outSize, inSize] using directional tangent JVP differences (JAX jax.jacfwd).
+Compute the forward-mode Jacobian matrix [outSize, inSize] using directional tangent JVP differences.
 
 Parameters:
 
@@ -2142,7 +2142,7 @@ Returns: 2D Jacobian Tensor of shape [outSize, x.size].
 
 ### `func vmap(fn: (Tensor) -> Tensor, xs: Tensor, inAxis: int = 0) -> Tensor`
 
-Vectorize a per-example function fn across batch axis inAxis (JAX jax.vmap), preserving autograd end-to-end.
+Vectorize a per-example function fn across batch axis inAxis, preserving autograd end-to-end.
 
 Parameters:
 
@@ -2154,7 +2154,7 @@ Returns: Stacked output Tensor along axis 0.
 
 ### `class ScanStepResult`
 
-Single step return value for JAX-style scan carrying updated state and emitted per-step output.
+Single step return value for recurrent scan carrying updated state and emitted per-step output.
 
 #### `ScanStepResult.init(carry: Tensor, output: Tensor)`
 
@@ -2180,7 +2180,7 @@ Parameters:
 
 ### `func scan(stepFn: (Tensor, Tensor) -> ScanStepResult, initCarry: Tensor, xs: Tensor) -> ScanResult`
 
-Scan a recurrent stepFn over axis 0 of xs carrying state from initCarry (JAX jax.lax.scan) with full autograd.
+Scan a recurrent stepFn over axis 0 of xs carrying state from initCarry with full autograd.
 
 Parameters:
 
@@ -2192,7 +2192,7 @@ Returns: ScanResult containing final carry and stacked outputs [T, ...].
 
 ## Lazy Fusion Graph & jit {#lazy}
 
-Source: `src/lazy.up`. Zero-intermediate LazyTensor operator fusion (FMA, linear+bias+act, residual+LayerNorm, logSoftmax+NLL), FusedBufferPool, and JAX-style jit compiler.
+Source: `src/lazy.up`. Zero-intermediate LazyTensor operator fusion (FMA, linear+bias+act, residual+LayerNorm, logSoftmax+NLL), FusedBufferPool, and cached JIT compiler.
 
 ### `enum LazyOp`
 
@@ -2449,7 +2449,7 @@ Returns: LazyTensor wrapping this Tensor.
 
 ### `class JitCompiled`
 
-Compiled JAX-style jit executable caching fused LazyTensor stage plans and scratch buffers across calls.
+Compiled JIT executable caching fused LazyTensor stage plans and scratch buffers across calls.
 
 #### `JitCompiled.init(builder: (Tensor) -> LazyTensor)`
 
@@ -2477,7 +2477,7 @@ Returns: FusionStats report.
 
 ### `func jit(fn: (Tensor) -> LazyTensor) -> JitCompiled`
 
-Compile a LazyTensor pipeline into a cached, buffer-reusing JitCompiled callable (JAX jax.jit).
+Compile a LazyTensor pipeline into a cached, buffer-reusing JitCompiled callable.
 
 Parameters:
 
@@ -3134,7 +3134,7 @@ Materialize a contiguous flat copy of the view elements.
 
 Returns: Contiguous List<float>.
 
-## PyTorch-Style nn Modules {#nn-modules}
+## Neural Network Modules {#nn-modules}
 
 Source: `src/nn_modules.up`. Module, Sequential (trailing-block sequential { ... }), ModuleList, Linear, LayerNorm, RMSNorm, GroupNorm, BatchNorm1d, BatchNorm2d, Dropout, Embedding, Flatten, and Residual.
 
@@ -3153,7 +3153,7 @@ Parameters:
 
 ### `class Module`
 
-Polymorphic PyTorch-style neural network module handle supporting forward, parameters, stateDict, train/eval, zeroGrad, and to(device).
+Polymorphic neural network module handle supporting forward, parameters, stateDict, train/eval, zeroGrad, and to(device).
 
 #### `Module.init(`
 
@@ -3239,7 +3239,7 @@ Returns: Parameter count.
 
 ### `class ModuleList`
 
-Ordered container of child Modules analogous to PyTorch nn.ModuleList.
+Ordered container of child Modules.
 
 #### `ModuleList.init()`
 
@@ -3297,7 +3297,7 @@ Zero gradients across all child modules.
 
 ### `class Sequential`
 
-Sequential pipeline container executing child Modules in order (PyTorch nn.Sequential).
+Sequential pipeline container executing child Modules in order.
 
 #### `Sequential.init()`
 
@@ -3426,7 +3426,7 @@ Returns: Sigmoid Module.
 
 ### `class Linear`
 
-PyTorch-style affine projection layer y = xW + b supporting arbitrary leading batch dimensions [..., inFeatures] -> [..., outFeatures].
+Affine projection layer y = xW + b supporting arbitrary leading batch dimensions [..., inFeatures] -> [..., outFeatures].
 
 #### `Linear.init(inFeatures: int, outFeatures: int, bias: bool = true, seed: int = 42)`
 
@@ -3469,7 +3469,7 @@ Returns: Module view.
 
 ### `class LayerNorm`
 
-PyTorch-style LayerNorm over the last feature dimension [..., normalizedShape].
+LayerNorm over the last feature dimension [..., normalizedShape].
 
 #### `LayerNorm.init(normalizedShape: int, eps: float = 1e-5)`
 
@@ -3510,7 +3510,7 @@ Returns: Module view.
 
 ### `class RMSNorm`
 
-PyTorch/Llama-style RMSNorm over the last feature dimension [..., dim].
+RMSNorm over the last feature dimension [..., dim].
 
 #### `RMSNorm.init(dim: int, eps: float = 1e-5)`
 
@@ -3551,7 +3551,7 @@ Returns: Module view.
 
 ### `class GroupNorm`
 
-PyTorch-style GroupNorm normalizing across channel groups for [B, C, ...] feature maps with full autograd.
+GroupNorm normalizing across channel groups for [B, C, ...] feature maps with full autograd.
 
 #### `GroupNorm.init(numGroups: int, numChannels: int, eps: float = 1e-5)`
 
@@ -3593,7 +3593,7 @@ Returns: Module view.
 
 ### `class BatchNorm1d`
 
-PyTorch-style BatchNorm1d for 2D [B, C] or 3D [B, C, L] inputs with running statistics and full autograd.
+BatchNorm1d for 2D [B, C] or 3D [B, C, L] inputs with running statistics and full autograd.
 
 #### `BatchNorm1d.init(numFeatures: int, eps: float = 1e-5, momentum: float = 0.1)`
 
@@ -3635,7 +3635,7 @@ Returns: Module view.
 
 ### `class BatchNorm2d`
 
-PyTorch-style BatchNorm2d normalizing 4D [B, C, H, W] spatial feature maps with running statistics and full autograd.
+BatchNorm2d normalizing 4D [B, C, H, W] spatial feature maps with running statistics and full autograd.
 
 #### `BatchNorm2d.init(numFeatures: int, eps: float = 1e-5, momentum: float = 0.1)`
 
@@ -3677,7 +3677,7 @@ Returns: Module view.
 
 ### `class Dropout`
 
-PyTorch-style inverted Dropout Module respecting train() / eval() mode.
+Inverted Dropout Module respecting train() / eval() mode.
 
 #### `Dropout.init(p: float = 0.1, seed: int = 42)`
 
@@ -3706,7 +3706,7 @@ Returns: Module view.
 
 ### `class Embedding`
 
-PyTorch-style token Embedding lookup table with full autograd via Tensor.indexSelect.
+Token Embedding lookup table with full autograd via Tensor.indexSelect.
 
 #### `Embedding.init(numEmbeddings: int, embeddingDim: int, seed: int = 42)`
 
@@ -3758,7 +3758,7 @@ Returns: Module view.
 
 ### `class Flatten`
 
-Flatten layer collapsing dimensions [startDim, endDim] into a single axis (PyTorch nn.Flatten).
+Flatten layer collapsing dimensions [startDim, endDim] into a single axis.
 
 #### `Flatten.init(startDim: int = 1, endDim: int = -1)`
 
@@ -3827,11 +3827,11 @@ Returns: Module view.
 
 ## Convolutions & Pooling {#nn-conv}
 
-Source: `src/nn_conv.up`. PyTorch-style Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and AdaptiveAvgPool2d with full N-D autograd.
+Source: `src/nn_conv.up`. Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and AdaptiveAvgPool2d with full N-D autograd.
 
 ### `class Conv1d`
 
-PyTorch-style 1D convolution over [B, C_in, L] (or [C_in, L]) with full reverse-mode autograd.
+1D convolution over [B, C_in, L] (or [C_in, L]) with full reverse-mode autograd.
 
 #### `Conv1d.init(`
 
@@ -3877,7 +3877,7 @@ Returns: Module view.
 
 ### `class Conv2d`
 
-PyTorch-style 2D convolution over 4D [B, C_in, H, W] (or 3D [C_in, H, W]) with full reverse-mode autograd.
+2D convolution over 4D [B, C_in, H, W] (or 3D [C_in, H, W]) with full reverse-mode autograd.
 
 #### `Conv2d.init(`
 
@@ -3923,7 +3923,7 @@ Returns: Module view.
 
 ### `class ConvTranspose2d`
 
-PyTorch-style 2D transposed convolution (deconvolution/upsampling) over [B, C_in, H, W] with full autograd.
+2D transposed convolution (deconvolution/upsampling) over [B, C_in, H, W] with full autograd.
 
 #### `ConvTranspose2d.init(`
 
@@ -3969,7 +3969,7 @@ Returns: Module view.
 
 ### `class MaxPool2d`
 
-PyTorch-style 2D spatial MaxPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.
+2D spatial MaxPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.
 
 #### `MaxPool2d.init(kernelSize: int, stride: int = 0)`
 
@@ -3998,7 +3998,7 @@ Returns: Module view.
 
 ### `class AvgPool2d`
 
-PyTorch-style 2D spatial AvgPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.
+2D spatial AvgPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.
 
 #### `AvgPool2d.init(kernelSize: int, stride: int = 0)`
 
@@ -4027,7 +4027,7 @@ Returns: Module view.
 
 ### `class AdaptiveAvgPool2d`
 
-PyTorch-style AdaptiveAvgPool2d pooling any spatial [B, C, H, W] input to exact output size [B, C, outH, outW] with full autograd.
+AdaptiveAvgPool2d pooling any spatial [B, C, H, W] input to exact output size [B, C, outH, outW] with full autograd.
 
 #### `AdaptiveAvgPool2d.init(outH: int, outW: int)`
 
@@ -4123,7 +4123,7 @@ Returns: Context Tensor [Tq, D] matching standard attention numerically to machi
 
 ### `class MultiheadAttention`
 
-PyTorch-style MultiheadAttention layer supporting 2D [T, D] and 3D [B, T, D] inputs with full autograd.
+MultiheadAttention layer supporting 2D [T, D] and 3D [B, T, D] inputs with full autograd.
 
 #### `MultiheadAttention.init(embedDim: int, numHeads: int, dropout: float = 0.0, causal: bool = false, seed: int = 42)`
 
@@ -4221,7 +4221,7 @@ Returns: Module view.
 
 ### `class TransformerEncoderLayer`
 
-PyTorch-style Pre-Norm TransformerEncoderLayer (LayerNorm -> MultiheadAttention -> Residual -> LayerNorm -> FFN -> Residual).
+Pre-Norm TransformerEncoderLayer (LayerNorm -> MultiheadAttention -> Residual -> LayerNorm -> FFN -> Residual).
 
 #### `TransformerEncoderLayer.init(dModel: int, nHead: int, dimFeedforward: int, dropout: float = 0.0, seed: int = 42)`
 
@@ -4265,7 +4265,7 @@ Returns: Module view.
 
 ### `class TransformerDecoderLayer`
 
-PyTorch-style Pre-Norm TransformerDecoderLayer with causal self-attention, optional cross-attention, and FFN.
+Pre-Norm TransformerDecoderLayer with causal self-attention, optional cross-attention, and FFN.
 
 #### `TransformerDecoderLayer.init(dModel: int, nHead: int, dimFeedforward: int, dropout: float = 0.0, seed: int = 42)`
 
@@ -4320,7 +4320,7 @@ Returns: Module view.
 
 ### `class LSTM`
 
-PyTorch-style Long Short-Term Memory (LSTM) sequence module over [B, T, inputSize] with full BPTT autograd.
+Long Short-Term Memory (LSTM) sequence module over [B, T, inputSize] with full BPTT autograd.
 
 #### `LSTM.init(inputSize: int, hiddenSize: int, seed: int = 42)`
 
@@ -4362,7 +4362,7 @@ Returns: Module view.
 
 ### `class GRU`
 
-PyTorch-style Gated Recurrent Unit (GRU) sequence module over [B, T, inputSize] with full BPTT autograd.
+Gated Recurrent Unit (GRU) sequence module over [B, T, inputSize] with full BPTT autograd.
 
 #### `GRU.init(inputSize: int, hiddenSize: int, seed: int = 42)`
 
@@ -4402,13 +4402,13 @@ Wrap as a polymorphic Module.
 
 Returns: Module view.
 
-## PyTorch-Style Losses {#losses-v2}
+## Loss Functions {#losses-v2}
 
 Source: `src/losses_v2.up`. CrossEntropyLoss (label smoothing + ignoreIndex), BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, and InfoNCELoss.
 
 ### `class CrossEntropyLoss`
 
-Cross-Entropy Loss supporting label smoothing and ignoreIndex masking with full dynamic autograd (PyTorch nn.CrossEntropyLoss).
+Cross-Entropy Loss supporting label smoothing and ignoreIndex masking with full dynamic autograd.
 
 #### `CrossEntropyLoss.init(labelSmoothing: float = 0.0, ignoreIndex: int = -100)`
 
@@ -4432,7 +4432,7 @@ Returns: Scalar [1] loss Tensor.
 
 ### `class BCEWithLogitsLoss`
 
-Numerically stable Binary Cross-Entropy with Logits Loss (PyTorch nn.BCEWithLogitsLoss).
+Numerically stable Binary Cross-Entropy with Logits Loss.
 
 #### `BCEWithLogitsLoss.init() {}`
 
@@ -4451,7 +4451,7 @@ Returns: Scalar [1] BCE loss Tensor.
 
 ### `class MSELoss`
 
-Mean Squared Error loss criterion (PyTorch nn.MSELoss).
+Mean Squared Error loss criterion.
 
 #### `MSELoss.init() {}`
 
@@ -4470,7 +4470,7 @@ Returns: Scalar [1] MSE loss Tensor.
 
 ### `class L1Loss`
 
-Mean Absolute Error (L1) loss criterion (PyTorch nn.L1Loss).
+Mean Absolute Error (L1) loss criterion.
 
 #### `L1Loss.init() {}`
 
@@ -4489,7 +4489,7 @@ Returns: Scalar [1] L1 loss Tensor.
 
 ### `class SmoothL1Loss`
 
-Smooth L1 loss transitioning from quadratic below beta to linear above beta (PyTorch nn.SmoothL1Loss).
+Smooth L1 loss transitioning from quadratic below beta to linear above beta.
 
 #### `SmoothL1Loss.init(beta: float = 1.0)`
 
@@ -4512,7 +4512,7 @@ Returns: Scalar [1] Smooth L1 loss Tensor.
 
 ### `class HuberLoss`
 
-Huber loss criterion (PyTorch nn.HuberLoss), scaling Smooth L1 by delta.
+Huber loss criterion, scaling Smooth L1 by delta.
 
 #### `HuberLoss.init(delta: float = 1.0)`
 
@@ -4535,7 +4535,7 @@ Returns: Scalar [1] Huber loss Tensor.
 
 ### `class KLDivLoss`
 
-Kullback-Leibler Divergence loss KL(targetProbs || exp(logProbs)) (PyTorch nn.KLDivLoss batchmean).
+Kullback-Leibler Divergence loss KL(targetProbs || exp(logProbs)) (batch mean reduction).
 
 #### `KLDivLoss.init() {}`
 
@@ -4554,7 +4554,7 @@ Returns: Scalar [1] KL divergence loss Tensor.
 
 ### `class CosineEmbeddingLoss`
 
-Cosine Embedding Loss measuring cosine similarity alignment for pairs with labels y in {+1, -1} (PyTorch nn.CosineEmbeddingLoss).
+Cosine Embedding Loss measuring cosine similarity alignment for pairs with labels y in {+1, -1}.
 
 #### `CosineEmbeddingLoss.init(margin: float = 0.0)`
 
@@ -4599,13 +4599,13 @@ Parameters:
 
 Returns: Scalar [1] InfoNCE loss Tensor with full autograd.
 
-## PyTorch/Optax Optimizers & Init {#optim-v2}
+## Optimizers, Schedulers & Initializers {#optim-v2}
 
 Source: `src/optim_v2.up`. SGD (momentum/nesterov), Adam, AdamW, RMSprop, Lion, Adafactor, StepLR, CosineAnnealingLR, WarmupCosineLR, OneCycleLR, ReduceLROnPlateau, and Xavier/Kaiming/Orthogonal initializers.
 
 ### `class SGD`
 
-PyTorch-style SGD optimizer supporting momentum, Nesterov acceleration, and L2 weight decay.
+SGD optimizer supporting momentum, Nesterov acceleration, and L2 weight decay.
 
 #### `SGD.init(params: List<Tensor>, lr: float = 1e-2, momentum: float = 0.0, nesterov: bool = false, weightDecay: float = 0.0)`
 
@@ -4637,7 +4637,7 @@ Perform one SGD parameter update step.
 
 ### `class Adam`
 
-PyTorch-style Adam optimizer with bias-corrected first/second moments and optional L2 weight decay.
+Adam optimizer with bias-corrected first/second moments and optional L2 weight decay.
 
 #### `Adam.init(params: List<Tensor>, lr: float = 1e-3, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8, weightDecay: float = 0.0)`
 
@@ -4670,7 +4670,7 @@ Perform one bias-corrected Adam update step.
 
 ### `class AdamW`
 
-PyTorch/Optax AdamW optimizer with decoupled weight decay.
+AdamW optimizer with decoupled weight decay.
 
 #### `AdamW.init(params: List<Tensor>, lr: float = 1e-3, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8, weightDecay: float = 0.01)`
 
@@ -4703,7 +4703,7 @@ Perform one AdamW parameter update step.
 
 ### `class RMSprop`
 
-PyTorch-style RMSprop optimizer with adaptive squared-gradient smoothing and optional momentum.
+RMSprop optimizer with adaptive squared-gradient smoothing and optional momentum.
 
 #### `RMSprop.init(params: List<Tensor>, lr: float = 1e-2, alpha: float = 0.99, eps: float = 1e-8, momentum: float = 0.0, weightDecay: float = 0.0)`
 
@@ -4736,7 +4736,7 @@ Perform one RMSprop parameter update step.
 
 ### `class Lion`
 
-EvoLved Sign Momentum (Lion) optimizer (Chen et al., 2023; Optax optax.lion) using only first-moment sign updates.
+EvoLved Sign Momentum (Lion) optimizer (Chen et al., 2023) using only first-moment sign updates.
 
 #### `Lion.init(params: List<Tensor>, lr: float = 1e-4, beta1: float = 0.9, beta2: float = 0.99, weightDecay: float = 0.01)`
 
@@ -4768,7 +4768,7 @@ Perform one Lion sign-momentum parameter update step.
 
 ### `class Adafactor`
 
-Memory-efficient Adafactor optimizer (Shazeer & Stern, 2018; Optax optax.adafactor) with factored row/column second moments for 2D weights.
+Memory-efficient Adafactor optimizer (Shazeer and Stern, 2018) with factored row/column second moments for 2D weights.
 
 #### `Adafactor.init(params: List<Tensor>, lr: float = 1e-3, beta2Decay: float = -0.8, eps1: float = 1e-30, eps2: float = 1e-3, clipThreshold: float = 1.0)`
 
@@ -4801,7 +4801,7 @@ Perform one Adafactor parameter update step with factored 2D variance estimation
 
 ### `class StepLR`
 
-Step-decay learning rate scheduler (PyTorch StepLR).
+Step-decay learning rate scheduler.
 
 #### `StepLR.init(baseLr: float, stepSize: int, gamma: float = 0.1)`
 
@@ -4821,7 +4821,7 @@ Returns: Current learning rate.
 
 ### `class CosineAnnealingLR`
 
-Cosine annealing learning rate scheduler (PyTorch CosineAnnealingLR).
+Cosine annealing learning rate scheduler.
 
 #### `CosineAnnealingLR.init(baseLr: float, tMax: int, etaMin: float = 0.0)`
 
@@ -4841,7 +4841,7 @@ Returns: Current learning rate.
 
 ### `class WarmupCosineLR`
 
-Linear warmup followed by cosine decay learning rate scheduler (Optax warmup_cosine_decay_schedule).
+Linear warmup followed by cosine decay learning rate scheduler.
 
 #### `WarmupCosineLR.init(maxLr: float, warmupSteps: int, totalSteps: int, minLr: float = 0.0)`
 
@@ -4862,7 +4862,7 @@ Returns: Current learning rate.
 
 ### `class OneCycleLR`
 
-Super-convergence OneCycle learning rate scheduler (PyTorch OneCycleLR).
+Super-convergence OneCycle learning rate scheduler.
 
 #### `OneCycleLR.init(maxLr: float, totalSteps: int, pctStart: float = 0.3, divFactor: float = 25.0, finalDivFactor: float = 10000.0)`
 
@@ -4884,7 +4884,7 @@ Returns: Current learning rate.
 
 ### `class ReduceLROnPlateau`
 
-Plateau-aware learning rate decay scheduler (PyTorch ReduceLROnPlateau).
+Plateau-aware learning rate decay scheduler.
 
 #### `ReduceLROnPlateau.init(initialLr: float, factor: float = 0.5, patience: int = 5, minLr: float = 1e-6)`
 
@@ -4949,7 +4949,7 @@ Parameters:
 
 ### `func initOrthogonal(t: Tensor, gain: float = 1.0, seed: int = 42) -> nil`
 
-Initialize a 2D (or reshaped-2D) Tensor in-place with an orthogonal matrix via Modified Gram-Schmidt QR (PyTorch nn.init.orthogonal_).
+Initialize a 2D (or reshaped-2D) Tensor in-place with an orthogonal matrix via Modified Gram-Schmidt QR.
 
 Parameters:
 
@@ -4959,7 +4959,7 @@ Parameters:
 
 ### `func initNormal(t: Tensor, mean: float = 0.0, std: float = 1.0, seed: int = 42) -> nil`
 
-Initialize a Tensor in-place from N(mean, std^2) (PyTorch nn.init.normal_).
+Initialize a Tensor in-place from N(mean, std^2).
 
 Parameters:
 
@@ -4970,7 +4970,7 @@ Parameters:
 
 ### `func initUniform(t: Tensor, lo: float = 0.0, hi: float = 1.0, seed: int = 42) -> nil`
 
-Initialize a Tensor in-place from U(lo, hi) (PyTorch nn.init.uniform_).
+Initialize a Tensor in-place from U(lo, hi).
 
 Parameters:
 
@@ -5645,7 +5645,7 @@ Returns: Decayed learning rate.
 
 ### `func clipGradValue(params: List<Tensor>, clipValue: float) -> int`
 
-Clamp every element of parameter gradients into [-clipValue, +clipValue] in place (PyTorch clip_grad_value_).
+Clamp every element of parameter gradients into [-clipValue, +clipValue] in place.
 
 Parameters:
 
@@ -5685,7 +5685,7 @@ OneCycleLR scheduler implementing super-convergence warmup from initialLr to max
 
 #### `OneCycleLrScheduler.init(maxLr: float, totalSteps: int, pctStart: float = 0.3, divFactor: float = 25.0, finalDivFactor: float = 1000.0)`
 
-Initialize a OneCycleLrScheduler (PyTorch OneCycleLR parity).
+Initialize a OneCycleLrScheduler.
 
 Parameters:
 
@@ -5717,7 +5717,7 @@ Validation-driven learning rate scheduler that multiplies LR by factor when a mo
 
 #### `ReduceLrOnPlateau.init(initialLr: float, factor: float = 0.5, patience: int = 3, minLr: float = 1e-6, minimize: bool = true)`
 
-Initialize a ReduceLrOnPlateau scheduler (PyTorch ReduceLROnPlateau parity).
+Initialize a ReduceLrOnPlateau scheduler.
 
 Parameters:
 
@@ -5743,7 +5743,7 @@ Exponential decay learning rate scheduler multiplying lr by gamma every step.
 
 #### `ExponentialLrScheduler.init(baseLr: float, gamma: float)`
 
-Initialize an ExponentialLrScheduler (PyTorch ExponentialLR parity).
+Initialize an ExponentialLrScheduler.
 
 Parameters:
 
@@ -5762,7 +5762,7 @@ Source: `src/training.up`. Xavier/Kaiming nn.init, finite-difference gradcheck, 
 
 ### `func calculateFanInAndFanOut(t: Tensor) -> List<int>`
 
-Compute (fanIn, fanOut) for a weight tensor following PyTorch torch.nn.init._calculate_fan_in_and_fan_out.
+Compute (fanIn, fanOut) receptive field dimensions for a weight tensor.
 
 Parameters:
 
@@ -5836,7 +5836,7 @@ Parameters:
 
 ### `func numericalGradCheck(`
 
-Verify analytical autograd gradients against central finite differences (f(x+eps) - f(x-eps)) / (2*eps), matching PyTorch torch.autograd.gradcheck.
+Verify analytical autograd gradients against central finite differences (f(x+eps) - f(x-eps)) / (2*eps).
 
 Parameters:
 
@@ -5850,7 +5850,7 @@ Returns: GradCheckReport containing pass status and maximum absolute/relative er
 
 ### `class StateDict`
 
-Named parameter registry providing PyTorch state_dict save/load semantics backed by standard safetensors files.
+Named parameter registry providing state dictionary save and load semantics backed by safetensors files.
 
 #### `StateDict.init()`
 
@@ -5964,7 +5964,7 @@ Parameters:
 
 ### `class GradScaler`
 
-Dynamic loss scaler for Automatic Mixed Precision (AMP) training (PyTorch torch.amp.GradScaler parity).
+Dynamic loss scaler for Automatic Mixed Precision (AMP) training.
 
 #### `GradScaler.init(initScale: float = 65536.0, growthFactor: float = 2.0, backoffFactor: float = 0.5, growthInterval: int = 2000)`
 
@@ -6008,7 +6008,7 @@ Parameters:
 
 ### `class TensorDataset`
 
-Paired feature/target tensor dataset supporting indexed mini-batch slicing (PyTorch TensorDataset parity).
+Paired feature/target tensor dataset supporting indexed mini-batch slicing.
 
 #### `TensorDataset.init(features: List<List<float>>, targets: List<List<float>>)`
 
@@ -6049,7 +6049,7 @@ Returns: 2D target Tensor of shape [len(indices), targetDim].
 
 ### `class WeightedRandomSampler`
 
-Multinomial sampler drawing dataset indices proportional to per-sample weights (PyTorch WeightedRandomSampler parity).
+Multinomial sampler drawing dataset indices proportional to per-sample weights.
 
 #### `WeightedRandomSampler.init(weights: List<float>, seed: int = 42)`
 
@@ -6072,7 +6072,7 @@ Returns: Sampled dataset indices.
 
 ### `class StepProfiler`
 
-Lightweight per-phase training profiler recording cumulative milliseconds and call counts (PyTorch torch.profiler style).
+Lightweight per-phase training profiler recording cumulative milliseconds and call counts.
 
 #### `StepProfiler.init()`
 

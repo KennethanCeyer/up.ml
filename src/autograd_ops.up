@@ -133,7 +133,7 @@ func Tensor.sliceAxis(dim: int, start: int, end: int) -> Tensor {
     return mlDynTensor(newShape, out, this.requiresGrad, DynOp.Slice, [this], [d, s, e], List<float>())
 }
 
-## Gather values along axis dim using flat integer indices of shape indexShape (PyTorch torch.gather) with full autograd.
+## Gather values along axis dim using flat integer indices of shape indexShape with full autograd.
 ## @param dim Axis along which to gather.
 ## @param indices Flat integer index buffer matching indexShape.
 ## @param indexShape Shape of the index tensor and output tensor.
@@ -159,7 +159,7 @@ func Tensor.gather(dim: int, indices: List<int>, indexShape: List<int>) -> Tenso
     return mlDynTensor(indexShape, out, this.requiresGrad, DynOp.Gather, [this], inFlatMap, List<float>())
 }
 
-## Scatter values from src into a copy of this tensor along axis dim at indices (PyTorch torch.scatter) with full autograd.
+## Scatter values from src into a copy of this tensor along axis dim at indices with full autograd.
 ## @param dim Axis along which to scatter.
 ## @param indices Flat integer destination indices along dim.
 ## @param indexShape Shape of indices and src.
@@ -186,7 +186,7 @@ func Tensor.scatter(dim: int, indices: List<int>, indexShape: List<int>, src: Te
     return mlDynTensor(this.shape, out, this.requiresGrad || src.requiresGrad, DynOp.Scatter, [this, src], dstMap, List<float>())
 }
 
-## Select slices along axis dim specified by integer index list (PyTorch torch.index_select) with full autograd.
+## Select slices along axis dim specified by integer index list with full autograd.
 ## @param dim Axis to index along.
 ## @param indices List of integer indices along dim.
 ## @return Indexed tensor.
@@ -213,7 +213,7 @@ func Tensor.indexSelect(dim: int, indices: List<int>) -> Tensor {
     return mlDynTensor(newShape, out, this.requiresGrad, DynOp.IndexSelect, [this], inFlatMap, List<float>())
 }
 
-## Replace elements where mask[i] != 0 with scalar value (PyTorch masked_fill) with full autograd.
+## Replace elements where mask[i] != 0 with scalar value with full autograd.
 ## @param mask Integer mask list (non-zero entries are replaced; supports broadcasting across trailing/leading length).
 ## @param value Fill value applied at masked positions.
 ## @return Masked tensor.
@@ -233,7 +233,7 @@ func Tensor.maskedFill(mask: List<int>, value: float) -> Tensor {
     return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.MaskedFill, [this], mFlags, [value])
 }
 
-## Select elements from x where cond[i] != 0 else from y (PyTorch torch.where) with full autograd.
+## Select elements from x where cond[i] != 0 else from y with full autograd.
 ## @param cond Integer condition mask (non-zero selects x, zero selects y).
 ## @param x Tensor selected where cond is true.
 ## @param y Tensor selected where cond is false.
@@ -264,7 +264,7 @@ func whereTensor(cond: List<int>, x: Tensor, y: Tensor) -> Tensor {
     return mlDynTensor(outShape, out, x.requiresGrad || y.requiresGrad, DynOp.Where, [x, y], flags, List<float>())
 }
 
-## Concatenate a list of N-D tensors along any axis dim (PyTorch torch.cat) with full autograd.
+## Concatenate a list of N-D tensors along any axis dim with full autograd.
 ## @param tensors Non-empty list of tensors matching on all axes except dim.
 ## @param dim Axis along which to concatenate (supports negative indexing).
 ## @return Concatenated tensor.
@@ -300,7 +300,7 @@ func cat(tensors: List<Tensor>, dim: int = 0) -> Tensor {
     return mlDynTensor(outShape, out, anyGrad, DynOp.Cat, tensors.clone(), meta, List<float>())
 }
 
-## Stack a list of identical-shape tensors along a newly inserted axis dim (PyTorch torch.stack) with full autograd.
+## Stack a list of identical-shape tensors along a newly inserted axis dim with full autograd.
 ## @param tensors Non-empty list of tensors with identical shape.
 ## @param dim Axis at which to insert the new stacked dimension.
 ## @return Stacked tensor.
@@ -340,7 +340,7 @@ func Tensor.splitAxis(splitSize: int, dim: int = 0) -> List<Tensor> {
     return parts
 }
 
-## Broadcast-expand singleton dimensions of this tensor to targetShape (PyTorch expand) with full autograd.
+## Broadcast-expand singleton dimensions of this tensor to targetShape with full autograd.
 ## @param targetShape Broadcast-compatible destination shape.
 ## @return Expanded tensor.
 func Tensor.expand(targetShape: List<int>) -> Tensor {
@@ -361,7 +361,7 @@ func Tensor.expand(targetShape: List<int>) -> Tensor {
     return mlDynTensor(outShape, out, this.requiresGrad, DynOp.Expand, [this], List<int>(), List<float>())
 }
 
-## Tile this tensor according to per-axis repeat counts (PyTorch repeat) with full autograd.
+## Tile this tensor according to per-axis repeat counts with full autograd.
 ## @param repeats Repeat count along each dimension.
 ## @return Tiled tensor.
 func Tensor.repeatTensor(repeats: List<int>) -> Tensor {

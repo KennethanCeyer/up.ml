@@ -1,4 +1,4 @@
-# PyTorch parity test suite: new autograd ops (LeakyRelu, LogSoftmax, ConcatRows, L1Loss,
+# Training mechanics test suite: new autograd ops (LeakyRelu, LogSoftmax, ConcatRows, L1Loss,
 # BCEWithLogitsLoss, KLDivLoss), numericalGradCheck, nn.init, StateDict safetensors, EarlyStopping,
 # ModelEma, AMP GradScaler, TensorDataset, WeightedRandomSampler, StepProfiler, RMSprop, and LR schedulers.
 

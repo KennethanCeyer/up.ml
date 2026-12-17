@@ -6,11 +6,11 @@ export const DOC_GROUPS = [
 
 export const DOC_CHAPTERS = [
   {
-    slug: "jax-pytorch-parity",
+    slug: "functional-and-fusion",
     group: "Core",
-    title: "JAX & PyTorch Parity (up-Native)",
-    description: "5 up-native pillars (receiver extensions, trailing blocks, upflow parallelism, lazy fusion/jit, reactive watch streams) and 1:1 JAX + PyTorch API parity.",
-    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/jax_pytorch_parity.md",
+    title: "Functional Transforms, Fusion & Concurrency",
+    description: "Receiver extensions, trailing-block scopes, stateless PRNGKey, PyTree transforms, lazy operator fusion with jit, upflow parallelism, and reactive watch streams.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/functional_and_fusion.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
@@ -41,10 +41,10 @@ func main() {
 }`,
       },
       {
-        id: "jax-functional",
-        heading: "2. JAX Functional Transforms, PyTrees & Stateless PRNG",
+        id: "functional-transforms",
+        heading: "2. Functional Transforms, Parameter Trees & Stateless PRNG",
         body: "Differentiate pure functions with grad, valueAndGrad, jacrev, and jacfwd, vectorize across batches with vmap, unroll state with scan, map parameter trees via treeMap/treeFlatten/treeUnflatten, and split deterministic PRNGKey streams.",
-        codeTitle: "jax_transforms.up",
+        codeTitle: "functional_transforms.up",
         codeLang: "up",
         code: `import up.ml
 
@@ -60,8 +60,8 @@ func main() {
       },
       {
         id: "lazy-jit-fusion",
-        heading: "3. Lazy Fusion Graph & JAX-Style jit",
-        body: "Tensor.lazy() fuses mul+add into FMA, linear+bias+relu/gelu/silu into 4-way AVX2 row-panel GEMM epilogues, residual+layerNorm into a single pass, and logSoftmax+nllLoss into online LogSumExp with zero intermediate allocations. jit(fn) caches the plan and reuses FusedBufferPool scratch buffers.",
+        heading: "3. Lazy Fusion Graph & Cached JIT",
+        body: "Tensor.lazy() fuses mul+add into FMA, linear+bias+relu/gelu/silu into tiled row-panel GEMM epilogues, residual+layerNorm into a single pass, and logSoftmax+nllLoss into online LogSumExp without intermediate allocations. jit(fn) caches the plan and reuses FusedBufferPool scratch buffers.",
         codeTitle: "lazy_jit.up",
         codeLang: "up",
         code: `import up.ml
@@ -101,17 +101,17 @@ func main() {
 }`,
       },
       {
-        id: "parity-matrix",
-        heading: "5. 1:1 PyTorch & JAX Parity Matrix",
-        body: "Core modules, transforms, losses, and optimizers available out-of-the-box in up.ml alongside PyTorch and JAX/Optax equivalents.",
+        id: "subsystem-overview",
+        heading: "5. Core Subsystems Overview",
+        body: "Core modules, transforms, losses, optimizers, and runtime components included in up.ml.",
         table: {
-          headers: ["Category", "PyTorch / JAX", "up.ml"],
+          headers: ["Category", "Primary APIs"],
           rows: [
-            ["Autograd & N-D Ops", "torch.{add,matmul,bmm,einsum,gather,scatter,cat,stack,softmax,layer_norm}", "Tensor.{add,matmul,bmm,gather,scatter,indexSelect,maskedFill,softmax,layerNorm,rmsNorm,topk,sortTensor} + einsum/cat/stack/whereTensor + gradCheck"],
-            ["Functional Transforms", "jax.{grad,value_and_grad,jacrev,jacfwd,vmap,lax.scan,tree_map,random.PRNGKey}", "grad, valueAndGrad, jacrev, jacfwd, vmap, scan, PyTree/treeMap/treeFlatten, prngKey().split()"],
-            ["nn Modules", "nn.{Module,Sequential,ModuleList,Linear,Conv1d/2d/T2d,BN1d/2d,LN,RMSN,GN,RoPE,SDPA,MHA,Transformer,LSTM,GRU}", "Module, Sequential, sequential { ... }, ModuleList, Linear, Conv1d/2d/Transpose2d, BatchNorm1d/2d, LayerNorm, RMSNorm, GroupNorm, RoPE, ScaledDotProductAttention (Flash-tiled), MultiheadAttention, SwiGLU, TransformerEncoder/DecoderLayer, LSTM, GRU"],
-            ["Losses & Optimizers", "CrossEntropy/BCE/MSE/L1/SmoothL1/Huber/KL/Cosine/InfoNCE; SGD/Adam/AdamW/RMSprop/Lion/Adafactor", "CrossEntropyLoss, BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, InfoNCELoss; SGD, Adam, AdamW, RMSprop, Lion, Adafactor; StepLR/CosineAnnealingLR/WarmupCosineLR/OneCycleLR/ReduceLROnPlateau"],
-            ["Parallel, Fusion & Streams", "torch.compile / jax.jit / DataLoader / callbacks", "LazyTensor + jit + FusedBufferPool, MlFlowPool, MlPipe, AsyncDataLoader, saveCheckpointAsync, WatchScalar/MetricStream + ReactiveTrainer"],
+            ["Autograd & N-D Ops", "Tensor.{add,matmul,bmm,gather,scatter,indexSelect,maskedFill,softmax,layerNorm,rmsNorm,topk,sortTensor}, einsum, cat, stack, whereTensor, gradCheck"],
+            ["Functional Transforms", "grad, valueAndGrad, jacrev, jacfwd, vmap, scan, PyTree, treeMap, treeFlatten, prngKey().split()"],
+            ["Neural Modules", "Module, Sequential, sequential { ... }, ModuleList, Linear, Conv1d/2d/Transpose2d, BatchNorm1d/2d, LayerNorm, RMSNorm, GroupNorm, RoPE, ScaledDotProductAttention, MultiheadAttention, SwiGLU, TransformerEncoder/DecoderLayer, LSTM, GRU"],
+            ["Losses & Optimizers", "CrossEntropyLoss, BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, InfoNCELoss; SGD, Adam, AdamW, RMSprop, Lion, Adafactor; StepLR, CosineAnnealingLR, WarmupCosineLR, OneCycleLR, ReduceLROnPlateau"],
+            ["Parallel, Fusion & Streams", "LazyTensor, jit, FusedBufferPool, MlFlowPool, MlPipe, AsyncDataLoader, saveCheckpointAsync, WatchScalar, MetricStream, ReactiveTrainer"],
           ],
         },
       },
@@ -265,46 +265,42 @@ func main() {
     ],
   },
   {
-    slug: "pytorch-comparison",
+    slug: "training-lifecycle",
     group: "Core",
-    title: "PyTorch Cross-Comparison & Migration",
-    description: "Side-by-side 12 pillar mapping from PyTorch User Guide APIs to native up.ml equivalents, honest architectural differences, and a step-by-step migration recipe.",
-    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/pytorch_comparison.md",
+    title: "Training Lifecycle & AMP",
+    description: "End-to-end training loop architecture with explicit initializers, balanced samplers, AdamW, OneCycleLR, AMP GradScaler, ModelEma, EarlyStopping, and safetensors StateDict.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/functional_and_fusion.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
-        id: "pytorch-matrix",
-        heading: "12 Pillar PyTorch User Guide Parity Matrix",
-        body: "Every major subsystem in the PyTorch official User Guide maps directly to a compiled native up.ml primitive with zero Python runtime overhead.",
+        id: "training-components",
+        heading: "Core Training Primitives",
+        body: "up.ml bundles initialization, mini-batch sampling, optimizers, learning-rate schedules, mixed-precision scaling, exponential moving averages, and safetensors serialization in one native package.",
         table: {
-          headers: ["PyTorch Pillar", "PyTorch API", "up.ml Equivalent"],
+          headers: ["Subsystem", "up.ml Primitives"],
           rows: [
-            ["Autograd & Gradcheck", "loss.backward(), no_grad(), autograd.gradcheck", "eng.backward(loss), noGrad(eng), numericalGradCheck"],
-            ["Datasets & Samplers", "TensorDataset, DataLoader, WeightedRandomSampler", "TensorDataset, DataLoader, WeightedRandomSampler"],
-            ["Weight Init (nn.init)", "xavier_uniform_, xavier_normal_, kaiming_uniform_, kaiming_normal_", "initXavierUniform, initXavierNormal, initKaimingUniform, initKaimingNormal, initConstant"],
-            ["Losses", "MSE, L1, Huber, CrossEntropy, BCEWithLogits, KLDiv", "mseLoss, l1Loss, huberLoss, crossEntropyLoss, bceWithLogitsLoss, klDivLoss"],
-            ["Optimizers & Clipping", "SGD, RMSprop, AdamW, clip_grad_norm_, clip_grad_value_", "SgdOptimizer, RmsPropOptimizer, AdamWOptimizer, clipGradNorm, clipGradValue"],
-            ["LR Schedulers", "StepLR, ExponentialLR, CosineAnnealingLR, OneCycleLR, ReduceLROnPlateau", "StepLrScheduler, ExponentialLrScheduler, CosineAnnealingScheduler, OneCycleLrScheduler, ReduceLrOnPlateau"],
-            ["AMP & Lifecycle", "autocast, GradScaler, ModelEMA, EarlyStopping, torch.profiler", "autocast, GradScaler, ModelEma, EarlyStopping, StepProfiler"],
-            ["Serialization", "torch.save(state_dict()), safetensors", "StateDict.saveSafetensors / loadSafetensors, SafetensorsFile, GGUF"],
-            ["Hub & Open LLMs", "transformers + huggingface_hub + kagglehub", "up.ml.hub.huggingface, up.ml.hub.kaggle, CompactLlmModel, KvCache"],
-            ["PEFT & Alignment", "peft (LoRA/DoRA/QLoRA) + trl (DPO/IPO/KTO/ORPO/SimPO/GRPO/DAPO)", "LoRALinear, DoRALinear, QLoRALinear, sftMaskedCrossEntropy, dpoBatchLoss..dapoClipHigherLoss"],
-            ["RL & HPO", "stable-baselines3 + optuna", "rl.up (Q-Learning..SAC/GRPO), hpo.up (TPE/GP-UCB/Hyperband/PBT)"],
-            ["Distributed", "DDP, FSDP (ZeRO-3), Megatron TP, PP 1F1B, Ring CP, MoE EP", "ProcessGroup, ZeroOptimizerShard, Column/RowParallelLinear, 1F1B, ringAttentionStep, DeviceMesh"],
+            ["Autograd & Gradcheck", "eng.backward(loss), noGrad(eng), numericalGradCheck"],
+            ["Datasets & Samplers", "TensorDataset, DataLoader, WeightedRandomSampler"],
+            ["Weight Initialization", "initXavierUniform, initXavierNormal, initKaimingUniform, initKaimingNormal, initConstant"],
+            ["Loss Functions", "mseLoss, l1Loss, huberLoss, crossEntropyLoss, bceWithLogitsLoss, klDivLoss"],
+            ["Optimizers & Clipping", "SgdOptimizer, RmsPropOptimizer, AdamWOptimizer, clipGradNorm, clipGradValue"],
+            ["LR Schedulers", "StepLrScheduler, ExponentialLrScheduler, CosineAnnealingScheduler, OneCycleLrScheduler, ReduceLrOnPlateau"],
+            ["AMP & Lifecycle", "autocast, GradScaler, ModelEma, EarlyStopping, StepProfiler"],
+            ["Serialization", "StateDict.saveSafetensors / loadSafetensors, SafetensorsFile, GGUF"],
           ],
         },
       },
       {
-        id: "pytorch-migration-walkthrough",
-        heading: "Step-by-Step Production Training Loop Migration",
-        body: "Migrate a PyTorch training loop using Kaiming/Xavier init, TensorDataset, WeightedRandomSampler, AdamW, OneCycleLR, AMP GradScaler, ModelEma, EarlyStopping, and safetensors StateDict.",
+        id: "training-walkthrough",
+        heading: "Complete Production Training Loop",
+        body: "Combine Kaiming/Xavier initialization, TensorDataset, WeightedRandomSampler, AdamW, OneCycleLR, AMP GradScaler, ModelEma, EarlyStopping, and safetensors StateDict.",
         steps: [
           { title: "Initialize weights explicitly", text: "Apply initKaimingNormal for LeakyReLU hidden layers and initXavierUniform for linear output heads." },
           { title: "Build balanced mini-batches", text: "Combine TensorDataset with WeightedRandomSampler so minority classes are sampled proportionally." },
           { title: "Run AMP GradScaler + EMA + EarlyStopping", text: "Scale loss before backward, unscale and verify finite gradients, step AdamW + OneCycleLR, and update ModelEma shadow weights." },
-          { title: "Save standard .safetensors state_dict", text: "Register model parameters in StateDict and serialize cleanly to disk with zero pickle attack surface." },
+          { title: "Save standard .safetensors state_dict", text: "Register model parameters in StateDict and serialize cleanly to disk." },
         ],
-        codeTitle: "pytorch_migration.up",
+        codeTitle: "training_lifecycle.up",
         codeLang: "up",
         code: `import file
 import up.ml
@@ -346,7 +342,7 @@ func main() {
         if stopper.observe(lastLoss) { break }
     }
     sd = StateDict(); sd.set("fc1.weight", fc1.weight); sd.set("fc2.weight", fc2.weight)
-    ckpt = file.tempDir() + "/up_ml_web_migration.safetensors"
+    ckpt = file.tempDir() + "/up_ml_web_lifecycle.safetensors"
     nBytes = sd.saveSafetensors(ckpt)
     if file.exists(ckpt) { file.remove(ckpt) }
     print("bce=" + formatFloat(lastLoss, 4) + " ckpt_bytes=" + str(nBytes))
@@ -981,6 +977,12 @@ func main() {
         id: "upgraph-compression-fusion",
         heading: "Operator Fusion, Adaptive Compression, and ONNX Interop",
         body: "Native .upgraph (UPGR v1) uses interned varint symbols, adaptive FP16/BF16/INT8/INT4/SparseCSR/DeltaRLE weight packing, symbolic dimensions, control-flow subgraphs, and FNV-64a integrity trailers. saveOnnx() lowers fused nodes back to standard ONNX Opset 18 operators automatically.",
+        demo: {
+          light: "/examples/13_inference_and_graph_export/graph_formats_light.svg",
+          dark: "/examples/13_inference_and_graph_export/graph_formats_dark.svg",
+          alt: ".upgraph vs ONNX vs Safetensors compression chart",
+          caption: "Measured serialization sizes on a 3 layer classifier: 9.47 KB (.upgraph INT4) vs 73.48 KB (ONNX IR v9) = 7.76x smaller.",
+        },
         table: {
           headers: ["Format", "3 Layer MLP Size", "Ratio vs ONNX", "Expressivity"],
           rows: [
@@ -1033,6 +1035,12 @@ func main() {
         id: "atomic-checkpoints",
         heading: "Atomic CheckpointManager and Exact Resume",
         body: "CheckpointManager persists model tensors, optimizer moments, learning rate, step/epoch metadata, and RNG seed atomically with FNV-64a checksums while keeping the best checkpoint and rotating older snapshots.",
+        demo: {
+          light: "/examples/12_checkpointing_and_resume/ckpt_resume_light.svg",
+          dark: "/examples/12_checkpointing_and_resume/ckpt_resume_dark.svg",
+          alt: "Checkpointing and phase 2 exact resume curve",
+          caption: "Phase 1 (steps 0 to 25) saved atomically and verified by FNV-64a digest before resuming Phase 2 (steps 25 to 50).",
+        },
         codeTitle: "checkpoint_resume.up",
         codeLang: "up",
         code: `import up.ml
@@ -1068,6 +1076,12 @@ func main() {
         id: "remote-tracking-html-reports",
         heading: "Remote Telemetry Sinks and Standalone HTML5 Reports",
         body: "ExperimentTracker streams hyperparameters, metrics, and system telemetry to JSONL and remote HTTP/MLflow/W&B endpoints with automatic offline replay queuing. ArtifactRegistry packages verified digests and generates a standalone interactive monochrome HTML5 report.",
+        demo: {
+          light: "/assets/artifact_report_light.png",
+          dark: "/assets/artifact_report_dark.png",
+          alt: "Rendered up.ml standalone HTML5 model artifact report",
+          caption: "Browser capture of the standalone HTML5 training report generated by examples/14_experiment_tracking_and_report/main.up.",
+        },
         codeTitle: "tracking_artifact.up",
         codeLang: "up",
         code: `import up.ml

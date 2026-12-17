@@ -1,4 +1,4 @@
-# up.ml: PyTorch-Style Differentiable Losses (CrossEntropyLoss, BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, InfoNCELoss)
+# up.ml: Differentiable Loss Functions (CrossEntropyLoss, BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, InfoNCELoss)
 
 import math
 import mlClamp from device
@@ -7,7 +7,7 @@ import mlDynTensor, DynOp from autograd_core
 import autograd_ops
 import autograd_reduce
 
-## Cross-Entropy Loss supporting label smoothing and ignoreIndex masking with full dynamic autograd (PyTorch nn.CrossEntropyLoss).
+## Cross-Entropy Loss supporting label smoothing and ignoreIndex masking with full dynamic autograd.
 class CrossEntropyLoss {
     labelSmoothing: float
     ignoreIndex: int
@@ -56,7 +56,7 @@ class CrossEntropyLoss {
     }
 }
 
-## Numerically stable Binary Cross-Entropy with Logits Loss (PyTorch nn.BCEWithLogitsLoss).
+## Numerically stable Binary Cross-Entropy with Logits Loss.
 class BCEWithLogitsLoss {
     ## Construct a BCEWithLogitsLoss criterion.
     func init() {}
@@ -76,7 +76,7 @@ class BCEWithLogitsLoss {
     }
 }
 
-## Mean Squared Error loss criterion (PyTorch nn.MSELoss).
+## Mean Squared Error loss criterion.
 class MSELoss {
     ## Construct an MSELoss criterion.
     func init() {}
@@ -92,7 +92,7 @@ class MSELoss {
     }
 }
 
-## Mean Absolute Error (L1) loss criterion (PyTorch nn.L1Loss).
+## Mean Absolute Error (L1) loss criterion.
 class L1Loss {
     ## Construct an L1Loss criterion.
     func init() {}
@@ -108,7 +108,7 @@ class L1Loss {
     }
 }
 
-## Smooth L1 loss transitioning from quadratic below beta to linear above beta (PyTorch nn.SmoothL1Loss).
+## Smooth L1 loss transitioning from quadratic below beta to linear above beta.
 class SmoothL1Loss {
     beta: float
 
@@ -132,7 +132,7 @@ class SmoothL1Loss {
     }
 }
 
-## Huber loss criterion (PyTorch nn.HuberLoss), scaling Smooth L1 by delta.
+## Huber loss criterion, scaling Smooth L1 by delta.
 class HuberLoss {
     delta: float
 
@@ -151,7 +151,7 @@ class HuberLoss {
     }
 }
 
-## Kullback-Leibler Divergence loss KL(targetProbs || exp(logProbs)) (PyTorch nn.KLDivLoss batchmean).
+## Kullback-Leibler Divergence loss KL(targetProbs || exp(logProbs)) (batch mean reduction).
 class KLDivLoss {
     ## Construct a KLDivLoss criterion.
     func init() {}
@@ -171,7 +171,7 @@ class KLDivLoss {
     }
 }
 
-## Cosine Embedding Loss measuring cosine similarity alignment for pairs with labels y in {+1, -1} (PyTorch nn.CosineEmbeddingLoss).
+## Cosine Embedding Loss measuring cosine similarity alignment for pairs with labels y in {+1, -1}.
 class CosineEmbeddingLoss {
     margin: float
 

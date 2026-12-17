@@ -1,4 +1,4 @@
-# up.ml: PyTorch-parity training utilities: nn.init weight initializers, autograd gradcheck,
+# up.ml: Training utilities: weight initializers, autograd gradcheck,
 # StateDict safetensors checkpointing, EarlyStopping, ModelEma, AMP GradScaler, TensorDataset,
 # WeightedRandomSampler, and StepProfiler
 
@@ -7,7 +7,7 @@ import time
 import Tensor, AutogradEngine, noGrad from tensor
 import SafetensorsFile, saveSafetensorsF32 from weights
 
-## Compute (fanIn, fanOut) for a weight tensor following PyTorch torch.nn.init._calculate_fan_in_and_fan_out.
+## Compute (fanIn, fanOut) receptive field dimensions for a weight tensor.
 ## @param t Target parameter tensor of rank >= 1.
 ## @return 2 element list [fanIn, fanOut].
 func calculateFanInAndFanOut(t: Tensor) -> List<int> {
@@ -107,7 +107,7 @@ class GradCheckReport {
     }
 }
 
-## Verify analytical autograd gradients against central finite differences (f(x+eps) - f(x-eps)) / (2*eps), matching PyTorch torch.autograd.gradcheck.
+## Verify analytical autograd gradients against central finite differences (f(x+eps) - f(x-eps)) / (2*eps).
 ## @param eng AutogradEngine used for forward and backward passes.
 ## @param input Leaf input tensor with requiresGrad=true.
 ## @param lossFn Scalar loss closure accepting (eng, input) and returning a [1] scalar loss Tensor.
@@ -150,7 +150,7 @@ func numericalGradCheck(
     return GradCheckReport(ok, maxAbs, maxRel, input.size)
 }
 
-## Named parameter registry providing PyTorch state_dict save/load semantics backed by standard safetensors files.
+## Named parameter registry providing state dictionary save and load semantics backed by safetensors files.
 class StateDict {
     names: List<str>
     tensors: List<Tensor>
@@ -343,7 +343,7 @@ class ModelEma {
     }
 }
 
-## Dynamic loss scaler for Automatic Mixed Precision (AMP) training (PyTorch torch.amp.GradScaler parity).
+## Dynamic loss scaler for Automatic Mixed Precision (AMP) training.
 class GradScaler {
     scale: float
     growthFactor: float
@@ -410,7 +410,7 @@ class GradScaler {
     }
 }
 
-## Paired feature/target tensor dataset supporting indexed mini-batch slicing (PyTorch TensorDataset parity).
+## Paired feature/target tensor dataset supporting indexed mini-batch slicing.
 class TensorDataset {
     features: List<List<float>>
     targets: List<List<float>>
@@ -460,7 +460,7 @@ class TensorDataset {
     }
 }
 
-## Multinomial sampler drawing dataset indices proportional to per-sample weights (PyTorch WeightedRandomSampler parity).
+## Multinomial sampler drawing dataset indices proportional to per-sample weights.
 class WeightedRandomSampler {
     cdf: List<float>
     seed: int
@@ -505,7 +505,7 @@ class WeightedRandomSampler {
     }
 }
 
-## Lightweight per-phase training profiler recording cumulative milliseconds and call counts (PyTorch torch.profiler style).
+## Lightweight per-phase training profiler recording cumulative milliseconds and call counts.
 class StepProfiler {
     names: List<str>
     totalMsList: List<int>

@@ -1927,7 +1927,7 @@ export const referenceModules = [
             "kind": "method",
             "line": 940,
             "signature": "func concatRows(a: Tensor, b: Tensor) -> Tensor",
-            "summary": "Concatenate 2 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).",
+            "summary": "Concatenate 2 2D tensors vertically along axis 0.",
             "params": [
               {
                 "name": "a",
@@ -1967,7 +1967,7 @@ export const referenceModules = [
             "kind": "method",
             "line": 968,
             "signature": "func bceWithLogitsLoss(logits: Tensor, targets: Tensor) -> Tensor",
-            "summary": "Compute numerically stable binary cross-entropy with logits loss (PyTorch BCEWithLogitsLoss).",
+            "summary": "Compute numerically stable binary cross-entropy with logits loss.",
             "params": [
               {
                 "name": "logits",
@@ -3270,7 +3270,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "mlBroadcastShape",
         "signature": "func mlBroadcastShape(aShape: List<int>, bShape: List<int>) -> List<int>",
-        "summary": "Compute the NumPy/PyTorch broadcasted output shape for two input shapes.",
+        "summary": "Compute the broadcasted output shape for 2 input tensor shapes.",
         "params": [
           {
             "name": "aShape",
@@ -3739,7 +3739,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "Tensor.gather",
         "signature": "func Tensor.gather(dim: int, indices: List<int>, indexShape: List<int>) -> Tensor",
-        "summary": "Gather values along axis dim using flat integer indices of shape indexShape (PyTorch torch.gather) with full autograd.",
+        "summary": "Gather values along axis dim using flat integer indices of shape indexShape with full autograd.",
         "params": [
           {
             "name": "dim",
@@ -3766,7 +3766,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "Tensor.scatter",
         "signature": "func Tensor.scatter(dim: int, indices: List<int>, indexShape: List<int>, src: Tensor) -> Tensor",
-        "summary": "Scatter values from src into a copy of this tensor along axis dim at indices (PyTorch torch.scatter) with full autograd.",
+        "summary": "Scatter values from src into a copy of this tensor along axis dim at indices with full autograd.",
         "params": [
           {
             "name": "dim",
@@ -3797,7 +3797,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "Tensor.indexSelect",
         "signature": "func Tensor.indexSelect(dim: int, indices: List<int>) -> Tensor",
-        "summary": "Select slices along axis dim specified by integer index list (PyTorch torch.index_select) with full autograd.",
+        "summary": "Select slices along axis dim specified by integer index list with full autograd.",
         "params": [
           {
             "name": "dim",
@@ -3820,7 +3820,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "Tensor.maskedFill",
         "signature": "func Tensor.maskedFill(mask: List<int>, value: float) -> Tensor",
-        "summary": "Replace elements where mask[i] != 0 with scalar value (PyTorch masked_fill) with full autograd.",
+        "summary": "Replace elements where mask[i] != 0 with scalar value with full autograd.",
         "params": [
           {
             "name": "mask",
@@ -3843,7 +3843,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "whereTensor",
         "signature": "func whereTensor(cond: List<int>, x: Tensor, y: Tensor) -> Tensor",
-        "summary": "Select elements from x where cond[i] != 0 else from y (PyTorch torch.where) with full autograd.",
+        "summary": "Select elements from x where cond[i] != 0 else from y with full autograd.",
         "params": [
           {
             "name": "cond",
@@ -3870,7 +3870,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "cat",
         "signature": "func cat(tensors: List<Tensor>, dim: int = 0) -> Tensor",
-        "summary": "Concatenate a list of N-D tensors along any axis dim (PyTorch torch.cat) with full autograd.",
+        "summary": "Concatenate a list of N-D tensors along any axis dim with full autograd.",
         "params": [
           {
             "name": "tensors",
@@ -3893,7 +3893,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "stack",
         "signature": "func stack(tensors: List<Tensor>, dim: int = 0) -> Tensor",
-        "summary": "Stack a list of identical-shape tensors along a newly inserted axis dim (PyTorch torch.stack) with full autograd.",
+        "summary": "Stack a list of identical-shape tensors along a newly inserted axis dim with full autograd.",
         "params": [
           {
             "name": "tensors",
@@ -3962,7 +3962,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "Tensor.expand",
         "signature": "func Tensor.expand(targetShape: List<int>) -> Tensor",
-        "summary": "Broadcast-expand singleton dimensions of this tensor to targetShape (PyTorch expand) with full autograd.",
+        "summary": "Broadcast-expand singleton dimensions of this tensor to targetShape with full autograd.",
         "params": [
           {
             "name": "targetShape",
@@ -3981,7 +3981,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "Tensor.repeatTensor",
         "signature": "func Tensor.repeatTensor(repeats: List<int>) -> Tensor",
-        "summary": "Tile this tensor according to per-axis repeat counts (PyTorch repeat) with full autograd.",
+        "summary": "Tile this tensor according to per-axis repeat counts with full autograd.",
         "params": [
           {
             "name": "repeats",
@@ -4538,7 +4538,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "Tensor.topk",
         "signature": "func Tensor.topk(k: int, dim: int = -1, largest: bool = true) -> TopKResult",
-        "summary": "Return the k largest (or smallest) elements and their indices along axis dim (PyTorch torch.topk).",
+        "summary": "Return the k largest (or smallest) elements and their indices along axis dim.",
         "params": [
           {
             "name": "k",
@@ -4565,7 +4565,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "Tensor.sortTensor",
         "signature": "func Tensor.sortTensor(dim: int = -1, descending: bool = false) -> TopKResult",
-        "summary": "Sort elements along axis dim in ascending or descending order (PyTorch torch.sort).",
+        "summary": "Sort elements along axis dim in ascending or descending order.",
         "params": [
           {
             "name": "dim",
@@ -4735,7 +4735,7 @@ export const referenceModules = [
   {
     "id": "functional",
     "file": "src/functional.up",
-    "title": "JAX Functional Transforms & PyTrees",
+    "title": "Functional Transforms & Parameter Trees",
     "summary": "Stateless PRNGKey (split/foldIn), PyTree (treeMap/treeFlatten/treeUnflatten), grad, valueAndGrad, jacrev, jacfwd, vmap, and scan.",
     "symbols": [
       {
@@ -4746,7 +4746,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "PRNGKey",
         "signature": "class PRNGKey",
-        "summary": "Stateless splittable PRNG key modeled after JAX jax.random.PRNGKey (SplitMix64 mixing).",
+        "summary": "Stateless splittable PRNG key using SplitMix64 mixing.",
         "params": [],
         "returns": "",
         "example": "",
@@ -4793,7 +4793,7 @@ export const referenceModules = [
             "kind": "method",
             "line": 35,
             "signature": "func split(n: int = 2) -> List<PRNGKey>",
-            "summary": "Split this PRNGKey into n statistically independent child PRNGKeys (jax.random.split).",
+            "summary": "Split this PRNGKey into n statistically independent child PRNGKeys.",
             "params": [
               {
                 "name": "n",
@@ -4809,7 +4809,7 @@ export const referenceModules = [
             "kind": "method",
             "line": 49,
             "signature": "func foldIn(data: int) -> PRNGKey",
-            "summary": "Fold an integer tag into this PRNGKey to produce a new derived key (jax.random.fold_in).",
+            "summary": "Fold an integer tag into this PRNGKey to produce a new derived key.",
             "params": [
               {
                 "name": "data",
@@ -4921,7 +4921,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "prngKey",
         "signature": "func prngKey(seed: int) -> PRNGKey",
-        "summary": "Construct a stateless JAX-style PRNGKey from an integer seed.",
+        "summary": "Construct a stateless PRNGKey from an integer seed.",
         "params": [
           {
             "name": "seed",
@@ -4971,7 +4971,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "PyTree",
         "signature": "class PyTree",
-        "summary": "Named parameter PyTree container enabling JAX-style treeMap, treeFlatten, and treeUnflatten.",
+        "summary": "Named parameter tree container supporting treeMap, treeFlatten, and treeUnflatten.",
         "params": [],
         "returns": "",
         "example": "",
@@ -5079,7 +5079,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "treeLeaves",
         "signature": "func treeLeaves(tree: PyTree) -> List<Tensor>",
-        "summary": "Extract the ordered list of Tensor leaves from a PyTree (jax.tree_util.tree_leaves).",
+        "summary": "Extract the ordered list of Tensor leaves from a PyTree.",
         "params": [
           {
             "name": "tree",
@@ -5098,7 +5098,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "treeFlatten",
         "signature": "func treeFlatten(tree: PyTree) -> FlattenedTree",
-        "summary": "Flatten a PyTree into its ordered Tensor leaves and structural PyTreeDef (jax.tree_util.tree_flatten).",
+        "summary": "Flatten a PyTree into its ordered Tensor leaves and structural PyTreeDef.",
         "params": [
           {
             "name": "tree",
@@ -5117,7 +5117,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "treeUnflatten",
         "signature": "func treeUnflatten(treedef: PyTreeDef, leaves: List<Tensor>) -> PyTree",
-        "summary": "Reconstruct a PyTree from a PyTreeDef and replacement leaf Tensor list (jax.tree_util.tree_unflatten).",
+        "summary": "Reconstruct a PyTree from a PyTreeDef and replacement leaf Tensor list.",
         "params": [
           {
             "name": "treedef",
@@ -5140,7 +5140,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "treeMap",
         "signature": "func treeMap(fn: (Tensor) -> Tensor, tree: PyTree) -> PyTree",
-        "summary": "Apply a unary Tensor transform to every leaf of a PyTree (jax.tree_util.tree_map).",
+        "summary": "Apply a unary Tensor transform to every leaf of a PyTree.",
         "params": [
           {
             "name": "fn",
@@ -5244,7 +5244,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "valueAndGrad",
         "signature": "func valueAndGrad(fn: (Tensor) -> Tensor, x: Tensor) -> ValueGradResult",
-        "summary": "Evaluate both the scalar output and analytic gradient of fn at x (JAX jax.value_and_grad).",
+        "summary": "Evaluate both the scalar output and analytic gradient of fn at x.",
         "params": [
           {
             "name": "fn",
@@ -5267,7 +5267,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "grad",
         "signature": "func grad(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor",
-        "summary": "Compute the analytic gradient of scalar-valued fn with respect to x (JAX jax.grad).",
+        "summary": "Compute the analytic gradient of scalar-valued fn with respect to x.",
         "params": [
           {
             "name": "fn",
@@ -5325,7 +5325,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "valueAndGradTree",
         "signature": "func valueAndGradTree(fn: (List<Tensor>) -> Tensor, params: List<Tensor>) -> TreeValueGradResult",
-        "summary": "Evaluate scalar value and analytic gradients with respect to a list of parameter Tensors (JAX value_and_grad on PyTree leaves).",
+        "summary": "Evaluate scalar value and analytic gradients with respect to a list of parameter Tensors across parameter tree leaves.",
         "params": [
           {
             "name": "fn",
@@ -5348,7 +5348,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "jacrev",
         "signature": "func jacrev(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor",
-        "summary": "Compute the exact reverse-mode Jacobian matrix [outSize, inSize] of a vector-valued function (JAX jax.jacrev).",
+        "summary": "Compute the exact reverse-mode Jacobian matrix [outSize, inSize] of a vector-valued function.",
         "params": [
           {
             "name": "fn",
@@ -5371,7 +5371,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "jacfwd",
         "signature": "func jacfwd(fn: (Tensor) -> Tensor, x: Tensor, eps: float = 1e-5) -> Tensor",
-        "summary": "Compute the forward-mode Jacobian matrix [outSize, inSize] using directional tangent JVP differences (JAX jax.jacfwd).",
+        "summary": "Compute the forward-mode Jacobian matrix [outSize, inSize] using directional tangent JVP differences.",
         "params": [
           {
             "name": "fn",
@@ -5398,7 +5398,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "vmap",
         "signature": "func vmap(fn: (Tensor) -> Tensor, xs: Tensor, inAxis: int = 0) -> Tensor",
-        "summary": "Vectorize a per-example function fn across batch axis inAxis (JAX jax.vmap), preserving autograd end-to-end.",
+        "summary": "Vectorize a per-example function fn across batch axis inAxis, preserving autograd end-to-end.",
         "params": [
           {
             "name": "fn",
@@ -5425,7 +5425,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "ScanStepResult",
         "signature": "class ScanStepResult",
-        "summary": "Single step return value for JAX-style scan carrying updated state and emitted per-step output.",
+        "summary": "Single step return value for recurrent scan carrying updated state and emitted per-step output.",
         "params": [],
         "returns": "",
         "example": "",
@@ -5495,7 +5495,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "scan",
         "signature": "func scan(stepFn: (Tensor, Tensor) -> ScanStepResult, initCarry: Tensor, xs: Tensor) -> ScanResult",
-        "summary": "Scan a recurrent stepFn over axis 0 of xs carrying state from initCarry (JAX jax.lax.scan) with full autograd.",
+        "summary": "Scan a recurrent stepFn over axis 0 of xs carrying state from initCarry with full autograd.",
         "params": [
           {
             "name": "stepFn",
@@ -5520,7 +5520,7 @@ export const referenceModules = [
     "id": "lazy",
     "file": "src/lazy.up",
     "title": "Lazy Fusion Graph & jit",
-    "summary": "Zero-intermediate LazyTensor operator fusion (FMA, linear+bias+act, residual+LayerNorm, logSoftmax+NLL), FusedBufferPool, and JAX-style jit compiler.",
+    "summary": "Zero-intermediate LazyTensor operator fusion (FMA, linear+bias+act, residual+LayerNorm, logSoftmax+NLL), FusedBufferPool, and cached JIT compiler.",
     "symbols": [
       {
         "id": "lazy.LazyOp",
@@ -6208,7 +6208,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "JitCompiled",
         "signature": "class JitCompiled",
-        "summary": "Compiled JAX-style jit executable caching fused LazyTensor stage plans and scratch buffers across calls.",
+        "summary": "Compiled JIT executable caching fused LazyTensor stage plans and scratch buffers across calls.",
         "params": [],
         "returns": "",
         "example": "",
@@ -6266,7 +6266,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "jit",
         "signature": "func jit(fn: (Tensor) -> LazyTensor) -> JitCompiled",
-        "summary": "Compile a LazyTensor pipeline into a cached, buffer-reusing JitCompiled callable (JAX jax.jit).",
+        "summary": "Compile a LazyTensor pipeline into a cached, buffer-reusing JitCompiled callable.",
         "params": [
           {
             "name": "fn",
@@ -7729,7 +7729,7 @@ export const referenceModules = [
   {
     "id": "nn-modules",
     "file": "src/nn_modules.up",
-    "title": "PyTorch-Style nn Modules",
+    "title": "Neural Network Modules",
     "summary": "Module, Sequential (trailing-block sequential { ... }), ModuleList, Linear, LayerNorm, RMSNorm, GroupNorm, BatchNorm1d, BatchNorm2d, Dropout, Embedding, Flatten, and Residual.",
     "symbols": [
       {
@@ -7775,7 +7775,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Module",
         "signature": "class Module",
-        "summary": "Polymorphic PyTorch-style neural network module handle supporting forward, parameters, stateDict, train/eval, zeroGrad, and to(device).",
+        "summary": "Polymorphic neural network module handle supporting forward, parameters, stateDict, train/eval, zeroGrad, and to(device).",
         "params": [],
         "returns": "",
         "example": "",
@@ -7947,7 +7947,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "ModuleList",
         "signature": "class ModuleList",
-        "summary": "Ordered container of child Modules analogous to PyTorch nn.ModuleList.",
+        "summary": "Ordered container of child Modules.",
         "params": [],
         "returns": "",
         "example": "",
@@ -8071,7 +8071,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Sequential",
         "signature": "class Sequential",
-        "summary": "Sequential pipeline container executing child Modules in order (PyTorch nn.Sequential).",
+        "summary": "Sequential pipeline container executing child Modules in order.",
         "params": [],
         "returns": "",
         "example": "",
@@ -8311,7 +8311,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Linear",
         "signature": "class Linear",
-        "summary": "PyTorch-style affine projection layer y = xW + b supporting arbitrary leading batch dimensions [..., inFeatures] -> [..., outFeatures].",
+        "summary": "Affine projection layer y = xW + b supporting arbitrary leading batch dimensions [..., inFeatures] -> [..., outFeatures].",
         "params": [],
         "returns": "",
         "example": "",
@@ -8403,7 +8403,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "LayerNorm",
         "signature": "class LayerNorm",
-        "summary": "PyTorch-style LayerNorm over the last feature dimension [..., normalizedShape].",
+        "summary": "LayerNorm over the last feature dimension [..., normalizedShape].",
         "params": [],
         "returns": "",
         "example": "",
@@ -8487,7 +8487,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "RMSNorm",
         "signature": "class RMSNorm",
-        "summary": "PyTorch/Llama-style RMSNorm over the last feature dimension [..., dim].",
+        "summary": "RMSNorm over the last feature dimension [..., dim].",
         "params": [],
         "returns": "",
         "example": "",
@@ -8571,7 +8571,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "GroupNorm",
         "signature": "class GroupNorm",
-        "summary": "PyTorch-style GroupNorm normalizing across channel groups for [B, C, ...] feature maps with full autograd.",
+        "summary": "GroupNorm normalizing across channel groups for [B, C, ...] feature maps with full autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -8659,7 +8659,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "BatchNorm1d",
         "signature": "class BatchNorm1d",
-        "summary": "PyTorch-style BatchNorm1d for 2D [B, C] or 3D [B, C, L] inputs with running statistics and full autograd.",
+        "summary": "BatchNorm1d for 2D [B, C] or 3D [B, C, L] inputs with running statistics and full autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -8747,7 +8747,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "BatchNorm2d",
         "signature": "class BatchNorm2d",
-        "summary": "PyTorch-style BatchNorm2d normalizing 4D [B, C, H, W] spatial feature maps with running statistics and full autograd.",
+        "summary": "BatchNorm2d normalizing 4D [B, C, H, W] spatial feature maps with running statistics and full autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -8835,7 +8835,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Dropout",
         "signature": "class Dropout",
-        "summary": "PyTorch-style inverted Dropout Module respecting train() / eval() mode.",
+        "summary": "Inverted Dropout Module respecting train() / eval() mode.",
         "params": [],
         "returns": "",
         "example": "",
@@ -8897,7 +8897,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Embedding",
         "signature": "class Embedding",
-        "summary": "PyTorch-style token Embedding lookup table with full autograd via Tensor.indexSelect.",
+        "summary": "Token Embedding lookup table with full autograd via Tensor.indexSelect.",
         "params": [],
         "returns": "",
         "example": "",
@@ -9001,7 +9001,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Flatten",
         "signature": "class Flatten",
-        "summary": "Flatten layer collapsing dimensions [startDim, endDim] into a single axis (PyTorch nn.Flatten).",
+        "summary": "Flatten layer collapsing dimensions [startDim, endDim] into a single axis.",
         "params": [],
         "returns": "",
         "example": "",
@@ -9141,7 +9141,7 @@ export const referenceModules = [
     "id": "nn-conv",
     "file": "src/nn_conv.up",
     "title": "Convolutions & Pooling",
-    "summary": "PyTorch-style Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and AdaptiveAvgPool2d with full N-D autograd.",
+    "summary": "Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and AdaptiveAvgPool2d with full N-D autograd.",
     "symbols": [
       {
         "id": "nn-conv.Conv1d",
@@ -9151,7 +9151,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Conv1d",
         "signature": "class Conv1d",
-        "summary": "PyTorch-style 1D convolution over [B, C_in, L] (or [C_in, L]) with full reverse-mode autograd.",
+        "summary": "1D convolution over [B, C_in, L] (or [C_in, L]) with full reverse-mode autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -9255,7 +9255,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Conv2d",
         "signature": "class Conv2d",
-        "summary": "PyTorch-style 2D convolution over 4D [B, C_in, H, W] (or 3D [C_in, H, W]) with full reverse-mode autograd.",
+        "summary": "2D convolution over 4D [B, C_in, H, W] (or 3D [C_in, H, W]) with full reverse-mode autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -9359,7 +9359,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "ConvTranspose2d",
         "signature": "class ConvTranspose2d",
-        "summary": "PyTorch-style 2D transposed convolution (deconvolution/upsampling) over [B, C_in, H, W] with full autograd.",
+        "summary": "2D transposed convolution (deconvolution/upsampling) over [B, C_in, H, W] with full autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -9463,7 +9463,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "MaxPool2d",
         "signature": "class MaxPool2d",
-        "summary": "PyTorch-style 2D spatial MaxPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.",
+        "summary": "2D spatial MaxPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -9525,7 +9525,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "AvgPool2d",
         "signature": "class AvgPool2d",
-        "summary": "PyTorch-style 2D spatial AvgPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.",
+        "summary": "2D spatial AvgPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -9587,7 +9587,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "AdaptiveAvgPool2d",
         "signature": "class AdaptiveAvgPool2d",
-        "summary": "PyTorch-style AdaptiveAvgPool2d pooling any spatial [B, C, H, W] input to exact output size [B, C, outH, outW] with full autograd.",
+        "summary": "AdaptiveAvgPool2d pooling any spatial [B, C, H, W] input to exact output size [B, C, outH, outW] with full autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -9803,7 +9803,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "MultiheadAttention",
         "signature": "class MultiheadAttention",
-        "summary": "PyTorch-style MultiheadAttention layer supporting 2D [T, D] and 3D [B, T, D] inputs with full autograd.",
+        "summary": "MultiheadAttention layer supporting 2D [T, D] and 3D [B, T, D] inputs with full autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10011,7 +10011,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "TransformerEncoderLayer",
         "signature": "class TransformerEncoderLayer",
-        "summary": "PyTorch-style Pre-Norm TransformerEncoderLayer (LayerNorm -> MultiheadAttention -> Residual -> LayerNorm -> FFN -> Residual).",
+        "summary": "Pre-Norm TransformerEncoderLayer (LayerNorm -> MultiheadAttention -> Residual -> LayerNorm -> FFN -> Residual).",
         "params": [],
         "returns": "",
         "example": "",
@@ -10107,7 +10107,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "TransformerDecoderLayer",
         "signature": "class TransformerDecoderLayer",
-        "summary": "PyTorch-style Pre-Norm TransformerDecoderLayer with causal self-attention, optional cross-attention, and FFN.",
+        "summary": "Pre-Norm TransformerDecoderLayer with causal self-attention, optional cross-attention, and FFN.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10223,7 +10223,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "LSTM",
         "signature": "class LSTM",
-        "summary": "PyTorch-style Long Short-Term Memory (LSTM) sequence module over [B, T, inputSize] with full BPTT autograd.",
+        "summary": "Long Short-Term Memory (LSTM) sequence module over [B, T, inputSize] with full BPTT autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10311,7 +10311,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "GRU",
         "signature": "class GRU",
-        "summary": "PyTorch-style Gated Recurrent Unit (GRU) sequence module over [B, T, inputSize] with full BPTT autograd.",
+        "summary": "Gated Recurrent Unit (GRU) sequence module over [B, T, inputSize] with full BPTT autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10396,7 +10396,7 @@ export const referenceModules = [
   {
     "id": "losses-v2",
     "file": "src/losses_v2.up",
-    "title": "PyTorch-Style Losses",
+    "title": "Loss Functions",
     "summary": "CrossEntropyLoss (label smoothing + ignoreIndex), BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, and InfoNCELoss.",
     "symbols": [
       {
@@ -10407,7 +10407,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "CrossEntropyLoss",
         "signature": "class CrossEntropyLoss",
-        "summary": "Cross-Entropy Loss supporting label smoothing and ignoreIndex masking with full dynamic autograd (PyTorch nn.CrossEntropyLoss).",
+        "summary": "Cross-Entropy Loss supporting label smoothing and ignoreIndex masking with full dynamic autograd.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10462,7 +10462,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "BCEWithLogitsLoss",
         "signature": "class BCEWithLogitsLoss",
-        "summary": "Numerically stable Binary Cross-Entropy with Logits Loss (PyTorch nn.BCEWithLogitsLoss).",
+        "summary": "Numerically stable Binary Cross-Entropy with Logits Loss.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10508,7 +10508,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "MSELoss",
         "signature": "class MSELoss",
-        "summary": "Mean Squared Error loss criterion (PyTorch nn.MSELoss).",
+        "summary": "Mean Squared Error loss criterion.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10554,7 +10554,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "L1Loss",
         "signature": "class L1Loss",
-        "summary": "Mean Absolute Error (L1) loss criterion (PyTorch nn.L1Loss).",
+        "summary": "Mean Absolute Error (L1) loss criterion.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10600,7 +10600,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "SmoothL1Loss",
         "signature": "class SmoothL1Loss",
-        "summary": "Smooth L1 loss transitioning from quadratic below beta to linear above beta (PyTorch nn.SmoothL1Loss).",
+        "summary": "Smooth L1 loss transitioning from quadratic below beta to linear above beta.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10651,7 +10651,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "HuberLoss",
         "signature": "class HuberLoss",
-        "summary": "Huber loss criterion (PyTorch nn.HuberLoss), scaling Smooth L1 by delta.",
+        "summary": "Huber loss criterion, scaling Smooth L1 by delta.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10702,7 +10702,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "KLDivLoss",
         "signature": "class KLDivLoss",
-        "summary": "Kullback-Leibler Divergence loss KL(targetProbs || exp(logProbs)) (PyTorch nn.KLDivLoss batchmean).",
+        "summary": "Kullback-Leibler Divergence loss KL(targetProbs || exp(logProbs)) (batch mean reduction).",
         "params": [],
         "returns": "",
         "example": "",
@@ -10748,7 +10748,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "CosineEmbeddingLoss",
         "signature": "class CosineEmbeddingLoss",
-        "summary": "Cosine Embedding Loss measuring cosine similarity alignment for pairs with labels y in {+1, -1} (PyTorch nn.CosineEmbeddingLoss).",
+        "summary": "Cosine Embedding Loss measuring cosine similarity alignment for pairs with labels y in {+1, -1}.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10851,7 +10851,7 @@ export const referenceModules = [
   {
     "id": "optim-v2",
     "file": "src/optim_v2.up",
-    "title": "PyTorch/Optax Optimizers & Init",
+    "title": "Optimizers, Schedulers & Initializers",
     "summary": "SGD (momentum/nesterov), Adam, AdamW, RMSprop, Lion, Adafactor, StepLR, CosineAnnealingLR, WarmupCosineLR, OneCycleLR, ReduceLROnPlateau, and Xavier/Kaiming/Orthogonal initializers.",
     "symbols": [
       {
@@ -10862,7 +10862,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "SGD",
         "signature": "class SGD",
-        "summary": "PyTorch-style SGD optimizer supporting momentum, Nesterov acceleration, and L2 weight decay.",
+        "summary": "SGD optimizer supporting momentum, Nesterov acceleration, and L2 weight decay.",
         "params": [],
         "returns": "",
         "example": "",
@@ -10947,7 +10947,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Adam",
         "signature": "class Adam",
-        "summary": "PyTorch-style Adam optimizer with bias-corrected first/second moments and optional L2 weight decay.",
+        "summary": "Adam optimizer with bias-corrected first/second moments and optional L2 weight decay.",
         "params": [],
         "returns": "",
         "example": "",
@@ -11036,7 +11036,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "AdamW",
         "signature": "class AdamW",
-        "summary": "PyTorch/Optax AdamW optimizer with decoupled weight decay.",
+        "summary": "AdamW optimizer with decoupled weight decay.",
         "params": [],
         "returns": "",
         "example": "",
@@ -11125,7 +11125,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "RMSprop",
         "signature": "class RMSprop",
-        "summary": "PyTorch-style RMSprop optimizer with adaptive squared-gradient smoothing and optional momentum.",
+        "summary": "RMSprop optimizer with adaptive squared-gradient smoothing and optional momentum.",
         "params": [],
         "returns": "",
         "example": "",
@@ -11214,7 +11214,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Lion",
         "signature": "class Lion",
-        "summary": "EvoLved Sign Momentum (Lion) optimizer (Chen et al., 2023; Optax optax.lion) using only first-moment sign updates.",
+        "summary": "EvoLved Sign Momentum (Lion) optimizer (Chen et al., 2023) using only first-moment sign updates.",
         "params": [],
         "returns": "",
         "example": "",
@@ -11299,7 +11299,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "Adafactor",
         "signature": "class Adafactor",
-        "summary": "Memory-efficient Adafactor optimizer (Shazeer & Stern, 2018; Optax optax.adafactor) with factored row/column second moments for 2D weights.",
+        "summary": "Memory-efficient Adafactor optimizer (Shazeer and Stern, 2018) with factored row/column second moments for 2D weights.",
         "params": [],
         "returns": "",
         "example": "",
@@ -11388,7 +11388,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "StepLR",
         "signature": "class StepLR",
-        "summary": "Step-decay learning rate scheduler (PyTorch StepLR).",
+        "summary": "Step-decay learning rate scheduler.",
         "params": [],
         "returns": "",
         "example": "",
@@ -11438,7 +11438,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "CosineAnnealingLR",
         "signature": "class CosineAnnealingLR",
-        "summary": "Cosine annealing learning rate scheduler (PyTorch CosineAnnealingLR).",
+        "summary": "Cosine annealing learning rate scheduler.",
         "params": [],
         "returns": "",
         "example": "",
@@ -11488,7 +11488,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "WarmupCosineLR",
         "signature": "class WarmupCosineLR",
-        "summary": "Linear warmup followed by cosine decay learning rate scheduler (Optax warmup_cosine_decay_schedule).",
+        "summary": "Linear warmup followed by cosine decay learning rate scheduler.",
         "params": [],
         "returns": "",
         "example": "",
@@ -11542,7 +11542,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "OneCycleLR",
         "signature": "class OneCycleLR",
-        "summary": "Super-convergence OneCycle learning rate scheduler (PyTorch OneCycleLR).",
+        "summary": "Super-convergence OneCycle learning rate scheduler.",
         "params": [],
         "returns": "",
         "example": "",
@@ -11600,7 +11600,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "ReduceLROnPlateau",
         "signature": "class ReduceLROnPlateau",
-        "summary": "Plateau-aware learning rate decay scheduler (PyTorch ReduceLROnPlateau).",
+        "summary": "Plateau-aware learning rate decay scheduler.",
         "params": [],
         "returns": "",
         "example": "",
@@ -11767,7 +11767,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "initOrthogonal",
         "signature": "func initOrthogonal(t: Tensor, gain: float = 1.0, seed: int = 42) -> nil",
-        "summary": "Initialize a 2D (or reshaped-2D) Tensor in-place with an orthogonal matrix via Modified Gram-Schmidt QR (PyTorch nn.init.orthogonal_).",
+        "summary": "Initialize a 2D (or reshaped-2D) Tensor in-place with an orthogonal matrix via Modified Gram-Schmidt QR.",
         "params": [
           {
             "name": "t",
@@ -11794,7 +11794,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "initNormal",
         "signature": "func initNormal(t: Tensor, mean: float = 0.0, std: float = 1.0, seed: int = 42) -> nil",
-        "summary": "Initialize a Tensor in-place from N(mean, std^2) (PyTorch nn.init.normal_).",
+        "summary": "Initialize a Tensor in-place from N(mean, std^2).",
         "params": [
           {
             "name": "t",
@@ -11825,7 +11825,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "initUniform",
         "signature": "func initUniform(t: Tensor, lo: float = 0.0, hi: float = 1.0, seed: int = 42) -> nil",
-        "summary": "Initialize a Tensor in-place from U(lo, hi) (PyTorch nn.init.uniform_).",
+        "summary": "Initialize a Tensor in-place from U(lo, hi).",
         "params": [
           {
             "name": "t",
@@ -13357,7 +13357,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "clipGradValue",
         "signature": "func clipGradValue(params: List<Tensor>, clipValue: float) -> int",
-        "summary": "Clamp every element of parameter gradients into [-clipValue, +clipValue] in place (PyTorch clip_grad_value_).",
+        "summary": "Clamp every element of parameter gradients into [-clipValue, +clipValue] in place.",
         "params": [
           {
             "name": "params",
@@ -13464,7 +13464,7 @@ export const referenceModules = [
             "kind": "method",
             "line": 357,
             "signature": "func init(maxLr: float, totalSteps: int, pctStart: float = 0.3, divFactor: float = 25.0, finalDivFactor: float = 1000.0)",
-            "summary": "Initialize a OneCycleLrScheduler (PyTorch OneCycleLR parity).",
+            "summary": "Initialize a OneCycleLrScheduler.",
             "params": [
               {
                 "name": "maxLr",
@@ -13538,7 +13538,7 @@ export const referenceModules = [
             "kind": "method",
             "line": 411,
             "signature": "func init(initialLr: float, factor: float = 0.5, patience: int = 3, minLr: float = 1e-6, minimize: bool = true)",
-            "summary": "Initialize a ReduceLrOnPlateau scheduler (PyTorch ReduceLROnPlateau parity).",
+            "summary": "Initialize a ReduceLrOnPlateau scheduler.",
             "params": [
               {
                 "name": "initialLr",
@@ -13601,7 +13601,7 @@ export const referenceModules = [
             "kind": "method",
             "line": 460,
             "signature": "func init(baseLr: float, gamma: float)",
-            "summary": "Initialize an ExponentialLrScheduler (PyTorch ExponentialLR parity).",
+            "summary": "Initialize an ExponentialLrScheduler.",
             "params": [
               {
                 "name": "baseLr",
@@ -13644,7 +13644,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "calculateFanInAndFanOut",
         "signature": "func calculateFanInAndFanOut(t: Tensor) -> List<int>",
-        "summary": "Compute (fanIn, fanOut) for a weight tensor following PyTorch torch.nn.init._calculate_fan_in_and_fan_out.",
+        "summary": "Compute (fanIn, fanOut) receptive field dimensions for a weight tensor.",
         "params": [
           {
             "name": "t",
@@ -13837,7 +13837,7 @@ export const referenceModules = [
         "kind": "func",
         "name": "numericalGradCheck",
         "signature": "func numericalGradCheck(",
-        "summary": "Verify analytical autograd gradients against central finite differences (f(x+eps) - f(x-eps)) / (2*eps), matching PyTorch torch.autograd.gradcheck.",
+        "summary": "Verify analytical autograd gradients against central finite differences (f(x+eps) - f(x-eps)) / (2*eps).",
         "params": [
           {
             "name": "eng",
@@ -13872,7 +13872,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "StateDict",
         "signature": "class StateDict",
-        "summary": "Named parameter registry providing PyTorch state_dict save/load semantics backed by standard safetensors files.",
+        "summary": "Named parameter registry providing state dictionary save and load semantics backed by safetensors files.",
         "params": [],
         "returns": "",
         "example": "",
@@ -14115,7 +14115,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "GradScaler",
         "signature": "class GradScaler",
-        "summary": "Dynamic loss scaler for Automatic Mixed Precision (AMP) training (PyTorch torch.amp.GradScaler parity).",
+        "summary": "Dynamic loss scaler for Automatic Mixed Precision (AMP) training.",
         "params": [],
         "returns": "",
         "example": "",
@@ -14210,7 +14210,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "TensorDataset",
         "signature": "class TensorDataset",
-        "summary": "Paired feature/target tensor dataset supporting indexed mini-batch slicing (PyTorch TensorDataset parity).",
+        "summary": "Paired feature/target tensor dataset supporting indexed mini-batch slicing.",
         "params": [],
         "returns": "",
         "example": "",
@@ -14296,7 +14296,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "WeightedRandomSampler",
         "signature": "class WeightedRandomSampler",
-        "summary": "Multinomial sampler drawing dataset indices proportional to per-sample weights (PyTorch WeightedRandomSampler parity).",
+        "summary": "Multinomial sampler drawing dataset indices proportional to per-sample weights.",
         "params": [],
         "returns": "",
         "example": "",
@@ -14347,7 +14347,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "StepProfiler",
         "signature": "class StepProfiler",
-        "summary": "Lightweight per-phase training profiler recording cumulative milliseconds and call counts (PyTorch torch.profiler style).",
+        "summary": "Lightweight per-phase training profiler recording cumulative milliseconds and call counts.",
         "params": [],
         "returns": "",
         "example": "",

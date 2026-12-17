@@ -1,4 +1,4 @@
-# End-to-end verification of JAX functional transforms, lazy fusion/jit, upflow parallelism, reactive watch streams, PyTorch nn modules, losses, optimizers & convergence
+# End-to-end verification of functional transforms, lazy fusion/jit, upflow parallelism, reactive watch streams, neural network modules, losses, optimizers, and convergence
 
 import file
 import math
@@ -8,7 +8,7 @@ func assertNear(a: float, b: float, tol: float) -> nil {
     assertTrue(abs(a - b) <= tol)
 }
 
-test "JAX functional transforms: PRNGKey, PyTree, grad, valueAndGrad, jacrev==jacfwd, vmap, scan" {
+test "Functional transforms: PRNGKey, PyTree, grad, valueAndGrad, jacrev==jacfwd, vmap, scan" {
     k0 = prngKey(123)
     ks = k0.split(3)
     kf = ks[0].foldIn(7)
@@ -176,7 +176,7 @@ test "Lazy fusion, jit buffer reuse, upflow parallelism & reactive watch streams
     assertTrue(trNan.nanDetected && trNan.shouldStop)
 }
 
-test "PyTorch nn modules, losses, optimizers, schedulers, initializers & E2E convergence (MLP, CNN, Transformer, LSTM/GRU, LoRA)" {
+test "Neural network modules, losses, optimizers, schedulers, initializers & E2E convergence (MLP, CNN, Transformer, LSTM/GRU, LoRA)" {
     # 1. End-to-end MLP convergence on XOR using declarative sequential { ... } + AdamW + WarmupCosineLR
     xorX = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]].toTensor()
     xorY = [0, 1, 1, 0]

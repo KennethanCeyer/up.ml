@@ -21,11 +21,10 @@ const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "upml-snippets-"));
 
 const snippets = [];
 
-// 1. Markdown docs (README.md, docs/GUIDE.md, docs/jax_pytorch_parity.md, docs/guides/*.md)
+// 1. Markdown docs (README.md, docs/GUIDE.md, docs/guides/*.md)
 const mdFiles = [
   "README.md",
   "docs/GUIDE.md",
-  "docs/jax_pytorch_parity.md",
   ...fs
     .readdirSync(path.join(ROOT, "docs/guides"))
     .filter((f) => f.endsWith(".md"))

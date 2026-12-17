@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Canonical brand asset generator for up.ml.
-// Derives README logos (Light/Dark), Website Header BrandMark.upx, favicon.svg,
-// apple-touch-icon.png (180x180), and og-image.png (1200x630) from ONE single
-// canonical monochrome pictorial emblem geometry (EMBLEM_RECTS).
+// Uses the authoritative sculptural up wing emblem across README logos (Light/Dark),
+// Website Header BrandMark.upx, favicon.svg, apple-touch-icon.png (180x180), and og-image.png (1200x630).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -12,102 +11,54 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-// Canonical 32x32 geometric monochrome neural-tensor upward chevron emblem.
-// Each entry: [x, y, w, h, tone] where tone is "primary" or "secondary".
-const EMBLEM_RECTS = [
-  // Outer subtle corner brackets (tensor frame)
-  [2, 2, 6, 2, "secondary"],
-  [2, 2, 2, 6, "secondary"],
-  [24, 2, 6, 2, "secondary"],
-  [28, 2, 2, 6, "secondary"],
-  [2, 28, 6, 2, "secondary"],
-  [2, 24, 2, 6, "secondary"],
-  [24, 28, 6, 2, "secondary"],
-  [28, 24, 2, 6, "secondary"],
-  // Top apex output node (upward arrow peak)
-  [14, 5, 4, 4, "primary"],
-  // Upper-to-mid neural tensor connectors
-  [11, 9, 3, 3, "secondary"],
-  [18, 9, 3, 3, "secondary"],
-  // Mid hidden layer nodes (2 nodes)
-  [8, 12, 4, 4, "primary"],
-  [20, 12, 4, 4, "primary"],
-  // Horizontal residual link across hidden layer
-  [13, 13, 6, 2, "secondary"],
-  // Mid-to-base connectors
-  [6, 16, 3, 3, "secondary"],
-  [14, 16, 4, 3, "secondary"],
-  [23, 16, 3, 3, "secondary"],
-  // Base input layer nodes (3 nodes)
-  [5, 20, 4, 5, "primary"],
-  [14, 20, 4, 5, "primary"],
-  [23, 20, 4, 5, "primary"],
-];
+const CANONICAL_WING_PATH =
+  "M80.00 110.20 C75.77 108.92 72.14 105.84 69.50 102.33 C69.22 96.58 74.02 91.11 73.79 85.28 C73.58 79.96 70.34 75.10 69.89 69.71 C68.95 72.60 69.64 76.32 70.03 79.40 C50.80 77.66 32.51 68.21 19.53 53.98 C6.89 40.11 -0.33 20.56 2.75 1.82 C7.57 12.27 15.21 21.27 24.47 28.16 C31.84 33.65 41.47 35.33 48.14 41.60 C54.73 47.78 61.34 56.27 71.12 56.25 C75.00 51.69 75.21 43.36 83.89 41.99 C86.36 41.60 90.04 40.38 90.20 44.08 C88.11 43.00 86.67 45.97 85.96 47.56 C84.59 50.59 87.68 56.95 88.88 56.25 C98.66 56.27 105.27 47.78 111.86 41.60 C118.53 35.33 128.16 33.65 135.53 28.16 C144.79 21.27 152.43 12.27 157.25 1.82 C160.33 20.56 153.11 40.11 140.47 53.98 C127.49 68.21 109.20 77.66 89.97 79.40 C90.36 76.32 91.05 72.60 90.11 69.71 C89.66 75.10 86.42 79.96 86.21 85.28 C85.98 91.11 90.78 96.58 90.50 102.33 C87.86 105.84 84.23 108.92 80.00 110.20 Z";
 
-function renderEmblemRectsSvg(primaryFill, secondaryFill, indent = "  ") {
-  return EMBLEM_RECTS.map(
-    ([x, y, w, h, tone]) =>
-      `${indent}<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${tone === "primary" ? primaryFill : secondaryFill}" />`
-  ).join("\n");
-}
-
-function buildReadmeLogoSvg({ bg, primary, secondary, wordmark }) {
-  // Half-block ASCII-inspired crisp wordmark + canonical emblem in flat monochrome
-  const emblemGroup = `  <g transform="translate(36, 22) scale(2.875)">\n${renderEmblemRectsSvg(primary, secondary, "    ")}\n  </g>`;
+function buildReadmeLogoSvg(fillHex) {
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 136" width="540" height="136" role="img" aria-label="up.ml">`,
-    `  <rect width="540" height="136" fill="${bg}" />`,
-    emblemGroup,
-    `  <text x="156" y="79" fill="${primary}" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="48" font-weight="700" letter-spacing="-1.5">${wordmark}</text>`,
-    `  <text x="158" y="106" fill="${secondary}" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="500" letter-spacing="0.4">AUTOGRAD / LLM / EDGE SERVING</text>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 112" fill="none" role="img" aria-label="up.ml logo">`,
+    `  <path fill="${fillHex}" d="${CANONICAL_WING_PATH}"/>`,
     `</svg>`,
     "",
   ].join("\n");
 }
 
 function buildFaviconSvg() {
-  const rects = EMBLEM_RECTS.map(
-    ([x, y, w, h, tone]) =>
-      `  <rect x="${x}" y="${y}" width="${w}" height="${h}" class="${tone === "primary" ? "p" : "s"}" />`
-  ).join("\n");
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="none">`,
     `  <style>`,
-    `    .bg { fill: #ffffff; }`,
-    `    .p { fill: #0a0a0a; }`,
-    `    .s { fill: #6e6e6e; }`,
+    `    .bg { fill: #101216; }`,
+    `    .mark { fill: #ffffff; }`,
     `    @media (prefers-color-scheme: dark) {`,
     `      .bg { fill: #000000; }`,
-    `      .p { fill: #ffffff; }`,
-    `      .s { fill: #8c8c8c; }`,
+    `      .mark { fill: #ffffff; }`,
     `    }`,
     `  </style>`,
-    `  <rect width="32" height="32" rx="6" class="bg" />`,
-    rects,
+    `  <rect class="bg" width="160" height="160" rx="34"/>`,
+    `  <g transform="translate(14 34) scale(0.825)">`,
+    `    <path class="mark" d="${CANONICAL_WING_PATH}"/>`,
+    `  </g>`,
     `</svg>`,
     "",
   ].join("\n");
 }
 
 function buildBrandMarkUpx() {
-  const jsxRects = EMBLEM_RECTS.map(
-    ([x, y, w, h, tone]) =>
-      `      <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="currentColor" opacity="${tone === "primary" ? "1" : "0.45"}" />`
-  ).join("\n");
   return [
-    `// Auto-generated by scripts/gen-brand-assets.mjs from canonical EMBLEM_RECTS. Do not edit manually.`,
-    `export func BrandMark({ size = 22 }) {`,
+    `// Canonical sculptural up wing emblem shared across the up ecosystem.`,
+    `export func BrandMark({ size = 20 }) {`,
+    `  const w = Math.round(size * 1.4);`,
     `  return (`,
     `    <svg`,
-    `      width={size}`,
+    `      width={w}`,
     `      height={size}`,
-    `      viewBox="0 0 32 32"`,
+    `      viewBox="0 0 160 112"`,
     `      fill="none"`,
     `      xmlns="http://www.w3.org/2000/svg"`,
     `      aria-hidden="true"`,
     `      style={{ display: "block", flexShrink: 0 }}`,
     `    >`,
-    jsxRects,
+    `      <path fill="currentColor" d="${CANONICAL_WING_PATH}" />`,
     `    </svg>`,
     `  );`,
     `}`,
@@ -116,9 +67,9 @@ function buildBrandMarkUpx() {
 }
 
 function buildAppleTouchHtml() {
-  return `<!doctype html><html><body style="margin:0;background:#000000;width:180px;height:180px;display:flex;align-items:center;justify-content:center;">
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="136" height="136">
-    ${renderEmblemRectsSvg("#ffffff", "#8c8c8c", "    ")}
+  return `<!doctype html><html><body style="margin:0;background:#101216;width:180px;height:180px;display:flex;align-items:center;justify-content:center;">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 112" width="132" height="92" fill="none">
+    <path fill="#ffffff" d="${CANONICAL_WING_PATH}"/>
   </svg>
 </body></html>`;
 }
@@ -129,67 +80,86 @@ function buildOgImageHtml() {
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     width: 1200px; height: 630px; background: #000000; color: #ffffff;
-    font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     display: flex; flex-direction: column; justify-content: space-between;
     padding: 72px 84px;
-    border: 1px solid #1f1f1f;
   }
-  .top { display: flex; justify-content: space-between; align-items: center; color: #8c8c8c; font-size: 20px; letter-spacing: 0.08em; }
-  .center { display: flex; align-items: center; gap: 44px; }
+  .top {
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #8c8c8c; font-size: 18px; letter-spacing: 0.08em;
+  }
+  .center { display: flex; align-items: center; gap: 52px; }
   .wordmark { font-size: 92px; font-weight: 700; letter-spacing: -0.04em; line-height: 1; color: #ffffff; }
-  .tagline { margin-top: 22px; font-size: 28px; font-weight: 400; color: #a1a1aa; line-height: 1.4; max-width: 780px; }
-  .bottom { display: flex; justify-content: space-between; align-items: center; padding-top: 28px; border-top: 1px solid #262626; font-size: 20px; color: #8c8c8c; }
-  .pill { border: 1px solid #333333; padding: 8px 18px; color: #ffffff; font-size: 18px; }
+  .tagline { margin-top: 22px; font-size: 27px; font-weight: 400; color: #a1a1aa; line-height: 1.45; max-width: 740px; }
+  .bottom {
+    display: flex; justify-content: space-between; align-items: center;
+    padding-top: 28px; border-top: 1px solid #262626;
+    font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 18px; color: #8c8c8c;
+  }
+  .pill { border: 1px solid #333333; border-radius: 8px; padding: 8px 18px; color: #ffffff; font-size: 17px; }
 </style></head><body>
   <div class="top">
     <span>UP ECOSYSTEM</span>
     <span>ml.uplang.dev</span>
   </div>
   <div class="center">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="168" height="168" style="flex-shrink:0;">
-      ${renderEmblemRectsSvg("#ffffff", "#8c8c8c", "      ")}
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 112" width="184" height="129" fill="none" style="flex-shrink:0;">
+      <path fill="#ffffff" d="${CANONICAL_WING_PATH}"/>
     </svg>
     <div>
       <div class="wordmark">up.ml</div>
-      <div class="tagline">Native autograd tensors, LLM inference, LoRA fine-tuning, and INT8 edge serving compiled with LLVM O3.</div>
+      <div class="tagline">Native autograd, model graphs, checkpointing, LLM inference, and edge serving compiled with LLVM 18.</div>
     </div>
   </div>
   <div class="bottom">
-    <span>Llama 3 / Qwen 3 / Gemma 3 / LoRA / RL / INT8 + INT4</span>
-    <span class="pill">upkg add up.ml</span>
+    <span>Autograd / .upgraph + ONNX / Llama, Qwen, Gemma / Edge Serving</span>
+    <span class="pill">up pkg add up.ml</span>
   </div>
 </body></html>`;
 }
 
 async function renderPngs() {
-  const require = createRequire(import.meta.url);
-  let pw;
-  try {
-    pw = require("/tmp/pw-tools/node_modules/playwright-core");
-  } catch {
-    pw = require("playwright");
-  }
+  const { execFileSync } = await import("node:child_process");
+  const os = await import("node:os");
   const executablePath = [
     "/var/lib/agy-daemon/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome",
     "/var/lib/agy-daemon/.cache/ms-playwright/chromium-1259/chrome-linux/chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/google-chrome",
   ].find((p) => fs.existsSync(p));
-
-  const browser = await pw.chromium.launch({
-    executablePath,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"],
-  });
+  if (!executablePath) {
+    throw new Error("No headless Chromium binary found to render apple-touch-icon.png and og-image.png");
+  }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "upml-brand-"));
   try {
-    const page1 = await browser.newPage({ viewport: { width: 180, height: 180 }, deviceScaleFactor: 1 });
-    await page1.setContent(buildAppleTouchHtml(), { waitUntil: "load" });
-    await page1.screenshot({ path: path.join(ROOT, "website/public/apple-touch-icon.png") });
-    await page1.close();
+    const iconHtml = path.join(tmpDir, "apple-touch-icon.html");
+    const ogHtml = path.join(tmpDir, "og-image.html");
+    fs.writeFileSync(iconHtml, buildAppleTouchHtml(), "utf8");
+    fs.writeFileSync(ogHtml, buildOgImageHtml(), "utf8");
 
-    const page2 = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
-    await page2.setContent(buildOgImageHtml(), { waitUntil: "load" });
-    await page2.screenshot({ path: path.join(ROOT, "website/public/og-image.png") });
-    await page2.close();
+    execFileSync(executablePath, [
+      "--headless=new",
+      "--no-sandbox",
+      "--disable-gpu",
+      "--hide-scrollbars",
+      "--window-size=180,180",
+      `--screenshot=${path.join(ROOT, "website/public/apple-touch-icon.png")}`,
+      `file://${iconHtml}`,
+    ], { stdio: "pipe" });
+
+    execFileSync(executablePath, [
+      "--headless=new",
+      "--no-sandbox",
+      "--disable-gpu",
+      "--hide-scrollbars",
+      "--window-size=1200,630",
+      `--screenshot=${path.join(ROOT, "website/public/og-image.png")}`,
+      `file://${ogHtml}`,
+    ], { stdio: "pipe" });
   } finally {
-    await browser.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 
@@ -198,21 +168,13 @@ async function main() {
   fs.mkdirSync(path.join(ROOT, "website/public"), { recursive: true });
   fs.mkdirSync(path.join(ROOT, "website/src/components"), { recursive: true });
 
-  fs.writeFileSync(
-    path.join(ROOT, "docs/assets/logo_dark.svg"),
-    buildReadmeLogoSvg({ bg: "#000000", primary: "#ffffff", secondary: "#8c8c8c", wordmark: "up.ml" }),
-    "utf8"
-  );
-  fs.writeFileSync(
-    path.join(ROOT, "docs/assets/logo_light.svg"),
-    buildReadmeLogoSvg({ bg: "#ffffff", primary: "#0a0a0a", secondary: "#6e6e6e", wordmark: "up.ml" }),
-    "utf8"
-  );
+  fs.writeFileSync(path.join(ROOT, "docs/assets/logo_dark.svg"), buildReadmeLogoSvg("#ffffff"), "utf8");
+  fs.writeFileSync(path.join(ROOT, "docs/assets/logo_light.svg"), buildReadmeLogoSvg("#101216"), "utf8");
   fs.writeFileSync(path.join(ROOT, "website/public/favicon.svg"), buildFaviconSvg(), "utf8");
   fs.writeFileSync(path.join(ROOT, "website/src/components/BrandMark.upx"), buildBrandMarkUpx(), "utf8");
 
   await renderPngs();
-  console.log("[brand] generated logo_dark.svg, logo_light.svg, favicon.svg, apple-touch-icon.png, og-image.png, and BrandMark.upx");
+  console.log("[brand] generated canonical wing logo_dark.svg, logo_light.svg, favicon.svg, apple-touch-icon.png, og-image.png, and BrandMark.upx");
 }
 
 main().catch((e) => {

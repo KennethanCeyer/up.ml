@@ -1,4 +1,4 @@
-# up.ml: Lazy Execution Graph, Operator Fusion (Linear+Bias+Act, Residual+LayerNorm, LogSoftmax+NLL, FMA) & JAX-Style jit
+# up.ml: Lazy Execution Graph, Operator Fusion (Linear+Bias+Act, Residual+LayerNorm, LogSoftmax+NLL, FMA), and JIT Compilation
 
 import math
 import mlClamp from device
@@ -529,7 +529,7 @@ func Tensor.lazy() -> LazyTensor {
     return LazyTensor(this)
 }
 
-## Compiled JAX-style jit executable caching fused LazyTensor stage plans and scratch buffers across calls.
+## Compiled JIT executable caching fused LazyTensor stage plans and scratch buffers across calls.
 class JitCompiled {
     builder: (Tensor) -> LazyTensor
     pool: FusedBufferPool
@@ -586,7 +586,7 @@ class JitCompiled {
     }
 }
 
-## Compile a LazyTensor pipeline into a cached, buffer-reusing JitCompiled callable (JAX jax.jit).
+## Compile a LazyTensor pipeline into a cached, buffer-reusing JitCompiled callable.
 ## @param fn Traceable function (Tensor) -> LazyTensor.
 ## @return JitCompiled executable.
 func jit(fn: (Tensor) -> LazyTensor) -> JitCompiled {

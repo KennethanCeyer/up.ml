@@ -1,4 +1,4 @@
-# up.ml: PyTorch-Style Module Ecosystem — Module, Sequential, ModuleList, Linear, Norms, Dropout, Embedding, Flatten & Residual
+# up.ml: Neural Network Modules (Module, Sequential, ModuleList, Linear, Norms, Dropout, Embedding, Flatten, Residual)
 
 import math
 import Device, deviceCpu from device
@@ -23,7 +23,7 @@ class NamedParam {
     }
 }
 
-## Polymorphic PyTorch-style neural network module handle supporting forward, parameters, stateDict, train/eval, zeroGrad, and to(device).
+## Polymorphic neural network module handle supporting forward, parameters, stateDict, train/eval, zeroGrad, and to(device).
 class Module {
     name: str
     training: bool
@@ -152,7 +152,7 @@ class Module {
     }
 }
 
-## Ordered container of child Modules analogous to PyTorch nn.ModuleList.
+## Ordered container of child Modules.
 class ModuleList {
     modules: List<Module>
 
@@ -221,7 +221,7 @@ class ModuleList {
     }
 }
 
-## Sequential pipeline container executing child Modules in order (PyTorch nn.Sequential).
+## Sequential pipeline container executing child Modules in order.
 class Sequential {
     layers: ModuleList
     training: bool
@@ -341,7 +341,7 @@ func sigmoidModule() -> Module {
     return Module("Sigmoid", (x: Tensor) => x.sigmoid(), () => List<Tensor>(), () => List<NamedParam>(), (tr: bool) => {})
 }
 
-## PyTorch-style affine projection layer y = xW + b supporting arbitrary leading batch dimensions [..., inFeatures] -> [..., outFeatures].
+## Affine projection layer y = xW + b supporting arbitrary leading batch dimensions [..., inFeatures] -> [..., outFeatures].
 class Linear {
     inFeatures: int
     outFeatures: int
@@ -405,7 +405,7 @@ class Linear {
     }
 }
 
-## PyTorch-style LayerNorm over the last feature dimension [..., normalizedShape].
+## LayerNorm over the last feature dimension [..., normalizedShape].
 class LayerNorm {
     normalizedShape: int
     eps: float
@@ -447,7 +447,7 @@ class LayerNorm {
     }
 }
 
-## PyTorch/Llama-style RMSNorm over the last feature dimension [..., dim].
+## RMSNorm over the last feature dimension [..., dim].
 class RMSNorm {
     dim: int
     eps: float
@@ -485,7 +485,7 @@ class RMSNorm {
     }
 }
 
-## PyTorch-style GroupNorm normalizing across channel groups for [B, C, ...] feature maps with full autograd.
+## GroupNorm normalizing across channel groups for [B, C, ...] feature maps with full autograd.
 class GroupNorm {
     numGroups: int
     numChannels: int
@@ -539,7 +539,7 @@ class GroupNorm {
     }
 }
 
-## PyTorch-style BatchNorm1d for 2D [B, C] or 3D [B, C, L] inputs with running statistics and full autograd.
+## BatchNorm1d for 2D [B, C] or 3D [B, C, L] inputs with running statistics and full autograd.
 class BatchNorm1d {
     numFeatures: int
     eps: float
@@ -606,7 +606,7 @@ class BatchNorm1d {
     }
 }
 
-## PyTorch-style BatchNorm2d normalizing 4D [B, C, H, W] spatial feature maps with running statistics and full autograd.
+## BatchNorm2d normalizing 4D [B, C, H, W] spatial feature maps with running statistics and full autograd.
 class BatchNorm2d {
     inner: BatchNorm1d
 
@@ -644,7 +644,7 @@ class BatchNorm2d {
     }
 }
 
-## PyTorch-style inverted Dropout Module respecting train() / eval() mode.
+## Inverted Dropout Module respecting train() / eval() mode.
 class Dropout {
     p: float
     training: bool
@@ -675,7 +675,7 @@ class Dropout {
     }
 }
 
-## PyTorch-style token Embedding lookup table with full autograd via Tensor.indexSelect.
+## Token Embedding lookup table with full autograd via Tensor.indexSelect.
 class Embedding {
     numEmbeddings: int
     embeddingDim: int
@@ -725,7 +725,7 @@ class Embedding {
     }
 }
 
-## Flatten layer collapsing dimensions [startDim, endDim] into a single axis (PyTorch nn.Flatten).
+## Flatten layer collapsing dimensions [startDim, endDim] into a single axis.
 class Flatten {
     startDim: int
     endDim: int

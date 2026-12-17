@@ -315,7 +315,7 @@ class GraphInferenceSession {
                 if hasBias { b = tensors[nd.inputs[2]] }
                 act = ""
                 if op == "FusedLinearBiasAct" { act = nd.getStrAttr("activation", "") }
-                y = listFill(rows * outDim, 0.0)
+                yGemm = listFill(rows * outDim, 0.0)
                 for r in range(rows) {
                     rOff = r * inDim
                     yOff = r * outDim
@@ -329,28 +329,28 @@ class GraphInferenceSession {
                             for k in range(inDim) { acc += x[rOff + k] * w[k * outDim + c] }
                         }
                         if len(act) > 0 { acc = graphApplyAct(acc, act) }
-                        y[yOff + c] = acc
+                        yGemm[yOff + c] = acc
                     }
                 }
-                tensors[nd.outputs[0]] = y
+                tensors[nd.outputs[0]] = yGemm
             } else if op == "Add" || op == "Sub" || op == "Mul" {
                 a = tensors[nd.inputs[0]]
                 b = tensors[nd.inputs[1]]
                 na = len(a)
                 nb = len(b)
-                y = listFill(na, 0.0)
+                yBin = listFill(na, 0.0)
                 for k in range(na) {
                     bv = b[k % nb]
-                    if op == "Add" { y[k] = a[k] + bv }
-                    else if op == "Sub" { y[k] = a[k] - bv }
-                    else { y[k] = a[k] * bv }
+                    if op == "Add" { yBin[k] = a[k] + bv }
+                    else if op == "Sub" { yBin[k] = a[k] - bv }
+                    else { yBin[k] = a[k] * bv }
                 }
-                tensors[nd.outputs[0]] = y
+                tensors[nd.outputs[0]] = yBin
             } else if op == "Relu" || op == "Gelu" || op == "Silu" || op == "Sigmoid" || op == "Tanh" {
                 a = tensors[nd.inputs[0]]
-                y = listFill(len(a), 0.0)
-                for k in range(len(a)) { y[k] = graphApplyAct(a[k], op) }
-                tensors[nd.outputs[0]] = y
+                yAct = listFill(len(a), 0.0)
+                for k in range(len(a)) { yAct[k] = graphApplyAct(a[k], op) }
+                tensors[nd.outputs[0]] = yAct
             } else if op == "RMSNorm" || op == "FusedResidualRMSNorm" {
                 x = tensors[nd.inputs[0]]
                 scaleIdx = 1
@@ -366,15 +366,15 @@ class GraphInferenceSession {
                 dim = len(gScale)
                 eps = nd.getFloatAttr("eps", 1e-5)
                 rows = len(work) / max(1, dim)
-                y = listFill(len(work), 0.0)
+                yNorm = listFill(len(work), 0.0)
                 for r in range(rows) {
                     off = r * dim
                     ss = 0.0
                     for k in range(dim) { ss += work[off + k] * work[off + k] }
                     invRms = 1.0 / sqrt(ss / float(dim) + eps)
-                    for k in range(dim) { y[off + k] = work[off + k] * invRms * gScale[k] }
+                    for k in range(dim) { yNorm[off + k] = work[off + k] * invRms * gScale[k] }
                 }
-                tensors[nd.outputs[0]] = y
+                tensors[nd.outputs[0]] = yNorm
             } else if op == "Softmax" {
                 a = tensors[nd.inputs[0]]
                 n = len(a)
@@ -382,15 +382,15 @@ class GraphInferenceSession {
                 for k in range(1, n) {
                     if a[k] > mx { mx = a[k] }
                 }
-                y = listFill(n, 0.0)
+                ySm = listFill(n, 0.0)
                 sm = 0.0
                 for k in range(n) {
                     e = math.exp(a[k] - mx)
-                    y[k] = e
+                    ySm[k] = e
                     sm += e
                 }
-                for k in range(n) { y[k] = y[k] / sm }
-                tensors[nd.outputs[0]] = y
+                for k in range(n) { ySm[k] = ySm[k] / sm }
+                tensors[nd.outputs[0]] = ySm
             } else if op == "If" {
                 cond = tensors[nd.inputs[0]]
                 branchIdx = 0

@@ -110,7 +110,7 @@ jobs:
           # Bootstrap up HEAD with embedded LLVM (-O2) for dotted package import resolution
           UP_BACKEND=embedded UP_RUNTIME_DIR="$PWD/../up/runtime" up build -O2 --no-cache -o "${RUNNER_TEMP:-/tmp}/up-head" ../up/src/main.up
           chmod +x "${RUNNER_TEMP:-/tmp}/up-head"
-          UP_BIN="${RUNNER_TEMP:-/tmp}/up-head" UP_BACKEND=embedded UP_RUNTIME_DIR="$PWD/../up/runtime" node scripts/sync-examples.mjs --run --check
+          UP_DISPATCHED_VERSION=head UP_BIN="${RUNNER_TEMP:-/tmp}/up-head" UP_BACKEND=embedded UP_RUNTIME_DIR="$PWD/../up/runtime" node scripts/sync-examples.mjs --run --check
 
       - name: Run full test suite with coverage gate (>= 95%) (Linux standalone)
         if: matrix.coverage_gate

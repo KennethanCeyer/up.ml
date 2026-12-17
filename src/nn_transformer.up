@@ -1,4 +1,4 @@
-# up.ml: PyTorch/LLM Sequence & Attention Modules — RoPE, ScaledDotProductAttention (Flash-Tiled), MultiheadAttention, SwiGLU, TransformerEncoder/DecoderLayer, LSTM & GRU
+# up.ml: Sequence and Attention Modules (RoPE, ScaledDotProductAttention, MultiheadAttention, SwiGLU, TransformerEncoderLayer, TransformerDecoderLayer, LSTM, GRU)
 
 import math
 import Tensor from tensor
@@ -162,7 +162,7 @@ class ScaledDotProductAttention {
     }
 }
 
-## PyTorch-style MultiheadAttention layer supporting 2D [T, D] and 3D [B, T, D] inputs with full autograd.
+## MultiheadAttention layer supporting 2D [T, D] and 3D [B, T, D] inputs with full autograd.
 class MultiheadAttention {
     embedDim: int
     numHeads: int
@@ -288,7 +288,7 @@ class SwiGLU {
     }
 }
 
-## PyTorch-style Pre-Norm TransformerEncoderLayer (LayerNorm -> MultiheadAttention -> Residual -> LayerNorm -> FFN -> Residual).
+## Pre-Norm TransformerEncoderLayer (LayerNorm -> MultiheadAttention -> Residual -> LayerNorm -> FFN -> Residual).
 class TransformerEncoderLayer {
     norm1: LayerNorm
     attn: MultiheadAttention
@@ -348,7 +348,7 @@ class TransformerEncoderLayer {
     }
 }
 
-## PyTorch-style Pre-Norm TransformerDecoderLayer with causal self-attention, optional cross-attention, and FFN.
+## Pre-Norm TransformerDecoderLayer with causal self-attention, optional cross-attention, and FFN.
 class TransformerDecoderLayer {
     norm1: LayerNorm
     selfAttn: MultiheadAttention
@@ -423,7 +423,7 @@ class TransformerDecoderLayer {
     }
 }
 
-## PyTorch-style Long Short-Term Memory (LSTM) sequence module over [B, T, inputSize] with full BPTT autograd.
+## Long Short-Term Memory (LSTM) sequence module over [B, T, inputSize] with full BPTT autograd.
 class LSTM {
     inputSize: int
     hiddenSize: int
@@ -495,7 +495,7 @@ class LSTM {
     }
 }
 
-## PyTorch-style Gated Recurrent Unit (GRU) sequence module over [B, T, inputSize] with full BPTT autograd.
+## Gated Recurrent Unit (GRU) sequence module over [B, T, inputSize] with full BPTT autograd.
 class GRU {
     inputSize: int
     hiddenSize: int

@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="76" alt="up.ml logo" />
-  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="76" alt="up.ml logo" />
+  <img src="./docs/assets/logo_dark.svg#gh-dark-mode-only" width="144" alt="up.ml logo" />
+  <img src="./docs/assets/logo_light.svg#gh-light-mode-only" width="144" alt="up.ml logo" />
 </p>
 
 <h1 align="center">up.ml</h1>
 
 <p align="center">
-  Native machine learning, deep learning, Llama/Qwen/Gemma LLM inference, LoRA fine-tuning, reinforcement learning, and edge serving for <a href="https://uplang.dev">up</a>.
+  Native machine learning, reverse-mode autograd, model graphs, checkpointing, LLM inference, and edge serving for <a href="https://uplang.dev">up</a>.
 </p>
 
 <p align="center">
@@ -21,11 +21,11 @@
   <img src="./docs/assets/demo_light.svg#gh-light-mode-only" width="680" alt="up.ml demo" />
 </p>
 
-`up.ml` compiles directly to native machine code through LLVM 18 (`-O3`) with **5 `up`-native architectural pillars**: **Type Receiver Extensions (`[float].toTensor()`, fluent N-D `Tensor` autograd)**, **Trailing-Block Scopes (`noGradScope { ... }`, `autocastScope("bf16") { ... }`, `sequential { ... }`)**, **multi-threaded `upflow` parallelism (`MlFlowPool`, `AsyncDataLoader`, parallel RL rollouts, async `.safetensors` checkpoints)**, **zero-intermediate `LazyTensor` fusion & JAX-style `jit`**, and **reactive `WatchScalar` / `.stream()` `ReactiveTrainer` telemetry**. It adds full **PyTorch `nn` + JAX (`grad`, `jacrev`, `jacfwd`, `vmap`, `scan`, `PyTree`, `PRNGKey`) parity**, a **native `.upgraph` model graph format with bidirectional ONNX Protobuf IR v9 conversion (up to 7.76x smaller than ONNX)**, **atomic `CheckpointManager` with FNV-64a resume**, **remote experiment tracking (`JSONL` / HTTP / MLflow / W&B) and standalone interactive HTML5 model artifact reports**, **external HuggingFace & Kaggle Model Hub loaders** for **Llama, Qwen, and Gemma**, **PEFT & LLM Alignment**, **RL**, **HPO**, **Distributed Parallelism**, and INT8/INT4 edge serving. Browse docs and interactive demos at [ml.uplang.dev](https://ml.uplang.dev) and see the full 1:1 parity matrix in [docs/jax_pytorch_parity.md](./docs/jax_pytorch_parity.md).
+`up.ml` compiles machine learning workloads directly to native binaries through LLVM 18 without a Python runtime. It provides reverse-mode N-D autograd, neural network modules, functional transforms (`grad`, `jacrev`, `jacfwd`, `vmap`, `scan`), lazy operator fusion with cached `jit`, multi-threaded `upflow` execution, a native `.upgraph` model graph format with bidirectional ONNX IR v9 conversion, atomic checkpointing, remote experiment tracking with standalone HTML5 model reports, HuggingFace and Kaggle Model Hub loaders for Llama, Qwen, and Gemma, reinforcement learning, HPO, distributed parallelism, and INT8/INT4 edge serving. Documentation and interactive examples are live at [ml.uplang.dev](https://ml.uplang.dev).
 
-## Installation
+## Install
 
-Install `up.ml` with [upkg](https://upkg.uplang.dev):
+Add `up.ml` to your project with [upkg](https://upkg.uplang.dev):
 
 ```bash
 up pkg add up.ml
@@ -38,9 +38,9 @@ Or declare it in `upkg.toml` and run `up pkg install`:
 "up.ml" = "0.1.0"
 ```
 
-## Quick Start
+## Training an Autograd MLP
 
-Train a 2-layer GELU MLP with fluent receiver extensions, declarative `sequential { ... }`, `AdamW`, `WarmupCosineLR`, and reactive `ReactiveTrainer` streams in `main.up`:
+Define a 2 layer SiLU network with `sequential { ... }`, optimize with `AdamW` and `WarmupCosineLR`, clip gradients, and track convergence in `main.up`:
 
 ```up
 import up.ml
@@ -78,119 +78,144 @@ func main() {
 }
 ```
 
-Run with optimization enabled:
+Run with optimization enabled (`up run -O3 main.up`):
 
-```bash
-up run -O3 main.up
+```text
+start_loss=0.4286 final_loss=0.0001
 ```
 
-## Architecture
+## Native Model Graph, Fusion, and ONNX Conversion
 
-`up.ml` layers a reverse-mode autograd tape, standard neural modules, packed BF16/INT8/INT4 LLM inference, LoRA/DPO/GRPO alignment, and an OpenAI-compatible edge serving engine into one standalone native binary:
+`.upgraph` (`UPGR v1`) stores symbolic dynamic shapes, control-flow subgraphs (`If`, `Loop`, `Scan`), fused operators (`FusedLinearBiasAct`, `FusedResidualRMSNorm`), adaptive weight packing (FP16, BF16, INT8, INT4, Sparse CSR, Delta RLE), training metadata, and an FNV-64a integrity checksum trailer. Exporting via `saveOnnx()` lowers fused nodes back into standard ONNX Opset 18 operators automatically.
 
-![up.ml end-to-end architecture](./docs/assets/ml_architecture_dark.svg#gh-dark-mode-only)
-![up.ml end-to-end architecture](./docs/assets/ml_architecture_light.svg#gh-light-mode-only)
+```up
+import up.ml
+import file
+
+func main() {
+    g = ModelGraph("edge_classifier", 18)
+    _ = g.addInput("x", GraphDType.F32, [-1, 4], ["batch", ""])
+    _ = g.addOutput("y", GraphDType.F32, [-1, 2], ["batch", ""])
+    _ = g.addWeight("w", [4, 2], [0.2, -0.1, 0.3, 0.4, -0.2, 0.5, 0.1, -0.3])
+    _ = g.addWeight("b", [2], [0.05, -0.05])
+    _ = g.addNode(GraphNode("mm", "MatMul", ["x", "w"], ["h"]))
+    _ = g.addNode(GraphNode("ad", "Add", ["h", "b"], ["hb"]))
+    _ = g.addNode(GraphNode("ac", "Gelu", ["hb"], ["y"]))
+
+    gOpt = optimizeModelGraph(g, "fp16")
+    upPath = file.tempDir() + "/readme_edge.upgraph"
+    onnxPath = file.tempDir() + "/readme_edge.onnx"
+    _ = saveUpGraph(upPath, gOpt)
+    _ = saveOnnx(onnxPath, gOpt)
+
+    sess = loadInferenceSession(upPath)
+    feed = Map<str, List<float>>()
+    feed["x"] = [0.5, -0.2, 0.8, 0.1]
+    out = sess.run(feed)["y"]
+    print("fused_nodes=" + str(len(gOpt.nodes)) + " y0=" + formatFloat(out[0], 4))
+    _ = file.remove(upPath)
+    _ = file.remove(onnxPath)
+}
+```
+
+Measured output from [`examples/13_inference_and_graph_export/main.up`](./examples/13_inference_and_graph_export/main.up) (3 layer classifier):
+
+```text
+nodes_before_opt=6 nodes_after_fusion=3
+onnx_bytes=75239 safetensors_json_bytes=76192
+upgraph_lossless_bytes=74048 (1.02x vs ONNX)
+upgraph_fp16_bytes=37713 (2.00x vs ONNX)
+upgraph_int8_bytes=19029 (3.95x vs ONNX)
+upgraph_int4_bytes=9697 (7.76x vs ONNX)
+parity_max_diff_upgraph=0.002816 parity_max_diff_onnx=0.000001
+expressivity_score_upgraph=76 vs_onnx=52
+```
+
+## Checkpointing, Remote Tracking, and HTML5 Model Reports
+
+`CheckpointManager` writes atomic `.safetensors` and `.json` snapshots with FNV-64a digests and best-K rotation. `ExperimentTracker` logs scalar metrics and system telemetry to local NDJSON and remote HTTP, MLflow, or W&B endpoints with offline replay fallback, and `ArtifactRegistry.publish()` renders a standalone monochrome HTML5 training report.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/artifact_report_dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/artifact_report_light.png">
+    <img src="./docs/assets/artifact_report_light.png" alt="Rendered up.ml standalone HTML5 model artifact report" width="760">
+  </picture>
+</p>
+
+The report rendered above is produced directly by [`examples/14_experiment_tracking_and_report/main.up`](./examples/14_experiment_tracking_and_report/main.up). It opens offline in any browser with Light and Dark mode switching, animated training and validation loss curves, hyperparameter and metric tables, and verified FNV-64a file digests for attached `.upgraph` and `.onnx` artifacts.
+
+## Examples
+
+Every example lives in its own runnable folder under [examples/](./examples/README.md) with source code, `up.plot` charts, and verified `output.txt`.
+
+| Autograd MLP ([`01_autograd_mlp`](./examples/01_autograd_mlp/)) | Checkpointing and Resume ([`12_checkpointing_and_resume`](./examples/12_checkpointing_and_resume/)) |
+| :---: | :---: |
+| <img src="./examples/01_autograd_mlp/loss_curve_dark.svg#gh-dark-mode-only" width="420" alt="Autograd MLP loss curve" /><img src="./examples/01_autograd_mlp/loss_curve_light.svg#gh-light-mode-only" width="420" alt="Autograd MLP loss curve" /> | <img src="./examples/12_checkpointing_and_resume/ckpt_resume_dark.svg#gh-dark-mode-only" width="420" alt="Checkpointing and training resume curve" /><img src="./examples/12_checkpointing_and_resume/ckpt_resume_light.svg#gh-light-mode-only" width="420" alt="Checkpointing and training resume curve" /> |
+
+| Graph Fusion and ONNX ([`13_inference_and_graph_export`](./examples/13_inference_and_graph_export/)) | Experiment Tracking ([`14_experiment_tracking_and_report`](./examples/14_experiment_tracking_and_report/)) |
+| :---: | :---: |
+| <img src="./examples/13_inference_and_graph_export/graph_formats_dark.svg#gh-dark-mode-only" width="420" alt=".upgraph vs ONNX vs Safetensors compression" /><img src="./examples/13_inference_and_graph_export/graph_formats_light.svg#gh-light-mode-only" width="420" alt=".upgraph vs ONNX vs Safetensors compression" /> | <img src="./examples/14_experiment_tracking_and_report/tracking_report_dark.svg#gh-dark-mode-only" width="420" alt="Experiment tracking and HTML report curve" /><img src="./examples/14_experiment_tracking_and_report/tracking_report_light.svg#gh-light-mode-only" width="420" alt="Experiment tracking and HTML report curve" /> |
+
+Additional examples cover [CNN, LSTM, GRU, and Transformer](./examples/02_cnn_and_rnn/), [Llama 3, Qwen 3, and Gemma 3 Decode](./examples/03_llm_architectures/), [LoRA, DPO, PPO, and GRPO](./examples/04_lora_and_rl/), [Classical ML](./examples/05_classical_ml/), [Edge Serving and Quantization](./examples/06_edge_serving/), [Open-Weight Model Hub](./examples/07_llm_hub_llama_qwen_gemma/), [Live Progress Bar and Visualization](./examples/08_training_viz_and_progress/), [RL and LLM Alignment](./examples/09_rl_and_llm_alignment/), [Distributed Parallelism](./examples/10_distributed_parallelism/), and [HPO Tuning](./examples/11_hpo_tuning/).
 
 <details>
-<summary>LoRA low-rank adaptation and KV-Cache inference diagram</summary>
+<summary>Open-weight Model Hub terminal recordings (Llama, Qwen, Gemma, and live progress bar)</summary>
 
-![LoRA and KV-Cache architecture](./docs/assets/lora_kvcache_dark.svg#gh-dark-mode-only)
-![LoRA and KV-Cache architecture](./docs/assets/lora_kvcache_light.svg#gh-light-mode-only)
-
-</details>
-
-## Examples Showcase
-
-Every demo lives in its own runnable folder under [examples/](./examples/README.md) with generated charts and verified stdout.
-
-| Autograd MLP ([`01_autograd_mlp`](./examples/01_autograd_mlp/)) | LLM Decode ([`03_llm_architectures`](./examples/03_llm_architectures/)) |
-| :---: | :---: |
-| <img src="./examples/01_autograd_mlp/loss_curve_dark.svg#gh-dark-mode-only" width="420" alt="Autograd MLP loss curve" /><img src="./examples/01_autograd_mlp/loss_curve_light.svg#gh-light-mode-only" width="420" alt="Autograd MLP loss curve" /> | <img src="./examples/03_llm_architectures/llm_decode_dark.svg#gh-dark-mode-only" width="420" alt="Llama, Qwen, and Gemma KV-Cache decode" /><img src="./examples/03_llm_architectures/llm_decode_light.svg#gh-light-mode-only" width="420" alt="Llama, Qwen, and Gemma KV-Cache decode" /> |
-
-| LoRA and RL ([`04_lora_and_rl`](./examples/04_lora_and_rl/)) | `.upgraph` & ONNX Export ([`13_inference_and_graph_export`](./examples/13_inference_and_graph_export/)) |
-| :---: | :---: |
-| <img src="./examples/04_lora_and_rl/lora_rl_dark.svg#gh-dark-mode-only" width="420" alt="LoRA convergence and RL" /><img src="./examples/04_lora_and_rl/lora_rl_light.svg#gh-light-mode-only" width="420" alt="LoRA convergence and RL" /> | <img src="./examples/13_inference_and_graph_export/graph_formats_dark.svg#gh-dark-mode-only" width="420" alt=".upgraph vs ONNX vs Safetensors compression" /><img src="./examples/13_inference_and_graph_export/graph_formats_light.svg#gh-light-mode-only" width="420" alt=".upgraph vs ONNX vs Safetensors compression" /> |
-
-| Checkpointing & Resume ([`12_checkpointing_and_resume`](./examples/12_checkpointing_and_resume/)) | Experiment Tracking & Web Report ([`14_experiment_tracking_and_report`](./examples/14_experiment_tracking_and_report/)) |
-| :---: | :---: |
-| <img src="./examples/12_checkpointing_and_resume/ckpt_resume_dark.svg#gh-dark-mode-only" width="420" alt="Atomic checkpointing and training resume" /><img src="./examples/12_checkpointing_and_resume/ckpt_resume_light.svg#gh-light-mode-only" width="420" alt="Atomic checkpointing and training resume" /> | <img src="./examples/14_experiment_tracking_and_report/tracking_report_dark.svg#gh-dark-mode-only" width="420" alt="Experiment tracking and HTML artifact report" /><img src="./examples/14_experiment_tracking_and_report/tracking_report_light.svg#gh-light-mode-only" width="420" alt="Experiment tracking and HTML artifact report" /> |
-
-Additional folders: [CNN, LSTM, GRU, and Transformer](./examples/02_cnn_and_rnn/), [Classical ML (PCA, KMeans, KNN)](./examples/05_classical_ml/), [Edge Serving & INT8/INT4](./examples/06_edge_serving/), [Open-Weight LLM Hub (Llama/Qwen/Gemma)](./examples/07_llm_hub_llama_qwen_gemma/), [Live Progress Bar & Visualization](./examples/08_training_viz_and_progress/), [Expanded RL & LLM Alignment](./examples/09_rl_and_llm_alignment/), [Distributed Parallelism](./examples/10_distributed_parallelism/), and [Hyperparameter Optimization (HPO)](./examples/11_hpo_tuning/). Explore all 14 interactive case studies at [ml.uplang.dev/examples](https://ml.uplang.dev/examples).
-
-## Open-Weight LLM Hub Examples (`termrec`)
-
-Weights are fetched externally on demand into `~/.cache/up.ml/{huggingface,kaggle}` via `up.ml.hub.huggingface` and `up.ml.hub.kaggle` so zero `.safetensors` files bloat the repository.
-
-<details>
-<summary>Llama (<code>HuggingFaceTB/SmolLM2-135M-Instruct</code> via <code>up.ml.hub.huggingface</code>)</summary>
+Weights download on demand into `~/.cache/up.ml/{huggingface,kaggle}` via `up.ml.hub.huggingface` and `up.ml.hub.kaggle`.
 
 ```bash
 up run -O3 examples/07_llm_hub_llama_qwen_gemma/llama_hf.up
-```
-
-<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_llama_dark.svg#gh-dark-mode-only" width="680" alt="Llama HF Hub termrec recording" />
-<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_llama_light.svg#gh-light-mode-only" width="680" alt="Llama HF Hub termrec recording" />
-
-</details>
-
-<details>
-<summary>Qwen 2.5 (<code>Qwen/Qwen2.5-0.5B-Instruct</code> via <code>up.ml.hub.huggingface</code>)</summary>
-
-```bash
 up run -O3 examples/07_llm_hub_llama_qwen_gemma/qwen_hf.up
-```
-
-<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_qwen_dark.svg#gh-dark-mode-only" width="680" alt="Qwen HF Hub termrec recording" />
-<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_qwen_light.svg#gh-light-mode-only" width="680" alt="Qwen HF Hub termrec recording" />
-
-</details>
-
-<details>
-<summary>Gemma 3 (<code>unsloth/gemma-3-270m-it</code> via <code>up.ml.hub.huggingface</code> / <code>up.ml.hub.kaggle</code>)</summary>
-
-```bash
 up run -O3 examples/07_llm_hub_llama_qwen_gemma/gemma_hf.up
-# Or from Kaggle Models:
-KAGGLE_USERNAME=... KAGGLE_KEY=... up run -O3 examples/07_llm_hub_llama_qwen_gemma/gemma_kaggle.up
-```
-
-<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_gemma_dark.svg#gh-dark-mode-only" width="680" alt="Gemma 3 HF Hub termrec recording" />
-<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_gemma_light.svg#gh-light-mode-only" width="680" alt="Gemma 3 HF Hub termrec recording" />
-
-</details>
-
-<details>
-<summary>Live <code>for</code>-Loop Progress Bar Animation, ASCII Loss Chart &amp; <code>up.num</code> Interop</summary>
-
-```bash
 UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
 ```
 
-<img src="./examples/08_training_viz_and_progress/termrec_progress_dark.svg#gh-dark-mode-only" width="680" alt="Live for-loop ProgressBar and ASCII chart recording" />
-<img src="./examples/08_training_viz_and_progress/termrec_progress_light.svg#gh-light-mode-only" width="680" alt="Live for-loop ProgressBar and ASCII chart recording" />
+<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_llama_dark.svg#gh-dark-mode-only" width="680" alt="Llama HF Hub recording" />
+<img src="./examples/07_llm_hub_llama_qwen_gemma/termrec_llama_light.svg#gh-light-mode-only" width="680" alt="Llama HF Hub recording" />
+
+<img src="./examples/08_training_viz_and_progress/termrec_progress_dark.svg#gh-dark-mode-only" width="680" alt="Live ProgressBar recording" />
+<img src="./examples/08_training_viz_and_progress/termrec_progress_light.svg#gh-light-mode-only" width="680" alt="Live ProgressBar recording" />
 
 </details>
+
+## Architecture
+
+`up.ml` compiles autograd, neural modules, native `.upgraph` serialization, checkpointing, packed BF16 LLM inference, alignment, and edge serving into one native binary:
+
+![up.ml architecture](./docs/assets/ml_architecture_dark.svg#gh-dark-mode-only)
+![up.ml architecture](./docs/assets/ml_architecture_light.svg#gh-light-mode-only)
 
 ## Benchmarks
 
 > [!NOTE]
-> **Benchmarking environment:** Collected on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 32 GiB RAM, Ubuntu 24.04 LTS)** with OS page caches dropped before every suite and identical FP64 checksums verified across C++20, Rust, Go, Java 21, and PyTorch 2.16.0+cpu ([CI run](https://github.com/KennethanCeyer/up/actions/runs/49846533007)).
+> Collected on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04.5 LTS)** with OS page caches dropped before every suite, warmup of at least 5 iterations, median of 15 to 19 timed runs, and numerical parity verified (`maxAbsDiff <= 1.3e-5`) across `up.ml`, PyTorch 2.16.0+cpu, JAX 0.12.1, TensorFlow 2.22.0, ONNX Runtime 1.32.0, and C++20 Eigen 3.4.0 ([CI run 49969191785](https://github.com/KennethanCeyer/up/actions/runs/49969191785)).
 >
-> **Empirical validation posture:** Benchmarks reflect single-thread CPU kernel execution without external BLAS or GPU offloading. On large dense batched GEMMs, vendor BLAS/CUDA backends remain faster, while `up.ml` minimizes memory footprint (23.8 MB vs 410.5 MB RSS) and eliminates Python/interpreter overhead for edge and embedded inference. Please report workload findings via [issues](https://github.com/KennethanCeyer/up.ml/issues).
+> All frameworks execute on 1 CPU thread unless noted otherwise. Dense matrix-heavy kernels backed by vendor BLAS and XLA remain faster in C++ Eigen, ONNX Runtime, JAX, and PyTorch, while `up.ml` is faster than PyTorch and TensorFlow on small-batch MLP steps, faster than ONNX Runtime, PyTorch, and TensorFlow on AdamW sweeps, faster than ONNX Runtime and Eigen on INT8 GEMV, uses 4x to 12x less resident memory than JAX, PyTorch, and TensorFlow, and serializes `.upgraph` files up to 7.76x smaller than ONNX.
 
 ![up.ml GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_dark.svg#gh-dark-mode-only)
 ![up.ml GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_light.svg#gh-light-mode-only)
 
 <details>
-<summary>Full measured results table on GCP n2-standard-8 (median us / MB, lower is better)</summary>
+<summary>Full measured results on GCP n2-standard-8 (median us / MB / KB, lower is better)</summary>
 
-| Kernel | `up.ml` (`-O3`) | PyTorch 2.16.0+cpu | C++20 (`-O3 native`) | Rust (`-O3 native`) | Go | Java 21 JIT |
+| Workload | `up.ml` (`-O3`) | PyTorch 2.16.0 CPU | JAX 0.12.1 CPU jit | TensorFlow 2.22.0 CPU | ONNX Runtime 1.32.0 CPU | C++20 Eigen 3.4.0 (`-O3`) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 Layer MLP Step (Fwd + Bwd + AdamW) | **350.0 us** | 586.7 us | 297.4 us | 635.2 us | 1108.8 us | 622.9 us |
-| INT8 Quantized GEMV (4x 512x512) | **496.0 us** | - | 1194.9 us | 1230.2 us | 1235.5 us | 1248.7 us |
-| AdamW Parameter Sweep (65,536 FP64) | **210.0 us** | 184.6 us | 374.0 us | 384.2 us | 388.6 us | 189.7 us |
-| RMSNorm + Causal Multi-Head Attention | **314.0 us** | - | 104.1 us | 183.2 us | 1189.1 us | 507.9 us |
-| Peak Process RSS | **23.8 MB** | 410.5 MB | - | - | - | - |
+| 2 Layer MLP Step (Fwd + Bwd + AdamW) | **339.2 us** | 571.0 us | 181.5 us | 375.6 us | 159.9 us | 37.1 us |
+| AdamW Sweep (65,536 Weights) | **201.0 us** | 242.4 us | 175.5 us | 333.6 us | 202.6 us | 28.9 us |
+| INT8 Quantized GEMV (4x 512x512) | **524.0 us** | 286.1 us | 298.7 us | 380.4 us | 925.6 us | 1254.7 us |
+| RMSNorm + Causal MHA (1 thread / 4t) | **1009.0 us** (712.0 us 4t) | 85.8 us | 53.4 us | 224.3 us | 55.2 us | 34.0 us |
+| 128x128 Linear + Bias + GELU | **1132.0 us** | 88.1 us | 96.0 us | 218.3 us | 75.3 us | 58.7 us |
+| Peak Process RSS | **65.1 MB** | 316.5 MB | 261.2 MB | 791.6 MB | 71.2 MB | 6.2 MB |
+
+| Graph Format (3 Layer Classifier) | Serialized Size | Ratio vs ONNX |
+| --- | ---: | ---: |
+| `.upgraph` (INT4) | **9.47 KB** | **7.76x smaller** |
+| `.upgraph` (INT8) | **18.58 KB** | **3.95x smaller** |
+| `.upgraph` (FP16) | **36.83 KB** | **2.00x smaller** |
+| `.upgraph` (Lossless FP32) | **72.31 KB** | **1.02x smaller** |
+| ONNX Protobuf (IR v9) | 73.48 KB | 1.00x baseline |
+| Safetensors + JSON | 74.41 KB | 0.99x baseline |
 
 </details>
 
@@ -198,23 +223,22 @@ UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
 
 | Guide | What it covers |
 | --- | --- |
-| [User Guide](./docs/GUIDE.md) | Reverse-mode tape lifecycle, neural layers, optimizers, external Hub LLMs, PEFT/Alignment, RL, HPO, distributed parallelism, and visualization |
-| [PyTorch Cross-Comparison & Migration](./docs/guides/pytorch_comparison.md) | Complete 12 pillar PyTorch User Guide parity matrix, honest architectural differences, and end-to-end training migration guide |
-| [Autograd, Init, Optimizers & AMP (LaTeX)](./docs/guides/autograd_and_mechanics.md) | Mathematical LaTeX derivations and step-by-step code for VJP autograd, LogSumExp/BCE stability, `gradcheck`, Xavier/Kaiming init, AdamW, OneCycleLR, and `GradScaler` |
-| [Model Hub (HuggingFace & Kaggle)](./docs/guides/model_hub.md) | `up.ml.hub.huggingface` & `up.ml.hub.kaggle` external weight fetching, caching, `HF_TOKEN`, and `kaggle.json` |
-| [LLM Architectures](./docs/guides/llm_architectures.md) | Llama 3, Qwen 2.5/3, and Gemma 2/3 GQA, RoPE, QK-Norm, SwiGLU/GeGLU, KV-Cache decoding, and verified open-weight runs |
-| [Training, PEFT & LLM Alignment](./docs/guides/training_and_finetuning.md) | LoRA, DoRA, QLoRA, SFT masking, Reward Models, RLHF/PPO KL control, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, DAPO, and Best-of-N |
-| [Reinforcement Learning](./docs/guides/reinforcement_learning.md) | GridWorld/CartPole/Pendulum, Q-Learning, SARSA, Double DQN + PER, REINFORCE, A2C, PPO, TD3, SAC, and GRPO |
-| [Hyperparameter Optimization (HPO)](./docs/guides/hpo.md) | `SearchSpace`, Grid, Random, TPE Bayesian, GP-UCB, `MedianPruner`, Successive Halving/ASHA, Hyperband, and PBT |
-| [Distributed & Parallel Training](./docs/guides/distributed_training.md) | Collectives, DDP, ZeRO-1/2/3 FSDP, Megatron TP (Column/Row), PP (GPipe/1F1B), Ring CP, MoE EP, 3D `DeviceMesh`, and memory planner |
-| [Visualization & Live Progress](./docs/guides/visualization_and_progress.md) | Live `for`-loop `ProgressBar` animation, sparklines, ASCII charts, confusion matrices, SVG/CSV export, and `up.num` `NdArrayView` interop |
+| [User Guide](./docs/GUIDE.md) | Tape lifecycle, neural modules, optimizers, Hub LLMs, alignment, RL, HPO, distributed parallelism, and visualization |
+| [Functional Transforms, Lazy Fusion, and Concurrency](./docs/guides/functional_and_fusion.md) | Receiver extensions, scoped blocks, stateless `PRNGKey`, `PyTree`, `grad`/`jacrev`/`jacfwd`/`vmap`/`scan`, `LazyTensor` + `jit`, `upflow`, and `ReactiveTrainer` |
+| [Native Model Graph (.upgraph) and ONNX](./docs/guides/model_graph_and_onnx.md) | Symbolic shapes, control flow, operator fusion, adaptive compression, and bidirectional ONNX IR v9 conversion |
+| [Checkpointing and Standalone Inference](./docs/guides/checkpointing_and_inference.md) | Atomic `CheckpointManager`, FNV-64a digests, best-K rotation, exact resume, and `GraphInferenceSession` |
+| [Experiment Tracking and Web Model Artifacts](./docs/guides/experiment_tracking_and_artifacts.md) | Local NDJSON and remote HTTP/MLflow/W&B sinks, verified `ArtifactRegistry`, and standalone HTML5 training reports |
+| [Autograd, Init, Optimizers, and AMP](./docs/guides/autograd_and_mechanics.md) | Mathematical derivations for VJP autograd, LogSumExp/BCE stability, `gradcheck`, initializers, AdamW, OneCycleLR, and `GradScaler` |
+| [Model Hub](./docs/guides/model_hub.md) | External HuggingFace and Kaggle weight fetching, caching, and credentials |
+| [LLM Architectures](./docs/guides/llm_architectures.md) | Llama 3, Qwen 2.5/3, and Gemma 2/3 GQA, RoPE, QK-Norm, SwiGLU/GeGLU, and KV-Cache decoding |
+| [Training, PEFT, and LLM Alignment](./docs/guides/training_and_finetuning.md) | LoRA, DoRA, QLoRA, SFT masking, Reward Models, RLHF/PPO, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, and DAPO |
+| [Reinforcement Learning](./docs/guides/reinforcement_learning.md) | GridWorld, CartPole, Pendulum, Q-Learning, SARSA, Double DQN + PER, REINFORCE, A2C, PPO, TD3, SAC, and GRPO |
+| [Hyperparameter Optimization](./docs/guides/hpo.md) | `SearchSpace`, Grid, Random, TPE, GP-UCB, `MedianPruner`, Successive Halving/ASHA, Hyperband, and PBT |
+| [Distributed and Parallel Training](./docs/guides/distributed_training.md) | Collectives, DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, and 3D `DeviceMesh` |
+| [Visualization and Live Progress](./docs/guides/visualization_and_progress.md) | Animated `ProgressBar`, sparklines, ASCII charts, confusion matrices, SVG/CSV export, and `up.num` interop |
 | [Hardware Backends](./docs/guides/hardware_backends.md) | Scoped `DeviceContext` placement across CPU, CUDA, MPS, TPU, ROCm, Vulkan, and XPU |
-| [Native Model Graph (`.upgraph`) & ONNX](./docs/guides/model_graph_and_onnx.md) | Symbolic shapes, `If`/`Loop` control flow, operator fusion, adaptive INT4/INT8/FP16/SparseCSR compression (up to 7.76x smaller than ONNX), and pure-`up` ONNX IR v9 import/export |
-| [Checkpointing & Standalone Inference](./docs/guides/checkpointing_and_inference.md) | Atomic `CheckpointManager` (weights, optimizer states, LR, RNG seed, FNV-64a digests, best-K rotation) and zero-tape `GraphInferenceSession` |
-| [Experiment Tracking & Web Model Artifacts](./docs/guides/experiment_tracking_and_artifacts.md) | Local JSONL + remote HTTP/MLflow/W&B telemetry sinks with offline fallback, verified `ArtifactRegistry`, and interactive single-file HTML5 training reports |
-| [Edge Serving](./docs/guides/edge_serving.md) | INT8 per-channel & INT4 group-32 quantization, dynamic batching, and OpenAI SSE streaming |
-| [API Reference](./docs/REFERENCE.md) | Complete module, class, method, and function signatures across `up.ml` (100% docstring coverage) |
-| [Interactive Website](https://ml.uplang.dev) | Browser demos, benchmarks, and searchable API docs at [ml.uplang.dev](https://ml.uplang.dev) |
+| [Edge Serving](./docs/guides/edge_serving.md) | INT8 and INT4 quantization, dynamic batching, and OpenAI SSE streaming |
+| [API Reference](./docs/REFERENCE.md) | Complete module, class, method, and function reference (100% docstring coverage) |
 
 ## License
 

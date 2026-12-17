@@ -1,10 +1,27 @@
-# Production Checkpointing and Standalone Inference
+# Checkpointing and Standalone Inference
 
-Training long-running models requires crash-safe checkpoints that capture more than raw weights. `CheckpointManager` persists model parameters, optimizer states, learning rate, step/epoch counters, and RNG seed atomically with FNV-64a integrity verification, best-metric tracking, and keep-last-K rotation.
+This guide shows how to save crash-safe training checkpoints, resume interrupted runs with exact numerical continuity, and deploy converged weights in a zero-tape inference session.
 
-## Atomic Save, Rotation, and Exact Resume
+## Atomic Checkpointing and Exact Resume
 
-Every `save()` call writes weights to a `.tmp` safetensors file first, computes an FNV-64a integrity digest over the final bytes, writes the verified `.safetensors` + `.json` manifest pair, updates `latest.json` and `best.json`, and prunes older step files beyond `keepLastK` while always protecting the best checkpoint.
+`CheckpointManager` writes model weights and optimizer states into a temporary `.safetensors` buffer first, computes an FNV-64a digest over the serialized bytes, atomically commits the `.safetensors` and `.json` manifest pair, updates `latest.json` and `best.json`, and rotates snapshots beyond `keepLastK` while keeping the best checkpoint intact.
+
+Running `up run -O3 examples/12_checkpointing_and_resume/main.up` trains for 25 steps, verifies the saved checkpoint digest, restores the model and optimizer into a fresh engine, and continues through step 50:
+
+<p align="center">
+  <img src="../../examples/12_checkpointing_and_resume/ckpt_resume_dark.svg#gh-dark-mode-only" width="640" alt="Checkpointing and training resume curve" />
+  <img src="../../examples/12_checkpointing_and_resume/ckpt_resume_light.svg#gh-light-mode-only" width="640" alt="Checkpointing and training resume curve" />
+</p>
+
+```text
+checkpoint_verified=true
+resumed_step=25
+best_step=25
+phase1_loss=0.401340 -> 0.018045
+phase2_resumed_loss=0.017787 -> 0.001013
+```
+
+## Runnable Checkpoint and Restore Example
 
 ```up
 import up.ml
@@ -24,24 +41,28 @@ func main() {
     bundle.addOptimState("adamw.step", [1], [25.0])
     _ = mgr.save(bundle)
 
-    # Verify checksum and resume in a fresh process
     if mgr.verify(dir + "/best.json") {
         restored = mgr.loadBest()
         _ = restored.restoreModelTensor("fc.weight", ps[0])
         _ = restored.restoreModelTensor("fc.bias", ps[1])
-        print("resumed_step=" + str(restored.meta.step))
+        print("verified=true resumed_step=" + str(restored.meta.step) + " best_metric=" + formatFloat(restored.meta.metricValue, 4))
     }
 }
 ```
 
-## End-to-End Inference Pipeline
+Expected output:
 
-For production serving, separate training graphs from inference execution:
+```text
+verified=true resumed_step=25 best_metric=0.0180
+```
 
-1. Train and checkpoint with `CheckpointManager`.
-2. Build or export the converged weights into a `ModelGraph`.
-3. Optimize with `optimizeModelGraph(g, "fp16")` or `"int8"`.
-4. Persist as `.upgraph` (and `.onnx` when external runtimes need it).
-5. Serve with `GraphInferenceSession` (zero autograd tape overhead) or `EdgeServingEngine` for OpenAI-compatible SSE streaming.
+## Deploying Converged Weights for Inference
 
-See full runnable examples in `examples/12_checkpointing_and_resume/main.up` and `examples/13_inference_and_graph_export/main.up`.
+Separate training state from production inference in 4 steps:
+
+1. Persist converged weights and optimizer states with `CheckpointManager`.
+2. Populate a `ModelGraph` from the trained parameters.
+3. Run `optimizeModelGraph(g, "fp16")` or `"int8"` to fuse layers and compress weights.
+4. Load the `.upgraph` file with `loadInferenceSession(path)` for zero-tape execution, or serve quantized LLM weights with `EdgeServingEngine`.
+
+Complete runnable programs live in [examples/12_checkpointing_and_resume/main.up](../../examples/12_checkpointing_and_resume/main.up) and [examples/13_inference_and_graph_export/main.up](../../examples/13_inference_and_graph_export/main.up).

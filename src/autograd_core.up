@@ -352,7 +352,7 @@ func Tensor.toNdArrayView() -> NdArrayView {
     return NdArrayView(this.data, this.shape, 0)
 }
 
-## Compute the NumPy/PyTorch broadcasted output shape for two input shapes.
+## Compute the broadcasted output shape for 2 input tensor shapes.
 ## @param aShape First tensor shape.
 ## @param bShape Second tensor shape.
 ## @return Broadcasted output shape.

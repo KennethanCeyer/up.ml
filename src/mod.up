@@ -1,4 +1,4 @@
-# up.ml: Unified entry point for N-D dynamic autograd, receiver extensions, JAX transforms, lazy fusion/jit, upflow parallelism, reactive watch streams, PyTorch nn modules, optimizers, LLMs, PEFT, RL, HPO, Hub, distributed parallelism, visualization, and edge serving
+# up.ml: Unified entry point for N-D dynamic autograd, receiver extensions, functional transforms, lazy fusion and jit, upflow parallelism, reactive watch streams, neural network modules, optimizers, LLMs, PEFT, RL, HPO, Hub, distributed parallelism, visualization, and edge serving
 
 import device
 import tensor

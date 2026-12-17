@@ -1,4 +1,4 @@
-# up.ml: PyTorch-Style Vision/Sequence Convolution & Pooling Modules (Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, AdaptiveAvgPool2d)
+# up.ml: Vision and Sequence Convolution and Pooling Modules (Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, AdaptiveAvgPool2d)
 
 import math
 import Tensor from tensor
@@ -6,7 +6,7 @@ import zeros, randn, mlDynTensor, DynOp from autograd_core
 import autograd_ops
 import NamedParam, Module from nn_modules
 
-## PyTorch-style 1D convolution over [B, C_in, L] (or [C_in, L]) with full reverse-mode autograd.
+## 1D convolution over [B, C_in, L] (or [C_in, L]) with full reverse-mode autograd.
 class Conv1d {
     inChannels: int
     outChannels: int
@@ -88,7 +88,7 @@ class Conv1d {
     }
 }
 
-## PyTorch-style 2D convolution over 4D [B, C_in, H, W] (or 3D [C_in, H, W]) with full reverse-mode autograd.
+## 2D convolution over 4D [B, C_in, H, W] (or 3D [C_in, H, W]) with full reverse-mode autograd.
 class Conv2d {
     inChannels: int
     outChannels: int
@@ -180,7 +180,7 @@ class Conv2d {
     }
 }
 
-## PyTorch-style 2D transposed convolution (deconvolution/upsampling) over [B, C_in, H, W] with full autograd.
+## 2D transposed convolution (deconvolution/upsampling) over [B, C_in, H, W] with full autograd.
 class ConvTranspose2d {
     inChannels: int
     outChannels: int
@@ -270,7 +270,7 @@ class ConvTranspose2d {
     }
 }
 
-## PyTorch-style 2D spatial MaxPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.
+## 2D spatial MaxPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.
 class MaxPool2d {
     kernelSize: int
     stride: int
@@ -323,7 +323,7 @@ class MaxPool2d {
     }
 }
 
-## PyTorch-style 2D spatial AvgPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.
+## 2D spatial AvgPool2d over [B, C, H, W] (or [C, H, W]) with full autograd.
 class AvgPool2d {
     kernelSize: int
     stride: int
@@ -378,7 +378,7 @@ class AvgPool2d {
     }
 }
 
-## PyTorch-style AdaptiveAvgPool2d pooling any spatial [B, C, H, W] input to exact output size [B, C, outH, outW] with full autograd.
+## AdaptiveAvgPool2d pooling any spatial [B, C, H, W] input to exact output size [B, C, outH, outW] with full autograd.
 class AdaptiveAvgPool2d {
     outH: int
     outW: int

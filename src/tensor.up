@@ -933,7 +933,7 @@ class AutogradEngine {
         return t
     }
 
-    ## Concatenate 2 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).
+    ## Concatenate 2 2D tensors vertically along axis 0.
     ## @param a Top 2D tensor of shape [rowsA, cols].
     ## @param b Bottom 2D tensor of shape [rowsB, cols].
     ## @return Concatenated tensor of shape [rowsA + rowsB, cols].
@@ -961,7 +961,7 @@ class AutogradEngine {
         return t
     }
 
-    ## Compute numerically stable binary cross-entropy with logits loss (PyTorch BCEWithLogitsLoss).
+    ## Compute numerically stable binary cross-entropy with logits loss.
     ## @param logits Unnormalized logit predictions.
     ## @param targets Binary target probabilities in [0, 1] of matching size.
     ## @return Scalar [1] mean BCE loss tensor.

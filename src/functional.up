@@ -1,4 +1,4 @@
-# up.ml: JAX-Style Functional Transforms (grad, valueAndGrad, jacrev, jacfwd, vmap, scan), PyTrees & Stateless PRNGKey
+# up.ml: Functional Transforms (grad, valueAndGrad, jacrev, jacfwd, vmap, scan), Parameter Trees, and Stateless PRNGKey
 
 import math
 import Tensor, mlComputeSize from tensor
@@ -6,7 +6,7 @@ import tensor, mlNormDim from autograd_core
 import cat, stack from autograd_ops
 import autograd_bwd
 
-## Stateless splittable PRNG key modeled after JAX jax.random.PRNGKey (SplitMix64 mixing).
+## Stateless splittable PRNG key using SplitMix64 mixing.
 class PRNGKey {
     s0: int
     s1: int
@@ -29,7 +29,7 @@ class PRNGKey {
         return (z ^ (z >> 16)) & 2147483647
     }
 
-    ## Split this PRNGKey into n statistically independent child PRNGKeys (jax.random.split).
+    ## Split this PRNGKey into n statistically independent child PRNGKeys.
     ## @param n Number of child keys to produce (default 2).
     ## @return List of n independent PRNGKey instances.
     func split(n: int = 2) -> List<PRNGKey> {
@@ -43,7 +43,7 @@ class PRNGKey {
         return out
     }
 
-    ## Fold an integer tag into this PRNGKey to produce a new derived key (jax.random.fold_in).
+    ## Fold an integer tag into this PRNGKey to produce a new derived key.
     ## @param data Integer tag (for example step index or worker ID).
     ## @return Derived PRNGKey.
     func foldIn(data: int) -> PRNGKey {
@@ -112,7 +112,7 @@ class PRNGKey {
     }
 }
 
-## Construct a stateless JAX-style PRNGKey from an integer seed.
+## Construct a stateless PRNGKey from an integer seed.
 ## @param seed Initial integer seed.
 ## @return PRNGKey instance.
 ## @example
@@ -139,7 +139,7 @@ class PyTreeDef {
     }
 }
 
-## Named parameter PyTree container enabling JAX-style treeMap, treeFlatten, and treeUnflatten.
+## Named parameter tree container supporting treeMap, treeFlatten, and treeUnflatten.
 class PyTree {
     keys: List<str>
     values: List<Tensor>
@@ -197,21 +197,21 @@ class FlattenedTree {
     }
 }
 
-## Extract the ordered list of Tensor leaves from a PyTree (jax.tree_util.tree_leaves).
+## Extract the ordered list of Tensor leaves from a PyTree.
 ## @param tree Input PyTree.
 ## @return List of leaf Tensors.
 func treeLeaves(tree: PyTree) -> List<Tensor> {
     return tree.values.clone()
 }
 
-## Flatten a PyTree into its ordered Tensor leaves and structural PyTreeDef (jax.tree_util.tree_flatten).
+## Flatten a PyTree into its ordered Tensor leaves and structural PyTreeDef.
 ## @param tree Input PyTree.
 ## @return FlattenedTree containing leaves and treedef.
 func treeFlatten(tree: PyTree) -> FlattenedTree {
     return FlattenedTree(tree.values.clone(), PyTreeDef(tree.keys))
 }
 
-## Reconstruct a PyTree from a PyTreeDef and replacement leaf Tensor list (jax.tree_util.tree_unflatten).
+## Reconstruct a PyTree from a PyTreeDef and replacement leaf Tensor list.
 ## @param treedef Structural metadata from treeFlatten.
 ## @param leaves Replacement Tensor leaves matching len(treedef.keys).
 ## @return Reconstructed PyTree.
@@ -223,7 +223,7 @@ func treeUnflatten(treedef: PyTreeDef, leaves: List<Tensor>) -> PyTree {
     return out
 }
 
-## Apply a unary Tensor transform to every leaf of a PyTree (jax.tree_util.tree_map).
+## Apply a unary Tensor transform to every leaf of a PyTree.
 ## @param fn Leaf transformation (Tensor) -> Tensor.
 ## @param tree Input PyTree.
 ## @return Transformed PyTree with identical structure.
@@ -271,7 +271,7 @@ class ValueGradResult {
     }
 }
 
-## Evaluate both the scalar output and analytic gradient of fn at x (JAX jax.value_and_grad).
+## Evaluate both the scalar output and analytic gradient of fn at x.
 ## @param fn Differentiable scalar-valued function (Tensor) -> Tensor.
 ## @param x Input Tensor.
 ## @return ValueGradResult containing value and grad.
@@ -283,7 +283,7 @@ func valueAndGrad(fn: (Tensor) -> Tensor, x: Tensor) -> ValueGradResult {
     return ValueGradResult(val.detach(), g)
 }
 
-## Compute the analytic gradient of scalar-valued fn with respect to x (JAX jax.grad).
+## Compute the analytic gradient of scalar-valued fn with respect to x.
 ## @param fn Differentiable scalar-valued function (Tensor) -> Tensor.
 ## @param x Input Tensor.
 ## @return Gradient Tensor matching x.shape.
@@ -305,7 +305,7 @@ class TreeValueGradResult {
     }
 }
 
-## Evaluate scalar value and analytic gradients with respect to a list of parameter Tensors (JAX value_and_grad on PyTree leaves).
+## Evaluate scalar value and analytic gradients with respect to a list of parameter Tensors across parameter tree leaves.
 ## @param fn Scalar-valued function (List<Tensor>) -> Tensor.
 ## @param params List of parameter Tensors.
 ## @return TreeValueGradResult containing value and grads.
@@ -325,7 +325,7 @@ func valueAndGradTree(fn: (List<Tensor>) -> Tensor, params: List<Tensor>) -> Tre
     return TreeValueGradResult(val.detach(), gs)
 }
 
-## Compute the exact reverse-mode Jacobian matrix [outSize, inSize] of a vector-valued function (JAX jax.jacrev).
+## Compute the exact reverse-mode Jacobian matrix [outSize, inSize] of a vector-valued function.
 ## @param fn Differentiable function (Tensor) -> Tensor.
 ## @param x Input Tensor.
 ## @return 2D Jacobian Tensor of shape [outSize, x.size].
@@ -345,7 +345,7 @@ func jacrev(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor {
     return tensor(jac, [outN, inN], false)
 }
 
-## Compute the forward-mode Jacobian matrix [outSize, inSize] using directional tangent JVP differences (JAX jax.jacfwd).
+## Compute the forward-mode Jacobian matrix [outSize, inSize] using directional tangent JVP differences.
 ## @param fn Differentiable function (Tensor) -> Tensor.
 ## @param x Input Tensor.
 ## @param eps Directional perturbation step (default 1e-5).
@@ -368,7 +368,7 @@ func jacfwd(fn: (Tensor) -> Tensor, x: Tensor, eps: float = 1e-5) -> Tensor {
     return tensor(jac, [outN, inN], false)
 }
 
-## Vectorize a per-example function fn across batch axis inAxis (JAX jax.vmap), preserving autograd end-to-end.
+## Vectorize a per-example function fn across batch axis inAxis, preserving autograd end-to-end.
 ## @param fn Per-example function (Tensor) -> Tensor.
 ## @param xs Batched input Tensor.
 ## @param inAxis Batch axis along which to map (default 0).
@@ -384,7 +384,7 @@ func vmap(fn: (Tensor) -> Tensor, xs: Tensor, inAxis: int = 0) -> Tensor {
     return stack(outputs, 0)
 }
 
-## Single step return value for JAX-style scan carrying updated state and emitted per-step output.
+## Single step return value for recurrent scan carrying updated state and emitted per-step output.
 class ScanStepResult {
     carry: Tensor
     output: Tensor
@@ -412,7 +412,7 @@ class ScanResult {
     }
 }
 
-## Scan a recurrent stepFn over axis 0 of xs carrying state from initCarry (JAX jax.lax.scan) with full autograd.
+## Scan a recurrent stepFn over axis 0 of xs carrying state from initCarry with full autograd.
 ## @param stepFn Step function (carry: Tensor, x_t: Tensor) -> ScanStepResult.
 ## @param initCarry Initial recurrent carry state.
 ## @param xs Sequence input Tensor of shape [T, ...].

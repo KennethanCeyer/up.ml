@@ -1,16 +1,41 @@
-# Experiment Tracking, Remote Telemetry, and Interactive Model Artifact Reports
+# Experiment Tracking and Web Model Artifact Reports
 
-`up.ml` includes built-in experiment tracking (`src/tracking.up`) and versioned model artifact reporting (`src/artifacts.up`) so teams can monitor training runs remotely and share interactive web reports without external SaaS lock-in.
+This guide explains how to log training runs locally and remotely with `ExperimentTracker`, register verified model bundles with `ArtifactRegistry`, and generate standalone interactive HTML5 training reports.
 
-## Local JSONL and Remote Telemetry Sinks
+## Local NDJSON and Remote Telemetry Sinks
 
-`ExperimentTracker` buffers hyperparameters, tags, scalar metrics, system telemetry (`sys/step_ms`, `sys/throughput`, `sys/rss_mb`), and artifact references. Every flush appends structured NDJSON locally and optionally posts batched JSON payloads to:
+`ExperimentTracker` records hyperparameters, tags, scalar metrics, system telemetry (`sys/step_ms`, `sys/throughput`, `sys/rss_mb`), and artifact references. Each flush appends structured NDJSON locally and optionally posts batched JSON payloads to a remote endpoint:
 
-- `TrackerSinkKind.HttpWebhook` (custom internal HTTP collector)
-- `TrackerSinkKind.MlflowRest` (MLflow REST v2 compatible JSON batch)
-- `TrackerSinkKind.WandbCompatible` (W&B compatible telemetry batch)
+- `TrackerSinkKind.HttpWebhook` for custom internal HTTP collectors
+- `TrackerSinkKind.MlflowRest` for MLflow REST v2 compatible metric batches
+- `TrackerSinkKind.WandbCompatible` for W&B compatible telemetry ingestion
 
-If a remote endpoint is temporarily unreachable, `offlineFallback = true` automatically appends the batch to `<runId>.offline_queue.jsonl` so zero training data is lost.
+When `offlineFallback` is enabled and a remote endpoint is unreachable, batches append to `<runId>.offline_queue.jsonl` so training continues without data loss.
+
+## Rendered HTML5 Training Report
+
+Running `up run -O3 examples/14_experiment_tracking_and_report/main.up` logs 20 training epochs, bundles the `.upgraph` and `.onnx` exports with FNV-64a digests, and emits a single-file `report.html` that opens offline in any browser:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/artifact_report_dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="../assets/artifact_report_light.png">
+    <img src="../assets/artifact_report_light.png" alt="Rendered up.ml HTML5 model artifact report" width="760">
+  </picture>
+</p>
+
+The rendered report displays artifact identity, parameter count, graph node count, verified file count, a theme toggle for Light and Dark modes, animated training and validation loss curves, a Metrics and Parameters tab, and a Verified File Digests tab.
+
+Verified execution output from `examples/14_experiment_tracking_and_report/main.up`:
+
+```text
+run_id=silu_mlp_v1_619512 status=completed total_steps=20
+final_train_loss=0.03523 final_val_loss=0.05769
+artifact_verified=true files_attached=3
+web_report_html_bytes=5885
+```
+
+## Runnable Tracking and Artifact Publishing Example
 
 ```up
 import up.ml
@@ -29,19 +54,20 @@ func main() {
         tracker.logSystemTelemetry(step, 0.35, 2850.0, 23.4)
     }
     summ = tracker.finish("completed")
-    print("status=" + summ.status + " steps=" + str(summ.totalSteps))
+
+    card = ModelCard("Vision MLP", "v1.0.0", "2 Layer SiLU MLP", "Synthetic")
+    art = ModelArtifact("vision_mlp_v1", card)
+    art.populateFromTracker(tracker, "train/loss", "val/loss")
+    reg = ArtifactRegistry(dir + "/registry")
+    reportPath = reg.publish(art)
+    print("status=" + summ.status + " verified=" + str(reg.verifyArtifact("vision_mlp_v1")) + " report_bytes=" + str(len(file.readAll(reportPath))))
 }
 ```
 
-## Versioned Model Artifacts and Interactive HTML5 Web Reports
+Expected output:
 
-`ArtifactRegistry.publish()` packages a `ModelCard`, hyperparameters, evaluation metrics, training curves, graph topology, and FNV-64a digests of every attached `.upgraph`, `.onnx`, or `.safetensors` file into a verified `artifact.json` manifest and a **self-contained interactive HTML5 web report (`report.html`)**.
+```text
+status=completed verified=true report_bytes=5241
+```
 
-The generated web report includes:
-
-- Monochrome light and dark theme toggle
-- Animated SVG training and validation loss curves
-- Interactive tabs for Curves, Metrics and Hyperparameters, and Verified File Digests
-- Zero external CDN dependencies so reports open offline anywhere
-
-See `examples/14_experiment_tracking_and_report/main.up` for a complete runnable workflow.
+See the full program and generated loss plot in [examples/14_experiment_tracking_and_report/main.up](../../examples/14_experiment_tracking_and_report/main.up).

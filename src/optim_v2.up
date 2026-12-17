@@ -1,4 +1,4 @@
-# up.ml: PyTorch/Optax Optimizers (SGD, Adam, AdamW, RMSprop, Lion, Adafactor), LR Schedulers & Tensor Initializers
+# up.ml: Optimizers (SGD, Adam, AdamW, RMSprop, Lion, Adafactor), LR Schedulers, and Tensor Initializers
 
 import math
 import Tensor from tensor
@@ -6,7 +6,7 @@ import calculateFanInAndFanOut from training
 import cosineWarmupLr from optim
 import PRNGKey, prngKey from functional
 
-## PyTorch-style SGD optimizer supporting momentum, Nesterov acceleration, and L2 weight decay.
+## SGD optimizer supporting momentum, Nesterov acceleration, and L2 weight decay.
 class SGD {
     params: List<Tensor>
     lr: float
@@ -60,7 +60,7 @@ class SGD {
     }
 }
 
-## PyTorch-style Adam optimizer with bias-corrected first/second moments and optional L2 weight decay.
+## Adam optimizer with bias-corrected first/second moments and optional L2 weight decay.
 class Adam {
     params: List<Tensor>
     lr: float
@@ -120,7 +120,7 @@ class Adam {
     }
 }
 
-## PyTorch/Optax AdamW optimizer with decoupled weight decay.
+## AdamW optimizer with decoupled weight decay.
 class AdamW {
     params: List<Tensor>
     lr: float
@@ -180,7 +180,7 @@ class AdamW {
     }
 }
 
-## PyTorch-style RMSprop optimizer with adaptive squared-gradient smoothing and optional momentum.
+## RMSprop optimizer with adaptive squared-gradient smoothing and optional momentum.
 class RMSprop {
     params: List<Tensor>
     lr: float
@@ -238,7 +238,7 @@ class RMSprop {
     }
 }
 
-## EvoLved Sign Momentum (Lion) optimizer (Chen et al., 2023; Optax optax.lion) using only first-moment sign updates.
+## EvoLved Sign Momentum (Lion) optimizer (Chen et al., 2023) using only first-moment sign updates.
 class Lion {
     params: List<Tensor>
     lr: float
@@ -286,7 +286,7 @@ class Lion {
     }
 }
 
-## Memory-efficient Adafactor optimizer (Shazeer & Stern, 2018; Optax optax.adafactor) with factored row/column second moments for 2D weights.
+## Memory-efficient Adafactor optimizer (Shazeer and Stern, 2018) with factored row/column second moments for 2D weights.
 class Adafactor {
     params: List<Tensor>
     lr: float
@@ -383,7 +383,7 @@ class Adafactor {
     }
 }
 
-## Step-decay learning rate scheduler (PyTorch StepLR).
+## Step-decay learning rate scheduler.
 class StepLR {
     baseLr: float
     stepSize: int
@@ -407,7 +407,7 @@ class StepLR {
     }
 }
 
-## Cosine annealing learning rate scheduler (PyTorch CosineAnnealingLR).
+## Cosine annealing learning rate scheduler.
 class CosineAnnealingLR {
     baseLr: float
     etaMin: float
@@ -432,7 +432,7 @@ class CosineAnnealingLR {
     }
 }
 
-## Linear warmup followed by cosine decay learning rate scheduler (Optax warmup_cosine_decay_schedule).
+## Linear warmup followed by cosine decay learning rate scheduler.
 class WarmupCosineLR {
     maxLr: float
     minLr: float
@@ -458,7 +458,7 @@ class WarmupCosineLR {
     }
 }
 
-## Super-convergence OneCycle learning rate scheduler (PyTorch OneCycleLR).
+## Super-convergence OneCycle learning rate scheduler.
 class OneCycleLR {
     maxLr: float
     totalSteps: int
@@ -498,7 +498,7 @@ class OneCycleLR {
     }
 }
 
-## Plateau-aware learning rate decay scheduler (PyTorch ReduceLROnPlateau).
+## Plateau-aware learning rate decay scheduler.
 class ReduceLROnPlateau {
     lr: float
     factor: float
@@ -581,7 +581,7 @@ func initKaimingNormalTensor(t: Tensor, negativeSlope: float = 0.0, seed: int = 
     for i in range(t.size) { t.data[i] = vals.data[i] }
 }
 
-## Initialize a 2D (or reshaped-2D) Tensor in-place with an orthogonal matrix via Modified Gram-Schmidt QR (PyTorch nn.init.orthogonal_).
+## Initialize a 2D (or reshaped-2D) Tensor in-place with an orthogonal matrix via Modified Gram-Schmidt QR.
 ## @param t Target parameter Tensor.
 ## @param gain Scaling multiplier (default 1.0).
 ## @param seed Deterministic PRNG seed (default 42).
@@ -618,7 +618,7 @@ func initOrthogonal(t: Tensor, gain: float = 1.0, seed: int = 42) -> nil {
     for i in range(t.size) { t.data[i] = mat[i] * gain }
 }
 
-## Initialize a Tensor in-place from N(mean, std^2) (PyTorch nn.init.normal_).
+## Initialize a Tensor in-place from N(mean, std^2).
 ## @param t Target Tensor.
 ## @param mean Distribution mean (default 0.0).
 ## @param std Distribution standard deviation (default 1.0).
@@ -628,7 +628,7 @@ func initNormal(t: Tensor, mean: float = 0.0, std: float = 1.0, seed: int = 42) 
     for i in range(t.size) { t.data[i] = vals.data[i] }
 }
 
-## Initialize a Tensor in-place from U(lo, hi) (PyTorch nn.init.uniform_).
+## Initialize a Tensor in-place from U(lo, hi).
 ## @param t Target Tensor.
 ## @param lo Lower bound (default 0.0).
 ## @param hi Upper bound (default 1.0).
