@@ -258,7 +258,7 @@ func generateTrainingReportHtml(art: ModelArtifact) -> str {
     sb.append("<style>\n")
     sb.append(":root{--bg:#ffffff;--sub:#f4f4f5;--fg:#09090b;--muted:#52525b;--bd:#e4e4e7;--acc:#09090b;--acc-fg:#ffffff;}\n")
     sb.append("[data-theme=\"dark\"]{--bg:#000000;--sub:#111111;--fg:#ffffff;--muted:#a1a1aa;--bd:#27272a;--acc:#ffffff;--acc-fg:#000000;}\n")
-    sb.append("*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;transition:background .18s,color .18s}\n")
+    sb.append("*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 'Gilroy','Pretendard',-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;transition:background .18s,color .18s}\n")
     sb.append(".wrap{max-width:1040px;margin:0 auto;padding:32px 20px 64px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--bd)}\n")
     sb.append(".badge{display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--bd);background:var(--sub);font:600 12px monospace;color:var(--muted)}\n")
     sb.append(".btn{padding:8px 14px;border-radius:8px;border:1px solid var(--bd);background:var(--sub);color:var(--fg);font:600 13px monospace;cursor:pointer}\n")

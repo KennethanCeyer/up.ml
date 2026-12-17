@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 380" width="680" height="380" role="img" aria-label="Analytical Per-GPU Static Memory (7B Model, 8 GPUs)">
 <rect width="680" height="380" rx="8" fill="#ffffff" stroke="#e0e0e0" stroke-width="1" />
-<text x="28" y="34" fill="#111111" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Analytical Per-GPU Static Memory (7B Model, 8 GPUs)</text>
+<text x="28" y="34" fill="#111111" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Analytical Per-GPU Static Memory (7B Model, 8 GPUs)</text>
 <text x="28" y="53" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Analytical estimate for 7B params on 8 GPUs (BF16 weights/grads + FP32 AdamW)</text>
 <rect x="160.0" y="78.0" width="472.0" height="246.0" fill="#fafafa" stroke="#e0e0e0" stroke-width="1" />
 <line x1="160.0" y1="78.0" x2="160.0" y2="324.0" stroke="#e5e5e5" stroke-width="1" />
@@ -26,5 +26,5 @@
 <text x="150.0" y="302.4" text-anchor="end" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">3D (DP2 TP2 PP2)</text>
 <rect x="160.0" y="282.7" width="41.0" height="33.4" rx="2" fill="#111111" />
 <text x="207.0" y="306.5" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">13.039</text>
-<text x="396.0" y="366.0" text-anchor="middle" fill="#666666" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Estimated Static Memory per GPU (GB)</text>
+<text x="396.0" y="366.0" text-anchor="middle" fill="#666666" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Estimated Static Memory per GPU (GB)</text>
 </svg>

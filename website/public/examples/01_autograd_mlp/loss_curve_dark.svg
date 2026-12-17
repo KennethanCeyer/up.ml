@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 400" width="680" height="400" role="img" aria-label="Autograd MLP Training Loss">
 <rect width="680" height="400" rx="8" fill="#0a0a0a" stroke="#262626" stroke-width="1" />
-<text x="28" y="34" fill="#f5f5f5" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Autograd MLP Training Loss</text>
+<text x="28" y="34" fill="#f5f5f5" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Autograd MLP Training Loss</text>
 <text x="28" y="53" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">60 steps | start=0.4286 | final=0.0001 | AdamW + CosineAnnealing</text>
 <rect x="72.0" y="78.0" width="580.0" height="264.0" fill="#111111" stroke="#262626" stroke-width="1" />
 <line x1="72.0" y1="342.0" x2="652.0" y2="342.0" stroke="#222222" stroke-width="1" />
@@ -27,8 +27,8 @@
 <polyline fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="72.0,115.7 81.7,127.7 91.3,150.7 101.0,182.7 110.7,220.3 120.3,258.9 130.0,285.2 139.7,291.4 149.3,281.2 159.0,267.1 168.7,261.3 178.3,266.8 188.0,279.7 197.7,294.5 207.3,307.0 217.0,315.0 226.7,318.4 236.3,318.6 246.0,317.8 255.7,317.5 265.3,318.4 275.0,320.6 284.7,323.6 294.3,327.0 304.0,330.4 313.7,333.4 323.3,335.8 333.0,337.4 342.7,338.2 352.3,338.5 362.0,338.4 371.7,338.1 381.3,338.0 391.0,338.2 400.7,338.7 410.3,339.4 420.0,340.1 429.7,340.8 439.3,341.3 449.0,341.6 458.7,341.8 468.3,341.8 478.0,341.8 487.7,341.7 497.3,341.7 507.0,341.6 516.7,341.6 526.3,341.6 536.0,341.6 545.7,341.6 555.3,341.7 565.0,341.7 574.7,341.7 584.3,341.8 594.0,341.8 603.7,341.8 613.3,341.9 623.0,341.9 632.7,341.9 642.3,341.9" />
 <circle cx="362.0" cy="338.4" r="4" fill="#f5f5f5" />
 <text x="370.0" y="330.4" fill="#f5f5f5" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">step 30: 0.0069</text>
-<text x="362.0" y="386.0" text-anchor="middle" fill="#8c8c8c" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Training Step</text>
-<text x="18" y="210.0" text-anchor="middle" transform="rotate(-90 18 210.0)" fill="#8c8c8c" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Huber Loss</text>
+<text x="362.0" y="386.0" text-anchor="middle" fill="#8c8c8c" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Training Step</text>
+<text x="18" y="210.0" text-anchor="middle" transform="rotate(-90 18 210.0)" fill="#8c8c8c" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Huber Loss</text>
 <rect x="556.0" y="22.0" width="10" height="10" rx="2" fill="#ffffff" />
 <text x="570.0" y="30.0" fill="#f5f5f5" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Huber Loss</text>
 </svg>

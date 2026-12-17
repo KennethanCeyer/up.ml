@@ -3,7 +3,7 @@
 
   <!-- Left Panel: LoRA -->
   <rect x="24" y="20" width="406" height="276" rx="8" fill="#FAFAFA" stroke="#D4D4D8" stroke-width="1" />
-  <text x="42" y="46" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="14" font-weight="700" fill="#101216">LoRA Low-Rank Adaptation</text>
+  <text x="42" y="46" font-family="'Gilroy', Inter, system-ui, sans-serif" font-size="14" font-weight="700" fill="#101216">LoRA Low-Rank Adaptation</text>
   <text x="42" y="64" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#52525B">y = xW + (alpha / r) * xAB   (r=8: 87.5% fewer params)</text>
 
   <!-- Input x -->
@@ -16,7 +16,7 @@
 
   <!-- Frozen W -->
   <rect x="48" y="142" width="140" height="68" rx="6" fill="#F4F4F5" stroke="#E4E4E7" stroke-width="1" stroke-dasharray="4 3" />
-  <text x="118" y="168" text-anchor="middle" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="12" font-weight="700" fill="#101216">Frozen Base W</text>
+  <text x="118" y="168" text-anchor="middle" font-family="'Gilroy', Inter, system-ui, sans-serif" font-size="12" font-weight="700" fill="#101216">Frozen Base W</text>
   <text x="118" y="186" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#52525B">[d x d], grad = off</text>
   <text x="118" y="201" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10" fill="#71717A">16,384 params (128x128)</text>
 
@@ -37,12 +37,12 @@
 
   <!-- Right Panel: KV-Cache -->
   <rect x="452" y="20" width="406" height="276" rx="8" fill="#FAFAFA" stroke="#D4D4D8" stroke-width="1" />
-  <text x="470" y="46" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="14" font-weight="700" fill="#101216">Incremental KV-Cache Decode</text>
+  <text x="470" y="46" font-family="'Gilroy', Inter, system-ui, sans-serif" font-size="14" font-weight="700" fill="#101216">Incremental KV-Cache Decode</text>
   <text x="470" y="64" font-family="'Roboto Mono', monospace" font-size="10.5" fill="#52525B">O(1) new K/V projections per token with GQA + RoPE</text>
 
   <!-- Step 1: Token t -->
   <rect x="470" y="84" width="150" height="44" rx="6" fill="#F4F4F5" stroke="#D4D4D8" stroke-width="1" />
-  <text x="545" y="103" text-anchor="middle" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#101216">New Token ID</text>
+  <text x="545" y="103" text-anchor="middle" font-family="'Gilroy', Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#101216">New Token ID</text>
   <text x="545" y="119" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10" fill="#52525B">Embed + RMSNorm</text>
 
   <line x1="620" y1="106" x2="652" y2="106" stroke="#D4D4D8" stroke-width="1.4" />
@@ -50,7 +50,7 @@
 
   <!-- Step 2: QKV + RoPE -->
   <rect x="656" y="84" width="184" height="44" rx="6" fill="#F4F4F5" stroke="#D4D4D8" stroke-width="1" />
-  <text x="748" y="103" text-anchor="middle" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#101216">Q, K, V + RoPE(pos)</text>
+  <text x="748" y="103" text-anchor="middle" font-family="'Gilroy', Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#101216">Q, K, V + RoPE(pos)</text>
   <text x="748" y="119" text-anchor="middle" font-family="'Roboto Mono', monospace" font-size="10" fill="#52525B">Optional QK-Norm (Qwen3/Gemma3)</text>
 
   <!-- Arrow down to KV Cache -->
@@ -59,7 +59,7 @@
 
   <!-- KV Cache Store -->
   <rect x="470" y="156" width="370" height="54" rx="6" fill="#F4F4F5" stroke="#D4D4D8" stroke-width="1" />
-  <text x="484" y="177" font-family="'Plus Jakarta Sans', Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#101216">Per-Layer KvCache [0 .. pos]</text>
+  <text x="484" y="177" font-family="'Gilroy', Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#101216">Per-Layer KvCache [0 .. pos]</text>
   <text x="826" y="177" text-anchor="end" font-family="'Roboto Mono', monospace" font-size="10" fill="#52525B">append k_t, v_t</text>
   <rect x="484" y="186" width="60" height="14" rx="3" fill="#D4D4D8" />
   <rect x="550" y="186" width="60" height="14" rx="3" fill="#D4D4D8" />

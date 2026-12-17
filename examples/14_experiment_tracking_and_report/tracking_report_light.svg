@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 400" width="680" height="400" role="img" aria-label="Experiment Tracking and Model Artifact Report">
 <rect width="680" height="400" rx="8" fill="#ffffff" stroke="#e0e0e0" stroke-width="1" />
-<text x="28" y="34" fill="#111111" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Experiment Tracking and Model Artifact Report</text>
+<text x="28" y="34" fill="#111111" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Experiment Tracking and Model Artifact Report</text>
 <text x="28" y="53" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Real 25-epoch MLP | train 0.675 -&gt; 0.0061 | HTML report 6043B</text>
 <rect x="72.0" y="78.0" width="580.0" height="264.0" fill="#fafafa" stroke="#e0e0e0" stroke-width="1" />
 <line x1="72.0" y1="342.0" x2="652.0" y2="342.0" stroke="#e5e5e5" stroke-width="1" />
@@ -24,8 +24,8 @@
 <polygon points="91.3,342.0 91.3,119.2 110.7,139.1 130.0,175.5 149.3,221.6 168.7,269.0 188.0,301.9 207.3,321.7 226.7,329.9 246.0,330.1 265.3,326.9 284.7,324.3 304.0,323.8 323.3,325.3 342.7,327.9 362.0,330.8 381.3,333.4 400.7,335.5 420.0,337.0 439.3,338.0 458.7,338.7 478.0,339.2 497.3,339.5 516.7,339.7 536.0,339.9 555.3,340.0 555.3,342.0" fill="#111111" fill-opacity="0.22" />
 <polyline fill="none" stroke="#111111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="91.3,119.2 110.7,139.1 130.0,175.5 149.3,221.6 168.7,269.0 188.0,301.9 207.3,321.7 226.7,329.9 246.0,330.1 265.3,326.9 284.7,324.3 304.0,323.8 323.3,325.3 342.7,327.9 362.0,330.8 381.3,333.4 400.7,335.5 420.0,337.0 439.3,338.0 458.7,338.7 478.0,339.2 497.3,339.5 516.7,339.7 536.0,339.9 555.3,340.0" />
 <polyline fill="none" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" points="91.3,144.3 110.7,179.2 130.0,223.7 149.3,269.7 168.7,302.2 188.0,322.3 207.3,331.6 226.7,332.9 246.0,330.5 265.3,328.0 284.7,327.1 304.0,327.9 323.3,329.6 342.7,331.7 362.0,333.7 381.3,335.3 400.7,336.4 420.0,337.3 439.3,337.8 458.7,338.2 478.0,338.5 497.3,338.6 516.7,338.8 536.0,338.9 555.3,339.0" />
-<text x="362.0" y="386.0" text-anchor="middle" fill="#666666" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Epoch</text>
-<text x="18" y="210.0" text-anchor="middle" transform="rotate(-90 18 210.0)" fill="#666666" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">MSE Loss</text>
+<text x="362.0" y="386.0" text-anchor="middle" fill="#666666" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Epoch</text>
+<text x="18" y="210.0" text-anchor="middle" transform="rotate(-90 18 210.0)" fill="#666666" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">MSE Loss</text>
 <rect x="520.0" y="22.0" width="10" height="10" rx="2" fill="#0284c7" />
 <text x="534.0" y="30.0" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Validation Loss</text>
 <rect x="306.0" y="22.0" width="10" height="10" rx="2" fill="#111111" />

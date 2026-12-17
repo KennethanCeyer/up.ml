@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 360" width="680" height="360" role="img" aria-label="Micro-LLM Decode Latency (0.51M params, random init)">
 <rect width="680" height="360" rx="8" fill="#ffffff" stroke="#e0e0e0" stroke-width="1" />
-<text x="28" y="34" fill="#111111" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Micro-LLM Decode Latency (0.51M params, random init)</text>
+<text x="28" y="34" fill="#111111" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700">Micro-LLM Decode Latency (0.51M params, random init)</text>
 <text x="28" y="53" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">4L d=96 inter=256 V=1024 (~0.50M random params, FP32 CPU, 24 tokens)</text>
 <rect x="160.0" y="78.0" width="472.0" height="226.0" fill="#fafafa" stroke="#e0e0e0" stroke-width="1" />
 <line x1="160.0" y1="78.0" x2="160.0" y2="304.0" stroke="#e5e5e5" stroke-width="1" />
@@ -22,5 +22,5 @@
 <text x="150.0" y="270.9" text-anchor="end" fill="#111111" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">Gemma 3 arch (GeGLU)</text>
 <rect x="160.0" y="240.2" width="357.4" height="52.2" rx="2" fill="#111111" />
 <text x="523.4" y="277.2" fill="#666666" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">6.057</text>
-<text x="396.0" y="346.0" text-anchor="middle" fill="#666666" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Per-Token Decode Latency (ms/tok, lower is better)</text>
+<text x="396.0" y="346.0" text-anchor="middle" fill="#666666" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Per-Token Decode Latency (ms/tok, lower is better)</text>
 </svg>

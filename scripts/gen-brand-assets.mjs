@@ -74,13 +74,29 @@ function buildAppleTouchHtml() {
 </body></html>`;
 }
 
+function embedGilroyFaces() {
+  const dir = path.join(ROOT, "website", "public", "fonts");
+  const files = [
+    ["400", "Gilroy-Regular.woff"],
+    ["500 600", "Gilroy-Medium.woff"],
+    ["700 800", "Gilroy-Bold.woff"],
+  ];
+  return files.map(([w, fn]) => {
+    const fp = path.join(dir, fn);
+    if (!fs.existsSync(fp)) return "";
+    const b64 = fs.readFileSync(fp).toString("base64");
+    return `@font-face { font-family: 'Gilroy'; font-weight: ${w}; font-style: normal; src: url('data:font/woff;base64,${b64}') format('woff'); }`;
+  }).filter(Boolean).join("\n  ");
+}
+
 function buildOgImageHtml() {
   return `<!doctype html><html><head><meta charset="utf-8" />
 <style>
+  ${embedGilroyFaces()}
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     width: 1200px; height: 630px; background: #000000; color: #ffffff;
-    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif;
     display: flex; flex-direction: column; justify-content: space-between;
     padding: 72px 84px;
   }
