@@ -106,7 +106,7 @@ export func HomePage({ navigate, theme }) {
         <section className="eco-section eco-section-muted">
             <div className="eco-container">
                 <div className="eco-section-head">
-                    <h2 className="eco-h2">.upgraph &amp; ONNX</h2>
+                    <h2 className="eco-h2">.upgraph & ONNX</h2>
                     <a href="/docs/model-graph-and-onnx" onClick={go("/docs/model-graph-and-onnx")} className="eco-text-link">
                         <span>Graph guide</span>
                         <i className="ri-arrow-right-line" aria-hidden="true" />

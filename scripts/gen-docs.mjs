@@ -12,6 +12,7 @@ const OUT_UPX = path.join(ROOT, 'website', 'src', 'data', 'reference.upx');
 const MODULE_META = [
   { file: 'mod.up', id: 'mod', title: 'Entry Point', summary: 'Unified module re-exports and package version query.' },
   { file: 'device.up', id: 'device', title: 'Devices & Backends', summary: 'Hardware backend probing (CPU, CUDA, MPS, TPU, ROCm, Vulkan, XPU) and lexical device scopes.' },
+  { file: 'native_backend.up', id: 'native-backend', title: 'Native SIMD Kernel Backend', summary: 'Optional runtime C11/AVX-512/AVX2/NEON SIMD kernel accelerator with automatic pure-up fallback and Padé tanh.' },
   { file: 'tensor.up', id: 'tensor', title: 'Autograd & Tensors (Core Tape)', summary: 'N-dimensional Tensor container and legacy reverse-mode tape AutogradEngine.' },
   { file: 'autograd_core.up', id: 'autograd-core', title: 'N-D Dynamic Autograd Core', summary: 'Fluent Tensor receiver extensions ([float].toTensor, NdArrayView.toTensor), scoped trailing blocks (noGradScope, autocastScope, withDeviceScope), N-D broadcasting arithmetic, matmul, bmm, and einsum.' },
   { file: 'autograd_ops.up', id: 'autograd-ops', title: 'N-D Shape, Indexing & Activations', summary: 'Differentiable N-D reshape, transpose, permute, squeeze/unsqueeze, sliceAxis, gather, scatter, indexSelect, maskedFill, whereTensor, cat, stack, chunk, splitAxis, expand, repeatTensor, and math/activations.' },
@@ -114,6 +115,9 @@ function parseModule(meta) {
     const collectDoc = (idx) => {
       const doc = [];
       let j = idx - 1;
+      while (j >= 0 && /^\s*@/.test(lines[j])) {
+        j--;
+      }
       while (j >= 0 && /^\s*##/.test(lines[j])) {
         doc.unshift(lines[j]);
         j--;

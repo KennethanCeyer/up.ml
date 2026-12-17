@@ -4,6 +4,9 @@
 *.bin
 *.safetensors
 *.gguf
+native/libup_ml_native.so
+native/libup_ml_native.dylib
+native/up_ml_native.dll
 website/dist/
 website/.ssr/
 website/.cache/

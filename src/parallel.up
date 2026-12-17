@@ -8,6 +8,7 @@ import bytes
 import Tensor, mlComputeSize from tensor
 import tensor from autograd_core
 import StateDict from training
+import extUpmlGemmF64, extUpmlMhaHeadsF64, mlNativeIsAvailable from native_backend
 
 ## Parallel row-strip GEMM worker launched via upflow over raw C double buffers.
 ## @param pa Pointer to left matrix [M, K].
@@ -19,6 +20,12 @@ import StateDict from training
 ## @param n Output column dimension.
 ## @return Number of output rows computed.
 func mlParMatmulStrip(pa: Ptr, pb: Ptr, pc: Ptr, r0: int, r1: int, k: int, n: int) -> int {
+    rows = r1 - r0
+    if rows <= 0 { return 0 }
+    if mlNativeIsAvailable() {
+        extUpmlGemmF64(rows, n, k, 0, 0, 1.0, 0.0, pa.offset(r0 * k * 8), pb, pc.offset(r0 * n * 8))
+        return rows
+    }
     # Pack B into row panels once per worker so inner loop uses direct List<float> indexing (full LLVM AVX2 vectorization)
     bRows = List<List<float>>()
     for p in range(k) {
@@ -32,27 +39,14 @@ func mlParMatmulStrip(pa: Ptr, pb: Ptr, pc: Ptr, r0: int, r1: int, k: int, n: in
         aBase = i * k
         cBase = i * n
         for j in range(n) { rowAcc[j] = 0.0 }
-        p = 0
-        while p + 3 < k {
-            a0 = pa.readF64((aBase + p) * 8)
-            a1 = pa.readF64((aBase + p + 1) * 8)
-            a2 = pa.readF64((aBase + p + 2) * 8)
-            a3 = pa.readF64((aBase + p + 3) * 8)
-            br0 = bRows[p]; br1 = bRows[p + 1]; br2 = bRows[p + 2]; br3 = bRows[p + 3]
-            for j in range(n) {
-                rowAcc[j] += a0 * br0[j] + a1 * br1[j] + a2 * br2[j] + a3 * br3[j]
-            }
-            p += 4
-        }
-        while p < k {
+        for p in range(k) {
             a0 = pa.readF64((aBase + p) * 8)
             br0 = bRows[p]
             for j in range(n) { rowAcc[j] += a0 * br0[j] }
-            p += 1
         }
         for j in range(n) { pc.writeF64((cBase + j) * 8, rowAcc[j]) }
     }
-    return r1 - r0
+    return rows
 }
 
 ## Parallel batched matmul worker handling batch slice range [b0, b1).
@@ -99,12 +93,17 @@ func mlParBmmStrip(pa: Ptr, pb: Ptr, pc: Ptr, b0: int, b1: int, m: int, k: int, 
 ## @param causal Non-zero enables causal lower-triangular masking.
 ## @return Number of heads evaluated.
 func mlParMhaHeadWorker(pq: Ptr, pk: Ptr, pv: Ptr, po: Ptr, seqLen: int, dModel: int, headDim: int, h0: int, h1: int, causal: int) -> int {
+    if h1 <= h0 { return 0 }
+    if mlNativeIsAvailable() {
+        extUpmlMhaHeadsF64(seqLen, dModel, headDim, h0, h1, causal, pq, pk, pv, po)
+        return h1 - h0
+    }
     invScale = 1.0 / sqrt(float(max(1, headDim)))
+    scores = listFill(seqLen, 0.0)
     for h in range(h0, h1) {
         hOff = h * headDim
         for t in range(seqLen) {
             limit = causal != 0 ? t + 1 : seqLen
-            scores = listFill(limit, 0.0)
             mx = -1e30
             for s in range(limit) {
                 dot = 0.0
@@ -301,10 +300,24 @@ class MlFlowPool {
     ## @return Product Tensor of shape [M, N].
     func parallelMatmul(a: Tensor, b: Tensor) -> Tensor {
         m = a.shape[0]; k = a.shape[1]; n = b.shape[1]
-        memA = c.alloc(m * k * 8); memB = c.alloc(k * n * 8); memC = c.alloc(m * n * 8)
-        pa = memA.ptr(); pb = memB.ptr(); pc = memC.ptr()
-        for i in range(m * k) { pa.writeF64(i * 8, a.data[i]) }
-        for i in range(k * n) { pb.writeF64(i * 8, b.data[i]) }
+        out = listFill(m * n, 0.0)
+        if m == 0 || n == 0 || k == 0 { return tensor(out, [m, n], false) }
+        pa = a.data.cPtr(); pb = b.data.cPtr(); pc = out.cPtr()
+        if this.workers <= 1 {
+            if mlNativeIsAvailable() {
+                extUpmlGemmF64(m, n, k, 0, 0, 1.0, 0.0, pa, pb, pc)
+                return tensor(out, [m, n], false)
+            }
+            ad = a.data; bd = b.data
+            for i in range(m) {
+                aBase = i * k; cBase = i * n
+                for p in range(k) {
+                    av = ad[aBase + p]; bBase = p * n
+                    for j in range(n) { out[cBase + j] += av * bd[bBase + j] }
+                }
+            }
+            return tensor(out, [m, n], false)
+        }
         w = this.workers < m ? this.workers : m
         chunk = (m + w - 1) / max(1, w)
         flows = List<UpFlow<int>>()
@@ -316,8 +329,6 @@ class MlFlowPool {
             r0 = r1
         }
         for fi in range(len(flows)) { _ = down flows[fi] }
-        out = listFill(m * n, 0.0)
-        for i in range(m * n) { out[i] = pc.readF64(i * 8) }
         return tensor(out, [m, n], false)
     }
 
@@ -356,28 +367,30 @@ class MlFlowPool {
     ## @return Attention context Tensor [T, D].
     func parallelMultiHeadAttention(q: Tensor, k: Tensor, v: Tensor, numHeads: int, causal: bool = false) -> Tensor {
         seqLen = q.shape[0]; dModel = q.shape[1]
-        headDim = dModel / max(1, numHeads)
+        nh = max(1, numHeads)
+        headDim = dModel / nh
         sz = seqLen * dModel
-        memQ = c.alloc(sz * 8); memK = c.alloc(sz * 8); memV = c.alloc(sz * 8); memO = c.alloc(sz * 8)
-        pq = memQ.ptr(); pk = memK.ptr(); pv = memV.ptr(); po = memO.ptr()
-        for i in range(sz) {
-            pq.writeF64(i * 8, q.data[i])
-            pk.writeF64(i * 8, k.data[i])
-            pv.writeF64(i * 8, v.data[i])
+        out = listFill(sz, 0.0)
+        if sz == 0 { return tensor(out, [seqLen, dModel], false) }
+        pq = q.data.cPtr(); pk = k.data.cPtr(); pv = v.data.cPtr(); po = out.cPtr()
+        if this.workers <= 1 {
+            if mlNativeIsAvailable() {
+                extUpmlMhaHeadsF64(seqLen, dModel, headDim, 0, nh, causal ? 1 : 0, pq, pk, pv, po)
+                return tensor(out, [seqLen, dModel], false)
+            }
+            return flashMultiHeadAttention(q, k, v, nh, causal, 32)
         }
-        w = this.workers < numHeads ? this.workers : numHeads
-        chunk = (numHeads + w - 1) / max(1, w)
+        w = this.workers < nh ? this.workers : nh
+        chunk = (nh + w - 1) / max(1, w)
         flows = List<UpFlow<int>>()
         h0 = 0
-        while h0 < numHeads {
+        while h0 < nh {
             h1 = h0 + chunk
-            if h1 > numHeads { h1 = numHeads }
+            if h1 > nh { h1 = nh }
             flows.push(up mlParMhaHeadWorker(pq, pk, pv, po, seqLen, dModel, headDim, h0, h1, causal ? 1 : 0))
             h0 = h1
         }
         for fi in range(len(flows)) { _ = down flows[fi] }
-        out = listFill(sz, 0.0)
-        for i in range(sz) { out[i] = po.readF64(i * 8) }
         return tensor(out, [seqLen, dModel], false)
     }
 
@@ -617,3 +630,94 @@ func saveCheckpointAsync(sd: StateDict, path: str) -> int {
     f = up mlAsyncWriteFileWorker(path, out.ptr(), total)
     return down f
 }
+
+## Compute Flash-style online-softmax tiled Multi-Head Attention over Q, K, V [T, D] in O(T) working memory.
+## @param q Query Tensor of shape [seqLen, dModel].
+## @param k Key Tensor of shape [seqLen, dModel].
+## @param v Value Tensor of shape [seqLen, dModel].
+## @param numHeads Number of attention heads dividing dModel.
+## @param causal Apply lower-triangular causal attention masking when true.
+## @param blockSize Key/value tile size for online-softmax accumulation (default 32).
+## @return Attention context Tensor of shape [seqLen, dModel].
+func flashMultiHeadAttention(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    numHeads: int,
+    causal: bool = false,
+    blockSize: int = 32
+) -> Tensor {
+    if len(q.shape) != 2 || len(k.shape) != 2 || len(v.shape) != 2 {
+        throw Error("flashMultiHeadAttention expects 2D [seqLen, dModel] tensors; got q=" + str(q.shape) + ", k=" + str(k.shape) + ", v=" + str(v.shape))
+    }
+    seqLen = q.shape[0]; dModel = q.shape[1]
+    nh = max(1, numHeads)
+    if dModel % nh != 0 {
+        throw Error("flashMultiHeadAttention: dModel (" + str(dModel) + ") must be divisible by numHeads (" + str(nh) + ")")
+    }
+    headDim = dModel / nh
+    sz = seqLen * dModel
+    out = listFill(sz, 0.0)
+    if sz == 0 { return tensor(out, [seqLen, dModel], false) }
+    if mlNativeIsAvailable() {
+        extUpmlMhaHeadsF64(seqLen, dModel, headDim, 0, nh, causal ? 1 : 0, q.data.cPtr(), k.data.cPtr(), v.data.cPtr(), out.cPtr())
+        return tensor(out, [seqLen, dModel], false)
+    }
+    qd = q.data; kd = k.data; vd = v.data
+    invScale = 1.0 / sqrt(float(max(1, headDim)))
+    bk = max(1, blockSize)
+    tileScores = listFill(bk, 0.0)
+    oAcc = listFill(headDim, 0.0)
+    for h in range(nh) {
+        hOff = h * headDim
+        for t in range(seqLen) {
+            qBase = t * dModel + hOff
+            limit = causal ? t + 1 : seqLen
+            mPrev = -1e30
+            lPrev = 0.0
+            for d in range(headDim) { oAcc[d] = 0.0 }
+            k0 = 0
+            while k0 < limit {
+                kEnd = k0 + bk
+                if kEnd > limit { kEnd = limit }
+                bLen = kEnd - k0
+                mBlk = -1e30
+                for bi in range(bLen) {
+                    kBase = (k0 + bi) * dModel + hOff
+                    dot = 0.0
+                    for d in range(headDim) { dot += qd[qBase + d] * kd[kBase + d] }
+                    sc = dot * invScale
+                    tileScores[bi] = sc
+                    if sc > mBlk { mBlk = sc }
+                }
+                mNew = mPrev > mBlk ? mPrev : mBlk
+                alpha = math.exp(mPrev - mNew)
+                lNew = lPrev * alpha
+                for d in range(headDim) { oAcc[d] *= alpha }
+                for bi in range(bLen) {
+                    p = math.exp(tileScores[bi] - mNew)
+                    lNew += p
+                    vBase = (k0 + bi) * dModel + hOff
+                    for d in range(headDim) { oAcc[d] += p * vd[vBase + d] }
+                }
+                mPrev = mNew
+                lPrev = lNew
+                k0 = kEnd
+            }
+            invL = 1.0 / max(1e-30, lPrev)
+            for d in range(headDim) { out[qBase + d] = oAcc[d] * invL }
+        }
+    }
+    return tensor(out, [seqLen, dModel], false)
+}
+
+## Compute single-head Flash-style tiled scaled dot-product attention via Tensor receiver extension.
+## @param k Key Tensor of shape [seqLen, headDim].
+## @param v Value Tensor of shape [seqLen, headDim].
+## @param causal Apply lower-triangular causal mask when true.
+## @param blockSize Key/value tile size for online softmax (default 32).
+## @return Attention context Tensor of shape [seqLen, headDim].
+func Tensor.flashAttention(k: Tensor, v: Tensor, causal: bool = false, blockSize: int = 32) -> Tensor {
+    return flashMultiHeadAttention(this, k, v, 1, causal, blockSize)
+}
+

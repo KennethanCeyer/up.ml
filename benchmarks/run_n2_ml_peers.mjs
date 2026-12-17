@@ -227,6 +227,12 @@ function main() {
           methodology: 'Warmup >= 5 iterations, median of 15 to 19 timed runs, cross-framework numerical parity verified.',
         };
 
+  const nativeBuild = path.join(ROOT, 'scripts', 'build-native.sh');
+  if (fs.existsSync(nativeBuild)) {
+    console.log('[n2-bench] Building optional native SIMD kernel library (native/up_ml_kernels.c, -O3 -march=native)...');
+    execFileSync('bash', [nativeBuild], { cwd: ROOT, stdio: 'inherit' });
+  }
+
   const binPath = path.join(os.tmpdir(), 'up_ml_n2_bench_o3');
   console.log(`[n2-bench] Compiling benchmarks/bench_up_ml_n2.up with ${upBin} build -O3...`);
   execFileSync(upBin, ['build', '-O3', '--no-cache', '-o', binPath, 'benchmarks/bench_up_ml_n2.up'], {

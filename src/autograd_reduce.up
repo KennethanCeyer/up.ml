@@ -3,6 +3,7 @@
 import math
 import Tensor, mlComputeSize, mlComputeStrides from tensor
 import DynOp, mlDynTensor, mlNormDim from autograd_core
+import extUpmlRmsNormF64, mlNativeIsAvailable from native_backend
 
 ## Result returned by Tensor.topk and Tensor.sortTensor containing sorted values and corresponding integer indices.
 class TopKResult {
@@ -112,16 +113,22 @@ func Tensor.rmsNorm(weight: Tensor, eps: float = 1e-5) -> Tensor {
     cols = this.shape[len(this.shape) - 1]
     rows = this.size / max(1, cols)
     out = listFill(this.size, 0.0)
+    needGrad = this.requiresGrad || weight.requiresGrad
+    if !needGrad && mlNativeIsAvailable() && this.size > 0 {
+        extUpmlRmsNormF64(rows, cols, this.data.cPtr(), weight.data.cPtr(), eps, out.cPtr())
+        return mlDynTensor(this.shape, out, false, DynOp.RmsNorm, [this, weight], [rows, cols], List<float>())
+    }
     invRms = listFill(rows, 0.0)
+    xd = this.data; wd = weight.data
+    invCols = 1.0 / float(cols)
     for r in range(rows) {
         base = r * cols
         sq = 0.0
-        for c in range(cols) { v = this.data[base + c]; sq += v * v }
-        ir = 1.0 / sqrt(sq / float(cols) + eps)
+        for c in range(cols) { v = xd[base + c]; sq += v * v }
+        ir = 1.0 / sqrt(sq * invCols + eps)
         invRms[r] = ir
-        for c in range(cols) { out[base + c] = this.data[base + c] * ir * weight.data[c] }
+        for c in range(cols) { out[base + c] = xd[base + c] * ir * wd[c] }
     }
-    needGrad = this.requiresGrad || weight.requiresGrad
     return mlDynTensor(this.shape, out, needGrad, DynOp.RmsNorm, [this, weight], [rows, cols], invRms)
 }
 

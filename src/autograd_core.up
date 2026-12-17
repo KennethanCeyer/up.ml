@@ -5,6 +5,7 @@ import math
 import Device, deviceCpu, deviceCuda, deviceMps, deviceTpu, deviceRocm, deviceVulkan, deviceXpu, mlClamp from device
 import Tensor, mlComputeSize, mlComputeStrides from tensor
 import NdArrayView, quantizeAutocast from context
+import extUpmlAddBias2dF64, extUpmlGemmF64, mlNativeIsAvailable from native_backend
 
 ## Dynamic autograd graph operation tags stored on Tensor.opTag.
 enum DynOp {
@@ -421,7 +422,19 @@ func Tensor.add(other: Tensor) -> Tensor {
     outSize = mlComputeSize(outShape)
     out = listFill(outSize, 0.0)
     if this.size == outSize && other.size == outSize && len(this.shape) == len(other.shape) {
-        for i in range(outSize) { out[i] = this.data[i] + other.data[i] }
+        ad = this.data; bd = other.data
+        for i in range(outSize) { out[i] = ad[i] + bd[i] }
+    } else if len(this.shape) == 2 && len(other.shape) == 1 && this.shape[1] == other.shape[0] {
+        m = this.shape[0]; n = this.shape[1]
+        if mlNativeIsAvailable() && outSize > 0 {
+            extUpmlAddBias2dF64(m, n, this.data.cPtr(), other.data.cPtr(), out.cPtr())
+        } else {
+            ad = this.data; bd = other.data
+            for r in range(m) {
+                base = r * n
+                for c in range(n) { out[base + c] = ad[base + c] + bd[c] }
+            }
+        }
     } else {
         nd = len(outShape)
         stO = mlComputeStrides(outShape)
@@ -564,13 +577,20 @@ func Tensor.matmul(other: Tensor) -> Tensor {
     }
     if na == 2 && nb == 2 {
         m = this.shape[0]; k = this.shape[1]; n = other.shape[1]
+        if k != other.shape[0] {
+            throw Error("Tensor.matmul shape mismatch: left=" + str(this.shape) + ", right=" + str(other.shape))
+        }
         out = listFill(m * n, 0.0)
-        ad = this.data; bd = other.data
-        for i in range(m) {
-            aBase = i * k; cBase = i * n
-            for p in range(k) {
-                av = ad[aBase + p]; bBase = p * n
-                for j in range(n) { out[cBase + j] += av * bd[bBase + j] }
+        if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
+            extUpmlGemmF64(m, n, k, 0, 0, 1.0, 0.0, this.data.cPtr(), other.data.cPtr(), out.cPtr())
+        } else {
+            ad = this.data; bd = other.data
+            for i in range(m) {
+                aBase = i * k; cBase = i * n
+                for p in range(k) {
+                    av = ad[aBase + p]; bBase = p * n
+                    for j in range(n) { out[cBase + j] += av * bd[bBase + j] }
+                }
             }
         }
         return mlDynTensor([m, n], out, this.requiresGrad || other.requiresGrad, DynOp.Matmul, [this, other], [2, m, k, n, 1], List<float>())

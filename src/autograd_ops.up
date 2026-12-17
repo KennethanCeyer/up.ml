@@ -4,6 +4,7 @@ import math
 import mlClamp from device
 import Tensor, mlComputeSize, mlComputeStrides from tensor
 import DynOp, mlDynTensor, mlNormDim, mlTransposeAxes, mlBroadcastShape, mlBroadcastStrides from autograd_core
+import extUpmlGeluF64, extUpmlReluFwdF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 
 ## Reshape this tensor to newShape (supports one -1 inferred dimension) with full autograd.
 ## @param newShape Target shape list.
@@ -483,8 +484,17 @@ func Tensor.sigmoid() -> Tensor {
 ## Apply element-wise ReLU activation max(0, x) with full autograd.
 ## @return ReLU tensor.
 func Tensor.relu() -> Tensor {
-    out = listFill(this.size, 0.0)
-    for i in range(this.size) { if this.data[i] > 0.0 { out[i] = this.data[i] } }
+    n = this.size
+    out = listFill(n, 0.0)
+    if mlNativeIsAvailable() && n > 0 {
+        extUpmlReluFwdF64(n, this.data.cPtr(), out.cPtr())
+    } else {
+        ad = this.data
+        for i in range(n) {
+            v = ad[i]
+            out[i] = v > 0.0 ? v : 0.0
+        }
+    }
     return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Relu, [this], List<int>(), List<float>())
 }
 
@@ -503,14 +513,18 @@ func Tensor.leakyRelu(negativeSlope: float = 0.01) -> Tensor {
 ## Apply element-wise tanh-approximated GELU activation with full autograd.
 ## @return GELU tensor.
 func Tensor.gelu() -> Tensor {
-    c = sqrt(2.0 / 3.14159265358979323846)
-    out = listFill(this.size, 0.0)
-    for i in range(this.size) {
-        x = this.data[i]
-        u = c * (x + 0.044715 * x * x * x)
-        e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0))
-        th = (e2 - 1.0) / (e2 + 1.0)
-        out[i] = 0.5 * x * (1.0 + th)
+    n = this.size
+    out = listFill(n, 0.0)
+    if mlNativeIsAvailable() && n > 0 {
+        extUpmlGeluF64(n, this.data.cPtr(), out.cPtr())
+    } else {
+        c0 = 0.7978845608028654
+        ad = this.data
+        for i in range(n) {
+            x = ad[i]
+            u = c0 * (x + 0.044715 * x * x * x)
+            out[i] = 0.5 * x * (1.0 + mlPadeTanh(u))
+        }
     }
     return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Gelu, [this], List<int>(), List<float>())
 }

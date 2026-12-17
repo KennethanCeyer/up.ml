@@ -1,0 +1,298 @@
+# up.ml: Tests for native SIMD backend probe, zero-allocation autograd arena, Flash-style tiled attention,
+# fused optimizer kernels, 1-byte INT8 serving, and expanded .upgraph / ONNX operators & diagnostics.
+
+import bytes
+import math
+import {
+    AdamWOptimizer,
+    AutogradEngine,
+    GraphDType,
+    GraphInferenceSession,
+    GraphNode,
+    LinearLayer,
+    MlFlowPool,
+    ModelGraph,
+    QuantizedLinearInt8,
+    SgdOptimizer,
+    Tensor,
+    deviceCpu,
+    exportToOnnxBytes,
+    flashMultiHeadAttention,
+    fusedAdamWStep,
+    fusedSgdStep,
+    graphAttrFloat,
+    graphAttrInt,
+    importFromOnnxBytes,
+    mlNativeBackend,
+    mlNativeIsAvailable,
+    mlPadeTanh,
+    mlResetNativeProbe,
+    mlSetForcePureUp,
+    ones,
+    quantizedLinearInt8FromBytes,
+    tensor,
+    zeros
+} from mod
+
+test "up.ml native backend probe, Padé tanh accuracy, and zero-allocation autograd arena" {
+    mlResetNativeProbe()
+    be = mlNativeBackend()
+    assertTrue(be == "native-simd" || be == "pure-up")
+    assertEq(mlNativeIsAvailable(), be == "native-simd")
+
+    # Padé [9/8] tanh parity against exp-based tanh across [-12, 12]
+    xs = [-12.0, -5.0, -2.0, -0.5, 0.0, 0.5, 2.0, 5.0, 12.0]
+    for i in range(len(xs)) {
+        x = xs[i]
+        e2 = math.exp(2.0 * (x > 12.0 ? 12.0 : (x < -12.0 ? -12.0 : x)))
+        ref = (e2 - 1.0) / (e2 + 1.0)
+        assertTrue(abs(mlPadeTanh(x) - ref) < 1e-6)
+    }
+
+    # Zero-allocation tape recycling in AutogradEngine
+    eng = AutogradEngine(deviceCpu(), 7)
+    l1 = LinearLayer(eng, 8, 12)
+    l2 = LinearLayer(eng, 12, 4)
+    ps = List<Tensor>()
+    ps.extend(l1.params()); ps.extend(l2.params())
+    opt = AdamWOptimizer(ps, 1e-2, 0.9, 0.999, 1e-8, 0.01)
+    x = eng.randnTensor([4, 8], 0.3, false)
+    y = eng.randnTensor([4, 4], 0.3, false)
+    baseLive = len(eng.tensors)
+
+    for step in range(6) {
+        eng.clearTape()
+        opt.zeroGrad()
+        h = eng.gelu(eng.relu(l1.forward(eng, x)))
+        loss = eng.mseLoss(l2.forward(eng, h), y)
+        eng.backward(loss)
+        opt.step()
+    }
+    eng.clearTape()
+    stats = eng.arenaStats()
+    assertTrue(stats[0] > 0)
+    assertTrue(stats[1] > 0)
+    assertEq(stats[2], baseLive)
+
+    # Shape mismatch error diagnostics
+    badMatmul = false
+    try { _ = eng.matmul(eng.zeros([2, 3], false), eng.zeros([4, 2], false)) } catch e { badMatmul = true }
+    assertTrue(badMatmul)
+
+    badLinear = false
+    try { _ = eng.linear(eng.zeros([2, 3], false), eng.zeros([5, 2], false), eng.zeros([2], false)) } catch e { badLinear = true }
+    assertTrue(badLinear)
+
+    badDyn = false
+    try { _ = zeros([2, 3]).matmul(zeros([5, 2])) } catch e { badDyn = true }
+    assertTrue(badDyn)
+}
+
+test "up.ml Flash-style tiled causal/full attention, fused SGD/AdamW kernels, and 1-byte INT8 serving" {
+    # Flash-style tiled multi-head attention vs MlFlowPool reference
+    seqLen = 16; dModel = 16; numHeads = 4
+    qd = listFill(seqLen * dModel, 0.0)
+    kd = listFill(seqLen * dModel, 0.0)
+    vd = listFill(seqLen * dModel, 0.0)
+    for i in range(seqLen * dModel) {
+        qd[i] = math.sin(float(i + 1) * 0.21) * 0.3
+        kd[i] = math.cos(float(i + 1) * 0.17) * 0.3
+        vd[i] = math.sin(float(i + 1) * 0.13) * 0.3
+    }
+    q = tensor(qd, [seqLen, dModel], false)
+    k = tensor(kd, [seqLen, dModel], false)
+    v = tensor(vd, [seqLen, dModel], false)
+    pool = MlFlowPool(2)
+    refCausal = pool.parallelMultiHeadAttention(q, k, v, numHeads, true)
+    flashCausal = flashMultiHeadAttention(q, k, v, numHeads, true, 4)
+    for i in range(refCausal.size) {
+        assertTrue(abs(refCausal.data[i] - flashCausal.data[i]) < 1e-5)
+    }
+
+    # Single-head Tensor.flashAttention extension
+    sh = q.flashAttention(k, v, false, 8)
+    assertEq(sh.shape[0], seqLen)
+    assertEq(sh.shape[1], dModel)
+
+    # Error diagnostics on invalid attention shapes/heads
+    badRank = false
+    try { _ = flashMultiHeadAttention(zeros([4]), zeros([4]), zeros([4]), 1, false, 4) } catch e { badRank = true }
+    assertTrue(badRank)
+    badHeads = false
+    try { _ = flashMultiHeadAttention(q, k, v, 3, false, 4) } catch e { badHeads = true }
+    assertTrue(badHeads)
+
+    # Fused SGD and AdamW functional helpers
+    pSgd = [1.0, -2.0, 0.5, 3.0]
+    gSgd = [0.2, -0.4, 0.1, -0.5]
+    vSgd = [0.0, 0.0, 0.0, 0.0]
+    fusedSgdStep(pSgd, gSgd, vSgd, 0.1, 0.9, 0.01)
+    assertTrue(pSgd[0] < 1.0 && pSgd[1] > -2.0)
+
+    engS = AutogradEngine(deviceCpu(), 11)
+    tp = engS.makeTensor([4], [1.0, -2.0, 0.5, 3.0], true)
+    tp.grad = [0.2, -0.4, 0.1, -0.5]
+    sgd = SgdOptimizer([tp], 0.1, 0.9, 0.01)
+    sgd.step()
+    for i in range(4) { assertTrue(abs(tp.data[i] - pSgd[i]) < 1e-12) }
+
+    pAw = [0.5, -0.5, 1.0, -1.0]
+    gAw = [0.1, -0.2, 0.05, -0.15]
+    mAw = [0.0, 0.0, 0.0, 0.0]
+    vAw = [0.0, 0.0, 0.0, 0.0]
+    fusedAdamWStep(pAw, gAw, mAw, vAw, 1, 1e-2, 0.9, 0.999, 1e-8, 0.01)
+    assertTrue(pAw[0] < 0.5 && pAw[1] > -0.5)
+
+    # 1-byte INT8 serving: quantizedLinearInt8FromBytes + matvecInto + weightBytes
+    qb = bytes.alloc(4 * 8)
+    pQ = qb.ptr()
+    for o in range(4) {
+        for i in range(8) { pQ.writeU8(o * 8 + i, ((o * 3 + i - 4) & 255)) }
+    }
+    ql = quantizedLinearInt8FromBytes(qb, [0.01, 0.02, 0.01, 0.02], 4, 8)
+    assertEq(ql.weightBytes(), 4 * 8 + 4 * 8)
+    outBuf = listFill(4, 0.0)
+    xIn = [1.0, -1.0, 0.5, 0.25, -0.5, 1.0, 0.0, 0.5]
+    ql.matvecInto(xIn, outBuf)
+    outAlloc = ql.matvec(xIn)
+    for o in range(4) { assertTrue(abs(outBuf[o] - outAlloc[o]) < 1e-12) }
+}
+
+test "up.ml expanded .upgraph & ONNX operators (LayerNorm, LeakyRelu, Clip, Div, Transpose) and diagnostics" {
+    g = ModelGraph("expanded_ops", 18)
+    _ = g.addInput("x", GraphDType.F32, [2, 4], ["", ""])
+    _ = g.addOutput("y", GraphDType.F32, [4, 2], ["", ""])
+    _ = g.addWeight("ln_g", [4], [1.0, 1.0, 1.0, 1.0])
+    _ = g.addWeight("ln_b", [4], [0.0, 0.0, 0.0, 0.0])
+    _ = g.addWeight("div_c", [4], [2.0, 2.0, 2.0, 2.0])
+
+    lnNd = GraphNode("ln1", "LayerNorm", ["x", "ln_g", "ln_b"], ["h1"])
+    _ = lnNd.addAttr(graphAttrFloat("eps", 1e-5))
+    _ = g.addNode(lnNd)
+
+    lrNd = GraphNode("lr1", "LeakyRelu", ["h1"], ["h2"])
+    _ = lrNd.addAttr(graphAttrFloat("alpha", 0.1))
+    _ = g.addNode(lrNd)
+
+    clNd = GraphNode("cl1", "Clip", ["h2"], ["h3"])
+    _ = clNd.addAttr(graphAttrFloat("min", -1.0))
+    _ = clNd.addAttr(graphAttrFloat("max", 1.0))
+    _ = g.addNode(clNd)
+
+    _ = g.addNode(GraphNode("dv1", "Div", ["h3", "div_c"], ["h4"]))
+
+    trNd = GraphNode("tr1", "Transpose", ["h4"], ["y"])
+    _ = trNd.addAttr(graphAttrInt("rows", 2))
+    _ = trNd.addAttr(graphAttrInt("cols", 4))
+    _ = g.addNode(trNd)
+
+    sess = GraphInferenceSession(g)
+    feed = Map<str, List<float>>()
+    feed["x"] = [-2.0, -1.0, 1.0, 2.0, 0.0, 2.0, 4.0, 6.0]
+    res = sess.run(feed)
+    assertEq(len(res["y"]), 8)
+
+    # ONNX round-trip lowers LayerNorm -> LayerNormalization and imports back -> LayerNorm
+    onnxBytes = exportToOnnxBytes(g)
+    g2 = importFromOnnxBytes(onnxBytes)
+    assertEq(g2.nodes[0].opType, "LayerNorm")
+    sess2 = GraphInferenceSession(g2)
+    res2 = sess2.run(feed)
+    for i in range(8) { assertTrue(abs(res["y"][i] - res2["y"][i]) < 1e-6) }
+
+    # Missing required input diagnostic
+    missingErr = false
+    try { _ = sess.run(Map<str, List<float>>()) } catch e { missingErr = true }
+    assertTrue(missingErr)
+
+    # Unsupported operator diagnostic
+    gBad = ModelGraph("bad_op", 18)
+    _ = gBad.addInput("x", GraphDType.F32, [2], [""])
+    _ = gBad.addOutput("y", GraphDType.F32, [2], [""])
+    _ = gBad.addNode(GraphNode("u1", "NonExistentOp", ["x"], ["y"]))
+    sessBad = GraphInferenceSession(gBad)
+    fBad = Map<str, List<float>>()
+    fBad["x"] = [1.0, 2.0]
+    badOpErr = false
+    try { _ = sessBad.run(fBad) } catch e { badOpErr = true }
+    assertTrue(badOpErr)
+}
+
+test "up.ml native-simd vs pure-up fallback exact numerical parity across all accelerated kernels" {
+    # Capture outputs under default backend, then force pure-up and verify exact parity
+    a = tensor([0.2, -0.3, 0.5, 0.1, -0.4, 0.6, -0.2, 0.3], [2, 4], false)
+    w = tensor([0.1, 0.2, -0.1, 0.3, 0.2, -0.3, 0.4, 0.1, -0.2, 0.5, 0.1, -0.1, 0.3, -0.2, 0.2, 0.4], [4, 4], false)
+    b = tensor([0.05, -0.02, 0.01, 0.03], [4], false)
+    res = tensor([0.1, 0.2, -0.1, 0.0, 0.2, -0.1, 0.3, -0.2], [2, 4], false)
+    gam = ones([4]); bet = zeros([4])
+
+    refMm = a.matmul(w).add(b).gelu()
+    refLazy = a.lazy().linear(w, b).gelu().residualLayerNorm(res, gam, bet, 1e-5).eval()
+    refRn = a.rmsNorm(gam, 1e-5)
+    pool1 = MlFlowPool(1); pool2 = MlFlowPool(2)
+    refPm1 = pool1.parallelMatmul(a, w)
+    refPm2 = pool2.parallelMatmul(a, w)
+    refMha1 = pool1.parallelMultiHeadAttention(a, a, a, 2, true)
+    refMha2 = pool2.parallelMultiHeadAttention(a, a, a, 2, true)
+
+    mlSetForcePureUp(true)
+    assertEq(mlNativeBackend(), "pure-up")
+    pureMm = a.matmul(w).add(b).gelu()
+    pureRelu = a.relu()
+    assertTrue(pureRelu.data[0] > 0.0 && pureRelu.data[1] == 0.0)
+    pureLazy = a.lazy().linear(w, b).gelu().residualLayerNorm(res, gam, bet, 1e-5).eval()
+    pureRn = a.rmsNorm(gam, 1e-5)
+    purePm1 = pool1.parallelMatmul(a, w)
+    purePm2 = pool2.parallelMatmul(a, w)
+    pureMha1 = pool1.parallelMultiHeadAttention(a, a, a, 2, true)
+    pureMha2 = pool2.parallelMultiHeadAttention(a, a, a, 2, true)
+    pureFlash = flashMultiHeadAttention(a, a, a, 2, true, 1)
+
+    for i in range(refMm.size) {
+        assertTrue(abs(refMm.data[i] - pureMm.data[i]) < 1e-6)
+        assertTrue(abs(refLazy.data[i] - pureLazy.data[i]) < 1e-6)
+        assertTrue(abs(refRn.data[i] - pureRn.data[i]) < 1e-6)
+        assertTrue(abs(refPm1.data[i] - purePm1.data[i]) < 1e-6)
+        assertTrue(abs(refPm2.data[i] - purePm2.data[i]) < 1e-6)
+        assertTrue(abs(refMha1.data[i] - pureMha1.data[i]) < 1e-5)
+        assertTrue(abs(refMha2.data[i] - pureMha2.data[i]) < 1e-5)
+        assertTrue(abs(pureMha1.data[i] - pureFlash.data[i]) < 1e-6)
+    }
+
+    # Exercise pure-up AutogradEngine, AdamW, SGD, QuantizedLinearInt8, and GraphInferenceSession
+    eng = AutogradEngine(deviceCpu(), 19)
+    l1 = LinearLayer(eng, 4, 4)
+    xE = eng.makeTensor([2, 4], a.data.clone(), true)
+    yE = eng.makeTensor([2, 4], res.data.clone(), false)
+    optAw = AdamWOptimizer(l1.params(), 1e-2, 0.9, 0.999, 1e-8, 0.01)
+    optSgd = SgdOptimizer(l1.params(), 1e-2, 0.9, 0.01)
+    eng.clearTape(); optAw.zeroGrad()
+    loss = eng.mseLoss(eng.gelu(eng.relu(eng.matmul(l1.forward(eng, xE), eng.ones([4, 4], true)))), yE)
+    eng.backward(loss)
+    optAw.step()
+    optSgd.step()
+    pTmp = [1.0, 2.0]; gTmp = [0.1, -0.1]; vTmp = [0.0, 0.0]
+    fusedSgdStep(pTmp, gTmp, vTmp, 0.1, 0.9, 0.01)
+    assertTrue(pTmp[0] < 1.0)
+    eng.clearTape()
+
+    qi = QuantizedLinearInt8(w.data, 4, 4)
+    mv = qi.matvec([0.2, -0.3, 0.5, 0.1])
+    assertEq(len(mv), 4)
+
+    g = ModelGraph("pure_mm", 18)
+    _ = g.addInput("x", GraphDType.F32, [2, 4], ["", ""])
+    _ = g.addOutput("y", GraphDType.F32, [2, 4], ["", ""])
+    _ = g.addWeight("w", [4, 4], w.data)
+    _ = g.addWeight("b", [4], b.data)
+    _ = g.addNode(GraphNode("mm", "Gemm", ["x", "w", "b"], ["y"]))
+    sess = GraphInferenceSession(g)
+    fm = Map<str, List<float>>()
+    fm["x"] = a.data
+    ro = sess.run(fm)
+    assertEq(len(ro["y"]), 8)
+
+    # Restore default native probing
+    mlSetForcePureUp(false)
+}
+

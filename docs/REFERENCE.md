@@ -1,11 +1,12 @@
 # up.ml API Reference
 
-Complete API reference across all 40 modules in `up.ml`.
+Complete API reference across all 41 modules in `up.ml`.
 
 ## Modules
 
 - [Entry Point (`src/mod.up`)](#mod): Unified module re-exports and package version query.
 - [Devices & Backends (`src/device.up`)](#device): Hardware backend probing (CPU, CUDA, MPS, TPU, ROCm, Vulkan, XPU) and lexical device scopes.
+- [Native SIMD Kernel Backend (`src/native_backend.up`)](#native-backend): Optional runtime C11/AVX-512/AVX2/NEON SIMD kernel accelerator with automatic pure-up fallback and Padé tanh.
 - [Autograd & Tensors (Core Tape) (`src/tensor.up`)](#tensor): N-dimensional Tensor container and legacy reverse-mode tape AutogradEngine.
 - [N-D Dynamic Autograd Core (`src/autograd_core.up`)](#autograd-core): Fluent Tensor receiver extensions ([float].toTensor, NdArrayView.toTensor), scoped trailing blocks (noGradScope, autocastScope, withDeviceScope), N-D broadcasting arithmetic, matmul, bmm, and einsum.
 - [N-D Shape, Indexing & Activations (`src/autograd_ops.up`)](#autograd-ops): Differentiable N-D reshape, transpose, permute, squeeze/unsqueeze, sliceAxis, gather, scatter, indexSelect, maskedFill, whereTensor, cat, stack, chunk, splitAxis, expand, repeatTensor, and math/activations.
@@ -290,6 +291,110 @@ func main() {
 }
 ```
 
+## Native SIMD Kernel Backend {#native-backend}
+
+Source: `src/native_backend.up`. Optional runtime C11/AVX-512/AVX2/NEON SIMD kernel accelerator with automatic pure-up fallback and Padé tanh.
+
+### `func extUpmlNativeVersion() -> int32`
+
+External native version probe symbol.
+
+### `func extUpmlZeroF64(n: int64, dst: Ptr) -> nil`
+
+External native zero-fill routine for contiguous float64 buffers.
+
+### `func extUpmlGemmF64(m: int32, n: int32, k: int32, transA: int32, transB: int32, alpha: float64, beta: float64, a: Ptr, b: Ptr, cBuf: Ptr) -> nil`
+
+External native cache-blocked GEMM C = alpha * op(A) @ op(B) + beta * C.
+
+### `func extUpmlLinearBiasActF64(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, bias: Ptr, hasBias: int32, actTag: int32, out: Ptr) -> nil`
+
+External native fused affine projection plus optional bias and activation.
+
+### `func extUpmlLinearBwdF64(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, dOut: Ptr, needBias: int32, dBias: Ptr, needDx: int32, dX: Ptr, needDw: int32, dW: Ptr) -> nil`
+
+External native fused linear/matmul backward kernel (dBias, dX, dW).
+
+### `func extUpmlGeluF64(n: int64, x: Ptr, out: Ptr) -> nil`
+
+External native vectorized Padé GELU activation.
+
+### `func extUpmlReluFwdF64(n: int64, x: Ptr, out: Ptr) -> nil`
+
+External native vectorized ReLU forward pass.
+
+### `func extUpmlReluBwdF64(n: int64, x: Ptr, dOut: Ptr, dIn: Ptr) -> nil`
+
+External native vectorized ReLU backward accumulation.
+
+### `func extUpmlAddBias2dF64(m: int32, n: int32, x: Ptr, bias: Ptr, out: Ptr) -> nil`
+
+External native 2D row-broadcast bias addition.
+
+### `func extUpmlResidualLayerNormF64(rows: int32, cols: int32, x: Ptr, res: Ptr, gamma: Ptr, beta: Ptr, eps: float64, out: Ptr) -> nil`
+
+External native fused residual addition and LayerNorm.
+
+### `func extUpmlRmsNormF64(rows: int32, cols: int32, x: Ptr, weight: Ptr, eps: float64, out: Ptr) -> nil`
+
+External native vectorized RMSNorm.
+
+### `func extUpmlMhaHeadsF64(seqLen: int32, dModel: int32, headDim: int32, h0: int32, h1: int32, causal: int32, q: Ptr, k: Ptr, v: Ptr, out: Ptr) -> nil`
+
+External native Flash-style tiled causal/full Multi-Head Attention over head range [h0, h1).
+
+### `func extUpmlInt8GemvF64(outDim: int32, inDim: int32, qBytes: Ptr, scales: Ptr, x: Ptr, out: Ptr) -> nil`
+
+External native 1-byte INT8 quantized GEMV kernel.
+
+### `func extUpmlAdamwStepF64M32(n: int64, p: Ptr, g: Ptr, m: Ptr, v: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil`
+
+External native fused bias-corrected AdamW parameter sweep with compact FP32 moments.
+
+### `func extUpmlSgdStepF64(n: int64, p: Ptr, g: Ptr, vel: Ptr, lr: float64, momentum: float64, weightDecay: float64) -> nil`
+
+External native fused SGD parameter update with momentum and weight decay.
+
+### `func mlNativeProbeMode() -> int`
+
+Probe and cache availability of the optional native C/SIMD kernel library at runtime. Honors UP_ML_NO_NATIVE=1 to force pure-up execution and UP_ML_NATIVE_LIB=/path/to/lib for custom builds.
+
+Returns: Mode code: 2 when native SIMD kernels are active, or 1 for pure-up fallback.
+
+### `func mlResetNativeProbe() -> nil`
+
+Reset the cached native SIMD backend probe state (useful after toggling UP_ML_NO_NATIVE or UP_ML_NATIVE_LIB).
+
+### `func mlSetForcePureUp(force: bool) -> nil`
+
+Force pure-up execution (when force is true) or re-enable runtime native SIMD probing (when force is false).
+
+Parameters:
+
+- `force`: True to bypass native SIMD kernels and execute pure-up fallbacks.
+
+### `func mlNativeIsAvailable() -> bool => mlNativeProbeMode() >= 2`
+
+Return true when the optional native C/SIMD kernel library is loaded and active.
+
+Returns: True when native SIMD kernels are active.
+
+### `func mlNativeBackend() -> str`
+
+Return the active up.ml CPU kernel backend identifier ("native-simd" or "pure-up").
+
+Returns: Active backend name.
+
+### `func mlPadeTanh(x: float) -> float`
+
+Evaluate the Padé [9/8] rational hyperbolic tangent approximation (max error < 3e-7 across all reals).
+
+Parameters:
+
+- `x`: Scalar real input.
+
+Returns: Approximated tanh(x) in [-1.0, 1.0].
+
 ## Autograd & Tensors (Core Tape) {#tensor}
 
 Source: `src/tensor.up`. N-dimensional Tensor container and legacy reverse-mode tape AutogradEngine.
@@ -435,7 +540,13 @@ Returns: Standard normal float.
 
 #### `AutogradEngine.clearTape() -> nil`
 
-Clear all recorded forward operations from the autograd tape.
+Clear all recorded forward operations from the autograd tape and recycle intermediate tensors LIFO.
+
+#### `AutogradEngine.arenaStats() -> List<int>`
+
+Return [cachedTensors, totalRecycledCount, liveTensorCount] diagnostics for the engine arena.
+
+Returns: Three-element diagnostic list.
 
 #### `AutogradEngine.makeTensor(shape: List<int>, data: List<float>, requiresGrad: bool) -> Tensor`
 
@@ -448,6 +559,19 @@ Parameters:
 - `requiresGrad`: Whether to track gradients.
 
 Returns: Newly registered Tensor.
+
+#### `AutogradEngine.acquireTapeTensor(shape: List<int>, sz: int, requiresGrad: bool, zeroData: bool) -> Tensor`
+
+Acquire or allocate an intermediate op output tensor eligible for O(1) LIFO recycling on clearTape().
+
+Parameters:
+
+- `shape`: Tensor dimensions.
+- `sz`: Flat element count matching shape.
+- `requiresGrad`: Whether to track gradients.
+- `zeroData`: When true, zero-initialize reused data buffers.
+
+Returns: Registered intermediate Tensor ready to be filled in place.
 
 #### `AutogradEngine.zeros(shape: List<int>, requiresGrad: bool) -> Tensor`
 
@@ -554,7 +678,7 @@ Returns: Bias-shifted tensor of shape [B, D].
 
 #### `AutogradEngine.matmul(a: Tensor, b: Tensor) -> Tensor`
 
-Compute 2D matrix multiplication a [M, K] * b [K, N] using 4x4 register-blocked loops.
+Compute 2D matrix multiplication a [M, K] * b [K, N] using native SIMD or hoisted AVX2 loops.
 
 Parameters:
 
@@ -565,7 +689,7 @@ Returns: Product matrix tensor of shape [M, N].
 
 #### `AutogradEngine.linear(x: Tensor, weight: Tensor, bias: Tensor) -> Tensor`
 
-Compute fused affine projection x [M, K] * weight [K, N] + bias [N] in a single register-blocked pass.
+Compute fused affine projection x [M, K] * weight [K, N] + bias [N] in a single pass.
 
 Parameters:
 
@@ -2777,6 +2901,34 @@ Parameters:
 - `path`: Destination .safetensors file path.
 
 Returns: Total bytes written once background worker settles.
+
+### `func flashMultiHeadAttention(`
+
+Compute Flash-style online-softmax tiled Multi-Head Attention over Q, K, V [T, D] in O(T) working memory.
+
+Parameters:
+
+- `q`: Query Tensor of shape [seqLen, dModel].
+- `k`: Key Tensor of shape [seqLen, dModel].
+- `v`: Value Tensor of shape [seqLen, dModel].
+- `numHeads`: Number of attention heads dividing dModel.
+- `causal`: Apply lower-triangular causal attention masking when true.
+- `blockSize`: Key/value tile size for online-softmax accumulation (default 32).
+
+Returns: Attention context Tensor of shape [seqLen, dModel].
+
+### `func Tensor.flashAttention(k: Tensor, v: Tensor, causal: bool = false, blockSize: int = 32) -> Tensor`
+
+Compute single-head Flash-style tiled scaled dot-product attention via Tensor receiver extension.
+
+Parameters:
+
+- `k`: Key Tensor of shape [seqLen, headDim].
+- `v`: Value Tensor of shape [seqLen, headDim].
+- `causal`: Apply lower-triangular causal mask when true.
+- `blockSize`: Key/value tile size for online softmax (default 32).
+
+Returns: Attention context Tensor of shape [seqLen, headDim].
 
 ## Reactive watch / .stream() Telemetry {#reactive}
 
@@ -5544,6 +5696,36 @@ Reset gradient buffers of all managed parameters to zero.
 #### `SgdOptimizer.step() -> nil`
 
 Apply one SGD update step using accumulated gradients and momentum buffers.
+
+### `func fusedSgdStep(param: List<float>, grads: List<float>, velocity: List<float>, lr: float, momentum: float = 0.0, weightDecay: float = 0.0) -> nil`
+
+Apply a single fused SGD step with momentum and L2 weight decay directly to flat parameter, gradient, and velocity buffers.
+
+Parameters:
+
+- `param`: Parameter value buffer updated in place.
+- `grads`: Gradient buffer matching param length.
+- `velocity`: Momentum velocity buffer updated in place.
+- `lr`: Learning rate.
+- `momentum`: Momentum factor in [0, 1).
+- `weightDecay`: L2 weight decay coefficient.
+
+### `func fusedAdamWStep(`
+
+Apply a single fused bias-corrected AdamW step directly to flat parameter, gradient, and moment buffers.
+
+Parameters:
+
+- `param`: Parameter value buffer updated in place.
+- `grads`: Gradient buffer matching param length.
+- `m`: First-moment buffer updated in place.
+- `v`: Second-moment buffer updated in place.
+- `stepNum`: 1-based optimization step index used for bias correction.
+- `lr`: Learning rate.
+- `beta1`: First-moment exponential decay rate (default 0.9).
+- `beta2`: Second-moment exponential decay rate (default 0.999).
+- `eps`: Numerical stability constant (default 1e-8).
+- `weightDecay`: Decoupled weight decay coefficient (default 0.01).
 
 ### `class AdamWOptimizer`
 
@@ -9477,17 +9659,26 @@ Source: `src/serving.up`. INT8/INT4 post-training linear quantization, dynamic b
 
 ### `class QuantizedLinearInt8`
 
-Per-channel symmetric INT8 quantized linear projection layer for low-memory inference.
+Per-channel symmetric INT8 quantized linear projection layer storing true 1-byte signed int8 weights.
 
 #### `QuantizedLinearInt8.init(weights: List<float>, outDim: int, inDim: int)`
 
-Quantize a flat FP32 weight matrix of shape [outDim, inDim] into symmetric INT8 channels.
+Quantize a flat FP32 weight matrix of shape [outDim, inDim] into 1-byte symmetric INT8 channels.
 
 Parameters:
 
 - `weights`: Flat row-major FP32 weight values.
 - `outDim`: Output feature dimension.
 - `inDim`: Input feature dimension.
+
+#### `QuantizedLinearInt8.matvecInto(x: List<float>, out: List<float>) -> nil`
+
+Compute a dequantized matrix-vector product directly into a caller-provided output buffer.
+
+Parameters:
+
+- `x`: Input activation vector of length inDim.
+- `out`: Preallocated output vector of length outDim.
 
 #### `QuantizedLinearInt8.matvec(x: List<float>) -> List<float>`
 
@@ -9498,6 +9689,12 @@ Parameters:
 - `x`: Input activation vector of length inDim.
 
 Returns: Output vector of length outDim.
+
+#### `QuantizedLinearInt8.weightBytes() -> int`
+
+Return the resident quantized weight storage size in bytes (1 byte per weight plus per-channel scales).
+
+Returns: Quantized weight storage footprint in bytes.
 
 #### `QuantizedLinearInt8.compressionRatio() -> float`
 
@@ -9514,6 +9711,19 @@ Parameters:
 - `origWeights`: Original flat FP32 weights of length outDim * inDim.
 
 Returns: Dequantization MSE scalar.
+
+### `func quantizedLinearInt8FromBytes(qBytes: Bytes, scales: List<float>, outDim: int, inDim: int) -> QuantizedLinearInt8`
+
+Construct a QuantizedLinearInt8 layer directly from pre-quantized 1-byte signed int8 weights and per-row scales without FP64 staging.
+
+Parameters:
+
+- `qBytes`: Contiguous signed int8 weight buffer of length outDim * inDim.
+- `scales`: Per-output-channel dequantization scales of length outDim.
+- `outDim`: Output feature dimension.
+- `inDim`: Input feature dimension.
+
+Returns: Ready-to-serve QuantizedLinearInt8 layer.
 
 ### `class QuantizedLinearInt4`
 

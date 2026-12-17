@@ -173,7 +173,59 @@ async function main() {
     }
   }
 
-  console.log(`[build] pre-rendered ${routes.length} SSR route(s) + sitemap.xml into dist/`);
+  // Build-time HTML entity audit across source .upx, pre-rendered HTML, and client JS bundles
+  verifyNoEntityLeaks(path.join(rootDir, "src"), distDir);
+
+  console.log(`[build] pre-rendered ${routes.length} SSR route(s) + sitemap.xml into dist/ (0 entity leaks)`);
+}
+
+function walkFiles(dir, ext) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) out.push(...walkFiles(full, ext));
+    else if (ent.name.endsWith(ext)) out.push(full);
+  }
+  return out;
+}
+
+function verifyNoEntityLeaks(srcDir, distRoot) {
+  const namedEnt = /(?:&(?:amp|lt|gt|quot|apos|nbsp|mdash|ndash|middot|copy|rarr|larr|times|bull|hellip);)/g;
+  const doubleEsc = /&amp;(?:amp|lt|gt|quot|apos|nbsp|mdash|ndash|middot|copy|rarr|larr|times|bull|hellip|#\d+|#x[0-9a-fA-F]+);/g;
+  const failures = [];
+
+  for (const f of walkFiles(srcDir, ".upx")) {
+    const txt = fs.readFileSync(f, "utf8");
+    const m = txt.match(namedEnt);
+    if (m) failures.push(`${path.relative(rootDir, f)}: raw HTML entity in .upx (${m[0]})`);
+  }
+
+  for (const f of walkFiles(distRoot, ".html")) {
+    const html = fs.readFileSync(f, "utf8");
+    const m = html.match(doubleEsc);
+    if (m) failures.push(`${path.relative(rootDir, f)}: double-escaped HTML entity (${m[0]})`);
+  }
+
+  for (const f of walkFiles(path.join(distRoot, "assets"), ".js")) {
+    const js = fs.readFileSync(f, "utf8");
+    const dm = js.match(doubleEsc);
+    if (dm) failures.push(`${path.relative(rootDir, f)}: double-escaped entity in JS (${dm[0]})`);
+    // Catch literal HTML entities embedded in prose/UI strings (excluding single-entity HTML escaper tokens like "&amp;")
+    const uiEnt = /"(?:[^"\\]|\\.)*(?:&(?:amp|lt|gt|quot|apos|nbsp|mdash|ndash|middot|copy|rarr|larr|times|bull|hellip);)(?:[^"\\]|\\.)*"/g;
+    const escToken = /^"&(?:amp|lt|gt|quot|apos);"$/;
+    let match;
+    while ((match = uiEnt.exec(js)) !== null) {
+      if (!escToken.test(match[0])) {
+        failures.push(`${path.relative(rootDir, f)}: literal HTML entity in JS UI string (${match[0].slice(0, 80)})`);
+        break;
+      }
+    }
+  }
+
+  if (failures.length > 0) {
+    throw new Error("HTML entity audit failed:\n  - " + failures.join("\n  - "));
+  }
 }
 
 main().catch((e) => {

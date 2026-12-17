@@ -1,7 +1,9 @@
 # up.ml: Optimizers (SGD, Adam, AdamW, Lion), LR schedulers, and gradient clipping
 
+import bytes
 import math
 import Tensor from tensor
+import extUpmlAdamwStepF64M32, extUpmlSgdStepF64, mlNativeIsAvailable from native_backend
 
 ## Clip the global L2 norm of parameter gradients in place when it exceeds maxNorm.
 ## @param params List of trainable Tensor parameters.
@@ -64,15 +66,91 @@ class SgdOptimizer {
 
     ## Apply one SGD update step using accumulated gradients and momentum buffers.
     func step() -> nil {
+        lr = this.lr
+        mom = this.momentum
+        wd = this.weightDecay
+        useNative = mlNativeIsAvailable()
         for pi in range(len(this.params)) {
             p = this.params[pi]
             v = this.vel[pi]
-            for i in range(p.size) {
-                g = p.grad[i] + this.weightDecay * p.data[i]
-                v[i] = this.momentum * v[i] + g
-                p.data[i] -= this.lr * v[i]
+            sz = p.size
+            if useNative && sz > 0 {
+                extUpmlSgdStepF64(sz, p.data.cPtr(), p.grad.cPtr(), v.cPtr(), lr, mom, wd)
+            } else {
+                pd = p.data; pg = p.grad
+                for i in range(sz) {
+                    g = pg[i] + wd * pd[i]
+                    nv = mom * v[i] + g
+                    v[i] = nv
+                    pd[i] -= lr * nv
+                }
             }
         }
+    }
+}
+
+## Apply a single fused SGD step with momentum and L2 weight decay directly to flat parameter, gradient, and velocity buffers.
+## @param param Parameter value buffer updated in place.
+## @param grads Gradient buffer matching param length.
+## @param velocity Momentum velocity buffer updated in place.
+## @param lr Learning rate.
+## @param momentum Momentum factor in [0, 1).
+## @param weightDecay L2 weight decay coefficient.
+func fusedSgdStep(param: List<float>, grads: List<float>, velocity: List<float>, lr: float, momentum: float = 0.0, weightDecay: float = 0.0) -> nil {
+    sz = len(param)
+    if sz == 0 { return }
+    if mlNativeIsAvailable() {
+        extUpmlSgdStepF64(sz, param.cPtr(), grads.cPtr(), velocity.cPtr(), lr, momentum, weightDecay)
+        return
+    }
+    for i in range(sz) {
+        g = grads[i] + weightDecay * param[i]
+        nv = momentum * velocity[i] + g
+        velocity[i] = nv
+        param[i] -= lr * nv
+    }
+}
+
+## Apply a single fused bias-corrected AdamW step directly to flat parameter, gradient, and moment buffers.
+## @param param Parameter value buffer updated in place.
+## @param grads Gradient buffer matching param length.
+## @param m First-moment buffer updated in place.
+## @param v Second-moment buffer updated in place.
+## @param stepNum 1-based optimization step index used for bias correction.
+## @param lr Learning rate.
+## @param beta1 First-moment exponential decay rate (default 0.9).
+## @param beta2 Second-moment exponential decay rate (default 0.999).
+## @param eps Numerical stability constant (default 1e-8).
+## @param weightDecay Decoupled weight decay coefficient (default 0.01).
+func fusedAdamWStep(
+    param: List<float>,
+    grads: List<float>,
+    m: List<float>,
+    v: List<float>,
+    stepNum: int,
+    lr: float,
+    beta1: float = 0.9,
+    beta2: float = 0.999,
+    eps: float = 1e-8,
+    weightDecay: float = 0.01
+) -> nil {
+    sz = len(param)
+    if sz == 0 { return }
+    st = max(1, stepNum)
+    om1 = 1.0 - beta1
+    om2 = 1.0 - beta2
+    invBc1 = 1.0 / (1.0 - pow(beta1, float(st)))
+    invSqrtBc2 = sqrt(1.0 / (1.0 - pow(beta2, float(st))))
+    effStep = lr * invBc1 / invSqrtBc2
+    effEps = eps / invSqrtBc2
+    decay = 1.0 - lr * weightDecay
+    for i in range(sz) {
+        g = grads[i]
+        m0 = beta1 * m[i] + om1 * g
+        v0 = beta2 * v[i] + om2 * g * g
+        m[i] = m0
+        v[i] = v0
+        param[i] = param[i] * decay - effStep * m0 / (sqrt(v0) + effEps)
     }
 }
 
@@ -87,6 +165,9 @@ class AdamWOptimizer {
     stepNum: int
     m: List<List<float>>
     v: List<List<float>>
+    mF32: List<Bytes>
+    vF32: List<Bytes>
+    useCompactMoments: bool
 
     ## Initialize an AdamWOptimizer with zero-filled moment buffers for every parameter tensor.
     ## @param params Trainable parameter tensors.
@@ -105,9 +186,20 @@ class AdamWOptimizer {
         this.stepNum = 0
         this.m = List<List<float>>()
         this.v = List<List<float>>()
-        for i in range(len(params)) {
-            this.m.push(listFill(params[i].size, 0.0))
-            this.v.push(listFill(params[i].size, 0.0))
+        this.mF32 = List<Bytes>()
+        this.vF32 = List<Bytes>()
+        this.useCompactMoments = mlNativeIsAvailable()
+        if this.useCompactMoments {
+            for i in range(len(params)) {
+                nb = max(1, params[i].size) * 4
+                this.mF32.push(bytes.alloc(nb))
+                this.vF32.push(bytes.alloc(nb))
+            }
+        } else {
+            for i in range(len(params)) {
+                this.m.push(listFill(params[i].size, 0.0))
+                this.v.push(listFill(params[i].size, 0.0))
+            }
         }
     }
 
@@ -129,6 +221,22 @@ class AdamWOptimizer {
         effStep = lr * invBc1 / invSqrtBc2
         effEps = this.eps / invSqrtBc2
         decay = 1.0 - lr * this.weightDecay
+        if this.useCompactMoments && mlNativeIsAvailable() {
+            for pi in range(len(this.params)) {
+                p = this.params[pi]
+                sz = p.size
+                if sz > 0 {
+                    extUpmlAdamwStepF64M32(sz, p.data.cPtr(), p.grad.cPtr(), this.mF32[pi].ptr(), this.vF32[pi].ptr(), b1, om1, b2, om2, effStep, effEps, decay)
+                }
+            }
+            return
+        }
+        if len(this.m) == 0 {
+            for pi in range(len(this.params)) {
+                this.m.push(listFill(this.params[pi].size, 0.0))
+                this.v.push(listFill(this.params[pi].size, 0.0))
+            }
+        }
         for pi in range(len(this.params)) {
             p = this.params[pi]
             pd = p.data
@@ -136,32 +244,13 @@ class AdamWOptimizer {
             mp = this.m[pi]
             vp = this.v[pi]
             sz = p.size
-            i = 0
-            while i + 3 < sz {
-                g0 = pg[i]; g1 = pg[i + 1]; g2 = pg[i + 2]; g3 = pg[i + 3]
-                m0 = b1 * mp[i] + om1 * g0
-                m1 = b1 * mp[i + 1] + om1 * g1
-                m2 = b1 * mp[i + 2] + om1 * g2
-                m3 = b1 * mp[i + 3] + om1 * g3
-                mp[i] = m0; mp[i + 1] = m1; mp[i + 2] = m2; mp[i + 3] = m3
-                v0 = b2 * vp[i] + om2 * g0 * g0
-                v1 = b2 * vp[i + 1] + om2 * g1 * g1
-                v2 = b2 * vp[i + 2] + om2 * g2 * g2
-                v3 = b2 * vp[i + 3] + om2 * g3 * g3
-                vp[i] = v0; vp[i + 1] = v1; vp[i + 2] = v2; vp[i + 3] = v3
-                pd[i] = pd[i] * decay - effStep * m0 / (sqrt(v0) + effEps)
-                pd[i + 1] = pd[i + 1] * decay - effStep * m1 / (sqrt(v1) + effEps)
-                pd[i + 2] = pd[i + 2] * decay - effStep * m2 / (sqrt(v2) + effEps)
-                pd[i + 3] = pd[i + 3] * decay - effStep * m3 / (sqrt(v3) + effEps)
-                i += 4
-            }
-            while i < sz {
+            for i in range(sz) {
                 g = pg[i]
                 m0 = b1 * mp[i] + om1 * g
                 v0 = b2 * vp[i] + om2 * g * g
-                mp[i] = m0; vp[i] = v0
+                mp[i] = m0
+                vp[i] = v0
                 pd[i] = pd[i] * decay - effStep * m0 / (sqrt(v0) + effEps)
-                i += 1
             }
         }
     }

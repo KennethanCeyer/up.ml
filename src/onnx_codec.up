@@ -190,6 +190,12 @@ func lowerNodeToStandardOnnx(nd: GraphNode) -> List<GraphNode> {
         out.push(rn)
         return out
     }
+    if nd.opType == "LayerNorm" {
+        ln = GraphNode(nd.name, "LayerNormalization", nd.inputs, nd.outputs)
+        _ = ln.addAttr(graphAttrFloat("epsilon", nd.getFloatAttr("eps", nd.getFloatAttr("epsilon", 1e-5))))
+        out.push(ln)
+        return out
+    }
     out.push(nd)
     return out
 }
@@ -352,6 +358,7 @@ func onnxDecodeNode(data: Bytes) -> GraphNode {
         } else { pbSkipField(r, wt) }
     }
     if opType == "RMSNormalization" { opType = "RMSNorm" }
+    if opType == "LayerNormalization" { opType = "LayerNorm" }
     nd = GraphNode(name, opType, inps, outs)
     for i in range(len(attrs)) { _ = nd.addAttr(attrs[i]) }
     return nd

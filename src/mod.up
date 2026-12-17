@@ -1,6 +1,7 @@
 # up.ml: Unified entry point for N-D dynamic autograd, receiver extensions, functional transforms, lazy fusion and jit, upflow parallelism, reactive watch streams, neural network modules, optimizers, LLMs, PEFT, RL, HPO, Hub, distributed parallelism, visualization, and edge serving
 
 import device
+import native_backend
 import tensor
 import context
 import autograd_core

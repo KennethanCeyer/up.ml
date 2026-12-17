@@ -1,9 +1,11 @@
 # up.ml: ModelGraph optimization passes (DNE, operator fusion, adaptive weight compression) and standalone GraphInferenceSession
 
+import c
 import math
 import time
 import { GraphNode, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrStr } from graph_ir
 import { decodeUpGraph, encodeUpGraph, loadUpGraph } from graph_codec
+import { extUpmlLinearBiasActF64, mlNativeIsAvailable } from native_backend
 
 ## Result summary of running optimization passes on a ModelGraph.
 class GraphOptReport {
@@ -316,24 +318,35 @@ class GraphInferenceSession {
                 act = ""
                 if op == "FusedLinearBiasAct" { act = nd.getStrAttr("activation", "") }
                 yGemm = listFill(rows * outDim, 0.0)
-                for r in range(rows) {
-                    rOff = r * inDim
-                    yOff = r * outDim
-                    for c in range(outDim) {
-                        acc = 0.0
-                        if hasBias { acc = b[c] }
-                        if transB == 1 {
-                            wRow = c * inDim
-                            for k in range(inDim) { acc += x[rOff + k] * w[wRow + k] }
-                        } else {
-                            for k in range(inDim) { acc += x[rOff + k] * w[k * outDim + c] }
+                actTag = 0
+                if act == "Relu" { actTag = 1 }
+                else if act == "Gelu" { actTag = 2 }
+                else if act == "Silu" { actTag = 3 }
+                else if act == "Tanh" { actTag = 4 }
+                else if act == "Sigmoid" { actTag = 5 }
+                if mlNativeIsAvailable() && transB == 0 && rows > 0 && outDim > 0 && inDim > 0 {
+                    pB = hasBias ? b.cPtr() : c.null()
+                    extUpmlLinearBiasActF64(rows, outDim, inDim, x.cPtr(), w.cPtr(), pB, hasBias ? 1 : 0, actTag, yGemm.cPtr())
+                } else {
+                    for r in range(rows) {
+                        rOff = r * inDim
+                        yOff = r * outDim
+                        for col in range(outDim) {
+                            acc = 0.0
+                            if hasBias { acc = b[col] }
+                            if transB == 1 {
+                                wRow = col * inDim
+                                for k in range(inDim) { acc += x[rOff + k] * w[wRow + k] }
+                            } else {
+                                for k in range(inDim) { acc += x[rOff + k] * w[k * outDim + col] }
+                            }
+                            if len(act) > 0 { acc = graphApplyAct(acc, act) }
+                            yGemm[yOff + col] = acc
                         }
-                        if len(act) > 0 { acc = graphApplyAct(acc, act) }
-                        yGemm[yOff + c] = acc
                     }
                 }
                 tensors[nd.outputs[0]] = yGemm
-            } else if op == "Add" || op == "Sub" || op == "Mul" {
+            } else if op == "Add" || op == "Sub" || op == "Mul" || op == "Div" {
                 a = tensors[nd.inputs[0]]
                 b = tensors[nd.inputs[1]]
                 na = len(a)
@@ -343,7 +356,8 @@ class GraphInferenceSession {
                     bv = b[k % nb]
                     if op == "Add" { yBin[k] = a[k] + bv }
                     else if op == "Sub" { yBin[k] = a[k] - bv }
-                    else { yBin[k] = a[k] * bv }
+                    else if op == "Mul" { yBin[k] = a[k] * bv }
+                    else { yBin[k] = a[k] / (abs(bv) < 1e-12 ? 1e-12 : bv) }
                 }
                 tensors[nd.outputs[0]] = yBin
             } else if op == "Relu" || op == "Gelu" || op == "Silu" || op == "Sigmoid" || op == "Tanh" {
@@ -351,6 +365,62 @@ class GraphInferenceSession {
                 yAct = listFill(len(a), 0.0)
                 for k in range(len(a)) { yAct[k] = graphApplyAct(a[k], op) }
                 tensors[nd.outputs[0]] = yAct
+            } else if op == "LeakyRelu" {
+                a = tensors[nd.inputs[0]]
+                alpha = nd.getFloatAttr("alpha", 0.01)
+                yLr = listFill(len(a), 0.0)
+                for k in range(len(a)) {
+                    v = a[k]
+                    yLr[k] = v >= 0.0 ? v : alpha * v
+                }
+                tensors[nd.outputs[0]] = yLr
+            } else if op == "Clip" {
+                a = tensors[nd.inputs[0]]
+                lo = nd.getFloatAttr("min", -1e30)
+                hi = nd.getFloatAttr("max", 1e30)
+                yCl = listFill(len(a), 0.0)
+                for k in range(len(a)) {
+                    v = a[k]
+                    if v < lo { v = lo }
+                    if v > hi { v = hi }
+                    yCl[k] = v
+                }
+                tensors[nd.outputs[0]] = yCl
+            } else if op == "Transpose" {
+                a = tensors[nd.inputs[0]]
+                rows = nd.getIntAttr("rows", 1)
+                cols = nd.getIntAttr("cols", len(a) / max(1, rows))
+                yTr = listFill(len(a), 0.0)
+                for r in range(rows) {
+                    for col in range(cols) {
+                        yTr[col * rows + r] = a[r * cols + col]
+                    }
+                }
+                tensors[nd.outputs[0]] = yTr
+            } else if op == "LayerNorm" || op == "LayerNormalization" {
+                x = tensors[nd.inputs[0]]
+                gScale = tensors[nd.inputs[1]]
+                hasBeta = len(nd.inputs) >= 3 && len(nd.inputs[2]) > 0
+                dim = len(gScale)
+                eps = nd.getFloatAttr("epsilon", nd.getFloatAttr("eps", 1e-5))
+                rows = len(x) / max(1, dim)
+                yLn = listFill(len(x), 0.0)
+                for r in range(rows) {
+                    off = r * dim
+                    mu = 0.0
+                    for k in range(dim) { mu += x[off + k] }
+                    mu /= float(max(1, dim))
+                    vv = 0.0
+                    for k in range(dim) { d = x[off + k] - mu; vv += d * d }
+                    invS = 1.0 / sqrt(vv / float(max(1, dim)) + eps)
+                    if hasBeta {
+                        gBeta = tensors[nd.inputs[2]]
+                        for k in range(dim) { yLn[off + k] = (x[off + k] - mu) * invS * gScale[k] + gBeta[k] }
+                    } else {
+                        for k in range(dim) { yLn[off + k] = (x[off + k] - mu) * invS * gScale[k] }
+                    }
+                }
+                tensors[nd.outputs[0]] = yLn
             } else if op == "RMSNorm" || op == "FusedResidualRMSNorm" {
                 x = tensors[nd.inputs[0]]
                 scaleIdx = 1
@@ -405,6 +475,8 @@ class GraphInferenceSession {
                 }
             } else if op == "Identity" {
                 tensors[nd.outputs[0]] = tensors[nd.inputs[0]]
+            } else {
+                throw Error("GraphInferenceSession: unsupported operator '" + op + "' on node '" + nd.name + "'")
             }
         }
     }
@@ -419,6 +491,12 @@ class GraphInferenceSession {
         for i in range(len(wKeys)) { tensors[wKeys[i]] = this.weightMap[wKeys[i]] }
         fKeys = feedMap.keys()
         for i in range(len(fKeys)) { tensors[fKeys[i]] = feedMap[fKeys[i]] }
+        for i in range(len(this.graph.inputs)) {
+            inName = this.graph.inputs[i].name
+            if !tensors.has(inName) {
+                throw Error("GraphInferenceSession.run: missing required input '" + inName + "' for graph '" + this.graph.name + "'")
+            }
+        }
 
         this.evalNodes(this.graph.nodes, tensors)
 

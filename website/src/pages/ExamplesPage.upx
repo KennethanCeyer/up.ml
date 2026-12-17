@@ -158,7 +158,7 @@ export func ExamplesPage({ theme }) {
                                         className={cMode === "snippet" ? "ml-chip is-active" : "ml-chip"}
                                         onClick={() => setCodeFor(ex.id, "snippet")}
                                     >
-                                        Snippet &amp; Output
+                                        Snippet & Output
                                     </button>
                                     <button
                                         type="button"

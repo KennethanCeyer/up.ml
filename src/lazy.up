@@ -4,6 +4,7 @@ import math
 import mlClamp from device
 import Tensor, mlComputeSize from tensor
 import tensor, mlDynTensor, DynOp from autograd_core
+import extUpmlLinearBiasActF64, extUpmlResidualLayerNormF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 
 ## Operation kind for stages in a LazyTensor fusion pipeline.
 enum LazyOp {
@@ -126,8 +127,7 @@ func mlApplyScalarAct(x: float, actTag: int) -> float {
     if actTag == 2 {
         c = 0.7978845608028654
         u = c * (x + 0.044715 * x * x * x)
-        e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0))
-        return 0.5 * x * (1.0 + (e2 - 1.0) / (e2 + 1.0))
+        return 0.5 * x * (1.0 + mlPadeTanh(u))
     }
     if actTag == 3 {
         return x / (1.0 + math.exp(-mlClamp(x, -30.0, 30.0)))
@@ -432,36 +432,19 @@ class LazyTensor {
                 outBuf = useA ? pool.acquireA(outSize) : pool.acquireB(outSize)
                 useA = !useA
                 wd = st.tA.data; bd = st.tB.data; act = st.actTag
-                wRows = List<List<float>>()
-                for p in range(k) {
-                    wRow = listFill(n, 0.0)
-                    wBase = p * n
-                    for col in range(n) { wRow[col] = wd[wBase + col] }
-                    wRows.push(wRow)
-                }
-                rowAcc = listFill(n, 0.0)
-                for r in range(m) {
-                    aBase = r * k; cBase = r * n
-                    for col in range(n) { rowAcc[col] = bd[col] }
-                    p = 0
-                    while p + 3 < k {
-                        a0 = curData[aBase + p]; a1 = curData[aBase + p + 1]
-                        a2 = curData[aBase + p + 2]; a3 = curData[aBase + p + 3]
-                        r0 = wRows[p]; r1 = wRows[p + 1]; r2 = wRows[p + 2]; r3 = wRows[p + 3]
-                        for col in range(n) {
-                            rowAcc[col] += a0 * r0[col] + a1 * r1[col] + a2 * r2[col] + a3 * r3[col]
+                if mlNativeIsAvailable() && outSize > 0 {
+                    extUpmlLinearBiasActF64(m, n, k, curData.cPtr(), wd.cPtr(), bd.cPtr(), 1, act, outBuf.cPtr())
+                } else {
+                    for r in range(m) {
+                        aBase = r * k; cBase = r * n
+                        for col in range(n) { outBuf[cBase + col] = bd[col] }
+                        for p in range(k) {
+                            a0 = curData[aBase + p]; wBase = p * n
+                            for col in range(n) { outBuf[cBase + col] += a0 * wd[wBase + col] }
                         }
-                        p += 4
-                    }
-                    while p < k {
-                        a0 = curData[aBase + p]; r0 = wRows[p]
-                        for col in range(n) { rowAcc[col] += a0 * r0[col] }
-                        p += 1
-                    }
-                    if act > 0 {
-                        for col in range(n) { outBuf[cBase + col] = mlApplyScalarAct(rowAcc[col], act) }
-                    } else {
-                        for col in range(n) { outBuf[cBase + col] = rowAcc[col] }
+                        if act > 0 {
+                            for col in range(n) { outBuf[cBase + col] = mlApplyScalarAct(outBuf[cBase + col], act) }
+                        }
                     }
                 }
                 curData = outBuf
@@ -474,20 +457,24 @@ class LazyTensor {
                 outBuf = useA ? pool.acquireA(curSize) : pool.acquireB(curSize)
                 useA = !useA
                 resD = st.tA.data; gamD = st.tB.data; betD = st.tC.data; eps = st.s1
-                for r in range(rows) {
-                    base = r * cols
-                    mu = 0.0
-                    for c in range(cols) {
-                        sumv = curData[base + c] + resD[base + c]
-                        outBuf[base + c] = sumv
-                        mu += sumv
-                    }
-                    mu /= float(cols)
-                    vv = 0.0
-                    for c in range(cols) { diff = outBuf[base + c] - mu; vv += diff * diff }
-                    invS = 1.0 / sqrt(vv / float(cols) + eps)
-                    for c in range(cols) {
-                        outBuf[base + c] = (outBuf[base + c] - mu) * invS * gamD[c] + betD[c]
+                if mlNativeIsAvailable() && curSize > 0 {
+                    extUpmlResidualLayerNormF64(rows, cols, curData.cPtr(), resD.cPtr(), gamD.cPtr(), betD.cPtr(), eps, outBuf.cPtr())
+                } else {
+                    for r in range(rows) {
+                        base = r * cols
+                        mu = 0.0
+                        for c in range(cols) {
+                            sumv = curData[base + c] + resD[base + c]
+                            outBuf[base + c] = sumv
+                            mu += sumv
+                        }
+                        mu /= float(cols)
+                        vv = 0.0
+                        for c in range(cols) { diff = outBuf[base + c] - mu; vv += diff * diff }
+                        invS = 1.0 / sqrt(vv / float(cols) + eps)
+                        for c in range(cols) {
+                            outBuf[base + c] = (outBuf[base + c] - mu) * invS * gamD[c] + betD[c]
+                        }
                     }
                 }
                 curData = outBuf

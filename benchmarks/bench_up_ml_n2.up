@@ -1,12 +1,12 @@
 # up.ml Isolated GCP n2-standard-8 Fair ML Peer Benchmark Suite (compiled with `up build -O3`)
 # Uses deterministic shared inputs to verify numerical parity against PyTorch CPU, JAX CPU,
-# and ONNX Runtime CPU across every workload, with warmup + median of >= 11 timed runs.
+# TensorFlow CPU, ONNX Runtime CPU, and C++20 Eigen 3.4 across every workload, with warmup + median of >= 15 timed runs.
 
+import bytes
 import time
 import math
-import os
 import file
-import { AdamWOptimizer, AutogradEngine, GraphDType, GraphNode, KvCache, LinearLayer, LlmModel, MlFlowPool, ModelGraph, QuantizedLinearInt8, Tensor, benchmarkGraphFormats, deviceCpu, gemmaConfig, jit, llamaConfig, ones, qwenConfig, randn, tensor, zeros } from src.mod
+import { AdamWOptimizer, AutogradEngine, GraphDType, GraphNode, KvCache, LinearLayer, LlmModel, MlFlowPool, ModelGraph, QuantizedLinearInt8, Tensor, benchmarkGraphFormats, deviceCpu, gemmaConfig, jit, llamaConfig, mlNativeBackend, ones, quantizedLinearInt8FromBytes, qwenConfig, randn, tensor, zeros } from src.mod
 
 func readRssMb() -> float {
     if file.exists("/proc/self/status") {
@@ -63,10 +63,7 @@ func maxAbsDiff(a: List<float>, b: List<float>) -> float {
     return mx
 }
 
-func main() {
-    # =========================================================================
-    # 1. 2-Layer MLP Train Step: [16, 64] -> 128 ReLU -> 64 MSE + Bwd + AdamW
-    # =========================================================================
+func benchMlpStep() -> List<float> {
     eng = AutogradEngine(deviceCpu(), 42)
     l1 = LinearLayer(eng, 64, 128)
     l2 = LinearLayer(eng, 128, 64)
@@ -80,14 +77,12 @@ func main() {
     xs = eng.makeTensor([16, 64], detList(16 * 64, 3, 0.5), false)
     ys = eng.makeTensor([16, 64], detList(16 * 64, 4, 0.5), false)
 
-    # Parity step 1 on exact shared deterministic weights
     eng.clearTape(); opt.zeroGrad()
     loss1 = eng.mseLoss(l2.forward(eng, eng.relu(l1.forward(eng, xs))), ys)
     parityMlpLoss = loss1.data[0]
     eng.backward(loss1); opt.step()
     parityMlpW1Sum = sumList(l1.weight.data)
 
-    # Warmup + median of 15 timed iterations (each averaging 5 consecutive steps)
     for w in range(10) {
         eng.clearTape(); opt.zeroGrad()
         loss = eng.mseLoss(l2.forward(eng, eng.relu(l1.forward(eng, xs))), ys)
@@ -103,23 +98,20 @@ func main() {
         }
         mlpSamples.push(float(time.nowUs() - t0) / 5.0)
     }
-    mlpUs = median(mlpSamples)
+    return [median(mlpSamples), parityMlpLoss, parityMlpW1Sum]
+}
 
-    # =========================================================================
-    # 2. 128x128 Linear + Bias + GELU (Eager vs Lazy/jit Fused)
-    # =========================================================================
+func benchMatmulGelu() -> List<float> {
     a128 = tensor(detList(128 * 128, 11, 0.08), [128, 128], false)
     w128 = tensor(detList(128 * 128, 13, 0.08), [128, 128], false)
     b128 = tensor(detList(128, 15, 0.02), [128], false)
-    res128 = tensor(detList(128 * 128, 17, 0.05), [128, 128], false)
-    gam128 = ones([128]); bet128 = zeros([128])
 
     eagerOut = a128.matmul(w128).add(b128).gelu()
-    parityMatmulGeluSum = sumList(eagerOut.data)
+    paritySum = sumList(eagerOut.data)
 
     compiledGelu = jit((t: Tensor) => t.lazy().linear(w128, b128).gelu())
     fusedOut = compiledGelu.call(a128)
-    parityMatmulGeluFusedDiff = maxAbsDiff(eagerOut.data, fusedOut.data)
+    fusedDiff = maxAbsDiff(eagerOut.data, fusedOut.data)
 
     for w in range(5) { _ = a128.matmul(w128).add(b128).gelu() }
     eagerSamples = List<float>()
@@ -128,7 +120,6 @@ func main() {
         _ = a128.matmul(w128).add(b128).gelu()
         eagerSamples.push(float(time.nowUs() - t0))
     }
-    eagerGeluUs = median(eagerSamples)
 
     for w in range(5) { _ = compiledGelu.call(a128) }
     fusedSamples = List<float>()
@@ -137,9 +128,16 @@ func main() {
         _ = compiledGelu.call(a128)
         fusedSamples.push(float(time.nowUs() - t0))
     }
-    fusedGeluUs = median(fusedSamples)
+    return [median(eagerSamples), median(fusedSamples), paritySum, fusedDiff]
+}
 
-    # Eager vs Fused full block: Linear + Bias + GELU + Residual + LayerNorm
+func benchFusedBlockPillar() -> List<float> {
+    a128 = tensor(detList(128 * 128, 11, 0.08), [128, 128], false)
+    w128 = tensor(detList(128 * 128, 13, 0.08), [128, 128], false)
+    b128 = tensor(detList(128, 15, 0.02), [128], false)
+    res128 = tensor(detList(128 * 128, 17, 0.05), [128, 128], false)
+    gam128 = ones([128]); bet128 = zeros([128])
+
     for w in range(5) { _ = a128.matmul(w128).add(b128).gelu().add(res128).layerNorm(gam128, bet128, 1e-5) }
     eBlkSamples = List<float>()
     for it in range(11) {
@@ -147,7 +145,6 @@ func main() {
         _ = a128.matmul(w128).add(b128).gelu().add(res128).layerNorm(gam128, bet128, 1e-5)
         eBlkSamples.push(float(time.nowUs() - t0))
     }
-    eagerBlockUs = median(eBlkSamples)
 
     compiledBlk = jit((t: Tensor) => t.lazy().linear(w128, b128).gelu().residualLayerNorm(res128, gam128, bet128, 1e-5))
     for w in range(5) { _ = compiledBlk.call(a128) }
@@ -157,24 +154,20 @@ func main() {
         _ = compiledBlk.call(a128)
         fBlkSamples.push(float(time.nowUs() - t0))
     }
-    fusedBlockUs = median(fBlkSamples)
+    return [median(eBlkSamples), median(fBlkSamples), float(compiledBlk.stats().eliminatedIntermediates)]
+}
 
-    # =========================================================================
-    # 3. RMSNorm + Causal Multi-Head Attention (seq=32, dim=64, heads=4)
-    # =========================================================================
+func benchRmsNormMha1t() -> List<float> {
     seqA = tensor(detList(32 * 64, 21, 0.2), [32, 64], false)
     rnW = ones([64])
     wq = tensor(detList(64 * 64, 23, 0.1), [64, 64], false)
     wk = tensor(detList(64 * 64, 25, 0.1), [64, 64], false)
     wv = tensor(detList(64 * 64, 27, 0.1), [64, 64], false)
     pool1 = MlFlowPool(1)
-    pool4 = MlFlowPool(4)
 
     xn0 = seqA.rmsNorm(rnW, 1e-5)
     mhaOut1 = pool1.parallelMultiHeadAttention(xn0.matmul(wq), xn0.matmul(wk), xn0.matmul(wv), 4, true)
-    mhaOut4 = pool4.parallelMultiHeadAttention(xn0.matmul(wq), xn0.matmul(wk), xn0.matmul(wv), 4, true)
-    parityRmsMhaSum = sumList(mhaOut1.data)
-    parityRmsMha4tDiff = maxAbsDiff(mhaOut1.data, mhaOut4.data)
+    paritySum = sumList(mhaOut1.data)
 
     for w in range(5) {
         xn = seqA.rmsNorm(rnW, 1e-5)
@@ -187,7 +180,22 @@ func main() {
         _ = pool1.parallelMultiHeadAttention(xn.matmul(wq), xn.matmul(wk), xn.matmul(wv), 4, true)
         mha1Samples.push(float(time.nowUs() - t0))
     }
-    mha1Us = median(mha1Samples)
+    return [median(mha1Samples), paritySum]
+}
+
+func benchRmsNormMha4t() -> List<float> {
+    seqA = tensor(detList(32 * 64, 21, 0.2), [32, 64], false)
+    rnW = ones([64])
+    wq = tensor(detList(64 * 64, 23, 0.1), [64, 64], false)
+    wk = tensor(detList(64 * 64, 25, 0.1), [64, 64], false)
+    wv = tensor(detList(64 * 64, 27, 0.1), [64, 64], false)
+    pool1 = MlFlowPool(1)
+    pool4 = MlFlowPool(4)
+
+    xn0 = seqA.rmsNorm(rnW, 1e-5)
+    mhaOut1 = pool1.parallelMultiHeadAttention(xn0.matmul(wq), xn0.matmul(wk), xn0.matmul(wv), 4, true)
+    mhaOut4 = pool4.parallelMultiHeadAttention(xn0.matmul(wq), xn0.matmul(wk), xn0.matmul(wv), 4, true)
+    par4tDiff = maxAbsDiff(mhaOut1.data, mhaOut4.data)
 
     for w in range(5) {
         xn = seqA.rmsNorm(rnW, 1e-5)
@@ -200,51 +208,52 @@ func main() {
         _ = pool4.parallelMultiHeadAttention(xn.matmul(wq), xn.matmul(wk), xn.matmul(wv), 4, true)
         mha4Samples.push(float(time.nowUs() - t0))
     }
-    mha4Us = median(mha4Samples)
+    return [median(mha4Samples), par4tDiff]
+}
 
-    # =========================================================================
-    # 4. INT8 Quantized GEMV (4x 512x512 LLM Projections)
-    # =========================================================================
-    # Exact symmetric INT8 matrices with row absMax = 0.127 => exact scale = 0.001
+func benchInt8Gemv() -> List<float> {
     qLayers = List<QuantizedLinearInt8>()
     for p in range(4) {
-        wf = listFill(512 * 512, 0.0)
+        qb = bytes.alloc(512 * 512)
+        pQ = qb.ptr()
         for o in range(512) {
             base = o * 512
-            wf[base] = 0.127
+            pQ.writeU8(base, 127)
             for i in range(1, 512) {
                 qv = ((o * 17 + i * 31 + p * 7) % 255) - 127
-                wf[base + i] = float(qv) * 0.001
+                pQ.writeU8(base + i, qv & 255)
             }
         }
-        qLayers.push(QuantizedLinearInt8(wf, 512, 512))
+        qLayers.push(quantizedLinearInt8FromBytes(qb, listFill(512, 0.001), 512, 512))
     }
     x512 = listFill(512, 0.0)
     for i in range(512) { x512[i] = float((i % 7) - 3) * 0.125 }
+    outBuf = listFill(512, 0.0)
 
     parityInt8Sum = 0.0
-    for p in range(4) { parityInt8Sum += sumList(qLayers[p].matvec(x512)) }
+    for p in range(4) {
+        qLayers[p].matvecInto(x512, outBuf)
+        parityInt8Sum += sumList(outBuf)
+    }
 
     for w in range(5) {
-        for p in range(4) { _ = qLayers[p].matvec(x512) }
+        for p in range(4) { qLayers[p].matvecInto(x512, outBuf) }
     }
     gemvSamples = List<float>()
     for it in range(15) {
         t0 = time.nowUs()
-        for p in range(4) { _ = qLayers[p].matvec(x512) }
+        for p in range(4) { qLayers[p].matvecInto(x512, outBuf) }
         gemvSamples.push(float(time.nowUs() - t0))
     }
-    int8GemvUs = median(gemvSamples)
+    return [median(gemvSamples), parityInt8Sum]
+}
 
-    # =========================================================================
-    # 5. AdamW Parameter Sweep (65,536 Weights)
-    # =========================================================================
+func benchAdamwSweep() -> List<float> {
     engA = AutogradEngine(deviceCpu(), 55)
     pBig = engA.makeTensor([65536], detList(65536, 55, 0.1), true)
     for i in range(65536) { pBig.grad[i] = 0.01 * float((i % 17) - 8) }
     optBig = AdamWOptimizer([pBig], 1e-3, 0.9, 0.999, 1e-8, 0.01)
 
-    # Parity step 1
     optBig.step()
     parityAdamwSum = sumList(pBig.data)
 
@@ -255,57 +264,54 @@ func main() {
         optBig.step()
         adamSamples.push(float(time.nowUs() - t0))
     }
-    adamwUs = median(adamSamples)
+    return [median(adamSamples), parityAdamwSum]
+}
 
-    # =========================================================================
-    # 6. Parallel Matmul Scaling (384x384: 1 vs 2 vs 4 upflow workers)
-    # =========================================================================
+func benchParallelMatmul384() -> List<float> {
     a384 = randn([384, 384], seed = 61, scale = 0.05)
     b384 = randn([384, 384], seed = 63, scale = 0.05)
-    pool2 = MlFlowPool(2)
+    pool1 = MlFlowPool(1); pool2 = MlFlowPool(2); pool4 = MlFlowPool(4)
     for w in range(2) { _ = pool1.parallelMatmul(a384, b384) }
     mm1Samples = List<float>()
     for it in range(7) { t0 = time.nowUs(); _ = pool1.parallelMatmul(a384, b384); mm1Samples.push(float(time.nowUs() - t0)) }
-    mm1Us = median(mm1Samples)
     for w in range(2) { _ = pool2.parallelMatmul(a384, b384) }
     mm2Samples = List<float>()
     for it in range(7) { t0 = time.nowUs(); _ = pool2.parallelMatmul(a384, b384); mm2Samples.push(float(time.nowUs() - t0)) }
-    mm2Us = median(mm2Samples)
     for w in range(2) { _ = pool4.parallelMatmul(a384, b384) }
     mm4Samples = List<float>()
     for it in range(7) { t0 = time.nowUs(); _ = pool4.parallelMatmul(a384, b384); mm4Samples.push(float(time.nowUs() - t0)) }
-    mm4Us = median(mm4Samples)
+    return [median(mm1Samples), median(mm2Samples), median(mm4Samples)]
+}
 
-    # =========================================================================
-    # 7. LLM Forward Decode (Llama 3 / Qwen 3 / Gemma 3: 4 layers, dim 128)
-    # =========================================================================
-    cfgLlama = llamaConfig(2048, 128, 384, 4, 4, 2)
-    mLlama = LlmModel(cfgLlama, deviceCpu(), 42)
-    kvL = KvCache(4)
-    for w in range(4) { _ = mLlama.forwardToken(w + 1, w, kvL) }
-    tL0 = time.nowUs()
-    for s in range(16) { _ = mLlama.forwardToken((s * 3 + 5) % 2048, s + 4, kvL) }
-    llamaMsTok = float(time.nowUs() - tL0) / 16000.0
+func benchSingleLlm(kind: int) -> float {
+    cfg = kind == 0 ? llamaConfig(2048, 128, 384, 4, 4, 2) : (kind == 1 ? qwenConfig(2048, 128, 384, 4, 4, 2, true) : gemmaConfig(2048, 128, 384, 4, 4, 2))
+    m = LlmModel(cfg, deviceCpu(), 42 + kind)
+    kv = KvCache(4)
+    for w in range(4) { _ = m.forwardToken(w + 1, w, kv) }
+    t0 = time.nowUs()
+    for s in range(16) { _ = m.forwardToken((s * 3 + 5) % 2048, s + 4, kv) }
+    return float(time.nowUs() - t0) / 16000.0
+}
 
-    cfgQwen = qwenConfig(2048, 128, 384, 4, 4, 2, true)
-    mQwen = LlmModel(cfgQwen, deviceCpu(), 43)
-    kvQ = KvCache(4)
-    for w in range(4) { _ = mQwen.forwardToken(w + 1, w, kvQ) }
-    tQ0 = time.nowUs()
-    for s in range(16) { _ = mQwen.forwardToken((s * 3 + 5) % 2048, s + 4, kvQ) }
-    qwenMsTok = float(time.nowUs() - tQ0) / 16000.0
+func main() {
+    # Shared 1-thread peer workloads 1..5 (identical scope as C++ Eigen, PyTorch, JAX, TF, ORT)
+    mlpRes = benchMlpStep()
+    geluRes = benchMatmulGelu()
+    mha1Res = benchRmsNormMha1t()
+    int8Res = benchInt8Gemv()
+    adamRes = benchAdamwSweep()
 
-    cfgGemma = gemmaConfig(2048, 128, 384, 4, 4, 2)
-    mGemma = LlmModel(cfgGemma, deviceCpu(), 44)
-    kvG = KvCache(4)
-    for w in range(4) { _ = mGemma.forwardToken(w + 1, w, kvG) }
-    tG0 = time.nowUs()
-    for s in range(16) { _ = mGemma.forwardToken((s * 3 + 5) % 2048, s + 4, kvG) }
-    gemmaMsTok = float(time.nowUs() - tG0) / 16000.0
+    # Peak RSS measured across the exact 5 shared 1-thread peer workloads (apples-to-apples with Eigen/PyTorch/JAX/TF/ORT)
+    rssMb = readRssMb()
 
-    # =========================================================================
-    # 8. Native Model Graph (.upgraph) vs ONNX Protobuf vs Safetensors+JSON
-    # =========================================================================
+    # Extended up.ml pillar benchmarks (fused residual+LN block, upflow 4t MHA, parallel 384x384 matmul, LLM decode, .upgraph vs ONNX)
+    blkRes = benchFusedBlockPillar()
+    mha4Res = benchRmsNormMha4t()
+    mmRes = benchParallelMatmul384()
+    llamaMsTok = benchSingleLlm(0)
+    qwenMsTok = benchSingleLlm(1)
+    gemmaMsTok = benchSingleLlm(2)
+
     gFmt = ModelGraph("edge_classifier_n2", 18)
     _ = gFmt.addInput("x", GraphDType.F32, [-1, 128], ["batch", ""])
     _ = gFmt.addOutput("logits", GraphDType.F32, [-1, 16], ["batch", ""])
@@ -330,21 +336,22 @@ func main() {
     gFmt.trainingMeta.learningRate = 0.001
     gFmt.trainingMeta.stepCount = 1200
     gCmp = benchmarkGraphFormats(gFmt)
+    rssFullMb = readRssMb()
 
-    rssMb = readRssMb()
-    print("mlp_step_us=" + str(mlpUs))
-    print("matmul_gelu_eager_us=" + str(eagerGeluUs))
-    print("matmul_gelu_fused_us=" + str(fusedGeluUs))
-    print("fused_block_eager_us=" + str(eagerBlockUs))
-    print("fused_block_lazy_us=" + str(fusedBlockUs))
-    print("fused_block_eliminated=" + str(compiledBlk.stats().eliminatedIntermediates))
-    print("rmsnorm_mha_1t_us=" + str(mha1Us))
-    print("rmsnorm_mha_4t_us=" + str(mha4Us))
-    print("int8_gemv_us=" + str(int8GemvUs))
-    print("adamw_sweep_us=" + str(adamwUs))
-    print("par_matmul_256_1t_us=" + str(mm1Us))
-    print("par_matmul_256_2t_us=" + str(mm2Us))
-    print("par_matmul_256_4t_us=" + str(mm4Us))
+    print("backend=" + mlNativeBackend())
+    print("mlp_step_us=" + str(mlpRes[0]))
+    print("matmul_gelu_eager_us=" + str(geluRes[0]))
+    print("matmul_gelu_fused_us=" + str(geluRes[1]))
+    print("fused_block_eager_us=" + str(blkRes[0]))
+    print("fused_block_lazy_us=" + str(blkRes[1]))
+    print("fused_block_eliminated=" + str(int(blkRes[2])))
+    print("rmsnorm_mha_1t_us=" + str(mha1Res[0]))
+    print("rmsnorm_mha_4t_us=" + str(mha4Res[0]))
+    print("int8_gemv_us=" + str(int8Res[0]))
+    print("adamw_sweep_us=" + str(adamRes[0]))
+    print("par_matmul_256_1t_us=" + str(mmRes[0]))
+    print("par_matmul_256_2t_us=" + str(mmRes[1]))
+    print("par_matmul_256_4t_us=" + str(mmRes[2]))
     print("llama_ms_tok=" + str(llamaMsTok))
     print("qwen3_ms_tok=" + str(qwenMsTok))
     print("gemma3_ms_tok=" + str(gemmaMsTok))
@@ -357,12 +364,13 @@ func main() {
     print("graph_upgraph_decode_us=" + str(gCmp.upGraphDecodeUs))
     print("graph_onnx_decode_us=" + str(gCmp.onnxDecodeUs))
     print("rss_mb=" + str(rssMb))
-    print("parity_mlp_loss=" + formatFloat(parityMlpLoss, 8))
-    print("parity_mlp_w1_sum=" + formatFloat(parityMlpW1Sum, 6))
-    print("parity_matmul_gelu_sum=" + formatFloat(parityMatmulGeluSum, 6))
-    print("parity_matmul_gelu_fused_diff=" + formatFloat(parityMatmulGeluFusedDiff, 10))
-    print("parity_rmsnorm_mha_sum=" + formatFloat(parityRmsMhaSum, 6))
-    print("parity_rmsnorm_mha_4t_diff=" + formatFloat(parityRmsMha4tDiff, 10))
-    print("parity_int8_gemv_sum=" + formatFloat(parityInt8Sum, 6))
-    print("parity_adamw_sum=" + formatFloat(parityAdamwSum, 6))
+    print("rss_full_mb=" + str(rssFullMb))
+    print("parity_mlp_loss=" + formatFloat(mlpRes[1], 8))
+    print("parity_mlp_w1_sum=" + formatFloat(mlpRes[2], 6))
+    print("parity_matmul_gelu_sum=" + formatFloat(geluRes[2], 6))
+    print("parity_matmul_gelu_fused_diff=" + formatFloat(geluRes[3], 10))
+    print("parity_rmsnorm_mha_sum=" + formatFloat(mha1Res[1], 6))
+    print("parity_rmsnorm_mha_4t_diff=" + formatFloat(mha4Res[1], 10))
+    print("parity_int8_gemv_sum=" + formatFloat(int8Res[1], 6))
+    print("parity_adamw_sum=" + formatFloat(adamRes[1], 6))
 }

@@ -1,7 +1,9 @@
 # up.ml: Tape-based reverse-mode autograd engine and N-dimensional Tensor
 
+import c
 import math
-import Device, deviceCpu , mlClamp from device
+import Device, deviceCpu, mlClamp from device
+import extUpmlGemmF64, extUpmlLinearBiasActF64, extUpmlLinearBwdF64, extUpmlGeluF64, extUpmlReluFwdF64, extUpmlReluBwdF64, extUpmlZeroF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 
 ## Operation tag recorded on the reverse-mode autograd tape.
 enum OpKind {
@@ -112,6 +114,11 @@ class Tensor {
     func zeroGrad() -> nil {
         g = this.grad
         n = len(g)
+        if n == 0 { return }
+        if mlNativeIsAvailable() {
+            extUpmlZeroF64(n, g.cPtr())
+            return
+        }
         for i in range(n) { g[i] = 0.0 }
     }
 
@@ -206,21 +213,27 @@ class TapeNode {
 ## Tape-based reverse-mode automatic differentiation engine and tensor factory.
 class AutogradEngine {
     tensors: List<Tensor>
+    isTapeOut: List<bool>
     tape: List<TapeNode>
     gradEnabled: bool
     device: Device
     rngState: int
+    recycledTensors: List<Tensor>
+    recycledCount: int
 
     ## Initialize an AutogradEngine bound to a device and deterministic PRNG seed.
     ## @param dev Target Device descriptor.
     ## @param seed Non-zero PRNG seed (0 defaults to 42).
     func init(dev: Device, seed: int) {
         this.tensors = List<Tensor>()
+        this.isTapeOut = List<bool>()
         this.tape = List<TapeNode>()
         this.gradEnabled = true
         this.device = dev
         this.rngState = seed
         if this.rngState == 0 { this.rngState = 42 }
+        this.recycledTensors = List<Tensor>()
+        this.recycledCount = 0
     }
 
     ## Draw a uniform pseudo-random float in [0.0, 1.0).
@@ -239,9 +252,22 @@ class AutogradEngine {
         return sqrt(-2.0 * math.log(u1)) * math.cos(6.283185307179586 * u2)
     }
 
-    ## Clear all recorded forward operations from the autograd tape.
+    ## Clear all recorded forward operations from the autograd tape and recycle intermediate tensors LIFO.
     func clearTape() -> nil {
+        while len(this.tensors) > 0 && this.isTapeOut[len(this.tensors) - 1] {
+            dead = this.tensors.pop()
+            _ = this.isTapeOut.pop()
+            if dead.size > 0 && dead.size <= 262144 && len(this.recycledTensors) < 64 {
+                this.recycledTensors.push(dead)
+            }
+        }
         this.tape = List<TapeNode>()
+    }
+
+    ## Return [cachedTensors, totalRecycledCount, liveTensorCount] diagnostics for the engine arena.
+    ## @return Three-element diagnostic list.
+    func arenaStats() -> List<int> {
+        return [len(this.recycledTensors), this.recycledCount, len(this.tensors)]
     }
 
     ## Register a new Tensor backed by data on the engine.
@@ -253,6 +279,50 @@ class AutogradEngine {
         tid = len(this.tensors)
         t = Tensor(tid, shape, data, requiresGrad, this.device)
         this.tensors.push(t)
+        this.isTapeOut.push(false)
+        return t
+    }
+
+    ## Acquire or allocate an intermediate op output tensor eligible for O(1) LIFO recycling on clearTape().
+    ## @param shape Tensor dimensions.
+    ## @param sz Flat element count matching shape.
+    ## @param requiresGrad Whether to track gradients.
+    ## @param zeroData When true, zero-initialize reused data buffers.
+    ## @return Registered intermediate Tensor ready to be filled in place.
+    func acquireTapeTensor(shape: List<int>, sz: int, requiresGrad: bool, zeroData: bool) -> Tensor {
+        tid = len(this.tensors)
+        nr = len(this.recycledTensors)
+        if nr > 0 && this.recycledTensors[nr - 1].size == sz {
+            t = this.recycledTensors.pop()
+            t.id = tid
+            t.shape = shape
+            t.requiresGrad = requiresGrad
+            if zeroData && sz > 0 {
+                if mlNativeIsAvailable() { extUpmlZeroF64(sz, t.data.cPtr()) }
+                else {
+                    td = t.data
+                    for i in range(sz) { td[i] = 0.0 }
+                }
+            }
+            if requiresGrad {
+                if len(t.grad) != sz {
+                    t.grad = listFill(sz, 0.0)
+                } else if sz > 0 {
+                    if mlNativeIsAvailable() { extUpmlZeroF64(sz, t.grad.cPtr()) }
+                    else {
+                        tg = t.grad
+                        for i in range(sz) { tg[i] = 0.0 }
+                    }
+                }
+            }
+            this.recycledCount += 1
+            this.tensors.push(t)
+            this.isTapeOut.push(true)
+            return t
+        }
+        t = Tensor(tid, shape, listFill(sz, 0.0), requiresGrad, this.device)
+        this.tensors.push(t)
+        this.isTapeOut.push(true)
         return t
     }
 
@@ -368,157 +438,64 @@ class AutogradEngine {
         return t
     }
 
-    ## Compute 2D matrix multiplication a [M, K] * b [K, N] using 4x4 register-blocked loops.
+    ## Compute 2D matrix multiplication a [M, K] * b [K, N] using native SIMD or hoisted AVX2 loops.
     ## @param a Left matrix tensor of shape [M, K].
     ## @param b Right matrix tensor of shape [K, N].
     ## @return Product matrix tensor of shape [M, N].
     func matmul(a: Tensor, b: Tensor) -> Tensor {
+        if len(a.shape) < 2 || len(b.shape) < 2 || a.shape[1] != b.shape[0] {
+            throw Error("AutogradEngine.matmul shape mismatch: left=" + str(a.shape) + ", right=" + str(b.shape))
+        }
         m = a.shape[0]; k = a.shape[1]; n = b.shape[1]
-        out = listFill(m * n, 0.0)
-        ad = a.data; bd = b.data
-        i = 0
-        while i + 3 < m {
-            a0Base = i * k; a1Base = a0Base + k; a2Base = a1Base + k; a3Base = a2Base + k
-            c0Base = i * n; c1Base = c0Base + n; c2Base = c1Base + n; c3Base = c2Base + n
-            j = 0
-            while j + 3 < n {
-                c00 = 0.0; c01 = 0.0; c02 = 0.0; c03 = 0.0
-                c10 = 0.0; c11 = 0.0; c12 = 0.0; c13 = 0.0
-                c20 = 0.0; c21 = 0.0; c22 = 0.0; c23 = 0.0
-                c30 = 0.0; c31 = 0.0; c32 = 0.0; c33 = 0.0
-                for p in range(k) {
-                    bBase = p * n + j
-                    b0 = bd[bBase]; b1 = bd[bBase + 1]; b2 = bd[bBase + 2]; b3 = bd[bBase + 3]
-                    a0 = ad[a0Base + p]
-                    c00 += a0 * b0; c01 += a0 * b1; c02 += a0 * b2; c03 += a0 * b3
-                    a1 = ad[a1Base + p]
-                    c10 += a1 * b0; c11 += a1 * b1; c12 += a1 * b2; c13 += a1 * b3
-                    a2 = ad[a2Base + p]
-                    c20 += a2 * b0; c21 += a2 * b1; c22 += a2 * b2; c23 += a2 * b3
-                    a3 = ad[a3Base + p]
-                    c30 += a3 * b0; c31 += a3 * b1; c32 += a3 * b2; c33 += a3 * b3
-                }
-                out[c0Base + j] = c00; out[c0Base + j + 1] = c01; out[c0Base + j + 2] = c02; out[c0Base + j + 3] = c03
-                out[c1Base + j] = c10; out[c1Base + j + 1] = c11; out[c1Base + j + 2] = c12; out[c1Base + j + 3] = c13
-                out[c2Base + j] = c20; out[c2Base + j + 1] = c21; out[c2Base + j + 2] = c22; out[c2Base + j + 3] = c23
-                out[c3Base + j] = c30; out[c3Base + j + 1] = c31; out[c3Base + j + 2] = c32; out[c3Base + j + 3] = c33
-                j += 4
-            }
-            while j < n {
-                c0 = 0.0; c1 = 0.0; c2 = 0.0; c3 = 0.0
-                for p in range(k) {
-                    bv = bd[p * n + j]
-                    c0 += ad[a0Base + p] * bv
-                    c1 += ad[a1Base + p] * bv
-                    c2 += ad[a2Base + p] * bv
-                    c3 += ad[a3Base + p] * bv
-                }
-                out[c0Base + j] = c0; out[c1Base + j] = c1; out[c2Base + j] = c2; out[c3Base + j] = c3
-                j += 1
-            }
-            i += 4
-        }
-        while i < m {
-            aBase = i * k; cBase = i * n
-            j = 0
-            while j + 3 < n {
-                c0 = 0.0; c1 = 0.0; c2 = 0.0; c3 = 0.0
-                for p in range(k) {
-                    av = ad[aBase + p]; bBase = p * n + j
-                    c0 += av * bd[bBase]; c1 += av * bd[bBase + 1]; c2 += av * bd[bBase + 2]; c3 += av * bd[bBase + 3]
-                }
-                out[cBase + j] = c0; out[cBase + j + 1] = c1; out[cBase + j + 2] = c2; out[cBase + j + 3] = c3
-                j += 4
-            }
-            while j < n {
-                c0 = 0.0
-                for p in range(k) { c0 += ad[aBase + p] * bd[p * n + j] }
-                out[cBase + j] = c0
-                j += 1
-            }
-            i += 1
-        }
+        mn = m * n
         needGrad = this.gradEnabled && (a.requiresGrad || b.requiresGrad)
-        t = this.makeTensor([m, n], out, needGrad)
+        if mlNativeIsAvailable() && mn > 0 {
+            t = this.acquireTapeTensor([m, n], mn, needGrad, false)
+            extUpmlGemmF64(m, n, k, 0, 0, 1.0, 0.0, a.data.cPtr(), b.data.cPtr(), t.data.cPtr())
+            this.record(OpKind.Matmul, a.id, b.id, t, 0.0, [m, k, n], List<float>())
+            return t
+        }
+        t = this.acquireTapeTensor([m, n], mn, needGrad, true)
+        out = t.data; ad = a.data; bd = b.data
+        for i in range(m) {
+            aBase = i * k; cBase = i * n
+            for p in range(k) {
+                av = ad[aBase + p]; bBase = p * n
+                for j in range(n) { out[cBase + j] += av * bd[bBase + j] }
+            }
+        }
         this.record(OpKind.Matmul, a.id, b.id, t, 0.0, [m, k, n], List<float>())
         return t
     }
 
-    ## Compute fused affine projection x [M, K] * weight [K, N] + bias [N] in a single register-blocked pass.
+    ## Compute fused affine projection x [M, K] * weight [K, N] + bias [N] in a single pass.
     ## @param x Input matrix tensor of shape [M, K].
     ## @param weight Weight matrix tensor of shape [K, N].
     ## @param bias Bias vector tensor of shape [N].
     ## @return Output matrix tensor of shape [M, N].
     func linear(x: Tensor, weight: Tensor, bias: Tensor) -> Tensor {
+        if len(x.shape) < 2 || len(weight.shape) < 2 || x.shape[1] != weight.shape[0] {
+            throw Error("AutogradEngine.linear shape mismatch: x=" + str(x.shape) + ", weight=" + str(weight.shape))
+        }
         m = x.shape[0]; k = x.shape[1]; n = weight.shape[1]
-        out = listFill(m * n, 0.0)
-        ad = x.data; bd = weight.data; biasd = bias.data
-        i = 0
-        while i + 3 < m {
-            a0Base = i * k; a1Base = a0Base + k; a2Base = a1Base + k; a3Base = a2Base + k
-            c0Base = i * n; c1Base = c0Base + n; c2Base = c1Base + n; c3Base = c2Base + n
-            j = 0
-            while j + 3 < n {
-                v0 = biasd[j]; v1 = biasd[j + 1]; v2 = biasd[j + 2]; v3 = biasd[j + 3]
-                c00 = v0; c01 = v1; c02 = v2; c03 = v3
-                c10 = v0; c11 = v1; c12 = v2; c13 = v3
-                c20 = v0; c21 = v1; c22 = v2; c23 = v3
-                c30 = v0; c31 = v1; c32 = v2; c33 = v3
-                for p in range(k) {
-                    bBase = p * n + j
-                    b0 = bd[bBase]; b1 = bd[bBase + 1]; b2 = bd[bBase + 2]; b3 = bd[bBase + 3]
-                    a0 = ad[a0Base + p]
-                    c00 += a0 * b0; c01 += a0 * b1; c02 += a0 * b2; c03 += a0 * b3
-                    a1 = ad[a1Base + p]
-                    c10 += a1 * b0; c11 += a1 * b1; c12 += a1 * b2; c13 += a1 * b3
-                    a2 = ad[a2Base + p]
-                    c20 += a2 * b0; c21 += a2 * b1; c22 += a2 * b2; c23 += a2 * b3
-                    a3 = ad[a3Base + p]
-                    c30 += a3 * b0; c31 += a3 * b1; c32 += a3 * b2; c33 += a3 * b3
-                }
-                out[c0Base + j] = c00; out[c0Base + j + 1] = c01; out[c0Base + j + 2] = c02; out[c0Base + j + 3] = c03
-                out[c1Base + j] = c10; out[c1Base + j + 1] = c11; out[c1Base + j + 2] = c12; out[c1Base + j + 3] = c13
-                out[c2Base + j] = c20; out[c2Base + j + 1] = c21; out[c2Base + j + 2] = c22; out[c2Base + j + 3] = c23
-                out[c3Base + j] = c30; out[c3Base + j + 1] = c31; out[c3Base + j + 2] = c32; out[c3Base + j + 3] = c33
-                j += 4
-            }
-            while j < n {
-                bv0 = biasd[j]
-                c0 = bv0; c1 = bv0; c2 = bv0; c3 = bv0
-                for p in range(k) {
-                    bv = bd[p * n + j]
-                    c0 += ad[a0Base + p] * bv
-                    c1 += ad[a1Base + p] * bv
-                    c2 += ad[a2Base + p] * bv
-                    c3 += ad[a3Base + p] * bv
-                }
-                out[c0Base + j] = c0; out[c1Base + j] = c1; out[c2Base + j] = c2; out[c3Base + j] = c3
-                j += 1
-            }
-            i += 4
-        }
-        while i < m {
-            aBase = i * k; cBase = i * n
-            j = 0
-            while j + 3 < n {
-                c0 = biasd[j]; c1 = biasd[j + 1]; c2 = biasd[j + 2]; c3 = biasd[j + 3]
-                for p in range(k) {
-                    av = ad[aBase + p]; bBase = p * n + j
-                    c0 += av * bd[bBase]; c1 += av * bd[bBase + 1]; c2 += av * bd[bBase + 2]; c3 += av * bd[bBase + 3]
-                }
-                out[cBase + j] = c0; out[cBase + j + 1] = c1; out[cBase + j + 2] = c2; out[cBase + j + 3] = c3
-                j += 4
-            }
-            while j < n {
-                c0 = biasd[j]
-                for p in range(k) { c0 += ad[aBase + p] * bd[p * n + j] }
-                out[cBase + j] = c0
-                j += 1
-            }
-            i += 1
-        }
+        mn = m * n
         needGrad = this.gradEnabled && (x.requiresGrad || weight.requiresGrad || bias.requiresGrad)
-        t = this.makeTensor([m, n], out, needGrad)
+        if mlNativeIsAvailable() && mn > 0 {
+            t = this.acquireTapeTensor([m, n], mn, needGrad, false)
+            extUpmlLinearBiasActF64(m, n, k, x.data.cPtr(), weight.data.cPtr(), bias.data.cPtr(), 1, 0, t.data.cPtr())
+            this.record(OpKind.Linear, x.id, weight.id, t, 0.0, [m, k, n, bias.id], List<float>())
+            return t
+        }
+        t = this.acquireTapeTensor([m, n], mn, needGrad, false)
+        out = t.data; ad = x.data; bd = weight.data; biasd = bias.data
+        for i in range(m) {
+            aBase = i * k; cBase = i * n
+            for j in range(n) { out[cBase + j] = biasd[j] }
+            for p in range(k) {
+                av = ad[aBase + p]; bBase = p * n
+                for j in range(n) { out[cBase + j] += av * bd[bBase + j] }
+            }
+        }
         this.record(OpKind.Linear, x.id, weight.id, t, 0.0, [m, k, n, bias.id], List<float>())
         return t
     }
@@ -551,11 +528,17 @@ class AutogradEngine {
     ## @param a Input tensor.
     ## @return Activated tensor.
     func relu(a: Tensor) -> Tensor {
-        out = listFill(a.size, 0.0)
-        for i in range(a.size) {
-            if a.data[i] > 0.0 { out[i] = a.data[i] }
+        n = a.size
+        t = this.acquireTapeTensor(a.shape, n, this.gradEnabled && a.requiresGrad, false)
+        if mlNativeIsAvailable() && n > 0 {
+            extUpmlReluFwdF64(n, a.data.cPtr(), t.data.cPtr())
+        } else {
+            ad = a.data; out = t.data
+            for i in range(n) {
+                v = ad[i]
+                out[i] = v > 0.0 ? v : 0.0
+            }
         }
-        t = this.makeTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.Relu, a.id, -1, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -564,16 +547,19 @@ class AutogradEngine {
     ## @param a Input tensor.
     ## @return Activated tensor.
     func gelu(a: Tensor) -> Tensor {
-        c = sqrt(2.0 / 3.14159265358979323846)
-        out = listFill(a.size, 0.0)
-        for i in range(a.size) {
-            x = a.data[i]
-            u = c * (x + 0.044715 * x * x * x)
-            e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0))
-            th = (e2 - 1.0) / (e2 + 1.0)
-            out[i] = 0.5 * x * (1.0 + th)
+        n = a.size
+        t = this.acquireTapeTensor(a.shape, n, this.gradEnabled && a.requiresGrad, false)
+        if mlNativeIsAvailable() && n > 0 {
+            extUpmlGeluF64(n, a.data.cPtr(), t.data.cPtr())
+        } else {
+            c0 = 0.7978845608028654
+            ad = a.data; out = t.data
+            for i in range(n) {
+                x = ad[i]
+                u = c0 * (x + 0.044715 * x * x * x)
+                out[i] = 0.5 * x * (1.0 + mlPadeTanh(u))
+            }
         }
-        t = this.makeTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.Gelu, a.id, -1, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -674,35 +660,25 @@ class AutogradEngine {
     ## @return Normalized tensor.
     func rmsNorm(x: Tensor, weight: Tensor, eps: float) -> Tensor {
         rows = x.shape[0]; cols = x.shape[1]
-        out = listFill(rows * cols, 0.0)
+        needGrad = this.gradEnabled && (x.requiresGrad || weight.requiresGrad)
+        t = this.acquireTapeTensor(x.shape, rows * cols, needGrad, false)
+        out = t.data
         invRms = listFill(rows, 0.0)
         xd = x.data; wd = weight.data
         invCols = 1.0 / float(cols)
         for r in range(rows) {
             base = r * cols
-            sq0 = 0.0; sq1 = 0.0; sq2 = 0.0; sq3 = 0.0
-            c = 0
-            while c + 3 < cols {
-                x0 = xd[base + c]; x1 = xd[base + c + 1]; x2 = xd[base + c + 2]; x3 = xd[base + c + 3]
-                sq0 += x0 * x0; sq1 += x1 * x1; sq2 += x2 * x2; sq3 += x3 * x3
-                c += 4
+            sq = 0.0
+            for c in range(cols) {
+                v = xd[base + c]
+                sq += v * v
             }
-            sq = sq0 + sq1 + sq2 + sq3
-            while c < cols { v = xd[base + c]; sq += v * v; c += 1 }
             ir = 1.0 / sqrt(sq * invCols + eps)
             invRms[r] = ir
-            c = 0
-            while c + 3 < cols {
+            for c in range(cols) {
                 out[base + c] = xd[base + c] * ir * wd[c]
-                out[base + c + 1] = xd[base + c + 1] * ir * wd[c + 1]
-                out[base + c + 2] = xd[base + c + 2] * ir * wd[c + 2]
-                out[base + c + 3] = xd[base + c + 3] * ir * wd[c + 3]
-                c += 4
             }
-            while c < cols { out[base + c] = xd[base + c] * ir * wd[c]; c += 1 }
         }
-        needGrad = this.gradEnabled && (x.requiresGrad || weight.requiresGrad)
-        t = this.makeTensor(x.shape, out, needGrad)
         this.record(OpKind.RmsNorm, x.id, weight.id, t, eps, [rows, cols], invRms)
         return t
     }
@@ -834,12 +810,14 @@ class AutogradEngine {
     ## @return Scalar [1] MSE loss tensor.
     func mseLoss(pred: Tensor, target: Tensor) -> Tensor {
         n = pred.size
+        pd = pred.data; td = target.data
         acc = 0.0
         for i in range(n) {
-            d = pred.data[i] - target.data[i]
+            d = pd[i] - td[i]
             acc += d * d
         }
-        t = this.makeTensor([1], [acc / float(max(1, n))], pred.requiresGrad)
+        t = this.acquireTapeTensor([1], 1, this.gradEnabled && pred.requiresGrad, false)
+        t.data[0] = acc / float(max(1, n))
         this.record(OpKind.MseLoss, pred.id, target.id, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -1043,120 +1021,48 @@ class AutogradEngine {
                 b = this.tensors[nd.inB]
                 m = nd.auxInts[0]; k = nd.auxInts[1]; n = nd.auxInts[2]
                 og = out.grad; ad = a.data; bd = b.data
-                if op == OpKind.Linear {
+                hasBias = op == OpKind.Linear
+                needBias = false
+                pBias = c.null()
+                if hasBias {
                     bias = this.tensors[nd.auxInts[3]]
                     if bias.requiresGrad {
-                        biasg = bias.grad
+                        needBias = true
+                        pBias = bias.grad.cPtr()
+                    }
+                }
+                if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
+                    pAg = a.requiresGrad ? a.grad.cPtr() : c.null()
+                    pBg = b.requiresGrad ? b.grad.cPtr() : c.null()
+                    extUpmlLinearBwdF64(m, n, k, ad.cPtr(), bd.cPtr(), og.cPtr(), needBias ? 1 : 0, pBias, a.requiresGrad ? 1 : 0, pAg, b.requiresGrad ? 1 : 0, pBg)
+                } else {
+                    if needBias {
+                        biasg = this.tensors[nd.auxInts[3]].grad
                         for i in range(m) {
                             oBase = i * n
-                            j = 0
-                            while j + 3 < n {
-                                biasg[j] += og[oBase + j]
-                                biasg[j + 1] += og[oBase + j + 1]
-                                biasg[j + 2] += og[oBase + j + 2]
-                                biasg[j + 3] += og[oBase + j + 3]
-                                j += 4
-                            }
-                            while j < n { biasg[j] += og[oBase + j]; j += 1 }
+                            for j in range(n) { biasg[j] += og[oBase + j] }
                         }
                     }
-                }
-                if a.requiresGrad {
-                    ag = a.grad
-                    i = 0
-                    while i + 3 < m {
-                        o0Base = i * n; o1Base = o0Base + n; o2Base = o1Base + n; o3Base = o2Base + n
-                        a0Base = i * k; a1Base = a0Base + k; a2Base = a1Base + k; a3Base = a2Base + k
-                        p = 0
-                        while p + 3 < k {
-                            b0Base = p * n; b1Base = b0Base + n; b2Base = b1Base + n; b3Base = b2Base + n
-                            c00 = 0.0; c01 = 0.0; c02 = 0.0; c03 = 0.0
-                            c10 = 0.0; c11 = 0.0; c12 = 0.0; c13 = 0.0
-                            c20 = 0.0; c21 = 0.0; c22 = 0.0; c23 = 0.0
-                            c30 = 0.0; c31 = 0.0; c32 = 0.0; c33 = 0.0
-                            for j in range(n) {
-                                b0 = bd[b0Base + j]; b1 = bd[b1Base + j]; b2 = bd[b2Base + j]; b3 = bd[b3Base + j]
-                                g0 = og[o0Base + j]
-                                c00 += g0 * b0; c01 += g0 * b1; c02 += g0 * b2; c03 += g0 * b3
-                                g1 = og[o1Base + j]
-                                c10 += g1 * b0; c11 += g1 * b1; c12 += g1 * b2; c13 += g1 * b3
-                                g2 = og[o2Base + j]
-                                c20 += g2 * b0; c21 += g2 * b1; c22 += g2 * b2; c23 += g2 * b3
-                                g3 = og[o3Base + j]
-                                c30 += g3 * b0; c31 += g3 * b1; c32 += g3 * b2; c33 += g3 * b3
-                            }
-                            ag[a0Base + p] += c00; ag[a0Base + p + 1] += c01; ag[a0Base + p + 2] += c02; ag[a0Base + p + 3] += c03
-                            ag[a1Base + p] += c10; ag[a1Base + p + 1] += c11; ag[a1Base + p + 2] += c12; ag[a1Base + p + 3] += c13
-                            ag[a2Base + p] += c20; ag[a2Base + p + 1] += c21; ag[a2Base + p + 2] += c22; ag[a2Base + p + 3] += c23
-                            ag[a3Base + p] += c30; ag[a3Base + p + 1] += c31; ag[a3Base + p + 2] += c32; ag[a3Base + p + 3] += c33
-                            p += 4
-                        }
-                        while p < k {
-                            bBase = p * n; s0 = 0.0; s1 = 0.0; s2 = 0.0; s3 = 0.0
-                            for j in range(n) {
-                                bv = bd[bBase + j]
-                                s0 += og[o0Base + j] * bv; s1 += og[o1Base + j] * bv; s2 += og[o2Base + j] * bv; s3 += og[o3Base + j] * bv
-                            }
-                            ag[a0Base + p] += s0; ag[a1Base + p] += s1; ag[a2Base + p] += s2; ag[a3Base + p] += s3
-                            p += 1
-                        }
-                        i += 4
-                    }
-                    while i < m {
-                        oBase = i * n; aBase = i * k
-                        for p in range(k) {
-                            bBase = p * n; s0 = 0.0
-                            for j in range(n) { s0 += og[oBase + j] * bd[bBase + j] }
-                            ag[aBase + p] += s0
-                        }
-                        i += 1
-                    }
-                }
-                if b.requiresGrad {
-                    bg = b.grad
-                    p = 0
-                    while p + 3 < k {
-                        bg0 = p * n; bg1 = bg0 + n; bg2 = bg1 + n; bg3 = bg2 + n
-                        j = 0
-                        while j + 3 < n {
-                            c00 = 0.0; c01 = 0.0; c02 = 0.0; c03 = 0.0
-                            c10 = 0.0; c11 = 0.0; c12 = 0.0; c13 = 0.0
-                            c20 = 0.0; c21 = 0.0; c22 = 0.0; c23 = 0.0
-                            c30 = 0.0; c31 = 0.0; c32 = 0.0; c33 = 0.0
-                            for i in range(m) {
-                                oBase = i * n + j
-                                g0 = og[oBase]; g1 = og[oBase + 1]; g2 = og[oBase + 2]; g3 = og[oBase + 3]
-                                aBase = i * k + p
-                                a0 = ad[aBase]; a1 = ad[aBase + 1]; a2 = ad[aBase + 2]; a3 = ad[aBase + 3]
-                                c00 += a0 * g0; c01 += a0 * g1; c02 += a0 * g2; c03 += a0 * g3
-                                c10 += a1 * g0; c11 += a1 * g1; c12 += a1 * g2; c13 += a1 * g3
-                                c20 += a2 * g0; c21 += a2 * g1; c22 += a2 * g2; c23 += a2 * g3
-                                c30 += a3 * g0; c31 += a3 * g1; c32 += a3 * g2; c33 += a3 * g3
-                            }
-                            bg[bg0 + j] += c00; bg[bg0 + j + 1] += c01; bg[bg0 + j + 2] += c02; bg[bg0 + j + 3] += c03
-                            bg[bg1 + j] += c10; bg[bg1 + j + 1] += c11; bg[bg1 + j + 2] += c12; bg[bg1 + j + 3] += c13
-                            bg[bg2 + j] += c20; bg[bg2 + j + 1] += c21; bg[bg2 + j + 2] += c22; bg[bg2 + j + 3] += c23
-                            bg[bg3 + j] += c30; bg[bg3 + j + 1] += c31; bg[bg3 + j + 2] += c32; bg[bg3 + j + 3] += c33
-                            j += 4
-                        }
-                        while j < n {
-                            c0 = 0.0; c1 = 0.0; c2 = 0.0; c3 = 0.0
-                            for i in range(m) {
-                                gv = og[i * n + j]; aBase = i * k + p
-                                c0 += ad[aBase] * gv; c1 += ad[aBase + 1] * gv; c2 += ad[aBase + 2] * gv; c3 += ad[aBase + 3] * gv
-                            }
-                            bg[bg0 + j] += c0; bg[bg1 + j] += c1; bg[bg2 + j] += c2; bg[bg3 + j] += c3
-                            j += 1
-                        }
-                        p += 4
-                    }
-                    while p < k {
-                        bg0 = p * n
+                    if a.requiresGrad {
+                        ag = a.grad
                         for i in range(m) {
-                            av = ad[i * k + p]; oBase = i * n
-                            for j in range(n) { bg[bg0 + j] += av * og[oBase + j] }
+                            oBase = i * n; aBase = i * k
+                            for p in range(k) {
+                                bBase = p * n; s0 = 0.0
+                                for j in range(n) { s0 += og[oBase + j] * bd[bBase + j] }
+                                ag[aBase + p] += s0
+                            }
                         }
-                        p += 1
+                    }
+                    if b.requiresGrad {
+                        bg = b.grad
+                        for p in range(k) {
+                            bg0 = p * n
+                            for i in range(m) {
+                                av = ad[i * k + p]; oBase = i * n
+                                for j in range(n) { bg[bg0 + j] += av * og[oBase + j] }
+                            }
+                        }
                     }
                 }
             } else if op == OpKind.Transpose2D {
@@ -1172,8 +1078,13 @@ class AutogradEngine {
                 }
             } else if op == OpKind.Relu {
                 if a.requiresGrad {
-                    for i in range(out.size) {
-                        if a.data[i] > 0.0 { a.grad[i] += out.grad[i] }
+                    if mlNativeIsAvailable() && out.size > 0 {
+                        extUpmlReluBwdF64(out.size, a.data.cPtr(), out.grad.cPtr(), a.grad.cPtr())
+                    } else {
+                        ad2 = a.data; og2 = out.grad; ag2 = a.grad
+                        for i in range(out.size) {
+                            if ad2[i] > 0.0 { ag2[i] += og2[i] }
+                        }
                     }
                 }
             } else if op == OpKind.Gelu {
