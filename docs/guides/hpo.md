@@ -1,6 +1,6 @@
 # Hyperparameter Optimization (LaTeX Theory & Step-by-Step Guide)
 
-`src/hpo.up` provides an Optuna / Ray-Tune-grade hyperparameter optimization suite compiled natively with `up` — covering Grid/Random baselines, Tree-structured Parzen Estimator (TPE) Bayesian optimization, Gaussian Process UCB, Median Pruning, Successive Halving / Hyperband multi-fidelity scheduling, and Population-Based Training (PBT).
+`src/hpo.up` provides an Optuna and Ray-Tune-style hyperparameter optimization suite compiled natively with `up`, covering Grid and Random baselines, Tree-structured Parzen Estimator (TPE) Bayesian optimization, Gaussian Process UCB, Median Pruning, Successive Halving / Hyperband multi-fidelity scheduling, and Population-Based Training (PBT).
 
 ---
 
@@ -35,9 +35,9 @@ Given maximum per-trial budget $R$ and reduction factor $\eta > 1$ (typically $\
 | Component | Class | Algorithm | Best For |
 | --- | --- | --- | --- |
 | **Search Space** | `SearchSpace`, `ParamSpec` | `addFloat`, `addLogFloat`, `addInt`, `addCategorical` | Mixed continuous, log-scale (LR/WD), integer, and categorical spaces |
-| **Grid Search** | `GridSampler` | Exhaustive Cartesian product | Small 2–3D sweeps |
+| **Grid Search** | `GridSampler` | Exhaustive Cartesian product | Small 2D to 3D sweeps |
 | **Random Search** | `RandomSampler` | Independent uniform / log-uniform draws | High-dimensional baselines |
-| **TPE Bayesian** | `TpeSampler` | Tree-structured Parzen Estimator ($\ell(x)/g(x)$ KDE) | General deep learning HPO (10–100 trials) |
+| **TPE Bayesian** | `TpeSampler` | Tree-structured Parzen Estimator ($\ell(x)/g(x)$ KDE) | General deep learning HPO (10 to 100 trials) |
 | **GP Bayesian** | `BayesianGpSampler` | RBF Gaussian Process + LCB/UCB acquisition | Expensive smooth low-to-medium-D objectives |
 | **Early Stopping** | `MedianPruner` | Stops trials trailing the median at intermediate steps | Cutting wasted epochs on poor configs |
 | **Multi-Fidelity** | `SuccessiveHalvingScheduler`, `HyperbandScheduler` | Rung promotion (top $1/\eta$) & multi-bracket budgets | Large sweeps with partial-epoch fidelity |

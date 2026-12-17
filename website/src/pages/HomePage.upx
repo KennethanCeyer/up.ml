@@ -110,7 +110,7 @@ export func HomePage({ navigate, theme }) {
             projects={SHOWCASE_EXAMPLES}
             theme={theme}
             eyebrow="Showcase Gallery"
-            title="Eleven end-to-end ML, LLM Hub, RL, HPO, and Distributed workflows."
+            title="11 end-to-end ML, LLM Hub, RL, HPO, and Distributed workflows."
             lead="Inspect live termrec recordings, loss curves, HF/Kaggle open-weight LLMs, RL & Alignment, 3D parallelism memory, and HPO convergence under examples/."
             hint="Drag or pause to inspect each workflow"
         />

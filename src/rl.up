@@ -49,9 +49,9 @@ class CartPoleEnv {
         return [this.x, this.xDot, this.theta, this.thetaDot]
     }
 
-    ## Advance physics by one 20ms step using action 0 (left) or 1 (right).
+    ## Advance physics by a 20ms step using action 0 (left) or 1 (right).
     ## @param action Discrete control action (0 pushes left, 1 pushes right).
-    ## @return Six-element list [x, xDot, theta, thetaDot, reward, done].
+    ## @return 6 element list [x, xDot, theta, thetaDot, reward, done].
     func step(action: int) -> List<float> {
         force = -10.0
         if action == 1 { force = 10.0 }
@@ -113,7 +113,7 @@ class GridWorldEnv {
 
     ## Apply action (0=up, 1=right, 2=down, 3=left) and return [nextState, reward, done].
     ## @param action Discrete directional action in {0, 1, 2, 3}.
-    ## @return Three-element float list [float(nextState), reward, done].
+    ## @return 3 element float list [float(nextState), reward, done].
     func step(action: int) -> List<float> {
         if action == 0 && this.row > 0 { this.row -= 1 }
         else if action == 1 && this.col + 1 < this.width { this.col += 1 }
@@ -145,7 +145,7 @@ class ContinuousPendulumEnv {
     }
 
     ## Reset angle and angular velocity and return [cos(theta), sin(theta), thetaDot].
-    ## @return 3-element continuous observation vector.
+    ## @return 3 element continuous observation vector.
     func reset() -> List<float> {
         this.theta = 0.5
         this.thetaDot = 0.0
@@ -155,7 +155,7 @@ class ContinuousPendulumEnv {
 
     ## Apply continuous torque clamped to [-2.0, 2.0] and return [cosT, sinT, thetaDot, reward, done].
     ## @param torque Continuous scalar control action.
-    ## @return Five-element float list [cos(theta), sin(theta), thetaDot, reward, done].
+    ## @return 5 element float list [cos(theta), sin(theta), thetaDot, reward, done].
     func step(torque: float) -> List<float> {
         u = mlClamp(torque, -2.0, 2.0)
         dt = 0.05
@@ -411,7 +411,7 @@ class SarsaAgent {
     }
 }
 
-## Two-layer Deep Q-Network agent backed by AutogradEngine and AdamW.
+## 2 layer Deep Q-Network agent backed by AutogradEngine and AdamW.
 class DqnAgent {
     eng: AutogradEngine
     fc1: LinearLayer
@@ -590,7 +590,7 @@ class ReinforceAgent {
     opt: AdamWOptimizer
     numActions: int
 
-    ## Construct a ReinforceAgent with a 2-layer stochastic categorical policy network.
+    ## Construct a ReinforceAgent with a 2 layer stochastic categorical policy network.
     ## @param eng AutogradEngine.
     ## @param stateDim Observation dimension.
     ## @param hidDim Hidden width.
@@ -723,7 +723,7 @@ class A2cAgent {
     ## @param dones Terminal flags (1.0 or 0.0).
     ## @param gamma Discount factor.
     ## @param lam GAE smoothing parameter.
-    ## @return Two-element list [policyLoss, valueLoss].
+    ## @return 2 element list [policyLoss, valueLoss].
     func updateTrajectory(states: List<List<float>>, actions: List<int>, rewards: List<float>, dones: List<float>, gamma: float = 0.99, lam: float = 0.95) -> List<float> {
         n = len(rewards)
         if n == 0 { return [0.0, 0.0] }

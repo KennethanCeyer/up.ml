@@ -1,4 +1,4 @@
-# 11 — Hyperparameter Optimization (Grid, Random, TPE Bayesian, GP-UCB, MedianPruner, Hyperband, PBT)
+# 11: Hyperparameter Optimization (Grid, Random, TPE Bayesian, GP-UCB, MedianPruner, Hyperband, PBT)
 
 Tunes a real `up.ml` neural network (`lr`, `wd`, `hid`, `act`) using `SearchSpace`, `TpeSampler` (Optuna-style Tree-structured Parzen Estimator), `BayesianGpSampler` (Gaussian Process + UCB), and `MedianPruner`, reports normalized hyperparameter importance (`study.paramImportance()`), and demonstrates `HyperbandScheduler` brackets and `PbtScheduler` population adaptation.
 

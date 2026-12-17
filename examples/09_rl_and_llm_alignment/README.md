@@ -1,4 +1,4 @@
-# 09 — Expanded RL Suite & LLM Post-Training Alignment
+# 09: Expanded RL Suite & LLM Post-Training Alignment
 
 Showcases the complete Reinforcement Learning suite (`GridWorldEnv`, `CartPoleEnv`, `ContinuousPendulumEnv`, `QLearningAgent`, `SarsaAgent`, `DoubleDqnAgent`, `PrioritizedReplayBuffer`, `ReinforceAgent`, `A2cAgent`, `PpoAgent`, `Td3Agent`, `SacAgent`) alongside modern LLM alignment methods (`DoRALinear`, `QLoRALinear`, `sftMaskedCrossEntropy`, `RewardModelHead`, `bradleyTerryRewardLoss`, `dpoBatchLoss` / cDPO, `ipoLossScalar`, `ktoLossScalar`, `orpoLossScalar`, `simpoLossScalar`, `cpoLossScalar`, `rlhfPpoReward`, `AdaptiveKlController`, `grpoLoss`, `dapoClipHigherLoss`, and `bestOfNSelect`).
 

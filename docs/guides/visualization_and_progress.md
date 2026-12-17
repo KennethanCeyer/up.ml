@@ -38,11 +38,11 @@ func main() {
 
 - **Zero-copy `NdArrayView` bridge**: Convert any `Tensor` to a strided `up.num`-compatible view with `tensorToNdArrayView(tensor)` and back into `AutogradEngine` with `ndArrayViewToTensor(eng, view, requiresGrad)`.
 - **Exporting curves & tabular telemetry**:
-  - `sparkline(values)` — compact inline trend bar (`▁▂▃▄▅▆▇█`)
-  - `asciiLineChart(values, width, height, title)` — terminal line plot with Y-axis bounds
-  - `confusionMatrixAscii(yTrue, yPred, numClasses)` — terminal confusion matrix table
-  - `exportLossCurveSvg(trainVals, valVals, title, subtitle, dark)` — dual-series SVG chart (dark & light)
-  - `exportMetricsCsv(path, headers, rows)` — standard CSV export for `up.num` statistical analysis or `up.plot` charts
+  - `sparkline(values)`: compact inline trend bar (`▁▂▃▄▅▆▇█`)
+  - `asciiLineChart(values, width, height, title)`: terminal line plot with Y-axis bounds
+  - `confusionMatrixAscii(yTrue, yPred, numClasses)`: terminal confusion matrix table
+  - `exportLossCurveSvg(trainVals, valVals, title, subtitle, dark)`: dual-series SVG chart (dark & light)
+  - `exportMetricsCsv(path, headers, rows)`: standard CSV export for `up.num` statistical analysis or `up.plot` charts
 
 ```up
 import up.ml

@@ -1,4 +1,4 @@
-# 08 — Training Visualization, `up.num` Interop, and Live `for`-Loop Progress Bar
+# 08: Training Visualization, `up.num` Interop, and Live `for`-Loop Progress Bar
 
 Demonstrates how to animate real-time training progress directly inside a `for` loop with `ProgressBar` (in-place ANSI carriage return `\r\x1b[K`, spinner, progress bar, iterations/sec, ETA, and inline Unicode sparkline), inspect terminal ASCII loss curves (`asciiLineChart`) and confusion matrices (`confusionMatrixAscii`), exchange tensors zero-copy with `up.num` via `NdArrayView`, and export dual-series SVG charts (`exportLossCurveSvg`).
 

@@ -773,7 +773,7 @@ Returns: Log-probability tensor of shape [rows, cols].
 
 #### `AutogradEngine.concatRows(a: Tensor, b: Tensor) -> Tensor`
 
-Concatenate two 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).
+Concatenate 2 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).
 
 Parameters:
 
@@ -1764,7 +1764,7 @@ Parameters:
 
 - `t`: Target parameter tensor of rank >= 1.
 
-Returns: Two-element list [fanIn, fanOut].
+Returns: 2 element list [fanIn, fanOut].
 
 ### `func initXavierUniform(eng: AutogradEngine, t: Tensor, gain: float = 1.0) -> nil`
 
@@ -3482,7 +3482,7 @@ Parameters:
 - `testRatio`: Fraction of samples reserved for testing in (0, 1).
 - `seed`: Deterministic PRNG seed for Fisher-Yates shuffling.
 
-Returns: Two-element list [trainIndices, testIndices].
+Returns: 2 element list [trainIndices, testIndices].
 
 ### `class DataLoader`
 
@@ -3750,13 +3750,13 @@ Returns: Initial state [x, xDot, theta, thetaDot].
 
 #### `CartPoleEnv.step(action: int) -> List<float>`
 
-Advance physics by one 20ms step using action 0 (left) or 1 (right).
+Advance physics by a 20ms step using action 0 (left) or 1 (right).
 
 Parameters:
 
 - `action`: Discrete control action (0 pushes left, 1 pushes right).
 
-Returns: Six-element list [x, xDot, theta, thetaDot, reward, done].
+Returns: 6 element list [x, xDot, theta, thetaDot, reward, done].
 
 ### `class GridWorldEnv`
 
@@ -3792,7 +3792,7 @@ Parameters:
 
 - `action`: Discrete directional action in {0, 1, 2, 3}.
 
-Returns: Three-element float list [float(nextState), reward, done].
+Returns: 3 element float list [float(nextState), reward, done].
 
 ### `class ContinuousPendulumEnv`
 
@@ -3810,7 +3810,7 @@ Parameters:
 
 Reset angle and angular velocity and return [cos(theta), sin(theta), thetaDot].
 
-Returns: 3-element continuous observation vector.
+Returns: 3 element continuous observation vector.
 
 #### `ContinuousPendulumEnv.step(torque: float) -> List<float>`
 
@@ -3820,7 +3820,7 @@ Parameters:
 
 - `torque`: Continuous scalar control action.
 
-Returns: Five-element float list [cos(theta), sin(theta), thetaDot, reward, done].
+Returns: 5 element float list [cos(theta), sin(theta), thetaDot, reward, done].
 
 ### `func computeDiscountedReturns(rewards: List<float>, dones: List<float>, gamma: float) -> List<float>`
 
@@ -3981,7 +3981,7 @@ Returns: Signed TD error.
 
 ### `class DqnAgent`
 
-Two-layer Deep Q-Network agent backed by AutogradEngine and AdamW.
+2 layer Deep Q-Network agent backed by AutogradEngine and AdamW.
 
 #### `DqnAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float)`
 
@@ -4101,7 +4101,7 @@ Monte Carlo REINFORCE policy-gradient agent with baseline normalization.
 
 #### `ReinforceAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float = 0.01)`
 
-Construct a ReinforceAgent with a 2-layer stochastic categorical policy network.
+Construct a ReinforceAgent with a 2 layer stochastic categorical policy network.
 
 Parameters:
 
@@ -4195,7 +4195,7 @@ Parameters:
 - `gamma`: Discount factor.
 - `lam`: GAE smoothing parameter.
 
-Returns: Two-element list [policyLoss, valueLoss].
+Returns: 2 element list [policyLoss, valueLoss].
 
 ### `class PpoAgent`
 
@@ -4743,7 +4743,7 @@ Parameters:
 
 - `globalRank`: Zero-based rank in [0, worldSize()).
 
-Returns: Five-element integer coordinate list [dp, tp, pp, cp, ep].
+Returns: 5 element integer coordinate list [dp, tp, pp, cp, ep].
 
 ### `func estimateParallelMemoryMb(numParamsMillions: float, dpSize: int = 1, tpSize: int = 1, ppSize: int = 1, zeroStage: int = 0, mixedPrecision: bool = true) -> float`
 
@@ -5161,7 +5161,7 @@ Parameters:
 
 #### `BayesianGpSampler.rbf(a: List<float>, b: List<float>) -> float`
 
-Evaluate the squared-exponential RBF kernel between two unit-cube points.
+Evaluate the squared-exponential RBF kernel between 2 unit-cube points.
 
 Parameters:
 

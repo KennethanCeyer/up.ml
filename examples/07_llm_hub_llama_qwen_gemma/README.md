@@ -1,6 +1,6 @@
-# 07 — Open-Weight LLM Hub Loader (Llama, Qwen, and Gemma via HuggingFace & Kaggle)
+# 07: Open-Weight LLM Hub Loader (Llama, Qwen, and Gemma via HuggingFace & Kaggle)
 
-Load and run real open-weight **Llama**, **Qwen**, and **Gemma 3** checkpoints natively in `up.ml` while fetching model weights **externally at runtime** through `up.ml.hub.huggingface` and `up.ml.hub.kaggle` — keeping the Git repository completely weight-free.
+Load and run real open-weight **Llama**, **Qwen**, and **Gemma 3** checkpoints natively in `up.ml` while fetching model weights **externally at runtime** through `up.ml.hub.huggingface` and `up.ml.hub.kaggle`, keeping the Git repository completely weight-free.
 
 > **Why external Hub downloads?** Real LLM `model.safetensors` files range from 269 MB (`SmolLM2-135M`) to multi-GB checkpoints. `up.ml.hub.huggingface` and `up.ml.hub.kaggle` download files on demand into `~/.cache/up.ml/{huggingface,kaggle}` and reuse the local cache automatically on subsequent runs.
 
@@ -40,4 +40,4 @@ Load and run real open-weight **Llama**, **Qwen**, and **Gemma 3** checkpoints n
   KAGGLE_USERNAME="your_user" KAGGLE_KEY="your_api_key" \
     up run -O3 examples/07_llm_hub_llama_qwen_gemma/gemma_kaggle.up
   ```
-  (Or place credentials in `~/.kaggle/kaggle.json` — automatically parsed by `kaggleResolveCredentials`.)
+  (Or place credentials in `~/.kaggle/kaggle.json`, which `kaggleResolveCredentials` reads automatically.)

@@ -71,7 +71,7 @@ export func ReferencePage() {
           <section key={mod.id} id={`mod-${mod.id}`} style={{ marginBottom: 40 }}>
             <h2 className="ml-h2">{mod.title}</h2>
             <p className="ml-muted" style={{ marginBottom: 16 }}>
-              <code>{mod.file}</code> — {mod.summary}
+              <code>{mod.file}</code>: {mod.summary}
             </p>
             {mod.symbols.map((sym) => (
               <div key={sym.id} id={sym.id} className="ml-symbol-card">

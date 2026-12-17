@@ -21,7 +21,7 @@
   <img src="./docs/assets/demo_light.svg#gh-light-mode-only" width="680" alt="up.ml demo" />
 </p>
 
-`up.ml` compiles directly to native machine code through LLVM 18 (`-O3`) with reverse-mode autograd, CNN/RNN/Transformer layers, **external HuggingFace & Kaggle Model Hub loaders** (`up.ml.hub.huggingface`, `up.ml.hub.kaggle`) for **Llama, Qwen, and Gemma** safetensors/GGUF inference, **PEFT & LLM Alignment** (LoRA, DoRA, QLoRA, SFT, RM, RLHF, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, DAPO, Best-of-N), **Reinforcement Learning** (Q-Learning, SARSA, DQN, Double DQN, PER, REINFORCE, A2C, PPO, TD3, SAC), **Hyperparameter Optimization** (Grid, Random, TPE, GP-UCB, MedianPruner, Hyperband, PBT), **Distributed Parallelism** (DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, 3D DeviceMesh), **live `for`-loop progress animations & `up.num` visualization**, and INT8/INT4 edge serving — with zero Python runtime overhead. Browse docs and interactive demos at [ml.uplang.dev](https://ml.uplang.dev).
+`up.ml` compiles directly to native machine code through LLVM 18 (`-O3`) with reverse-mode autograd, CNN/RNN/Transformer layers, **external HuggingFace & Kaggle Model Hub loaders** (`up.ml.hub.huggingface`, `up.ml.hub.kaggle`) for **Llama, Qwen, and Gemma** safetensors/GGUF inference, **PEFT & LLM Alignment** (LoRA, DoRA, QLoRA, SFT, RM, RLHF, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, GRPO, DAPO, Best-of-N), **Reinforcement Learning** (Q-Learning, SARSA, DQN, Double DQN, PER, REINFORCE, A2C, PPO, TD3, SAC), **Hyperparameter Optimization** (Grid, Random, TPE, GP-UCB, MedianPruner, Hyperband, PBT), **Distributed Parallelism** (DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, 3D DeviceMesh), **live `for`-loop progress animations & `up.num` visualization**, and INT8/INT4 edge serving, with zero Python runtime overhead. Browse docs and interactive demos at [ml.uplang.dev](https://ml.uplang.dev).
 
 ## Installation
 
@@ -40,7 +40,7 @@ Or declare it in `upkg.toml` and run `up pkg install`:
 
 ## Quick Start
 
-Train a 2-layer SiLU MLP with Huber loss, AdamW, and cosine warmup in `main.up`:
+Train a 2 layer SiLU MLP with Huber loss, AdamW, and cosine warmup in `main.up`:
 
 ```up
 import up.ml
@@ -180,7 +180,7 @@ UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
 
 | Kernel | `up.ml` (`-O3`) | PyTorch 2.16.0+cpu | C++20 (`-O3 native`) | Rust (`-O3 native`) | Go | Java 21 JIT |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2-Layer MLP Step (Fwd + Bwd + AdamW) | **350.0 us** | 586.7 us | 297.4 us | 635.2 us | 1108.8 us | 622.9 us |
+| 2 Layer MLP Step (Fwd + Bwd + AdamW) | **350.0 us** | 586.7 us | 297.4 us | 635.2 us | 1108.8 us | 622.9 us |
 | INT8 Quantized GEMV (4x 512x512) | **496.0 us** | - | 1194.9 us | 1230.2 us | 1235.5 us | 1248.7 us |
 | AdamW Parameter Sweep (65,536 FP64) | **210.0 us** | 184.6 us | 374.0 us | 384.2 us | 388.6 us | 189.7 us |
 | RMSNorm + Causal Multi-Head Attention | **314.0 us** | - | 104.1 us | 183.2 us | 1189.1 us | 507.9 us |
@@ -193,7 +193,7 @@ UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
 | Guide | What it covers |
 | --- | --- |
 | [User Guide](./docs/GUIDE.md) | Reverse-mode tape lifecycle, neural layers, optimizers, external Hub LLMs, PEFT/Alignment, RL, HPO, distributed parallelism, and visualization |
-| [PyTorch Cross-Comparison & Migration](./docs/guides/pytorch_comparison.md) | Complete 12-pillar PyTorch User Guide parity matrix, honest architectural differences, and end-to-end training migration guide |
+| [PyTorch Cross-Comparison & Migration](./docs/guides/pytorch_comparison.md) | Complete 12 pillar PyTorch User Guide parity matrix, honest architectural differences, and end-to-end training migration guide |
 | [Autograd, Init, Optimizers & AMP (LaTeX)](./docs/guides/autograd_and_mechanics.md) | Mathematical LaTeX derivations and step-by-step code for VJP autograd, LogSumExp/BCE stability, `gradcheck`, Xavier/Kaiming init, AdamW, OneCycleLR, and `GradScaler` |
 | [Model Hub (HuggingFace & Kaggle)](./docs/guides/model_hub.md) | `up.ml.hub.huggingface` & `up.ml.hub.kaggle` external weight fetching, caching, `HF_TOKEN`, and `kaggle.json` |
 | [LLM Architectures](./docs/guides/llm_architectures.md) | Llama 3, Qwen 2.5/3, and Gemma 2/3 GQA, RoPE, QK-Norm, SwiGLU/GeGLU, KV-Cache decoding, and verified open-weight runs |

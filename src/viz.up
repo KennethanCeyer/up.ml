@@ -311,7 +311,7 @@ func exportLossCurveSvg(trainVals: List<float>, valVals: List<float>, title: str
         }
         sb.append("<polyline fill=\"none\" stroke=\"" + accent + "\" stroke-width=\"2.0\" stroke-dasharray=\"6,4\" points=\"" + vpts.str() + "\"/>\n")
     }
-    sb.append("<text x=\"40\" y=\"364\" fill=\"" + muted + "\" font-size=\"10\">Generated natively by up.ml (src/viz.up — solid: train, dashed: val)</text>\n")
+    sb.append("<text x=\"40\" y=\"364\" fill=\"" + muted + "\" font-size=\"10\">Generated natively by up.ml (src/viz.up: solid = train, dashed = val)</text>\n")
     sb.append("</svg>\n")
     return sb.str()
 }

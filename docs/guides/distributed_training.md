@@ -1,12 +1,12 @@
 # Distributed & Parallel Training (LaTeX Theory & Step-by-Step Guide)
 
-Modern foundation models routinely exceed single-device memory and compute budgets. `up.ml` implements every major distributed parallelism paradigm in `src/distributed.up` so you can combine **Data (DDP)**, **Sharded Data (ZeRO-1/2/3 FSDP)**, **Tensor (Megatron TP)**, **Pipeline (GPipe / 1F1B)**, **Context (Ring Attention CP)**, and **Expert (MoE EP)** parallelism on a unified 5D `DeviceMesh`.
+Large models often exceed single-device memory and compute budgets. `up.ml` provides **Data (DDP)**, **Sharded Data (ZeRO-1/2/3 FSDP)**, **Tensor (Megatron TP)**, **Pipeline (GPipe and 1F1B)**, **Context (Ring Attention CP)**, and **Expert (MoE EP)** parallelism in `src/distributed.up` on a unified 5D `DeviceMesh`.
 
 ---
 
 ## 1. Collective Communication Primitives (`ProcessGroup`)
 
-Every parallel training algorithm is built on seven collective operations in `ProcessGroup(worldSize, backend)` (`"nccl"`, `"gloo"`, `"xla"`, or `"ring"`):
+Every parallel training algorithm is built on 7 collective operations in `ProcessGroup(worldSize, backend)` (`"nccl"`, `"gloo"`, `"xla"`, or `"ring"`):
 
 | Collective | Method | Mathematical Action | Primary Users |
 | --- | --- | --- | --- |
@@ -61,11 +61,11 @@ func main() {
 
 ### Mathematical Derivation
 
-Consider a 2-layer MLP block $Y = \sigma(X A) B$. Partition $A$ **by columns** across $T$ ranks as $A = [A_1, \dots, A_T]$ (`ColumnParallelLinear`) and partition $B$ **by rows** as $B = [B_1^{\top}, \dots, B_T^{\top}]^{\top}$ (`RowParallelLinear`). Because elementwise $\sigma(\cdot)$ acts independently on each shard:
+Consider a 2 layer MLP block $Y = \sigma(X A) B$. Partition $A$ **by columns** across $T$ ranks as $A = [A_1, \dots, A_T]$ (`ColumnParallelLinear`) and partition $B$ **by rows** as $B = [B_1^{\top}, \dots, B_T^{\top}]^{\top}$ (`RowParallelLinear`). Because elementwise $\sigma(\cdot)$ acts independently on each shard:
 
-$$Y = \sigma(X [A_1, \dots, A_T]) \begin{bmatrix} B_1 \\ \vdots \\ B_T \end{bmatrix} = \sum_{k=1}^{T} \underbrace{\sigma(X A_k) B_k}_{\text{computed locally on rank } k}$$
+$Y = \sigma(X [A_1, \dots, A_T]) \begin{bmatrix} B_1 \\ \vdots \\ B_T \end{bmatrix} = \sum_{k=1}^{T} \underbrace{\sigma(X A_k) B_k}_{\text{computed locally on rank } k}$
 
-This identity is **mathematically exact** (zero approximation error!) and requires **zero communication between $A$ and $B$** — only **one** `AllReduceSum` after $B$!
+This identity is **mathematically exact** (zero approximation error) and requires **zero communication between $A$ and $B$**, needing only 1 `AllReduceSum` after $B$.
 
 ### Step-by-Step Megatron TP Implementation
 

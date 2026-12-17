@@ -8,7 +8,7 @@
 
 | Family | Classes / Functions | Action Space | On / Off Policy | Key Mechanism |
 | --- | --- | --- | --- | --- |
-| **Environments** | `BanditEnv`, `GridWorldEnv`, `CartPoleEnv`, `ContinuousPendulumEnv` | Discrete & Continuous | — | Deterministic seeded benchmarks |
+| **Environments** | `BanditEnv`, `GridWorldEnv`, `CartPoleEnv`, `ContinuousPendulumEnv` | Discrete & Continuous | N/A | Deterministic seeded benchmarks |
 | **Tabular TD** | `QLearningAgent`, `SarsaAgent` | Discrete | Off / On | Bellman optimality vs on-policy TD |
 | **Value-Based Deep RL** | `DqnAgent`, `DoubleDqnAgent`, `polyakUpdate` | Discrete | Off-policy | Online selection + Polyak target eval |
 | **Replay & Exploration** | `ReplayBuffer`, `PrioritizedReplayBuffer`, `EpsilonGreedySchedule` | Any | Off-policy | Uniform ring & proportional PER (`priority^alpha`) |
@@ -39,7 +39,7 @@ $$P(i) = \frac{(|\delta_i| + \varepsilon)^\alpha}{\sum_k (|\delta_k| + \varepsil
 
 ### Mathematical Formulation
 
-1. **Generalized Advantage Estimation (`computeGae`)** smoothly interpolates between low-variance 1-step TD ($\lambda = 0$) and unbiased Monte Carlo returns ($\lambda = 1$):
+1. **Generalized Advantage Estimation (`computeGae`)** smoothly interpolates between low-variance 1 step TD ($\lambda = 0$) and unbiased Monte Carlo returns ($\lambda = 1$):
 
 $$\delta_t = r_t + \gamma (1 - d_t) V(s_{t+1}) - V(s_t), \qquad \hat{A}_t^{\text{GAE}(\gamma,\lambda)} = \sum_{l=0}^{T-t-1} (\gamma \lambda)^l \delta_{t+l}$$
 

@@ -72,7 +72,7 @@ func main() {
     labels = ["DDP (8x DP)", "ZeRO-1 (Opt)", "ZeRO-2 (+Grad)", "ZeRO-3 / FSDP", "3D (DP2 TP2 PP2)"]
     mems = [mDdp, mZ1, mZ2, mZ3, m3d]
     if file.exists("examples/10_distributed_parallelism") {
-        sub = "7B LLM static per-GPU memory (8 GPUs, BF16 + FP32 AdamW) — lower is better"
+        sub = "7B LLM static per-GPU memory (8 GPUs, BF16 + FP32 AdamW, lower is better)"
         saveSvg("examples/10_distributed_parallelism/parallel_memory_dark.svg", buildParallelFigure(labels, mems, sub, themeDark()))
         saveSvg("examples/10_distributed_parallelism/parallel_memory_light.svg", buildParallelFigure(labels, mems, sub, themeLight()))
     }

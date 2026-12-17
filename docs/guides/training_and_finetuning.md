@@ -8,7 +8,7 @@
 
 ### Mathematical Formulation
 
-1. **LoRA (Low-Rank Adaptation)**: Instead of updating a full frozen weight matrix $W_0 \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$, LoRA parameterizes the update $\Delta W$ via two low-rank matrices $A \in \mathbb{R}^{r \times d_{\text{in}}}$ and $B \in \mathbb{R}^{d_{\text{out}} \times r}$ ($r \ll \min(d_{\text{in}}, d_{\text{out}})$):
+1. **LoRA (Low-Rank Adaptation)**: Instead of updating a full frozen weight matrix $W_0 \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$, LoRA parameterizes the update $\Delta W$ via 2 low-rank matrices $A \in \mathbb{R}^{r \times d_{\text{in}}}$ and $B \in \mathbb{R}^{d_{\text{out}} \times r}$ ($r \ll \min(d_{\text{in}}, d_{\text{out}})$):
 
 $$W' = W_0 + \frac{\alpha}{r} B A, \qquad h = W_0 x + \frac{\alpha}{r} B (A x)$$
 
@@ -18,13 +18,13 @@ Initializing $A$ with Kaiming noise and $B = 0$ guarantees $\Delta W = 0$ at ste
 
 $$W_{\text{DoRA}} = m \odot \frac{W_0 + \frac{\alpha}{r} B A}{\left\| W_0 + \frac{\alpha}{r} B A \right\|_c}$$
 
-3. **QLoRA**: Quantizes the frozen base matrix $W_0$ into group-packed 4-bit integers (`QuantizedLinearInt4`, achieving ~5.3x–6.4x compression) while keeping the low-rank adapters $A, B$ in full FP32 precision.
+3. **QLoRA**: Quantizes the frozen base matrix $W_0$ into group-packed 4-bit integers (`QuantizedLinearInt4`, achieving ~5.3x to 6.4x compression) while keeping the low-rank adapters $A, B$ in full FP32 precision.
 
 | Method | Class | What Trains | Memory / Quality Tradeoff |
 | --- | --- | --- | --- |
 | **LoRA** | `LoRALinear` | Low-rank `A`, `B` (`alpha / r`) | Zero inference overhead after `mergeIntoBase()` |
 | **DoRA** | `DoRALinear` | Directional `A`, `B` + column magnitude `m` | Closer to full fine-tuning dynamics at low ranks |
-| **QLoRA** | `QLoRALinear` | FP32 `A`, `B` over frozen group-INT4 base weights | ~5.3x–6.4x base weight memory compression |
+| **QLoRA** | `QLoRALinear` | FP32 `A`, `B` over frozen group-INT4 base weights | ~5.3x to 6.4x base weight memory compression |
 
 ### Step-by-Step PEFT Implementation
 

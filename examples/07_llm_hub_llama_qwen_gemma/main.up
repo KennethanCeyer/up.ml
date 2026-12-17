@@ -1,7 +1,7 @@
 # Open-Weight LLM Hub Showcase: HuggingFace & Kaggle External Loaders (Llama 3, Qwen 3, Gemma 3)
 # Install deps once: (cd examples && up pkg install)
 # Run from repo root: up run -O3 examples/07_llm_hub_llama_qwen_gemma/main.up
-# Zero model weights are stored in git — checkpoints download into ~/.cache/up.ml/{huggingface,kaggle}.
+# Zero model weights are stored in git; checkpoints download into ~/.cache/up.ml/{huggingface,kaggle}.
 
 import file
 import os

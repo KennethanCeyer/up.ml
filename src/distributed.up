@@ -1,4 +1,4 @@
-# up.ml: Distributed & Parallel Training — Collectives (AllReduce, Broadcast, AllGather, ReduceScatter, AllToAll, P2P), DDP, ZeRO-1/2/3 (FSDP), Megatron Tensor Parallel, Pipeline Parallel (GPipe/1F1B), Ring Context Parallel, MoE Expert Parallel, and 3D/4D DeviceMesh
+# up.ml: Distributed & Parallel Training: Collectives (AllReduce, Broadcast, AllGather, ReduceScatter, AllToAll, P2P), DDP, ZeRO-1/2/3 (FSDP), Megatron Tensor Parallel, Pipeline Parallel (GPipe/1F1B), Ring Context Parallel, MoE Expert Parallel, and 3D/4D DeviceMesh
 
 import math
 import mlClamp from device
@@ -547,7 +547,7 @@ class DeviceMesh {
 
     ## Decode a global rank into [dpRank, tpRank, ppRank, cpRank, epRank] coordinates.
     ## @param globalRank Zero-based rank in [0, worldSize()).
-    ## @return Five-element integer coordinate list [dp, tp, pp, cp, ep].
+    ## @return 5 element integer coordinate list [dp, tp, pp, cp, ep].
     func coordsOf(globalRank: int) -> List<int> {
         r = globalRank
         tp = r % this.tpSize; r = r / this.tpSize

@@ -1,6 +1,6 @@
 # Reverse-Mode Autograd, Initialization, Optimizers & AMP Mechanics
 
-This guide walks through the mathematics (in LaTeX) behind reverse-mode automatic differentiation, numerically stable losses, weight initialization, adaptive optimizers, and dynamic AMP loss scaling — paired step-by-step with runnable `up.ml` implementations.
+This guide walks through the mathematics (in LaTeX) behind reverse-mode automatic differentiation, numerically stable losses, weight initialization, adaptive optimizers, and dynamic AMP loss scaling, paired step by step with runnable `up.ml` implementations.
 
 ---
 

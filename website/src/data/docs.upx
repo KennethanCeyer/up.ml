@@ -81,7 +81,7 @@ func main() {
           light: "/diagrams/ml_architecture_light.svg",
           dark: "/diagrams/ml_architecture_dark.svg",
           alt: "up.ml end-to-end architecture diagram",
-          caption: "Four stage up.ml pipeline from Autograd Tape to INT8/INT4 Edge Serving.",
+          caption: "4 stage up.ml pipeline from Autograd Tape to INT8/INT4 Edge Serving.",
         },
       },
       {
@@ -156,13 +156,13 @@ func main() {
     slug: "pytorch-comparison",
     group: "Core",
     title: "PyTorch Cross-Comparison & Migration",
-    description: "Side-by-side 12-pillar mapping from PyTorch User Guide APIs to native up.ml equivalents, honest architectural differences, and a step-by-step migration recipe.",
+    description: "Side-by-side 12 pillar mapping from PyTorch User Guide APIs to native up.ml equivalents, honest architectural differences, and a step-by-step migration recipe.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/pytorch_comparison.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
       {
         id: "pytorch-matrix",
-        heading: "12-Pillar PyTorch User Guide Parity Matrix",
+        heading: "12 Pillar PyTorch User Guide Parity Matrix",
         body: "Every major subsystem in the PyTorch official User Guide maps directly to a compiled native up.ml primitive with zero Python runtime overhead.",
         table: {
           headers: ["PyTorch Pillar", "PyTorch API", "up.ml Equivalent"],
@@ -404,7 +404,7 @@ func main() {
       {
         id: "arch-matrix",
         heading: "Architecture and Model Support",
-        body: "loadLlmConfig automatically detects architecture details from config.json. All three model families run natively with KV-Cache and LLVM O3 optimization.",
+        body: "loadLlmConfig automatically detects architecture details from config.json. All 3 model families run natively with KV-Cache and LLVM O3 optimization.",
         table: {
           headers: ["Model Family", "Norm Type", "Activation", "Attention & RoPE", "4L Decode (LLVM O3)"],
           rows: [
@@ -506,7 +506,7 @@ func main() {
           light: "/examples/07_llm_hub_llama_qwen_gemma/termrec_gemma_light.svg",
           dark: "/examples/07_llm_hub_llama_qwen_gemma/termrec_gemma_dark.svg",
           alt: "Gemma 3 open-weight terminal recording",
-          caption: "Live termrec capture running 18-layer BF16 Gemma 3 (262k vocab) natively in up.ml.",
+          caption: "Live termrec capture running 18 layer BF16 Gemma 3 (262k vocab) natively in up.ml.",
         },
         codeTitle: "kaggle_hub.up",
         codeLang: "up",
@@ -533,7 +533,7 @@ func main() {
       {
         id: "lora-adapter",
         heading: "PEFT Adapters: LoRA, DoRA, and 4-bit QLoRA",
-        body: "LoRALinear freezes baseWeight and merges back with zero inference penalty; DoRALinear decouples directional low-rank updates from column magnitudes; QLoRALinear stores frozen base weights in group-packed INT4 (~5.3x–6.4x smaller) while training FP32 adapters.",
+        body: "LoRALinear freezes baseWeight and merges back with zero inference penalty; DoRALinear decouples directional low-rank updates from column magnitudes; QLoRALinear stores frozen base weights in group-packed INT4 (~5.3x to 6.4x smaller) while training FP32 adapters.",
         demo: {
           light: "/diagrams/lora_kvcache_light.svg",
           dark: "/diagrams/lora_kvcache_dark.svg",

@@ -931,7 +931,7 @@ class AutogradEngine {
         return t
     }
 
-    ## Concatenate two 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).
+    ## Concatenate 2 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).
     ## @param a Top 2D tensor of shape [rowsA, cols].
     ## @param b Bottom 2D tensor of shape [rowsB, cols].
     ## @return Concatenated tensor of shape [rowsA + rowsB, cols].

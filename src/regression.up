@@ -133,7 +133,7 @@ func confusionMatrix(yTrue: List<int>, yPred: List<int>, numClasses: int) -> Lis
 ## @param n Total number of dataset samples.
 ## @param testRatio Fraction of samples reserved for testing in (0, 1).
 ## @param seed Deterministic PRNG seed for Fisher-Yates shuffling.
-## @return Two-element list [trainIndices, testIndices].
+## @return 2 element list [trainIndices, testIndices].
 func trainTestSplit(n: int, testRatio: float, seed: int) -> List<List<int>> {
     idx = listFill(n, 0)
     for i in range(n) { idx[i] = i }

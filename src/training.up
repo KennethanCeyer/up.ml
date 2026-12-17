@@ -1,4 +1,4 @@
-# up.ml: PyTorch-parity training utilities — nn.init weight initializers, autograd gradcheck,
+# up.ml: PyTorch-parity training utilities: nn.init weight initializers, autograd gradcheck,
 # StateDict safetensors checkpointing, EarlyStopping, ModelEma, AMP GradScaler, TensorDataset,
 # WeightedRandomSampler, and StepProfiler
 
@@ -9,7 +9,7 @@ import SafetensorsFile, saveSafetensorsF32 from weights
 
 ## Compute (fanIn, fanOut) for a weight tensor following PyTorch torch.nn.init._calculate_fan_in_and_fan_out.
 ## @param t Target parameter tensor of rank >= 1.
-## @return Two-element list [fanIn, fanOut].
+## @return 2 element list [fanIn, fanOut].
 func calculateFanInAndFanOut(t: Tensor) -> List<int> {
     if len(t.shape) <= 1 {
         n = max(1, t.size)

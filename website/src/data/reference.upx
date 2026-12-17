@@ -1927,7 +1927,7 @@ export const referenceModules = [
             "kind": "method",
             "line": 938,
             "signature": "func concatRows(a: Tensor, b: Tensor) -> Tensor",
-            "summary": "Concatenate two 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).",
+            "summary": "Concatenate 2 2D tensors vertically along axis 0 (PyTorch torch.cat([a, b], dim=0)).",
             "params": [
               {
                 "name": "a",
@@ -4154,7 +4154,7 @@ export const referenceModules = [
             "desc": "Target parameter tensor of rank >= 1."
           }
         ],
-        "returns": "Two-element list [fanIn, fanOut].",
+        "returns": "2 element list [fanIn, fanOut].",
         "example": "",
         "members": []
       },
@@ -8074,7 +8074,7 @@ export const referenceModules = [
             "desc": "Deterministic PRNG seed for Fisher-Yates shuffling."
           }
         ],
-        "returns": "Two-element list [trainIndices, testIndices].",
+        "returns": "2 element list [trainIndices, testIndices].",
         "example": "",
         "members": []
       },
@@ -8678,14 +8678,14 @@ export const referenceModules = [
             "kind": "method",
             "line": 55,
             "signature": "func step(action: int) -> List<float>",
-            "summary": "Advance physics by one 20ms step using action 0 (left) or 1 (right).",
+            "summary": "Advance physics by a 20ms step using action 0 (left) or 1 (right).",
             "params": [
               {
                 "name": "action",
                 "desc": "Discrete control action (0 pushes left, 1 pushes right)."
               }
             ],
-            "returns": "Six-element list [x, xDot, theta, thetaDot, reward, done].",
+            "returns": "6 element list [x, xDot, theta, thetaDot, reward, done].",
             "example": ""
           }
         ]
@@ -8762,7 +8762,7 @@ export const referenceModules = [
                 "desc": "Discrete directional action in {0, 1, 2, 3}."
               }
             ],
-            "returns": "Three-element float list [float(nextState), reward, done].",
+            "returns": "3 element float list [float(nextState), reward, done].",
             "example": ""
           }
         ]
@@ -8804,7 +8804,7 @@ export const referenceModules = [
             "signature": "func reset() -> List<float>",
             "summary": "Reset angle and angular velocity and return [cos(theta), sin(theta), thetaDot].",
             "params": [],
-            "returns": "3-element continuous observation vector.",
+            "returns": "3 element continuous observation vector.",
             "example": ""
           },
           {
@@ -8820,7 +8820,7 @@ export const referenceModules = [
                 "desc": "Continuous scalar control action."
               }
             ],
-            "returns": "Five-element float list [cos(theta), sin(theta), thetaDot, reward, done].",
+            "returns": "5 element float list [cos(theta), sin(theta), thetaDot, reward, done].",
             "example": ""
           }
         ]
@@ -9213,7 +9213,7 @@ export const referenceModules = [
         "kind": "class",
         "name": "DqnAgent",
         "signature": "class DqnAgent",
-        "summary": "Two-layer Deep Q-Network agent backed by AutogradEngine and AdamW.",
+        "summary": "2 layer Deep Q-Network agent backed by AutogradEngine and AdamW.",
         "params": [],
         "returns": "",
         "example": "",
@@ -9484,7 +9484,7 @@ export const referenceModules = [
             "kind": "method",
             "line": 599,
             "signature": "func init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float = 0.01)",
-            "summary": "Construct a ReinforceAgent with a 2-layer stochastic categorical policy network.",
+            "summary": "Construct a ReinforceAgent with a 2 layer stochastic categorical policy network.",
             "params": [
               {
                 "name": "eng",
@@ -9690,7 +9690,7 @@ export const referenceModules = [
                 "desc": "GAE smoothing parameter."
               }
             ],
-            "returns": "Two-element list [policyLoss, valueLoss].",
+            "returns": "2 element list [policyLoss, valueLoss].",
             "example": ""
           }
         ]
@@ -10937,7 +10937,7 @@ export const referenceModules = [
                 "desc": "Zero-based rank in [0, worldSize())."
               }
             ],
-            "returns": "Five-element integer coordinate list [dp, tp, pp, cp, ep].",
+            "returns": "5 element integer coordinate list [dp, tp, pp, cp, ep].",
             "example": ""
           }
         ]
@@ -11856,7 +11856,7 @@ export const referenceModules = [
             "kind": "method",
             "line": 630,
             "signature": "func rbf(a: List<float>, b: List<float>) -> float",
-            "summary": "Evaluate the squared-exponential RBF kernel between two unit-cube points.",
+            "summary": "Evaluate the squared-exponential RBF kernel between 2 unit-cube points.",
             "params": [
               {
                 "name": "a",

@@ -34,11 +34,11 @@ Always compile training and inference programs with `-O3` (`up run -O3` / `up bu
 
 ## Reverse-Mode Autograd and Tape Lifecycle
 
-> Coming from PyTorch? Read the [PyTorch User Guide Cross-Comparison & Migration Guide](./guides/pytorch_comparison.md) for a 12-pillar side-by-side map, and see [Autograd, Initialization, Optimizers & AMP Mechanics](./guides/autograd_and_mechanics.md) for full LaTeX mathematical derivations and `numericalGradCheck` walkthroughs.
+> Coming from PyTorch? Read the [PyTorch User Guide Cross-Comparison & Migration Guide](./guides/pytorch_comparison.md) for a 12 pillar side-by-side map, and see [Autograd, Initialization, Optimizers & AMP Mechanics](./guides/autograd_and_mechanics.md) for full LaTeX mathematical derivations and `numericalGradCheck` walkthroughs.
 
 `AutogradEngine` records differentiable tensor operations onto an append-only tape during the forward pass. Calling `eng.backward(loss)` walks the tape in reverse topological order and accumulates gradients into each leaf tensor's `grad` buffer.
 
-Because `up` uses deterministic scope-based memory management, always follow this three-step training loop discipline:
+Because `up` uses deterministic scope-based memory management, always follow this 3 step training loop discipline:
 1. **`eng.clearTape()`** at the start of every training iteration so intermediate activation nodes are released immediately instead of growing linearly across steps.
 2. **`opt.zeroGrad()`** before `backward(loss)` (unless intentionally accumulating gradients across micro-batches).
 3. **`noGrad(eng)`** during evaluation and token generation to skip tape node allocation completely (`guard = noGrad(eng); ...; guard.close()`).
@@ -89,7 +89,7 @@ func main() {
 
 `loadCompactLlm` and `loadHfTokenizer` load Llama 3, Qwen 2/2.5/3, and Gemma 2/3 models directly from standard HuggingFace directories (`config.json`, `model.safetensors`, `tokenizer.json`) or GGUF files.
 
-- **Packed BF16 execution**: `CompactLlmModel` stores weights in compact raw byte buffers and decodes BF16 via a precomputed 65,536-entry lookup table during matrix-vector products, keeping peak resident memory near 24 MB on small models (compared to >400 MB for a Python/PyTorch runtime).
+- **Packed BF16 execution**: `CompactLlmModel` stores weights in compact raw byte buffers and decodes BF16 via a precomputed 65,536 entry lookup table during matrix-vector products, keeping peak resident memory near 24 MB on small models (compared to >400 MB for a Python/PyTorch runtime).
 - **Architecture parity**: Supports Grouped-Query Attention (GQA), Rotary Position Embeddings (RoPE with configurable theta), Qwen3 QK-Norm, Gemma3 Pre+Post RMSNorm (`+1` offset), SwiGLU/GeGLU MLPs, and incremental `KvCache` decoding with greedy, Top-K, and Top-P sampling.
 
 ```up no-run

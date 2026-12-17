@@ -623,7 +623,7 @@ class BayesianGpSampler {
         this.startupTrials = max(2, startupTrials)
     }
 
-    ## Evaluate the squared-exponential RBF kernel between two unit-cube points.
+    ## Evaluate the squared-exponential RBF kernel between 2 unit-cube points.
     ## @param a First unit vector.
     ## @param b Second unit vector.
     ## @return Kernel similarity in (0, 1].

@@ -1,4 +1,4 @@
-# 10 — Distributed & Parallel Training (DDP, ZeRO-1/2/3 FSDP, Megatron TP, PP GPipe/1F1B, Ring CP, MoE EP, 3D DeviceMesh)
+# 10: Distributed & Parallel Training (DDP, ZeRO-1/2/3 FSDP, Megatron TP, PP GPipe/1F1B, Ring CP, MoE EP, 3D DeviceMesh)
 
 Verifies numerical equivalence of Megatron-LM `ColumnParallelLinear -> RowParallelLinear` against an unsharded MLP (`max_diff = 0.000000000`), runs ZeRO-3 / FSDP sharded AdamW with `reduceScatterMean` and `allGather`, compares GPipe vs 1F1B pipeline schedules, demonstrates Ring Attention Context Parallelism (`ringAttentionStep`), MoE `ExpertParallelRouter`, 3D/5D `DeviceMesh`, and compares per-GPU memory across a 7B LLM on 8 GPUs.
 

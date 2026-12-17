@@ -1,11 +1,11 @@
 # Edge Serving & Quantization
 
-`up.ml` compiles ahead-of-time to small native binaries (5–10 MB RSS for inference harnesses, zero Python interpreter) and includes post-training quantization plus OpenAI-compatible HTTP/SSE payload formatters.
+`up.ml` compiles ahead-of-time to small native binaries (5 to 10 MB RSS for inference harnesses, zero Python interpreter) and includes post-training quantization plus OpenAI-compatible HTTP/SSE payload formatters.
 
 ## INT8 & INT4 Post-Training Quantization
 
-- `QuantizedLinearInt8(weights, outDim, inDim)` — per-channel symmetric INT8 quantization (`~4×` weight memory reduction).
-- `QuantizedLinearInt4(weights, outDim, inDim, groupSize)` — group-wise symmetric INT4 quantization (`~8×` weight memory reduction) for edge devices and mobile NPU/CPU targets.
+- `QuantizedLinearInt8(weights, outDim, inDim)`: per-channel symmetric INT8 quantization (`~4x` weight memory reduction).
+- `QuantizedLinearInt4(weights, outDim, inDim, groupSize)`: group-wise symmetric INT4 quantization (`~8x` weight memory reduction) for edge devices and mobile NPU/CPU targets.
 
 ```up
 import up.ml

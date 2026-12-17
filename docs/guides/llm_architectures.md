@@ -1,6 +1,6 @@
 # LLM Architectures & External Hub Weight Loading (LaTeX Theory & Step-by-Step Guide)
 
-`up.ml` implements three major open-weight decoder-only Transformer families (**Llama**, **Qwen 2/2.5/3**, and **Gemma 2/3**) with full KV-Cache incremental decoding, packed BF16 lookup-table matvec, and zero-weight-in-git external loaders (`up.ml.hub.huggingface` and `up.ml.hub.kaggle`).
+`up.ml` implements 3 major open-weight decoder-only Transformer families (**Llama**, **Qwen 2/2.5/3**, and **Gemma 2/3**) with full KV-Cache incremental decoding, packed BF16 lookup-table matvec, and zero-weight-in-git external loaders (`up.ml.hub.huggingface` and `up.ml.hub.kaggle`).
 
 ---
 
@@ -100,7 +100,7 @@ func main() {
 }
 ```
 
-`CompactLlmModel` keeps `BF16` and `F32` weights in compact raw `Bytes` buffers and decodes `BF16` via a 64K-entry lookup table (`buildBf16Lut`) so 135M–500M parameter models fit in 270–975 MB RSS.
+`CompactLlmModel` keeps `BF16` and `F32` weights in compact raw `Bytes` buffers and decodes `BF16` via a 64K entry lookup table (`buildBf16Lut`) so 135M to 500M parameter models fit in 270 to 975 MB RSS.
 
 ### Verified Real-Weight Runs (Linux x86_64, LLVM `-O3`, via `up.ml.hub.huggingface`)
 
@@ -108,4 +108,4 @@ func main() {
 | --- | --- | ---: | ---: | --- | --- |
 | `HuggingFaceTB/SmolLM2-135M-Instruct` | `llama` (30L) | 49,152 | 273.4 MB | `"The capital of France is the city of Paris, a city of 2"` | [`termrec_llama`](../../examples/07_llm_hub_llama_qwen_gemma/README.md) |
 | `Qwen/Qwen2.5-0.5B-Instruct` | `qwen2` (24L) | 151,936 | 975.4 MB | `"The capital of France is Paris. It is the largest city in"` | [`termrec_qwen`](../../examples/07_llm_hub_llama_qwen_gemma/README.md) |
-| `unsloth/gemma-3-270m-it` | `gemma3_text` (18L) | 262,144 | 569.4 MB | Full 18-layer BF16 Gemma 3 KV-Cache decode | [`termrec_gemma`](../../examples/07_llm_hub_llama_qwen_gemma/README.md) |
+| `unsloth/gemma-3-270m-it` | `gemma3_text` (18L) | 262,144 | 569.4 MB | Full 18 layer BF16 Gemma 3 KV-Cache decode | [`termrec_gemma`](../../examples/07_llm_hub_llama_qwen_gemma/README.md) |
