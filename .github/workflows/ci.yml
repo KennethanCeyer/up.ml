@@ -174,7 +174,9 @@ jobs:
           $ErrorActionPreference = "Stop"
           $env:UP_NO_AUTO_DISPATCH = "1"
           $env:UP_BACKEND = "embedded"
-          & up.exe test --coverage --min-coverage 95 --no-cache tests/
+          & up.exe test tests/ml_test.up
+          if ($LASTEXITCODE -ne 0) { throw "up.ml warm-up test failed on Windows (exit $LASTEXITCODE)" }
+          & up.exe test --coverage --min-coverage 95 tests/
           if ($LASTEXITCODE -ne 0) { throw "up.ml test suite failed on Windows (exit $LASTEXITCODE)" }
 
       - name: Build native musl up v0.3.0 compiler artifact for Alpine Linux CI
