@@ -21,7 +21,7 @@
   <img src="./docs/assets/demo_light.svg#gh-light-mode-only" width="680" alt="up.ml demo" />
 </p>
 
-`up.ml` compiles machine learning workloads directly to native binaries through LLVM 18 without a Python runtime. It provides reverse-mode N-D autograd, neural network modules, functional transforms (`grad`, `jacrev`, `jacfwd`, `vmap`, `scan`), lazy operator fusion with cached `jit`, multi-threaded `upflow` execution, a native `.upgraph` model graph format with bidirectional ONNX IR v9 conversion, atomic checkpointing, remote experiment tracking with standalone HTML5 model reports, HuggingFace and Kaggle Model Hub loaders for Llama, Qwen, and Gemma, reinforcement learning, HPO, distributed parallelism, and INT8/INT4 edge serving. Documentation and interactive examples are live at [ml.uplang.dev](https://ml.uplang.dev).
+`up.ml` compiles machine learning workloads directly to native binaries through LLVM 18 without a Python runtime. It includes reverse-mode autograd, neural network modules, functional transforms (`grad`, `jacrev`, `jacfwd`, `vmap`, `scan`), lazy fusion with cached `jit`, native `.upgraph` graphs with bidirectional ONNX IR v9 conversion, atomic checkpointing, remote tracking with HTML5 model reports, Llama/Qwen/Gemma Model Hub loaders, RL, HPO, distributed parallelism, and INT8/INT4 edge serving. Try interactive demos at [ml.uplang.dev/examples](https://ml.uplang.dev/examples).
 
 ## Install
 
@@ -147,15 +147,19 @@ The report rendered above is produced directly by [`examples/14_experiment_track
 
 ## Examples
 
-Every example lives in its own runnable folder under [examples/](./examples/README.md) with source code, `up.plot` charts, and verified `output.txt`.
+Live animated captures from real model runs (try them interactively at [ml.uplang.dev/examples](https://ml.uplang.dev/examples)) and runnable CLI folders under [examples/](./examples/README.md):
 
-| Autograd MLP ([`01_autograd_mlp`](./examples/01_autograd_mlp/)) | Checkpointing and Resume ([`12_checkpointing_and_resume`](./examples/12_checkpointing_and_resume/)) |
+| 2D MLP Boundary ([`01_autograd_mlp`](./examples/01_autograd_mlp/)) | INT8 Digit Classifier ([`06_edge_serving`](./examples/06_edge_serving/)) |
 | :---: | :---: |
-| <img src="./examples/01_autograd_mlp/loss_curve_dark.svg#gh-dark-mode-only" width="420" alt="Autograd MLP loss curve" /><img src="./examples/01_autograd_mlp/loss_curve_light.svg#gh-light-mode-only" width="420" alt="Autograd MLP loss curve" /> | <img src="./examples/12_checkpointing_and_resume/ckpt_resume_dark.svg#gh-dark-mode-only" width="420" alt="Checkpointing and training resume curve" /><img src="./examples/12_checkpointing_and_resume/ckpt_resume_light.svg#gh-light-mode-only" width="420" alt="Checkpointing and training resume curve" /> |
+| <img src="./docs/assets/demos/mlp_boundary_dark.webp#gh-dark-mode-only" width="420" alt="2D MLP decision boundary training" /><img src="./docs/assets/demos/mlp_boundary_light.webp#gh-light-mode-only" width="420" alt="2D MLP decision boundary training" /> | <img src="./docs/assets/demos/digit_inference_dark.webp#gh-dark-mode-only" width="420" alt="INT8 handwritten digit inference" /><img src="./docs/assets/demos/digit_inference_light.webp#gh-light-mode-only" width="420" alt="INT8 handwritten digit inference" /> |
 
-| Graph Fusion and ONNX ([`13_inference_and_graph_export`](./examples/13_inference_and_graph_export/)) | Experiment Tracking ([`14_experiment_tracking_and_report`](./examples/14_experiment_tracking_and_report/)) |
+| Conv2d Feature Map ([`02_cnn_and_rnn`](./examples/02_cnn_and_rnn/)) | `.upgraph` Fusion ([`13_inference_and_graph_export`](./examples/13_inference_and_graph_export/)) |
 | :---: | :---: |
-| <img src="./examples/13_inference_and_graph_export/graph_formats_dark.svg#gh-dark-mode-only" width="420" alt=".upgraph vs ONNX vs Safetensors compression" /><img src="./examples/13_inference_and_graph_export/graph_formats_light.svg#gh-light-mode-only" width="420" alt=".upgraph vs ONNX vs Safetensors compression" /> | <img src="./examples/14_experiment_tracking_and_report/tracking_report_dark.svg#gh-dark-mode-only" width="420" alt="Experiment tracking and HTML report curve" /><img src="./examples/14_experiment_tracking_and_report/tracking_report_light.svg#gh-light-mode-only" width="420" alt="Experiment tracking and HTML report curve" /> |
+| <img src="./docs/assets/demos/conv2d_features_dark.webp#gh-dark-mode-only" width="420" alt="Conv2d Sobel ReLU feature map scan" /><img src="./docs/assets/demos/conv2d_features_light.webp#gh-light-mode-only" width="420" alt="Conv2d Sobel ReLU feature map scan" /> | <img src="./docs/assets/demos/graph_fusion_dark.webp#gh-dark-mode-only" width="420" alt=".upgraph operator fusion and INT4 compression" /><img src="./docs/assets/demos/graph_fusion_light.webp#gh-light-mode-only" width="420" alt=".upgraph operator fusion and INT4 compression" /> |
+
+| Causal Attention ([`03_llm_architectures`](./examples/03_llm_architectures/)) | Checkpoint Resume ([`12_checkpointing_and_resume`](./examples/12_checkpointing_and_resume/)) |
+| :---: | :---: |
+| <img src="./docs/assets/demos/llm_attention_dark.webp#gh-dark-mode-only" width="420" alt="Causal multi-head attention stream" /><img src="./docs/assets/demos/llm_attention_light.webp#gh-light-mode-only" width="420" alt="Causal multi-head attention stream" /> | <img src="./docs/assets/demos/checkpoint_resume_dark.webp#gh-dark-mode-only" width="420" alt="Atomic checkpoint save and resume" /><img src="./docs/assets/demos/checkpoint_resume_light.webp#gh-light-mode-only" width="420" alt="Atomic checkpoint save and resume" /> |
 
 Additional examples cover [CNN, LSTM, GRU, and Transformer](./examples/02_cnn_and_rnn/), [Llama 3, Qwen 3, and Gemma 3 Decode](./examples/03_llm_architectures/), [LoRA, DPO, PPO, and GRPO](./examples/04_lora_and_rl/), [Classical ML](./examples/05_classical_ml/), [Edge Serving and Quantization](./examples/06_edge_serving/), [Open-Weight Model Hub](./examples/07_llm_hub_llama_qwen_gemma/), [Live Progress Bar and Visualization](./examples/08_training_viz_and_progress/), [RL and LLM Alignment](./examples/09_rl_and_llm_alignment/), [Distributed Parallelism](./examples/10_distributed_parallelism/), and [HPO Tuning](./examples/11_hpo_tuning/).
 

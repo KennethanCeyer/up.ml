@@ -1,0 +1,39 @@
+import { LIVE_WEBP_DEMOS } from '../data/demos.upx'
+
+export func DemoGallery({ theme, onSelect, navigate }) {
+    return <div className="ml-demo-grid">
+        {LIVE_WEBP_DEMOS.map((item) => {
+            const src = theme === "dark" ? item.dark : item.light
+            const handleClick = (e) => {
+                if onSelect {
+                    e.preventDefault()
+                    onSelect(item)
+                } else if navigate {
+                    e.preventDefault()
+                    navigate("/examples", item.tab)
+                }
+            }
+            return <a
+                key={item.id}
+                href={"/examples#" + item.tab}
+                onClick={handleClick}
+                className="ml-demo-tile"
+            >
+                <div className="ml-demo-frame">
+                    <img
+                        src={src}
+                        alt={item.title}
+                        width="640"
+                        height="400"
+                        loading="lazy"
+                        decoding="async"
+                    />
+                </div>
+                <div className="ml-demo-caption">
+                    <span className="ml-demo-title">{item.title}</span>
+                    <i className="ri-arrow-right-up-line" aria-hidden="true" />
+                </div>
+            </a>
+        })}
+    </div>
+}

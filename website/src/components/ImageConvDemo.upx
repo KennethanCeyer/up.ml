@@ -1,0 +1,206 @@
+import { useEffect, useRef, useState } from 'react'
+
+const SIZE = 224
+
+const KERNELS = [
+    { id: "sobel", label: "Sobel", type: "sobel" },
+    { id: "laplacian", label: "Laplacian", k: [0, -1, 0, -1, 4, -1, 0, -1, 0], scale: 2.2 },
+    { id: "sharpen", label: "Sharpen", k: [0, -1, 0, -1, 5, -1, 0, -1, 0], scale: 1.0 },
+    { id: "blur", label: "Gaussian", k: [1, 2, 1, 2, 4, 2, 1, 2, 1], scale: 1 / 16 },
+    { id: "emboss", label: "Emboss", k: [-2, -1, 0, -1, 1, 1, 0, 1, 2], scale: 1.0, bias: 128 },
+]
+
+const SCENES = [
+    { id: "geo", label: "Geometry" },
+    { id: "rings", label: "Rings" },
+    { id: "grid", label: "Grid" },
+]
+
+func drawSampleScene(ctx, sceneId) {
+    ctx.fillStyle = "#181818"
+    ctx.fillRect(0, 0, SIZE, SIZE)
+    if sceneId === "geo" {
+        ctx.strokeStyle = "#f2f2f2"
+        ctx.lineWidth = 14
+        ctx.beginPath()
+        ctx.arc(112, 112, 72, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.fillStyle = "#dcdcdc"
+        ctx.fillRect(58, 58, 54, 54)
+        ctx.beginPath()
+        ctx.moveTo(46, 178)
+        ctx.lineTo(178, 46)
+        ctx.lineWidth = 10
+        ctx.stroke()
+    } else if sceneId === "rings" {
+        for (let r = 24; r <= 96; r = r + 24) {
+            ctx.strokeStyle = r % 48 === 0 ? "#ffffff" : "#999999"
+            ctx.lineWidth = 8
+            ctx.beginPath()
+            ctx.arc(112, 112, r, 0, Math.PI * 2)
+            ctx.stroke()
+        }
+    } else {
+        for (let y = 16; y < SIZE; y = y + 32) {
+            for (let x = 16; x < SIZE; x = x + 32) {
+                ctx.fillStyle = ((x + y) / 32) % 2 === 0 ? "#efefef" : "#3a3a3a"
+                ctx.fillRect(x, y, 22, 22)
+            }
+        }
+    }
+}
+
+func runConv2d(srcCanvas, dstCanvas, kernelId, useRelu) {
+    const sctx = srcCanvas.getContext("2d")
+    const dctx = dstCanvas.getContext("2d")
+    const src = sctx.getImageData(0, 0, SIZE, SIZE)
+    const dst = dctx.createImageData(SIZE, SIZE)
+
+    const gray = new Float32Array(SIZE * SIZE)
+    for (let i = 0; i < SIZE * SIZE; i = i + 1) {
+        const p = i * 4
+        gray[i] = 0.299 * src.data[p] + 0.587 * src.data[p + 1] + 0.114 * src.data[p + 2]
+    }
+
+    let spec = KERNELS[0]
+    for (let i = 0; i < KERNELS.length; i = i + 1) {
+        if KERNELS[i].id === kernelId { spec = KERNELS[i]; break }
+    }
+
+    for (let y = 1; y < SIZE - 1; y = y + 1) {
+        for (let x = 1; x < SIZE - 1; x = x + 1) {
+            let v = 0
+            if spec.type === "sobel" {
+                const gx =
+                    -gray[(y - 1) * SIZE + (x - 1)] + gray[(y - 1) * SIZE + (x + 1)]
+                    - 2 * gray[y * SIZE + (x - 1)] + 2 * gray[y * SIZE + (x + 1)]
+                    - gray[(y + 1) * SIZE + (x - 1)] + gray[(y + 1) * SIZE + (x + 1)]
+                const gy =
+                    -gray[(y - 1) * SIZE + (x - 1)] - 2 * gray[(y - 1) * SIZE + x] - gray[(y - 1) * SIZE + (x + 1)]
+                    + gray[(y + 1) * SIZE + (x - 1)] + 2 * gray[(y + 1) * SIZE + x] + gray[(y + 1) * SIZE + (x + 1)]
+                v = Math.sqrt(gx * gx + gy * gy) * 0.75
+            } else {
+                const k = spec.k
+                let sum = 0
+                let ki = 0
+                for (let dy = -1; dy <= 1; dy = dy + 1) {
+                    for (let dx = -1; dx <= 1; dx = dx + 1) {
+                        sum = sum + gray[(y + dy) * SIZE + (x + dx)] * k[ki]
+                        ki = ki + 1
+                    }
+                }
+                v = sum * spec.scale + (spec.bias || 0)
+            }
+            if useRelu && v < 0 { v = 0 }
+            const c = Math.max(0, Math.min(255, Math.round(v)))
+            const out = (y * SIZE + x) * 4
+            dst.data[out] = c
+            dst.data[out + 1] = c
+            dst.data[out + 2] = c
+            dst.data[out + 3] = 255
+        }
+    }
+    dctx.putImageData(dst, 0, 0)
+}
+
+export func ImageConvDemo() {
+    const srcRef = useRef(null)
+    const dstRef = useRef(null)
+    const fileRef = useRef(null)
+    const [scene, setScene] = useState("geo")
+    const [kernel, setKernel] = useState("sobel")
+    const [relu, setRelu] = useState(true)
+    const [customLoaded, setCustomLoaded] = useState(false)
+
+    const applyFilter = (kId, rFlag) => {
+        if srcRef.current && dstRef.current {
+            runConv2d(srcRef.current, dstRef.current, kId, rFlag)
+        }
+    }
+
+    useEffect(() => {
+        if !srcRef.current || customLoaded { return }
+        drawSampleScene(srcRef.current.getContext("2d"), scene)
+        applyFilter(kernel, relu)
+    }, [scene, customLoaded])
+
+    useEffect(() => {
+        applyFilter(kernel, relu)
+    }, [kernel, relu])
+
+    const onFile = (e) => {
+        const file = e.target.files && e.target.files[0]
+        if !file { return }
+        const url = URL.createObjectURL(file)
+        const img = new Image()
+        img.onload = () => {
+            const c = srcRef.current
+            if !c { return }
+            const ctx = c.getContext("2d")
+            ctx.fillStyle = "#111111"
+            ctx.fillRect(0, 0, SIZE, SIZE)
+            const scale = Math.max(SIZE / img.width, SIZE / img.height)
+            const dw = img.width * scale
+            const dh = img.height * scale
+            ctx.drawImage(img, (SIZE - dw) * 0.5, (SIZE - dh) * 0.5, dw, dh)
+            URL.revokeObjectURL(url)
+            setCustomLoaded(true)
+            applyFilter(kernel, relu)
+        }
+        img.src = url
+    }
+
+    return <div className="ml-conv-wrap">
+        <div className="ml-lab-toolbar" style={{ marginBottom: 16 }}>
+            <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                onChange={onFile}
+                style={{ display: "none" }}
+            />
+            <button
+                type="button"
+                className="ml-chip is-active"
+                onClick={() => fileRef.current && fileRef.current.click()}
+            >
+                <i className="ri-upload-2-line" aria-hidden="true" />
+                <span>Upload Image</span>
+            </button>
+            {SCENES.map((s) => <button
+                key={s.id}
+                type="button"
+                className={!customLoaded && scene === s.id ? "ml-chip is-active" : "ml-chip"}
+                onClick={() => { setCustomLoaded(false); setScene(s.id) }}
+            >
+                {s.label}
+            </button>)}
+            {KERNELS.map((k) => <button
+                key={k.id}
+                type="button"
+                className={kernel === k.id ? "ml-chip is-active" : "ml-chip"}
+                onClick={() => setKernel(k.id)}
+            >
+                {k.label}
+            </button>)}
+            <button
+                type="button"
+                className={relu ? "ml-chip is-active" : "ml-chip"}
+                onClick={() => setRelu(!relu)}
+            >
+                ReLU {relu ? "On" : "Off"}
+            </button>
+        </div>
+
+        <div className="ml-conv-pair">
+            <div>
+                <canvas ref={srcRef} width={SIZE} height={SIZE} className="ml-conv-canvas" />
+                <span className="ml-conv-lbl">Input</span>
+            </div>
+            <div>
+                <canvas ref={dstRef} width={SIZE} height={SIZE} className="ml-conv-canvas" />
+                <span className="ml-conv-lbl">Conv2d Output</span>
+            </div>
+        </div>
+    </div>
+}

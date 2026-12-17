@@ -1,0 +1,37 @@
+import { DigitDrawDemo } from './DigitDrawDemo.upx'
+import { ImageConvDemo } from './ImageConvDemo.upx'
+import { MlpTrainDemo } from './MlpTrainDemo.upx'
+import { AttentionPromptDemo } from './AttentionPromptDemo.upx'
+
+const TABS = [
+    { id: "digit", label: "Draw Digit" },
+    { id: "conv", label: "Image Conv2d" },
+    { id: "mlp", label: "Train 2D MLP" },
+    { id: "attn", label: "Prompt Attention" },
+]
+
+export func InteractiveMLDemos({ theme, activeTab, onChangeTab }) {
+    const current = activeTab || "digit"
+
+    return <div className="ml-lab">
+        <div className="ml-tab-bar" role="tablist" aria-label="Interactive ML demos">
+            {TABS.map((t) => <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={current === t.id}
+                className={current === t.id ? "ml-tab-pill is-active" : "ml-tab-pill"}
+                onClick={() => onChangeTab(t.id)}
+            >
+                {t.label}
+            </button>)}
+        </div>
+
+        <div className="ml-lab-stage">
+            {current === "digit" && <DigitDrawDemo theme={theme} />}
+            {current === "conv" && <ImageConvDemo />}
+            {current === "mlp" && <MlpTrainDemo theme={theme} />}
+            {current === "attn" && <AttentionPromptDemo />}
+        </div>
+    </div>
+}

@@ -1,50 +1,36 @@
-import { useState } from 'react'
 import { mountTermrecPlayer } from '@kennethanceyer/termrec-player'
-import { AsciiHeroCanvas, CodeBlock, CopyButton, ImageLightbox, ShowcaseMarquee, TermrecPlayer } from 'wrapup'
+import { AsciiHeroCanvas, CopyButton, TermrecPlayer } from 'wrapup'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { DemoGallery } from '../components/DemoGallery.upx'
 import { GraphFormatVisualizer } from '../components/GraphFormatVisualizer.upx'
-import { LiveArtifactPreview } from '../components/LiveArtifactPreview.upx'
 import { SponsorSection } from '../components/SponsorSection.upx'
 import { ML_DEMO_CAST } from '../data/demoCast.upx'
-import { SHOWCASE_EXAMPLES } from '../data/examples.upx'
 import { referenceStats } from '../data/reference.upx'
 
 const CAPABILITIES = [
     {
         icon: "ri-flow-chart",
-        title: "Autograd, HPO & Live Progress",
-        desc: "Reverse-mode tape, CNN/RNN/Transformer layers, TPE/GP/Hyperband/PBT HPO, live for-loop ProgressBar, and up.num NdArrayView interop."
+        title: "Autograd & Fusion",
+        desc: "Reverse-mode tape, CNN/RNN/Transformer layers, lazy fusion, and cached jit."
+    },
+    {
+        icon: "ri-git-merge-line",
+        title: ".upgraph & ONNX",
+        desc: "Native graph IR with operator fusion, INT4 packing, and bidirectional ONNX IR v9."
+    },
+    {
+        icon: "ri-save-3-line",
+        title: "Checkpoints & Reports",
+        desc: "Atomic FNV-64a checkpoints, remote MLflow/W&B sinks, and HTML5 training reports."
     },
     {
         icon: "ri-cpu-line",
-        title: "Open-Weight Hub (Llama / Qwen / Gemma)",
-        desc: "External up.ml.hub.huggingface and up.ml.hub.kaggle loaders with safetensors/GGUF, GQA, RoPE, KV-Cache, and Top-K/Top-P sampling."
-    },
-    {
-        icon: "ri-compass-3-line",
-        title: "PEFT, Alignment & RL Suite",
-        desc: "LoRA/DoRA/QLoRA, SFT, RM, DPO/IPO/KTO/ORPO/SimPO/CPO/DAPO/GRPO, plus Q-Learning, SARSA, Double DQN, PPO, TD3, and SAC."
-    },
-    {
-        icon: "ri-server-line",
-        title: "3D Parallelism & Edge Serving",
-        desc: "DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, 3D DeviceMesh, INT8/INT4 quantization, and OpenAI SSE."
+        title: "LLM & Edge Serving",
+        desc: "Llama, Qwen, and Gemma safetensors loaders, LoRA/RL, INT8/INT4, and OpenAI SSE."
     }
 ]
 
 export func HomePage({ navigate, theme }) {
-    const [activeExId, setActiveExId] = useState(SHOWCASE_EXAMPLES[0].id)
-    const [zoomItem, setZoomItem] = useState(null)
-
-    let activeEx = SHOWCASE_EXAMPLES[0]
-    for (let i = 0; i < SHOWCASE_EXAMPLES.length; i = i + 1) {
-        if SHOWCASE_EXAMPLES[i].id === activeExId {
-            activeEx = SHOWCASE_EXAMPLES[i]
-            break
-        }
-    }
-    const exImg = theme === "dark" ? activeEx.thumbDark : activeEx.thumbLight
-
     const go = (path) => (e) => {
         if navigate {
             e.preventDefault()
@@ -57,10 +43,9 @@ export func HomePage({ navigate, theme }) {
             <AsciiHeroCanvas theme={theme} glyphs=".:=+*#%01" cellSize={26} className="eco-hero-canvas" />
             <div className="eco-hero-inner">
                 <div className="eco-hero-copy">
-                    <span className="eco-kicker">up.ml v0.1.0 | Pure up + LLVM 18</span>
-                    <h1 className="eco-h1">Machine learning and LLM inference in native binaries.</h1>
+                    <h1 className="eco-h1">Native machine learning for up.</h1>
                     <p className="eco-lead">
-                        Reverse-mode autograd, CNN/RNN/Transformer layers, Llama, Qwen, and Gemma safetensors inference, LoRA, RL, and INT8/INT4 edge serving without a Python runtime.
+                        Autograd, .upgraph/ONNX, checkpointing, LLM inference, and INT8/INT4 edge serving compiled to native binaries.
                     </p>
                     <div className="eco-install-bar">
                         <span className="eco-install-cmd">up pkg add up.ml</span>
@@ -68,16 +53,14 @@ export func HomePage({ navigate, theme }) {
                     </div>
                     <div className="eco-hero-actions">
                         <a href="/examples" onClick={go("/examples")} className="eco-btn-primary">
-                            <i className="ri-gallery-line" aria-hidden="true" />
-                            <span>Explore Examples</span>
+                            <i className="ri-play-circle-line" aria-hidden="true" />
+                            <span>Live Demos</span>
                         </a>
                         <a href="/docs" onClick={go("/docs")} className="eco-btn-secondary">
-                            <i className="ri-book-open-line" aria-hidden="true" />
-                            <span>Read Docs</span>
+                            <span>Docs</span>
                         </a>
-                        <a href="/playground" onClick={go("/playground")} className="eco-btn-secondary">
-                            <i className="ri-sliders-line" aria-hidden="true" />
-                            <span>ML Studio</span>
+                        <a href="/benchmarks" onClick={go("/benchmarks")} className="eco-btn-secondary">
+                            <span>Benchmarks</span>
                         </a>
                     </div>
                     <div className="eco-hero-stats">
@@ -87,11 +70,11 @@ export func HomePage({ navigate, theme }) {
                         </div>
                         <div className="eco-stat">
                             <span className="eco-stat-val">{String(referenceStats.totalSymbols)}</span>
-                            <span className="eco-stat-lbl">Documented APIs (100%)</span>
+                            <span className="eco-stat-lbl">APIs</span>
                         </div>
                         <div className="eco-stat">
                             <span className="eco-stat-val">65.1 MB</span>
-                            <span className="eco-stat-lbl">Peak RSS (n2-standard-8)</span>
+                            <span className="eco-stat-lbl">Peak RSS</span>
                         </div>
                     </div>
                 </div>
@@ -100,35 +83,32 @@ export func HomePage({ navigate, theme }) {
                     <TermrecPlayer
                         cast={ML_DEMO_CAST}
                         theme={theme}
-                        title="up.ml quickstart"
+                        title="up.ml"
                         mountPlayer={mountTermrecPlayer}
                     />
                 </div>
             </div>
         </section>
 
-        <ShowcaseMarquee
-            id="showcase"
-            projects={SHOWCASE_EXAMPLES}
-            theme={theme}
-            eyebrow="Showcase Gallery"
-            title="14 end-to-end ML, Graph/ONNX, Checkpointing, Artifacts, and Distributed workflows."
-            lead="Inspect live termrec recordings, loss curves, atomic checkpointing, .upgraph vs ONNX compression, remote telemetry web reports, HF/Kaggle LLMs, RL, and HPO under examples/."
-            hint="Drag or pause to inspect each workflow"
-        />
+        <section className="eco-section">
+            <div className="eco-container">
+                <div className="eco-section-head">
+                    <h2 className="eco-h2">Live Demos</h2>
+                    <a href="/examples" onClick={go("/examples")} className="eco-text-link">
+                        <span>Try interactively</span>
+                        <i className="ri-arrow-right-line" aria-hidden="true" />
+                    </a>
+                </div>
+                <DemoGallery theme={theme} navigate={navigate} />
+            </div>
+        </section>
 
         <section className="eco-section eco-section-muted">
             <div className="eco-container">
                 <div className="eco-section-head">
-                    <div>
-                        <p className="eco-eyebrow">Native Model Graph (.upgraph) &amp; Bidirectional ONNX</p>
-                        <h2 className="eco-h2">Up to 7.76x smaller than ONNX with live operator fusion.</h2>
-                        <p className="eco-sub">
-                            Interned varint symbols, adaptive FP16/INT8/INT4/SparseCSR packing, symbolic dynamic shapes, If/Loop control flow, and pure-up ONNX IR v9 import/export.
-                        </p>
-                    </div>
-                    <a href="/docs/model-graph-and-onnx" onClick={go("/docs/model-graph-and-onnx")} className="eco-btn-secondary">
-                        <span>Graph &amp; ONNX Guide</span>
+                    <h2 className="eco-h2">.upgraph &amp; ONNX</h2>
+                    <a href="/docs/model-graph-and-onnx" onClick={go("/docs/model-graph-and-onnx")} className="eco-text-link">
+                        <span>Graph guide</span>
                         <i className="ri-arrow-right-line" aria-hidden="true" />
                     </a>
                 </div>
@@ -139,91 +119,17 @@ export func HomePage({ navigate, theme }) {
         <section className="eco-section">
             <div className="eco-container">
                 <div className="eco-section-head">
-                    <div>
-                        <p className="eco-eyebrow">Checkpointing, Remote Telemetry &amp; Model Artifacts</p>
-                        <h2 className="eco-h2">Atomic resume, remote sinks, and standalone HTML5 training reports.</h2>
-                        <p className="eco-sub">
-                            Stream metrics to JSONL, HTTP webhooks, MLflow, or W&amp;B with automatic offline fallback, rotate verified checkpoints, and publish interactive web reports.
-                        </p>
-                    </div>
-                    <a href="/docs/experiment-tracking-and-artifacts" onClick={go("/docs/experiment-tracking-and-artifacts")} className="eco-btn-secondary">
-                        <span>Tracking &amp; Reports Guide</span>
+                    <h2 className="eco-h2">GCP n2-standard-8</h2>
+                    <a href="/benchmarks" onClick={go("/benchmarks")} className="eco-text-link">
+                        <span>Full benchmarks</span>
                         <i className="ri-arrow-right-line" aria-hidden="true" />
-                    </a>
-                </div>
-                <LiveArtifactPreview />
-            </div>
-        </section>
-
-        <section className="eco-section">
-            <div className="eco-container">
-                <div className="eco-section-head">
-                    <div>
-                        <p className="eco-eyebrow">Interactive Case Studies</p>
-                        <h2 className="eco-h2">Inspect real metrics and runnable source code.</h2>
-                    </div>
-                    <a href="/examples" onClick={go("/examples")} className="eco-btn-secondary">
-                        <span>All 14 Examples</span>
-                        <i className="ri-arrow-right-line" aria-hidden="true" />
-                    </a>
-                </div>
-
-                <div className="eco-tab-strip" style={{ marginBottom: 20 }}>
-                    {SHOWCASE_EXAMPLES.map((ex) => <button
-                        key={ex.id}
-                        type="button"
-                        className={ex.id === activeEx.id ? "eco-tab-btn is-active" : "eco-tab-btn"}
-                        onClick={() => setActiveExId(ex.id)}
-                    >
-                        {ex.category}
-                    </button>)}
-                </div>
-
-                <div className="eco-split-2">
-                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                        <button
-                            type="button"
-                            className="eco-example-media"
-                            onClick={() => setZoomItem({ src: exImg, alt: activeEx.name, title: activeEx.name, caption: activeEx.summary })}
-                        >
-                            <img src={exImg} alt={activeEx.name + " computed chart"} loading="lazy" decoding="async" />
-                        </button>
-                        <pre className="eco-stdout">{activeEx.output}</pre>
-                    </div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                        <CodeBlock title={activeEx.repoPath} lang="up" code={activeEx.code} />
-                        <div className="eco-example-actions">
-                            <span className="eco-chart-unit">{activeEx.runCmd}</span>
-                            <a href={activeEx.githubUrl} target="_blank" rel="noopener noreferrer" className="eco-chart-link">
-                                <i className="ri-github-line" aria-hidden="true" />
-                                <span>Open Folder</span>
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <section className="eco-section eco-section-muted">
-            <div className="eco-container">
-                <div className="eco-section-head">
-                    <div>
-                        <p className="eco-eyebrow">Standard Hardware Benchmarks</p>
-                        <h2 className="eco-h2">Measured on isolated GCP n2-standard-8.</h2>
-                        <p className="eco-sub">
-                            Intel Ice Lake 8 vCPU VM with identical verified checksums across up.ml (-O3), PyTorch CPU, JAX CPU, TensorFlow CPU, ONNX Runtime, and C++20 Eigen 3.4.
-                        </p>
-                    </div>
-                    <a href="/benchmarks" onClick={go("/benchmarks")} className="eco-btn-secondary">
-                        <span>Full Benchmarks</span>
-                        <i className="ri-bar-chart-horizontal-line" aria-hidden="true" />
                     </a>
                 </div>
                 <BenchmarkChart compact={true} />
             </div>
         </section>
 
-        <section className="eco-section">
+        <section className="eco-section eco-section-muted">
             <div className="eco-container">
                 <div className="eco-cap-grid">
                     {CAPABILITIES.map((cap) => <div key={cap.title} className="eco-cap-item">
@@ -236,14 +142,5 @@ export func HomePage({ navigate, theme }) {
         </section>
 
         <SponsorSection pkgName="up.ml" repoUrl="https://github.com/KennethanCeyer/up.ml" />
-
-        <ImageLightbox
-            open={zoomItem != null}
-            src={zoomItem ? zoomItem.src : ""}
-            alt={zoomItem ? zoomItem.alt : ""}
-            title={zoomItem ? zoomItem.title : ""}
-            caption={zoomItem ? zoomItem.caption : ""}
-            onClose={() => setZoomItem(null)}
-        />
     </div>
 }

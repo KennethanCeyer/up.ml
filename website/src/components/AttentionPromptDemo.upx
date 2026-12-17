@@ -1,0 +1,146 @@
+import { useMemo, useState } from 'react'
+
+const PRESET_PROMPTS = [
+    "up ml fuses linear bias gelu",
+    "llama rope kv cache decode",
+    "save atomic checkpoint resume",
+]
+
+const VOCAB = ["kernel", "native", "tensor", "graph", "onnx", "int4", "adamw", "fast"]
+
+func tokenVec(tok) {
+    let h = 2166136261
+    for (let i = 0; i < tok.length; i = i + 1) {
+        h = Math.imul(h ^ tok.charCodeAt(i), 16777619)
+    }
+    const v = []
+    for (let d = 0; d < 8; d = d + 1) {
+        h = Math.imul(h ^ (d + 31), 16777619)
+        v.push(((h >>> 0) / 4294967295) * 2 - 1)
+    }
+    return v
+}
+
+func dot(a, b) {
+    let s = 0
+    for (let i = 0; i < a.length; i = i + 1) { s = s + a[i] * b[i] }
+    return s
+}
+
+export func AttentionPromptDemo() {
+    const [prompt, setPrompt] = useState(PRESET_PROMPTS[0])
+    const [temp, setTemp] = useState(0.8)
+
+    const computed = useMemo(() => {
+        const raw = prompt.trim().split(/\s+/).filter(Boolean).slice(0, 8)
+        const tokens = raw.length > 0 ? raw : ["up"]
+        const vecs = tokens.map(tokenVec)
+        const n = tokens.length
+        const scale = Math.sqrt(8) * Math.max(0.2, temp)
+
+        const matrix = []
+        for (let r = 0; r < n; r = r + 1) {
+            const scores = []
+            let mx = -1e9
+            for (let c = 0; c <= r; c = c + 1) {
+                const sc = (dot(vecs[r], vecs[c]) + (r === c ? 0.8 : 0) - Math.abs(r - c) * 0.15) / scale
+                scores.push(sc)
+                if sc > mx { mx = sc }
+            }
+            let sum = 0
+            const row = []
+            for (let c = 0; c <= r; c = c + 1) {
+                const e = Math.exp(scores[c] - mx)
+                row.push(e)
+                sum = sum + e
+            }
+            for (let c = 0; c <= r; c = c + 1) { row[c] = row[c] / sum }
+            matrix.push(row)
+        }
+
+        // Next-token logits from context vector of last token
+        const lastRow = matrix[n - 1]
+        const ctx = [0, 0, 0, 0, 0, 0, 0, 0]
+        for (let c = 0; c < n; c = c + 1) {
+            for (let d = 0; d < 8; d = d + 1) {
+                ctx[d] = ctx[d] + lastRow[c] * vecs[c][d]
+            }
+        }
+        const rawLogits = VOCAB.map((word) => dot(ctx, tokenVec(word)) * 2.4 / Math.max(0.2, temp))
+        let maxL = -1e9
+        for (let i = 0; i < rawLogits.length; i = i + 1) { if rawLogits[i] > maxL { maxL = rawLogits[i] } }
+        let expSum = 0
+        const probs = rawLogits.map((l) => { const e = Math.exp(l - maxL); expSum = expSum + e; return e })
+        const ranked = VOCAB.map((word, idx) => ({ word, prob: probs[idx] / expSum }))
+            .sort((a, b) => b.prob - a.prob)
+            .slice(0, 5)
+
+        return { tokens, matrix, ranked }
+    }, [prompt, temp])
+
+    return <div>
+        <div className="ml-attn-controls">
+            <input
+                type="text"
+                className="ml-ref-search"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="Type prompt tokens..."
+                aria-label="Prompt text"
+            />
+            <label className="ml-temp-ctrl tnum">
+                <span>Temp {temp.toFixed(1)}</span>
+                <input
+                    type="range"
+                    min="0.2"
+                    max="2.0"
+                    step="0.1"
+                    value={temp}
+                    onChange={(e) => setTemp(Number(e.target.value))}
+                />
+            </label>
+        </div>
+
+        <div className="ml-lab-toolbar" style={{ marginBottom: 18 }}>
+            {PRESET_PROMPTS.map((p) => <button
+                key={p}
+                type="button"
+                className={prompt === p ? "ml-chip is-active" : "ml-chip"}
+                onClick={() => setPrompt(p)}
+            >
+                {p}
+            </button>)}
+        </div>
+
+        <div className="ml-lab-split">
+            <div className="ml-lab-left">
+                <div className="ml-attn-grid" style={{ gridTemplateColumns: "56px repeat(" + String(computed.tokens.length) + ", 1fr)" }}>
+                    {computed.tokens.map((tok, r) => [
+                        <span key={"l-" + String(r)} className="ml-attn-tok">{tok}</span>,
+                        ...computed.tokens.map((ct, c) => {
+                            const w = c <= r ? computed.matrix[r][c] : 0
+                            return <div
+                                key={"c-" + String(r) + "-" + String(c)}
+                                className="ml-attn-cell"
+                                style={{ opacity: c <= r ? Math.max(0.08, w) : 0.03 }}
+                                title={tok + " -> " + ct + ": " + Math.round(w * 100) + "%"}
+                            />
+                        })
+                    ])}
+                </div>
+            </div>
+
+            <div className="ml-lab-right">
+                <div className="ml-prob-list">
+                    {computed.ranked.map((item, idx) => <div key={item.word} className={idx === 0 ? "ml-prob-row is-best" : "ml-prob-row"}>
+                        <span className="ml-prob-word">{item.word}</span>
+                        <div className="ml-prob-track">
+                            <div className="ml-prob-fill" style={{ width: Math.max(3, item.prob * 100).toFixed(1) + "%" }} />
+                        </div>
+                        <span className="ml-prob-val tnum">{Math.round(item.prob * 100) + "%"}</span>
+                    </div>)}
+                </div>
+            </div>
+        </div>
+    </div>
+}

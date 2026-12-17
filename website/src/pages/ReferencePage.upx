@@ -25,17 +25,13 @@ export func ReferencePage() {
 
   return (
     <div className="ml-page">
-      <p className="ml-eyebrow">Documentation</p>
       <h1 className="ml-h1">API Reference</h1>
-      <p className="ml-lead">
-        Complete reference for all classes, functions, enums, and methods across all {referenceStats.moduleCount} modules in up.ml.
-      </p>
 
       <div className="ml-ref-controls">
         <input
           type="search"
           className="ml-ref-search"
-          placeholder="Search functions, classes, methods, or descriptions..."
+          placeholder="Filter symbols..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Search API reference"
@@ -63,16 +59,11 @@ export func ReferencePage() {
       </div>
 
       {filteredModules.length === 0 ? (
-        <div className="ml-panel">
-          <p className="ml-muted">No matching API symbols found for "{query}".</p>
-        </div>
+        <p className="ml-muted">No symbols matched "{query}".</p>
       ) : (
         filteredModules.map((mod) => (
-          <section key={mod.id} id={`mod-${mod.id}`} style={{ marginBottom: 40 }}>
+          <section key={mod.id} id={`mod-${mod.id}`} style={{ marginBottom: 44 }}>
             <h2 className="ml-h2">{mod.title}</h2>
-            <p className="ml-muted" style={{ marginBottom: 16 }}>
-              <code>{mod.file}</code>: {mod.summary}
-            </p>
             {mod.symbols.map((sym) => (
               <div key={sym.id} id={sym.id} className="ml-symbol-card">
                 <div className="ml-symbol-meta">

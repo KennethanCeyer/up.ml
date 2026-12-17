@@ -1,28 +1,24 @@
 export func SponsorSection({ pkgName, repoUrl }) {
-    return <section id="sponsors" className="eco-section eco-section-muted">
+    return <section id="sponsors" className="eco-section">
         <div className="eco-container">
             <div className="eco-sponsor-grid">
                 <div className="eco-sponsor-col">
-                    <p className="eco-eyebrow">Open Source</p>
-                    <h2 className="eco-sponsor-title">Built in the open.</h2>
+                    <h2 className="eco-sponsor-title">Open Source</h2>
                     <p className="eco-sponsor-desc">
-                        {pkgName} is Apache-2.0 open source. Report bugs, run the benchmarks, or open a pull request on GitHub.
+                        {pkgName} is Apache-2.0 licensed. Browse the code or open an issue on GitHub.
                     </p>
                     <div className="eco-sponsor-actions">
                         <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="eco-btn-secondary">
                             <i className="ri-github-line" aria-hidden="true" />
-                            <span>Browse Source</span>
+                            <span>GitHub</span>
                         </a>
                         <a href={repoUrl + "/issues"} target="_blank" rel="noopener noreferrer" className="eco-btn-secondary">
-                            <i className="ri-error-warning-line" aria-hidden="true" />
-                            <span>Issue Tracker</span>
+                            <span>Issues</span>
                         </a>
                     </div>
                 </div>
 
                 <div className="eco-sponsor-col">
-                    <p className="eco-eyebrow">Sponsors</p>
-                    <h2 className="eco-sponsor-title">Back the up ecosystem.</h2>
                     <a
                         href="https://github.com/sponsors/KennethanCeyer"
                         target="_blank"
@@ -30,7 +26,7 @@ export func SponsorSection({ pkgName, repoUrl }) {
                         className="eco-sponsor-lockup"
                         aria-label="Sponsor on GitHub Sponsors"
                     >
-                        <svg viewBox="0 0 216 56" width="196" height="50" role="img" aria-label="GitHub Sponsors">
+                        <svg viewBox="0 0 216 56" width="176" height="44" role="img" aria-label="GitHub Sponsors">
                             <path
                                 fill="currentColor"
                                 fillRule="evenodd"
@@ -42,12 +38,12 @@ export func SponsorSection({ pkgName, repoUrl }) {
                         </svg>
                     </a>
                     <p className="eco-sponsor-desc">
-                        Sponsorship funds isolated GCP benchmark runs, multi-OS runners, and long-term maintenance of up and its official packages.
+                        Fund isolated GCP benchmarks and maintenance of the up ecosystem.
                     </p>
                     <div className="eco-sponsor-actions">
                         <a href="https://github.com/sponsors/KennethanCeyer" target="_blank" rel="noopener noreferrer" className="eco-btn-primary">
                             <i className="ri-heart-line" aria-hidden="true" />
-                            <span>Sponsor on GitHub</span>
+                            <span>Sponsor</span>
                         </a>
                     </div>
                 </div>

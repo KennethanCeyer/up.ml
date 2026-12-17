@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react'
 import { CodeBlock, CopyButton, ImageLightbox } from 'wrapup'
+import { DemoGallery } from '../components/DemoGallery.upx'
+import { InteractiveMLDemos } from '../components/InteractiveMLDemos.upx'
 import { SHOWCASE_EXAMPLES } from '../data/examples.upx'
 
+const VALID_TABS = ["digit", "conv", "mlp", "attn"]
+
 export func ExamplesPage({ theme }) {
+    const [labTab, setLabTab] = useState("digit")
     const [activeCat, setActiveCat] = useState("all")
-    const [openCodeId, setOpenCodeId] = useState(SHOWCASE_EXAMPLES[0].id)
+    const [openCodeId, setOpenCodeId] = useState("")
+    const [openOutId, setOpenOutId] = useState("")
     const [zoomItem, setZoomItem] = useState(null)
 
     useEffect(() => {
         if typeof window === "undefined" { return }
         const h = window.location.hash ? window.location.hash.slice(1) : ""
-        if h !== "" {
+        if VALID_TABS.indexOf(h) >= 0 {
+            setLabTab(h)
+        } else if h !== "" {
             setOpenCodeId(h)
         }
     }, [])
@@ -25,87 +33,97 @@ export func ExamplesPage({ theme }) {
         ? SHOWCASE_EXAMPLES
         : SHOWCASE_EXAMPLES.filter((e) => e.category === activeCat)
 
+    const onSelectDemo = (item) => {
+        setLabTab(item.tab)
+        if typeof window !== "undefined" {
+            const el = document.getElementById("interactive-lab")
+            if el && el.scrollIntoView { el.scrollIntoView({ behavior: "smooth", block: "start" }) }
+        }
+    }
+
     return <div className="eco-page-wrap">
-        <div className="eco-section-head">
-            <div>
-                <p className="eco-eyebrow">Showcase Gallery</p>
-                <h1 className="eco-h2">Runnable Examples and Real Outputs</h1>
-                <p className="eco-sub">
-                    Every example lives in its own folder under examples/ with self-contained source code and real outputs generated with up run -O3.
-                </p>
-            </div>
-        </div>
+        <section id="interactive-lab" className="ml-ex-block">
+            <h1 className="eco-h2" style={{ marginBottom: 20 }}>Interactive ML</h1>
+            <InteractiveMLDemos theme={theme} activeTab={labTab} onChangeTab={setLabTab} />
+        </section>
 
-        <div className="eco-tab-strip" role="tablist" aria-label="Example categories">
-            {categories.map((cat) => <button
-                key={cat}
-                type="button"
-                role="tab"
-                aria-selected={activeCat === cat}
-                className={activeCat === cat ? "eco-tab-btn is-active" : "eco-tab-btn"}
-                onClick={() => setActiveCat(cat)}
-            >
-                {cat === "all" ? "All Examples (" + String(SHOWCASE_EXAMPLES.length) + ")" : cat}
-            </button>)}
-        </div>
+        <section className="ml-ex-block">
+            <h2 className="eco-h2" style={{ marginBottom: 20 }}>Captured Runs</h2>
+            <DemoGallery theme={theme} onSelect={onSelectDemo} />
+        </section>
 
-        <div className="eco-examples-grid">
-            {visible.map((ex) => {
-                const imgSrc = theme === "dark" ? ex.thumbDark : ex.thumbLight
-                const codeOpen = openCodeId === ex.id
-                return <article key={ex.id} id={ex.id} className="eco-example-card">
-                    <div className="eco-example-head">
-                        <div>
-                            <span className="eco-example-cat">{ex.category}</span>
-                            <h2 className="eco-example-title">{ex.name}</h2>
-                        </div>
-                        <a
-                            href={ex.githubUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="eco-chart-link"
-                        >
-                            <i className="ri-folder-open-line" aria-hidden="true" />
-                            <span>{ex.id}</span>
-                        </a>
-                    </div>
-
-                    <p className="eco-cap-desc">{ex.summary}</p>
-
-                    <button
+        <section className="ml-ex-block">
+            <div className="eco-section-head">
+                <h2 className="eco-h2">CLI Examples</h2>
+                <div className="eco-tab-strip" role="tablist" aria-label="Filter CLI examples">
+                    {categories.map((cat) => <button
+                        key={cat}
                         type="button"
-                        className="eco-example-media"
-                        onClick={() => setZoomItem({ src: imgSrc, alt: ex.name + " output", title: ex.name, caption: ex.summary })}
-                        aria-label={"Inspect " + ex.name + " output"}
+                        role="tab"
+                        aria-selected={activeCat === cat}
+                        className={activeCat === cat ? "eco-tab-btn is-active" : "eco-tab-btn"}
+                        onClick={() => setActiveCat(cat)}
                     >
-                        <img src={imgSrc} alt={ex.name + " output"} loading="lazy" decoding="async" />
-                    </button>
+                        {cat === "all" ? "All (" + String(SHOWCASE_EXAMPLES.length) + ")" : cat}
+                    </button>)}
+                </div>
+            </div>
 
-                    {ex.audioSrc && <audio className="eco-audio-ctrl" controls preload="none" src={ex.audioSrc}>
-                        Your browser does not support HTML5 audio playback.
-                    </audio>}
-
-                    <pre className="eco-stdout">{ex.output}</pre>
-
-                    <div className="eco-example-actions">
-                        <div className="eco-install-bar" style={{ padding: "6px 8px 6px 12px", fontSize: "12px" }}>
-                            <span className="eco-install-cmd">{ex.runCmd}</span>
-                            <CopyButton text={ex.runCmd} />
-                        </div>
+            <div className="ml-cli-grid">
+                {visible.map((ex) => {
+                    const imgSrc = theme === "dark" ? ex.thumbDark : ex.thumbLight
+                    const codeOpen = openCodeId === ex.id
+                    const outOpen = openOutId === ex.id
+                    return <article key={ex.id} id={ex.id} className="ml-cli-item">
                         <button
                             type="button"
-                            className="eco-chart-link"
-                            onClick={() => setOpenCodeId(codeOpen ? "" : ex.id)}
+                            className="ml-cli-media"
+                            onClick={() => setZoomItem({ src: imgSrc, alt: ex.name, title: ex.name, caption: ex.runCmd })}
+                            aria-label={"Inspect " + ex.name}
                         >
-                            <i className={codeOpen ? "ri-arrow-up-s-line" : "ri-code-s-slash-line"} aria-hidden="true" />
-                            <span>{codeOpen ? "Hide Source" : "View Source"}</span>
+                            <img src={imgSrc} alt={ex.name} loading="lazy" decoding="async" />
                         </button>
-                    </div>
 
-                    {codeOpen && <CodeBlock title={ex.repoPath} lang="up" code={ex.code} />}
-                </article>
-            })}
-        </div>
+                        <div className="ml-cli-head">
+                            <h3 className="ml-cli-title">{ex.name}</h3>
+                            <a
+                                href={ex.githubUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="eco-text-link"
+                            >
+                                <i className="ri-github-line" aria-hidden="true" />
+                                <span>{ex.id}</span>
+                            </a>
+                        </div>
+
+                        <div className="ml-cli-bar">
+                            <code className="ml-cli-cmd">{ex.runCmd}</code>
+                            <div className="ml-cli-btns">
+                                <CopyButton text={ex.runCmd} />
+                                <button
+                                    type="button"
+                                    className={outOpen ? "ml-chip is-active" : "ml-chip"}
+                                    onClick={() => setOpenOutId(outOpen ? "" : ex.id)}
+                                >
+                                    Output
+                                </button>
+                                <button
+                                    type="button"
+                                    className={codeOpen ? "ml-chip is-active" : "ml-chip"}
+                                    onClick={() => setOpenCodeId(codeOpen ? "" : ex.id)}
+                                >
+                                    Code
+                                </button>
+                            </div>
+                        </div>
+
+                        {outOpen && <pre className="eco-stdout">{ex.output}</pre>}
+                        {codeOpen && <CodeBlock title={ex.repoPath} lang="up" code={ex.code} />}
+                    </article>
+                })}
+            </div>
+        </section>
 
         <ImageLightbox
             open={zoomItem != null}

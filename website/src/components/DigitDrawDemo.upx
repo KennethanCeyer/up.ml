@@ -1,0 +1,259 @@
+import { useEffect, useRef, useState } from 'react'
+import { DIGIT_MODEL } from '../data/digitWeights.upx'
+
+const PAD_SIZE = 224
+const GRID = DIGIT_MODEL.grid
+
+func runDigitInference(grid) {
+    const hidden = DIGIT_MODEL.hidden
+    const classes = DIGIT_MODEL.classes
+    const w1Scale = DIGIT_MODEL.w1Scale
+    const w1 = DIGIT_MODEL.w1
+    const b1 = DIGIT_MODEL.b1
+    const w2Scale = DIGIT_MODEL.w2Scale
+    const w2 = DIGIT_MODEL.w2
+    const b2 = DIGIT_MODEL.b2
+
+    const h = []
+    for (let j = 0; j < hidden; j = j + 1) {
+        let sum = b1[j]
+        for (let i = 0; i < 144; i = i + 1) {
+            sum = sum + grid[i] * w1[i * hidden + j] * w1Scale
+        }
+        h.push(sum > 0 ? sum : 0)
+    }
+    const logits = []
+    let maxL = -1e9
+    for (let c = 0; c < classes; c = c + 1) {
+        let sum = b2[c]
+        for (let j = 0; j < hidden; j = j + 1) {
+            sum = sum + h[j] * w2[j * classes + c] * w2Scale
+        }
+        logits.push(sum)
+        if sum > maxL { maxL = sum }
+    }
+    const probs = []
+    let expSum = 0
+    for (let c = 0; c < classes; c = c + 1) {
+        const v = Math.exp(logits[c] - maxL)
+        probs.push(v)
+        expSum = expSum + v
+    }
+    let best = 0
+    for (let c = 0; c < classes; c = c + 1) {
+        probs[c] = probs[c] / expSum
+        if probs[c] > probs[best] { best = c }
+    }
+    return { probs, best }
+}
+
+func extractCenteredGrid(canvas) {
+    const ctx = canvas.getContext("2d")
+    const img = ctx.getImageData(0, 0, PAD_SIZE, PAD_SIZE).data
+    let minX = PAD_SIZE
+    let minY = PAD_SIZE
+    let maxX = -1
+    let maxY = -1
+    for (let y = 0; y < PAD_SIZE; y = y + 1) {
+        for (let x = 0; x < PAD_SIZE; x = x + 1) {
+            const a = img[(y * PAD_SIZE + x) * 4 + 3]
+            if a > 25 {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+    }
+    const grid = []
+    for (let i = 0; i < 144; i = i + 1) { grid.push(0) }
+    if maxX < minX { return { grid, empty: true } }
+
+    const bw = Math.max(16, maxX - minX)
+    const bh = Math.max(16, maxY - minY)
+    const boxSize = Math.max(bw, bh)
+    const cx = (minX + maxX) * 0.5
+    const cy = (minY + maxY) * 0.5
+    const margin = boxSize * 0.22
+    const x0 = cx - boxSize * 0.5 - margin
+    const y0 = cy - boxSize * 0.5 - margin
+    const span = boxSize + margin * 2
+
+    let mx = 0.001
+    for (let gy = 0; gy < GRID; gy = gy + 1) {
+        for (let gx = 0; gx < GRID; gx = gx + 1) {
+            let acc = 0
+            let cnt = 0
+            for (let sy = 0; sy < 3; sy = sy + 1) {
+                for (let sx = 0; sx < 3; sx = sx + 1) {
+                    const px = Math.round(x0 + ((gx + (sx + 0.5) / 3) / GRID) * span)
+                    const py = Math.round(y0 + ((gy + (sy + 0.5) / 3) / GRID) * span)
+                    if px >= 0 && px < PAD_SIZE && py >= 0 && py < PAD_SIZE {
+                        acc = acc + img[(py * PAD_SIZE + px) * 4 + 3] / 255
+                    }
+                    cnt = cnt + 1
+                }
+            }
+            const v = acc / cnt
+            grid[gy * GRID + gx] = v
+            if v > mx { mx = v }
+        }
+    }
+    for (let i = 0; i < 144; i = i + 1) {
+        grid[i] = Math.min(1, grid[i] / mx)
+    }
+    return { grid, empty: false }
+}
+
+export func DigitDrawDemo({ theme }) {
+    const canvasRef = useRef(null)
+    const drawingRef = useRef(false)
+    const lastRef = useRef(null)
+    const [result, setResult] = useState(null)
+    const [activePreset, setActivePreset] = useState(3)
+
+    const inkColor = theme === "dark" ? "#ffffff" : "#101216"
+
+    const evaluate = () => {
+        const c = canvasRef.current
+        if !c { return }
+        const { grid, empty } = extractCenteredGrid(c)
+        if empty {
+            setResult(null)
+            return
+        }
+        setResult(runDigitInference(grid))
+    }
+
+    const drawPreset = (digit) => {
+        const c = canvasRef.current
+        if !c { return }
+        const ctx = c.getContext("2d")
+        ctx.clearRect(0, 0, PAD_SIZE, PAD_SIZE)
+        ctx.strokeStyle = inkColor
+        ctx.lineWidth = 14
+        ctx.lineCap = "round"
+        ctx.lineJoin = "round"
+        const strokes = DIGIT_MODEL.presets[digit]
+        for (let s = 0; s < strokes.length; s = s + 1) {
+            const poly = strokes[s]
+            ctx.beginPath()
+            for (let i = 0; i < poly.length; i = i + 1) {
+                const px = poly[i][0] * PAD_SIZE
+                const py = poly[i][1] * PAD_SIZE
+                if i === 0 { ctx.moveTo(px, py) } else { ctx.lineTo(px, py) }
+            }
+            ctx.stroke()
+        }
+        setActivePreset(digit)
+        evaluate()
+    }
+
+    useEffect(() => {
+        drawPreset(activePreset != null ? activePreset : 3)
+    }, [theme])
+
+    const clearCanvas = () => {
+        const c = canvasRef.current
+        if !c { return }
+        c.getContext("2d").clearRect(0, 0, PAD_SIZE, PAD_SIZE)
+        setActivePreset(null)
+        setResult(null)
+    }
+
+    const getPos = (e) => {
+        const rect = canvasRef.current.getBoundingClientRect()
+        return {
+            x: ((e.clientX - rect.left) / rect.width) * PAD_SIZE,
+            y: ((e.clientY - rect.top) / rect.height) * PAD_SIZE,
+        }
+    }
+
+    const onDown = (e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drawingRef.current = true
+        setActivePreset(null)
+        const p = getPos(e)
+        lastRef.current = p
+        const ctx = canvasRef.current.getContext("2d")
+        ctx.fillStyle = inkColor
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, 7, 0, Math.PI * 2)
+        ctx.fill()
+        evaluate()
+    }
+
+    const onMove = (e) => {
+        if !drawingRef.current { return }
+        const p = getPos(e)
+        const prev = lastRef.current || p
+        const ctx = canvasRef.current.getContext("2d")
+        ctx.strokeStyle = inkColor
+        ctx.lineWidth = 14
+        ctx.lineCap = "round"
+        ctx.lineJoin = "round"
+        ctx.beginPath()
+        ctx.moveTo(prev.x, prev.y)
+        ctx.lineTo(p.x, p.y)
+        ctx.stroke()
+        lastRef.current = p
+        evaluate()
+    }
+
+    const onUp = () => {
+        drawingRef.current = false
+        lastRef.current = null
+    }
+
+    const digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+    return <div className="ml-lab-split">
+        <div className="ml-lab-left">
+            <div className="ml-canvas-wrap">
+                <canvas
+                    ref={canvasRef}
+                    width={PAD_SIZE}
+                    height={PAD_SIZE}
+                    className="ml-draw-canvas"
+                    onPointerDown={onDown}
+                    onPointerMove={onMove}
+                    onPointerUp={onUp}
+                    onPointerCancel={onUp}
+                />
+            </div>
+            <div className="ml-lab-toolbar">
+                {digits.map((d) => <button
+                    key={d}
+                    type="button"
+                    className={activePreset === d ? "ml-chip is-active" : "ml-chip"}
+                    onClick={() => drawPreset(d)}
+                >
+                    {String(d)}
+                </button>)}
+                <button type="button" className="ml-chip" onClick={clearCanvas}>Clear</button>
+            </div>
+        </div>
+
+        <div className="ml-lab-right">
+            <div className="ml-pred-head">
+                <span className="ml-pred-num tnum">{result ? String(result.best) : "-"}</span>
+                <span className="ml-pred-conf tnum">
+                    {result ? Math.round(result.probs[result.best] * 100) + "% confidence" : "Draw 0-9"}
+                </span>
+            </div>
+            <div className="ml-prob-list">
+                {digits.map((d) => {
+                    const pr = result ? result.probs[d] : 0
+                    const isBest = result != null && result.best === d
+                    return <div key={d} className={isBest ? "ml-prob-row is-best" : "ml-prob-row"}>
+                        <span className="ml-prob-lbl tnum">{String(d)}</span>
+                        <div className="ml-prob-track">
+                            <div className="ml-prob-fill" style={{ width: Math.max(2, pr * 100).toFixed(1) + "%" }} />
+                        </div>
+                        <span className="ml-prob-val tnum">{Math.round(pr * 100) + "%"}</span>
+                    </div>
+                })}
+            </div>
+        </div>
+    </div>
+}

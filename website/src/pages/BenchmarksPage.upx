@@ -11,37 +11,30 @@ func fmtVal(v) {
 export func BenchmarksPage() {
     return <div className="eco-page-wrap">
         <div className="eco-section-head">
-            <div>
-                <p className="eco-eyebrow">GCP {BENCH_ENV.machineType}</p>
-                <h1 className="eco-h2">{BENCH_META.headline}</h1>
-                <p className="eco-sub">
-                    Every workload runs on an isolated ephemeral GCP {BENCH_ENV.machineType} ({BENCH_ENV.cpuPlatform}, {BENCH_ENV.vcpus} vCPU, {BENCH_ENV.memoryGb} GB RAM) with OS page caches dropped and verified checksums across all languages and peer libraries.
-                </p>
-            </div>
+            <h1 className="eco-h2">{BENCH_META.headline}</h1>
             <a
                 href={BENCH_ENV.runUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="eco-btn-secondary"
+                className="eco-text-link"
             >
+                <span>CI Run</span>
                 <i className="ri-external-link-line" aria-hidden="true" />
-                <span>View CI Run</span>
             </a>
         </div>
 
         <BenchmarkChart />
 
-        <div style={{ marginTop: 40 }}>
-            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 14 }}>All Measured Workloads</h2>
+        <div style={{ marginTop: 48 }}>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 16 }}>All Workloads</h2>
             <div className="eco-table-wrap">
                 <table className="eco-table">
                     <thead>
                         <tr>
                             <th>Workload</th>
-                            <th>Direction</th>
                             <th style={{ textAlign: "right" }}>{BENCH_META.package} (-O3)</th>
                             <th style={{ textAlign: "right" }}>Fastest Peer</th>
-                            <th>Peer Name</th>
+                            <th>Peer</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -58,7 +51,6 @@ export func BenchmarksPage() {
                             }
                             return <tr key={s.id}>
                                 <td><strong>{s.title}</strong></td>
-                                <td>{s.lowerIsBetter ? "Lower is better" : "Higher is better"}</td>
                                 <td className="eco-num-cell"><strong>{fmtVal(upRow.value) + " " + s.unit}</strong></td>
                                 <td className="eco-num-cell">{bestPeer ? fmtVal(bestPeer.value) + " " + s.unit : "-"}</td>
                                 <td>{bestPeer ? bestPeer.lang : "-"}</td>
@@ -69,8 +61,8 @@ export func BenchmarksPage() {
             </div>
         </div>
 
-        <div style={{ marginTop: 40 }}>
-            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 14 }}>LLM Decode and Edge Serving (n2-standard-8)</h2>
+        <div style={{ marginTop: 48 }}>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 16 }}>LLM Decode</h2>
             <div className="eco-table-wrap">
                 <table className="eco-table">
                     <thead>
@@ -78,7 +70,7 @@ export func BenchmarksPage() {
                             <th>Workload</th>
                             <th style={{ textAlign: "right" }}>Latency</th>
                             <th style={{ textAlign: "right" }}>Throughput</th>
-                            <th>Configuration</th>
+                            <th>Config</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -93,13 +85,12 @@ export func BenchmarksPage() {
             </div>
         </div>
 
-        <div style={{ marginTop: 40 }}>
-            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 14 }}>Reproduce on n2-standard-8</h2>
+        <div style={{ marginTop: 48 }}>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 16 }}>Reproduce</h2>
             <CodeBlock
                 title="reproduce.sh"
                 lang="bash"
-                code={`# Run the isolated ephemeral GCP n2-standard-8 real ML peer benchmark (PyTorch CPU, JAX CPU, ONNX Runtime)
-gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main \\
+                code={`gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main \\
   -f ref=main -f suite=repo -f target_repo=up.ml -f target_ref=main -f bench_profile=ml-audio`}
             />
         </div>

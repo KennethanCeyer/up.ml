@@ -1,26 +1,26 @@
 import { useEffect, useState } from 'react'
 
 const EPOCHS = [
-    { ep: 1, tr: 0.722, va: 0.788, acc: 0.632, lr: 0.0149, ckpt: false },
-    { ep: 2, tr: 0.605, va: 0.674, acc: 0.698, lr: 0.0146, ckpt: false },
-    { ep: 3, tr: 0.508, va: 0.578, acc: 0.753, lr: 0.0142, ckpt: false },
-    { ep: 4, tr: 0.426, va: 0.496, acc: 0.798, lr: 0.0136, ckpt: false },
-    { ep: 5, tr: 0.358, va: 0.426, acc: 0.834, lr: 0.0128, ckpt: true },
-    { ep: 6, tr: 0.301, va: 0.367, acc: 0.864, lr: 0.0119, ckpt: false },
-    { ep: 7, tr: 0.253, va: 0.317, acc: 0.889, lr: 0.0109, ckpt: false },
-    { ep: 8, tr: 0.213, va: 0.274, acc: 0.909, lr: 0.0098, ckpt: false },
-    { ep: 9, tr: 0.180, va: 0.238, acc: 0.925, lr: 0.0087, ckpt: false },
-    { ep: 10, tr: 0.153, va: 0.207, acc: 0.939, lr: 0.0075, ckpt: true },
-    { ep: 11, tr: 0.129, va: 0.181, acc: 0.950, lr: 0.0063, ckpt: false },
-    { ep: 12, tr: 0.110, va: 0.158, acc: 0.959, lr: 0.0052, ckpt: false },
-    { ep: 13, tr: 0.094, va: 0.139, acc: 0.966, lr: 0.0041, ckpt: false },
-    { ep: 14, tr: 0.080, va: 0.122, acc: 0.972, lr: 0.0031, ckpt: false },
-    { ep: 15, tr: 0.069, va: 0.108, acc: 0.977, lr: 0.0022, ckpt: true },
-    { ep: 16, tr: 0.059, va: 0.096, acc: 0.981, lr: 0.0014, ckpt: false },
-    { ep: 17, tr: 0.051, va: 0.085, acc: 0.985, lr: 0.0008, ckpt: false },
-    { ep: 18, tr: 0.045, va: 0.076, acc: 0.987, lr: 0.0004, ckpt: false },
-    { ep: 19, tr: 0.039, va: 0.068, acc: 0.990, lr: 0.0001, ckpt: false },
-    { ep: 20, tr: 0.035, va: 0.058, acc: 0.992, lr: 0.0000, ckpt: true },
+    { ep: 1, tr: 0.722, va: 0.788, acc: 0.632, ckpt: false },
+    { ep: 2, tr: 0.605, va: 0.674, acc: 0.698, ckpt: false },
+    { ep: 3, tr: 0.508, va: 0.578, acc: 0.753, ckpt: false },
+    { ep: 4, tr: 0.426, va: 0.496, acc: 0.798, ckpt: false },
+    { ep: 5, tr: 0.358, va: 0.426, acc: 0.834, ckpt: true },
+    { ep: 6, tr: 0.301, va: 0.367, acc: 0.864, ckpt: false },
+    { ep: 7, tr: 0.253, va: 0.317, acc: 0.889, ckpt: false },
+    { ep: 8, tr: 0.213, va: 0.274, acc: 0.909, ckpt: false },
+    { ep: 9, tr: 0.180, va: 0.238, acc: 0.925, ckpt: false },
+    { ep: 10, tr: 0.153, va: 0.207, acc: 0.939, ckpt: true },
+    { ep: 11, tr: 0.129, va: 0.181, acc: 0.950, ckpt: false },
+    { ep: 12, tr: 0.110, va: 0.158, acc: 0.959, ckpt: false },
+    { ep: 13, tr: 0.094, va: 0.139, acc: 0.966, ckpt: false },
+    { ep: 14, tr: 0.080, va: 0.122, acc: 0.972, ckpt: false },
+    { ep: 15, tr: 0.069, va: 0.108, acc: 0.977, ckpt: true },
+    { ep: 16, tr: 0.059, va: 0.096, acc: 0.981, ckpt: false },
+    { ep: 17, tr: 0.051, va: 0.085, acc: 0.985, ckpt: false },
+    { ep: 18, tr: 0.045, va: 0.076, acc: 0.987, ckpt: false },
+    { ep: 19, tr: 0.039, va: 0.068, acc: 0.990, ckpt: false },
+    { ep: 20, tr: 0.035, va: 0.058, acc: 0.992, ckpt: true },
 ]
 
 func buildPoints(count, key) {
@@ -38,7 +38,6 @@ func buildPoints(count, key) {
 export func LiveArtifactPreview() {
     const [stepCount, setStepCount] = useState(20)
     const [playing, setPlaying] = useState(true)
-    const [sink, setSink] = useState("mlflow")
 
     useEffect(() => {
         if !playing { return }
@@ -54,77 +53,24 @@ export func LiveArtifactPreview() {
     const lastX = 44 + ((stepCount - 1) / 19) * 510
     const lastY = 162 - (cur.tr / 0.85) * 134
 
-    return <div className="eco-chart-panel">
+    return <div className="eco-flat-block">
         <div className="eco-chart-meta">
-            <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                    <h3 className="eco-chart-heading">Live Training Report &amp; Remote Telemetry Preview</h3>
-                    <span className="eco-live-pill">
-                        <span className={playing ? "eco-pulse-dot" : "eco-pulse-dot is-paused"} />
-                        <span>{playing ? "Streaming Epoch " + String(cur.ep) + "/20" : "Paused @ Epoch " + String(cur.ep)}</span>
-                    </span>
-                </div>
-                <span className="eco-chart-unit">
-                    ArtifactRegistry + ExperimentTracker ({sink === "mlflow" ? "MLflow REST v2 + JSONL" : sink === "wandb" ? "W&B Compat + JSONL" : "HTTP Webhook + Offline Queue"})
-                </span>
+            <div className="ml-metric-inline tnum">
+                <div><span className="ml-metric-k">Epoch</span><span className="ml-metric-v">{String(cur.ep) + "/20"}</span></div>
+                <div><span className="ml-metric-k">Train</span><span className="ml-metric-v">{cur.tr.toFixed(3)}</span></div>
+                <div><span className="ml-metric-k">Val</span><span className="ml-metric-v">{cur.va.toFixed(3)}</span></div>
+                <div><span className="ml-metric-k">Acc</span><span className="ml-metric-v">{(cur.acc * 100).toFixed(1) + "%"}</span></div>
             </div>
-            <div className="eco-tab-strip">
-                <button
-                    type="button"
-                    className="eco-tab-btn"
-                    onClick={() => setPlaying(!playing)}
-                >
-                    {playing ? "Pause" : "Play Live"}
-                </button>
-                <button
-                    type="button"
-                    className={sink === "mlflow" ? "eco-tab-btn is-active" : "eco-tab-btn"}
-                    onClick={() => setSink("mlflow")}
-                >
-                    MLflow
-                </button>
-                <button
-                    type="button"
-                    className={sink === "wandb" ? "eco-tab-btn is-active" : "eco-tab-btn"}
-                    onClick={() => setSink("wandb")}
-                >
-                    W&amp;B
-                </button>
-                <button
-                    type="button"
-                    className={sink === "webhook" ? "eco-tab-btn is-active" : "eco-tab-btn"}
-                    onClick={() => setSink("webhook")}
-                >
-                    Webhook
-                </button>
-            </div>
+            <button type="button" className="ml-chip" onClick={() => setPlaying(!playing)}>
+                {playing ? "Pause" : "Play"}
+            </button>
         </div>
 
-        <div className="eco-kpi-strip">
-            <div className="eco-kpi-box">
-                <span className="eco-kpi-lbl">Train Loss</span>
-                <span className="eco-kpi-num">{cur.tr.toFixed(4)}</span>
-            </div>
-            <div className="eco-kpi-box">
-                <span className="eco-kpi-lbl">Val Loss</span>
-                <span className="eco-kpi-num">{cur.va.toFixed(4)}</span>
-            </div>
-            <div className="eco-kpi-box">
-                <span className="eco-kpi-lbl">Val Accuracy</span>
-                <span className="eco-kpi-num">{(cur.acc * 100).toFixed(1) + "%"}</span>
-            </div>
-            <div className="eco-kpi-box">
-                <span className="eco-kpi-lbl">Checkpoint</span>
-                <span className="eco-kpi-num">{cur.ckpt ? "Saved (FNV-64a)" : "best_step_" + String(Math.max(5, Math.floor(cur.ep / 5) * 5))}</span>
-            </div>
-        </div>
-
-        <div className="eco-graph-stage" style={{ marginTop: 14 }}>
-            <svg viewBox="0 0 580 185" width="100%" role="img" aria-label="Live monochrome training and validation loss curve">
+        <div className="eco-graph-stage">
+            <svg viewBox="0 0 580 180" width="100%" role="img" aria-label="Training and validation loss curve">
                 <line x1="44" y1="24" x2="44" y2="162" className="eco-axis-line" />
                 <line x1="44" y1="162" x2="554" y2="162" className="eco-axis-line" />
                 <line x1="44" y1="93" x2="554" y2="93" className="eco-grid-line" />
-                <line x1="44" y1="28" x2="554" y2="28" className="eco-grid-line" />
                 <polyline fill="none" className="eco-curve-val" points={vaPts} />
                 <polyline fill="none" className="eco-curve-train" points={trPts} />
                 {EPOCHS.slice(0, stepCount).map((pt, idx) => {
@@ -133,16 +79,8 @@ export func LiveArtifactPreview() {
                     const cy = 162 - (pt.tr / 0.85) * 134
                     return <circle key={pt.ep} cx={cx.toFixed(1)} cy={cy.toFixed(1)} r="4" className="eco-ckpt-dot" />
                 })}
-                <circle cx={lastX.toFixed(1)} cy={lastY.toFixed(1)} r="5.5" className="eco-head-dot" />
-                <text x="52" y="20" className="eco-graph-sub">Solid: train/loss | Dashed: val/loss | Nodes: verified checkpoints</text>
-                <text x="8" y="32" className="eco-graph-sub">0.85</text>
-                <text x="8" y="96" className="eco-graph-sub">0.42</text>
-                <text x="8" y="164" className="eco-graph-sub">0.00</text>
+                <circle cx={lastX.toFixed(1)} cy={lastY.toFixed(1)} r="5" className="eco-head-dot" />
             </svg>
-        </div>
-
-        <div className="eco-env-box" style={{ marginTop: 14 }}>
-            <div><strong>Published Bundle:</strong> silu_mlp_v1.upgraph (FNV-64a verified) + silu_mlp_v1.onnx (Opset 18) + report.html (5.8 KB standalone light/dark web report)</div>
         </div>
     </div>
 }
