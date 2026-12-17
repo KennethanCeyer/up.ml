@@ -42,7 +42,10 @@ function parseKvBlock(stdout) {
   const out = {};
   for (const line of stdout.split('\n')) {
     const m = line.trim().match(/^([a-z0-9_]+)=(.+)$/);
-    if (m) out[m[1]] = Number(m[2]);
+    if (m) {
+      const n = Number(m[2]);
+      out[m[1]] = Number.isNaN(n) ? m[2] : n;
+    }
   }
   return out;
 }

@@ -6,7 +6,7 @@ import file
 import json
 import bytes
 import Tensor, mlComputeSize from tensor
-import tensor from autograd_core
+import tensor, mlWrapNoGradTensor from autograd_core
 import StateDict from training
 import extUpmlGemmF64, extUpmlMhaHeadsF64, mlNativeIsAvailable from native_backend
 
@@ -301,12 +301,12 @@ class MlFlowPool {
     func parallelMatmul(a: Tensor, b: Tensor) -> Tensor {
         m = a.shape[0]; k = a.shape[1]; n = b.shape[1]
         out = listFill(m * n, 0.0)
-        if m == 0 || n == 0 || k == 0 { return tensor(out, [m, n], false) }
+        if m == 0 || n == 0 || k == 0 { return mlWrapNoGradTensor([m, n], out) }
         pa = a.data.cPtr(); pb = b.data.cPtr(); pc = out.cPtr()
         if this.workers <= 1 {
             if mlNativeIsAvailable() {
                 extUpmlGemmF64(m, n, k, 0, 0, 1.0, 0.0, pa, pb, pc)
-                return tensor(out, [m, n], false)
+                return mlWrapNoGradTensor([m, n], out)
             }
             ad = a.data; bd = b.data
             for i in range(m) {
@@ -316,7 +316,7 @@ class MlFlowPool {
                     for j in range(n) { out[cBase + j] += av * bd[bBase + j] }
                 }
             }
-            return tensor(out, [m, n], false)
+            return mlWrapNoGradTensor([m, n], out)
         }
         w = this.workers < m ? this.workers : m
         chunk = (m + w - 1) / max(1, w)
@@ -329,7 +329,7 @@ class MlFlowPool {
             r0 = r1
         }
         for fi in range(len(flows)) { _ = down flows[fi] }
-        return tensor(out, [m, n], false)
+        return mlWrapNoGradTensor([m, n], out)
     }
 
     ## Compute 3D batched matrix multiplication a [B, M, K] x b [B, K, N] in parallel across upflow workers.
@@ -371,12 +371,12 @@ class MlFlowPool {
         headDim = dModel / nh
         sz = seqLen * dModel
         out = listFill(sz, 0.0)
-        if sz == 0 { return tensor(out, [seqLen, dModel], false) }
+        if sz == 0 { return mlWrapNoGradTensor([seqLen, dModel], out) }
         pq = q.data.cPtr(); pk = k.data.cPtr(); pv = v.data.cPtr(); po = out.cPtr()
         if this.workers <= 1 {
             if mlNativeIsAvailable() {
                 extUpmlMhaHeadsF64(seqLen, dModel, headDim, 0, nh, causal ? 1 : 0, pq, pk, pv, po)
-                return tensor(out, [seqLen, dModel], false)
+                return mlWrapNoGradTensor([seqLen, dModel], out)
             }
             return flashMultiHeadAttention(q, k, v, nh, causal, 32)
         }
@@ -391,7 +391,7 @@ class MlFlowPool {
             h0 = h1
         }
         for fi in range(len(flows)) { _ = down flows[fi] }
-        return tensor(out, [seqLen, dModel], false)
+        return mlWrapNoGradTensor([seqLen, dModel], out)
     }
 
     ## Average a list of data-parallel gradient tensors across elements using parallel upflow workers.
@@ -658,10 +658,10 @@ func flashMultiHeadAttention(
     headDim = dModel / nh
     sz = seqLen * dModel
     out = listFill(sz, 0.0)
-    if sz == 0 { return tensor(out, [seqLen, dModel], false) }
+    if sz == 0 { return mlWrapNoGradTensor([seqLen, dModel], out) }
     if mlNativeIsAvailable() {
         extUpmlMhaHeadsF64(seqLen, dModel, headDim, 0, nh, causal ? 1 : 0, q.data.cPtr(), k.data.cPtr(), v.data.cPtr(), out.cPtr())
-        return tensor(out, [seqLen, dModel], false)
+        return mlWrapNoGradTensor([seqLen, dModel], out)
     }
     qd = q.data; kd = k.data; vd = v.data
     invScale = 1.0 / sqrt(float(max(1, headDim)))

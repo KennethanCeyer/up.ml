@@ -327,6 +327,14 @@ External native vectorized ReLU forward pass.
 
 External native vectorized ReLU backward accumulation.
 
+### `func extUpmlMseFwdF64(n: int64, pred: Ptr, tgt: Ptr) -> float64`
+
+External native vectorized MSE loss forward pass.
+
+### `func extUpmlMseBwdF64(n: int64, pred: Ptr, tgt: Ptr, scale: float64, dPred: Ptr) -> nil`
+
+External native vectorized MSE loss backward gradient accumulation.
+
 ### `func extUpmlAddBias2dF64(m: int32, n: int32, x: Ptr, bias: Ptr, out: Ptr) -> nil`
 
 External native 2D row-broadcast bias addition.
@@ -1082,6 +1090,17 @@ Parameters:
 - `auxFloats`: Optional auxiliary float metadata for backward.
 
 Returns: Newly allocated dynamic Tensor.
+
+### `func mlWrapNoGradTensor(shape: List<int>, data: List<float>) -> Tensor`
+
+Wrap a freshly owned float buffer into a non-differentiable Tensor without cloning when FP32 autocast is active.
+
+Parameters:
+
+- `shape`: Target dimension sizes.
+- `data`: Owned flat row-major float buffer.
+
+Returns: Non-differentiable Tensor wrapping data.
 
 ### `func mlNormDim(dim: int, ndim: int) -> int`
 

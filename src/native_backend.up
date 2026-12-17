@@ -35,6 +35,14 @@ func extUpmlReluFwdF64(n: int64, x: Ptr, out: Ptr) -> nil
 @c.extern(lib = "up_ml_native", sym = "upml_relu_bwd_f64")
 func extUpmlReluBwdF64(n: int64, x: Ptr, dOut: Ptr, dIn: Ptr) -> nil
 
+## External native vectorized MSE loss forward pass.
+@c.extern(lib = "up_ml_native", sym = "upml_mse_fwd_f64")
+func extUpmlMseFwdF64(n: int64, pred: Ptr, tgt: Ptr) -> float64
+
+## External native vectorized MSE loss backward gradient accumulation.
+@c.extern(lib = "up_ml_native", sym = "upml_mse_bwd_f64")
+func extUpmlMseBwdF64(n: int64, pred: Ptr, tgt: Ptr, scale: float64, dPred: Ptr) -> nil
+
 ## External native 2D row-broadcast bias addition.
 @c.extern(lib = "up_ml_native", sym = "upml_add_bias_2d_f64")
 func extUpmlAddBias2dF64(m: int32, n: int32, x: Ptr, bias: Ptr, out: Ptr) -> nil

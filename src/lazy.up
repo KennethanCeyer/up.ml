@@ -3,7 +3,7 @@
 import math
 import mlClamp from device
 import Tensor, mlComputeSize from tensor
-import tensor, mlDynTensor, DynOp from autograd_core
+import tensor, mlDynTensor, mlWrapNoGradTensor, DynOp from autograd_core
 import extUpmlLinearBiasActF64, extUpmlResidualLayerNormF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 
 ## Operation kind for stages in a LazyTensor fusion pipeline.
@@ -401,6 +401,7 @@ class LazyTensor {
         curSize = this.base.size
         ns = len(this.stages)
         useA = true
+        owned = false
         i = 0
         while i < ns {
             st = this.stages[i]
@@ -408,8 +409,10 @@ class LazyTensor {
                 # Fuse all consecutive elementwise ops into one tight loop pass!
                 j = i
                 while j < ns && mlIsElemLazyOp(this.stages[j].op) { j += 1 }
-                outBuf = useA ? pool.acquireA(curSize) : pool.acquireB(curSize)
-                useA = !useA
+                isFinal = (j >= ns)
+                outBuf = isFinal ? listFill(curSize, 0.0) : (useA ? pool.acquireA(curSize) : pool.acquireB(curSize))
+                if !isFinal { useA = !useA }
+                owned = isFinal
                 for idx in range(curSize) {
                     v = curData[idx]
                     for s in range(i, j) {
@@ -429,8 +432,10 @@ class LazyTensor {
             } else if st.op == LazyOp.LinearBias || st.op == LazyOp.LinearBiasAct {
                 m = curShape[0]; k = curShape[1]; n = st.tA.shape[1]
                 outSize = m * n
-                outBuf = useA ? pool.acquireA(outSize) : pool.acquireB(outSize)
-                useA = !useA
+                isFinal = (i + 1 >= ns)
+                outBuf = isFinal ? listFill(outSize, 0.0) : (useA ? pool.acquireA(outSize) : pool.acquireB(outSize))
+                if !isFinal { useA = !useA }
+                owned = isFinal
                 wd = st.tA.data; bd = st.tB.data; act = st.actTag
                 if mlNativeIsAvailable() && outSize > 0 {
                     extUpmlLinearBiasActF64(m, n, k, curData.cPtr(), wd.cPtr(), bd.cPtr(), 1, act, outBuf.cPtr())
@@ -454,8 +459,10 @@ class LazyTensor {
             } else if st.op == LazyOp.ResidualLayerNorm {
                 cols = curShape[len(curShape) - 1]
                 rows = curSize / max(1, cols)
-                outBuf = useA ? pool.acquireA(curSize) : pool.acquireB(curSize)
-                useA = !useA
+                isFinal = (i + 1 >= ns)
+                outBuf = isFinal ? listFill(curSize, 0.0) : (useA ? pool.acquireA(curSize) : pool.acquireB(curSize))
+                if !isFinal { useA = !useA }
+                owned = isFinal
                 resD = st.tA.data; gamD = st.tB.data; betD = st.tC.data; eps = st.s1
                 if mlNativeIsAvailable() && curSize > 0 {
                     extUpmlResidualLayerNormF64(rows, cols, curData.cPtr(), resD.cPtr(), gamD.cPtr(), betD.cPtr(), eps, outBuf.cPtr())
@@ -494,11 +501,13 @@ class LazyTensor {
                 curData = [loss / float(max(1, rows))]
                 curShape = [1]
                 curSize = 1
+                owned = true
                 i += 1
             } else {
                 i += 1
             }
         }
+        if owned { return mlWrapNoGradTensor(curShape, curData) }
         return tensor(curData, curShape, false)
     }
 

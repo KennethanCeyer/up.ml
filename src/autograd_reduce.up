@@ -2,7 +2,7 @@
 
 import math
 import Tensor, mlComputeSize, mlComputeStrides from tensor
-import DynOp, mlDynTensor, mlNormDim from autograd_core
+import DynOp, mlDynTensor, mlNormDim, mlWrapNoGradTensor from autograd_core
 import extUpmlRmsNormF64, mlNativeIsAvailable from native_backend
 
 ## Result returned by Tensor.topk and Tensor.sortTensor containing sorted values and corresponding integer indices.
@@ -116,7 +116,7 @@ func Tensor.rmsNorm(weight: Tensor, eps: float = 1e-5) -> Tensor {
     needGrad = this.requiresGrad || weight.requiresGrad
     if !needGrad && mlNativeIsAvailable() && this.size > 0 {
         extUpmlRmsNormF64(rows, cols, this.data.cPtr(), weight.data.cPtr(), eps, out.cPtr())
-        return mlDynTensor(this.shape, out, false, DynOp.RmsNorm, [this, weight], [rows, cols], List<float>())
+        return mlWrapNoGradTensor(this.shape, out)
     }
     invRms = listFill(rows, 0.0)
     xd = this.data; wd = weight.data

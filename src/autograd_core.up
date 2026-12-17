@@ -179,6 +179,22 @@ func mlDynTensor(
     return t
 }
 
+## Wrap a freshly owned float buffer into a non-differentiable Tensor without cloning when FP32 autocast is active.
+## @param shape Target dimension sizes.
+## @param data Owned flat row-major float buffer.
+## @return Non-differentiable Tensor wrapping data.
+func mlWrapNoGradTensor(shape: List<int>, data: List<float>) -> Tensor {
+    dt = mlCurrentAutocast()
+    if dt != "fp32" {
+        buf = data.clone()
+        for i in range(len(buf)) { buf[i] = quantizeAutocast(buf[i], dt) }
+        t = Tensor(-1, shape, buf, false, mlCurrentDevice())
+        t.dtype = dt
+        return t
+    }
+    return Tensor(-1, shape, data, false, mlCurrentDevice())
+}
+
 ## Normalize a possibly negative axis index against a given tensor rank.
 ## @param dim Requested axis index (negative indexes from the end).
 ## @param ndim Tensor rank.
@@ -593,7 +609,9 @@ func Tensor.matmul(other: Tensor) -> Tensor {
                 }
             }
         }
-        return mlDynTensor([m, n], out, this.requiresGrad || other.requiresGrad, DynOp.Matmul, [this, other], [2, m, k, n, 1], List<float>())
+        needGrad = this.requiresGrad || other.requiresGrad
+        if !needGrad { return mlWrapNoGradTensor([m, n], out) }
+        return mlDynTensor([m, n], out, true, DynOp.Matmul, [this, other], [2, m, k, n, 1], List<float>())
     }
     # N-D batched matmul with leading batch dimension broadcasting
     aBatch = List<int>(); for i in range(na - 2) { aBatch.push(this.shape[i]) }
