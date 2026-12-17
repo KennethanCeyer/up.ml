@@ -454,8 +454,8 @@ func main() {
   {
     slug: "neural-networks",
     group: "Core",
-    title: "Neural Networks, Optimizers, and Classical ML",
-    description: "Compose Linear, BatchNorm1d, Dropout, Conv1d/2d, MultiHeadAttention, SwiGLU, TransformerBlock, and classical ML pipelines.",
+    title: "Neural Networks",
+    description: "Compose Linear, BatchNorm1d, Dropout, Conv1d/2d, MultiHeadAttention, SwiGLU, and TransformerBlock layers.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/training_and_finetuning.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
@@ -476,6 +476,16 @@ func main() {
           ],
         },
       },
+    ],
+  },
+  {
+    slug: "classical-ml",
+    group: "Core",
+    title: "Classical ML & Metrics",
+    description: "StandardScaler, DataLoader minibatching, PCA, KNN, KMeans, Linear/Logistic Regression, and evaluation metrics.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/training_and_finetuning.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
       {
         id: "classical-pipeline",
         heading: "Classical ML, DataLoader, and Evaluation Metrics",
@@ -640,8 +650,8 @@ func main() {
   {
     slug: "lora-finetuning",
     group: "Models & Fine-Tuning",
-    title: "PEFT & LLM Alignment (LoRA, DoRA, QLoRA, SFT, DPO, IPO, KTO, ORPO, SimPO, DAPO)",
-    description: "Adapt frozen weights with LoRA, DoRA, and 4-bit QLoRA, mask SFT prompts, train reward models, and align policies with DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, RLHF-KL, DAPO, and Best-of-N.",
+    title: "PEFT (LoRA, DoRA, QLoRA)",
+    description: "Adapt frozen weights with LoRA, DoRA, and 4-bit QLoRA adapters with zero inference merge overhead.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/training_and_finetuning.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
@@ -673,6 +683,16 @@ func main() {
     print("merged:", merged.rows(), "x", merged.cols(), "qlora_ratio:", formatFloat(qlora.baseCompressionRatio(), 2) + "x")
 }`,
       },
+    ],
+  },
+  {
+    slug: "llm-alignment",
+    group: "Models & Fine-Tuning",
+    title: "LLM Alignment (SFT, DPO, ORPO, SimPO)",
+    description: "Mask SFT prompts, train reward models, and align policies with DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, RLHF-KL, DAPO, and Best-of-N.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/training_and_finetuning.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
       {
         id: "alignment-suite",
         heading: "Complete LLM Alignment Objectives (LaTeX Theory)",
@@ -890,10 +910,10 @@ func main() {
     ],
   },
   {
-    slug: "distributed-backends",
+    slug: "hardware-backends",
     group: "Systems & Deployment",
-    title: "Distributed Parallelism & Hardware Backends",
-    description: "Scale training with DDP, ZeRO-1/2/3 FSDP, Megatron Tensor Parallel, Pipeline Parallel (GPipe/1F1B), Ring Context Parallel, MoE Expert Parallel, and 3D DeviceMesh.",
+    title: "Hardware Backends",
+    description: "Probe available accelerators with deviceAuto and scope device placement cleanly via DeviceContext.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/distributed_training.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
@@ -915,6 +935,16 @@ func main() {
     scope.close()
 }`,
       },
+    ],
+  },
+  {
+    slug: "distributed-backends",
+    group: "Systems & Deployment",
+    title: "Distributed Parallelism",
+    description: "Scale training with DDP, ZeRO-1/2/3 FSDP, Megatron Tensor Parallel, Pipeline Parallel (GPipe/1F1B), Ring Context Parallel, MoE Expert Parallel, and 3D DeviceMesh.",
+    editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/distributed_training.md",
+    issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
+    sections: [
       {
         id: "parallel-strategies",
         heading: "DDP, ZeRO-1/2/3 (FSDP), Megatron TP, PP 1F1B, Ring CP & MoE EP (LaTeX)",

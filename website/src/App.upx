@@ -189,7 +189,7 @@ export func App({ initialPath }) {
         metaText="Machine learning and deep learning for up"
         copyright="Apache-2.0 License"
         links={FOOTER_LINKS}
-        ecosystemSites={ECOSYSTEM_SITES}
+        ecosystemCurrent="up.ml"
         ecosystemLabel="up Ecosystem"
         navigate={navigate}
       />

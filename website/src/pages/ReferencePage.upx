@@ -1,10 +1,14 @@
-import { useMemo, useState } from 'react'
-import { CodeBlock, highlightCode } from 'wrapup'
+import { useEffect, useMemo, useState } from 'react'
+import { CodeBlock, HeadingAnchor, highlightCode, scrollToCurrentHash } from 'wrapup'
 import { referenceModules, referenceStats } from '../data/reference.upx'
 
 export func ReferencePage() {
   const [selectedMod, setSelectedMod] = useState("all");
   const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    setTimeout(() => { scrollToCurrentHash(88); }, 40);
+  }, []);
 
   const filteredModules = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -62,12 +66,14 @@ export func ReferencePage() {
         <p className="ml-muted">No symbols matched "{query}".</p>
       ) : (
         filteredModules.map((mod) => (
-          <section key={mod.id} id={`mod-${mod.id}`} style={{ marginBottom: 44 }}>
-            <h2 className="ml-h2">{mod.title}</h2>
+          <section key={mod.id} style={{ marginBottom: 44 }}>
+            <HeadingAnchor id={`mod-${mod.id}`} as="h2" title={mod.title} className="ml-h2">{mod.title}</HeadingAnchor>
             {mod.symbols.map((sym) => (
-              <div key={sym.id} id={sym.id} className="ml-symbol-card">
+              <div key={sym.id} className="ml-symbol-card">
                 <div className="ml-symbol-meta">
-                  <span>{sym.kind}</span>
+                  <HeadingAnchor id={sym.id} as="h3" title={sym.name} className="ml-symbol-title">
+                    <span>{sym.kind}</span> <code>{sym.name}</code>
+                  </HeadingAnchor>
                   <span className="tnum">{sym.file}:{sym.line}</span>
                 </div>
                 <div className="ml-symbol-sig">{highlightCode(sym.signature, "up")}</div>
