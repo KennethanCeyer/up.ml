@@ -3,7 +3,7 @@
 import bytes
 import math
 import Tensor from tensor
-import extUpmlAdamwStepF64M32, extUpmlSgdStepF64, mlNativeIsAvailable from native_backend
+import extUpmlAdamwStepF64Mv32, extUpmlSgdStepF64, mlNativeIsAvailable from native_backend
 
 ## Clip the global L2 norm of parameter gradients in place when it exceeds maxNorm.
 ## @param params List of trainable Tensor parameters.
@@ -165,8 +165,7 @@ class AdamWOptimizer {
     stepNum: int
     m: List<List<float>>
     v: List<List<float>>
-    mF32: List<Bytes>
-    vF32: List<Bytes>
+    mvF32: List<Bytes>
     useCompactMoments: bool
 
     ## Initialize an AdamWOptimizer with zero-filled moment buffers for every parameter tensor.
@@ -186,14 +185,12 @@ class AdamWOptimizer {
         this.stepNum = 0
         this.m = List<List<float>>()
         this.v = List<List<float>>()
-        this.mF32 = List<Bytes>()
-        this.vF32 = List<Bytes>()
+        this.mvF32 = List<Bytes>()
         this.useCompactMoments = mlNativeIsAvailable()
         if this.useCompactMoments {
             for i in range(len(params)) {
-                nb = max(1, params[i].size) * 4
-                this.mF32.push(bytes.alloc(nb))
-                this.vF32.push(bytes.alloc(nb))
+                padded = ((max(1, params[i].size) + 15) / 16) * 16
+                this.mvF32.push(bytes.alloc(padded * 8))
             }
         } else {
             for i in range(len(params)) {
@@ -226,7 +223,7 @@ class AdamWOptimizer {
                 p = this.params[pi]
                 sz = p.size
                 if sz > 0 {
-                    extUpmlAdamwStepF64M32(sz, p.data.cPtr(), p.grad.cPtr(), this.mF32[pi].ptr(), this.vF32[pi].ptr(), b1, om1, b2, om2, effStep, effEps, decay)
+                    extUpmlAdamwStepF64Mv32(sz, p.data.cPtr(), p.grad.cPtr(), this.mvF32[pi].ptr(), b1, om1, b2, om2, effStep, effEps, decay)
                 }
             }
             return

@@ -67,6 +67,10 @@ func extUpmlInt8GemvF64(outDim: int32, inDim: int32, qBytes: Ptr, scales: Ptr, x
 @c.extern(lib = "up_ml_native", sym = "upml_adamw_step_f64_m32")
 func extUpmlAdamwStepF64M32(n: int64, p: Ptr, g: Ptr, m: Ptr, v: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil
 
+## External native 2x-unrolled L2-resident AdamW parameter sweep with interleaved FP32 (m, v) tile buffer.
+@c.extern(lib = "up_ml_native", sym = "upml_adamw_step_f64_mv32")
+func extUpmlAdamwStepF64Mv32(n: int64, p: Ptr, g: Ptr, mv: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil
+
 ## External native fused SGD parameter update with momentum and weight decay.
 @c.extern(lib = "up_ml_native", sym = "upml_sgd_step_f64")
 func extUpmlSgdStepF64(n: int64, p: Ptr, g: Ptr, vel: Ptr, lr: float64, momentum: float64, weightDecay: float64) -> nil

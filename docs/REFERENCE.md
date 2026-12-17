@@ -359,6 +359,10 @@ External native 1-byte INT8 quantized GEMV kernel.
 
 External native fused bias-corrected AdamW parameter sweep with compact FP32 moments.
 
+### `func extUpmlAdamwStepF64Mv32(n: int64, p: Ptr, g: Ptr, mv: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil`
+
+External native 2x-unrolled L2-resident AdamW parameter sweep with interleaved FP32 (m, v) tile buffer.
+
 ### `func extUpmlSgdStepF64(n: int64, p: Ptr, g: Ptr, vel: Ptr, lr: float64, momentum: float64, weightDecay: float64) -> nil`
 
 External native fused SGD parameter update with momentum and weight decay.

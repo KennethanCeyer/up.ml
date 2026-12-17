@@ -82,6 +82,7 @@ class Tensor {
     auxInts: List<int>
     auxFloats: List<float>
     dagVisited: bool
+    gradZeroed: bool
 
     ## Construct a Tensor with an explicit tape ID, shape, backing buffer, and device.
     ## @param id AutogradEngine tensor identifier (-1 for standalone dynamic-graph tensors).
@@ -108,12 +109,14 @@ class Tensor {
         this.auxInts = List<int>()
         this.auxFloats = List<float>()
         this.dagVisited = false
+        this.gradZeroed = false
     }
 
     ## Reset every element of the gradient buffer to 0.0.
     func zeroGrad() -> nil {
         g = this.grad
         n = len(g)
+        this.gradZeroed = true
         if n == 0 { return }
         if mlNativeIsAvailable() {
             extUpmlZeroF64(n, g.cPtr())
@@ -314,6 +317,7 @@ class AutogradEngine {
                         for i in range(sz) { tg[i] = 0.0 }
                     }
                 }
+                t.gradZeroed = true
             }
             this.recycledCount += 1
             this.tensors.push(t)
@@ -321,6 +325,7 @@ class AutogradEngine {
             return t
         }
         t = Tensor(tid, shape, listFill(sz, 0.0), requiresGrad, this.device)
+        t.gradZeroed = requiresGrad
         this.tensors.push(t)
         this.isTapeOut.push(true)
         return t
@@ -1027,19 +1032,28 @@ class AutogradEngine {
                 og = out.grad; ad = a.data; bd = b.data
                 hasBias = op == OpKind.Linear
                 needBias = false
+                modeBias = 0
                 pBias = c.null()
                 if hasBias {
                     bias = this.tensors[nd.auxInts[3]]
                     if bias.requiresGrad {
                         needBias = true
+                        modeBias = bias.gradZeroed ? 2 : 1
                         pBias = bias.grad.cPtr()
+                        bias.gradZeroed = false
                     }
                 }
                 if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
+                    modeDx = a.requiresGrad ? (a.gradZeroed ? 2 : 1) : 0
+                    modeDw = b.requiresGrad ? (b.gradZeroed ? 2 : 1) : 0
                     pAg = a.requiresGrad ? a.grad.cPtr() : c.null()
                     pBg = b.requiresGrad ? b.grad.cPtr() : c.null()
-                    extUpmlLinearBwdF64(m, n, k, ad.cPtr(), bd.cPtr(), og.cPtr(), needBias ? 1 : 0, pBias, a.requiresGrad ? 1 : 0, pAg, b.requiresGrad ? 1 : 0, pBg)
+                    if a.requiresGrad { a.gradZeroed = false }
+                    if b.requiresGrad { b.gradZeroed = false }
+                    extUpmlLinearBwdF64(m, n, k, ad.cPtr(), bd.cPtr(), og.cPtr(), modeBias, pBias, modeDx, pAg, modeDw, pBg)
                 } else {
+                    if a.requiresGrad { a.gradZeroed = false }
+                    if b.requiresGrad { b.gradZeroed = false }
                     if needBias {
                         biasg = this.tensors[nd.auxInts[3]].grad
                         for i in range(m) {
@@ -1333,6 +1347,11 @@ class AutogradEngine {
                         }
                     }
                 }
+            }
+            if a.requiresGrad { a.gradZeroed = false }
+            if nd.inB >= 0 {
+                tb = this.tensors[nd.inB]
+                if tb.requiresGrad { tb.gradZeroed = false }
             }
             idx -= 1
         }

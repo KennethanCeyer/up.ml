@@ -119,9 +119,27 @@ static inline __m512 upml_expf_avx512(__m512 x) {
     return _mm512_mul_ps(p, _mm512_castsi512_ps(pow2i));
 }
 
+/* Fast unbranched direct/accumulate store for 16 floats -> 16 doubles (AVX-512) */
+static inline void upml_store16_direct_avx512(double *dst, __m512 vc) {
+    _mm512_storeu_pd(dst, _mm512_cvtps_pd(_mm512_castps512_ps256(vc)));
+    _mm512_storeu_pd(dst + 8, _mm512_cvtps_pd(_mm512_extractf32x8_ps(vc, 1)));
+}
+
+static inline void upml_store16_add_avx512(double *dst, __m512 vc) {
+    __m512d d0 = _mm512_add_pd(_mm512_loadu_pd(dst), _mm512_cvtps_pd(_mm512_castps512_ps256(vc)));
+    __m512d d1 = _mm512_add_pd(_mm512_loadu_pd(dst + 8), _mm512_cvtps_pd(_mm512_extractf32x8_ps(vc, 1)));
+    _mm512_storeu_pd(dst, d0);
+    _mm512_storeu_pd(dst + 8, d1);
+}
+
 /* Store 16 floats from ZMM into 16 doubles with optional bias & activation (bit-identical to eager path) */
 static inline void upml_epilogue_store16_avx512(double *dst, __m512 vc, const double *bias,
                                                 int32_t has_bias, int32_t act_tag, int32_t add_to_dst) {
+    if (!has_bias && act_tag == 0) {
+        if (add_to_dst) upml_store16_add_avx512(dst, vc);
+        else upml_store16_direct_avx512(dst, vc);
+        return;
+    }
     __m512d d0 = _mm512_cvtps_pd(_mm512_castps512_ps256(vc));
     __m512d d1 = _mm512_cvtps_pd(_mm512_extractf32x8_ps(vc, 1));
     if (has_bias) {
@@ -211,8 +229,25 @@ static inline float upml_hmax256_ps(__m256 v) {
     return _mm_cvtss_f32(lo);
 }
 
+static inline void upml_store8_direct_avx2(double *dst, __m256 vc) {
+    _mm256_storeu_pd(dst, _mm256_cvtps_pd(_mm256_castps256_ps128(vc)));
+    _mm256_storeu_pd(dst + 4, _mm256_cvtps_pd(_mm256_extractf128_ps(vc, 1)));
+}
+
+static inline void upml_store8_add_avx2(double *dst, __m256 vc) {
+    __m256d d0 = _mm256_add_pd(_mm256_loadu_pd(dst), _mm256_cvtps_pd(_mm256_castps256_ps128(vc)));
+    __m256d d1 = _mm256_add_pd(_mm256_loadu_pd(dst + 4), _mm256_cvtps_pd(_mm256_extractf128_ps(vc, 1)));
+    _mm256_storeu_pd(dst, d0);
+    _mm256_storeu_pd(dst + 4, d1);
+}
+
 static inline void upml_epilogue_store8_avx2(double *dst, __m256 vc, const double *bias,
                                              int32_t has_bias, int32_t act_tag, int32_t add_to_dst) {
+    if (!has_bias && act_tag == 0) {
+        if (add_to_dst) upml_store8_add_avx2(dst, vc);
+        else upml_store8_direct_avx2(dst, vc);
+        return;
+    }
     __m256d d0 = _mm256_cvtps_pd(_mm256_castps256_ps128(vc));
     __m256d d1 = _mm256_cvtps_pd(_mm256_extractf128_ps(vc, 1));
     if (has_bias) {
