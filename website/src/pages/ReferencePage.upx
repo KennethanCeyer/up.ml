@@ -40,6 +40,17 @@ export func ReferencePage() {
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Search API reference"
         />
+        <select
+          className="ml-ref-select"
+          value={selectedMod}
+          onChange={(e) => setSelectedMod(e.target.value)}
+          aria-label="Select module"
+        >
+          <option value="all">All modules ({referenceStats.moduleCount})</option>
+          {referenceModules.map((m) => (
+            <option key={m.id} value={m.id}>{m.id}</option>
+          ))}
+        </select>
       </div>
 
       <div className="ml-pill-row" role="tablist" aria-label="Filter by module">

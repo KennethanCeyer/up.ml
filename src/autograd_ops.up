@@ -41,7 +41,7 @@ func Tensor.permute(dims: List<int>) -> Tensor {
     for flat in range(this.size) {
         rem = flat; inFlat = 0
         for d in range(nd) {
-            coord = rem / stOut[d]; rem -= coord * stOut[d]
+            coord = int(rem / stOut[d]); rem -= coord * stOut[d]
             inFlat += coord * stIn[dims[d]]
         }
         out[flat] = this.data[inFlat]
@@ -125,7 +125,7 @@ func Tensor.sliceAxis(dim: int, start: int, end: int) -> Tensor {
     for flat in range(outSize) {
         rem = flat; inFlat = 0
         for ax in range(nd) {
-            coord = rem / stOut[ax]; rem -= coord * stOut[ax]
+            coord = int(rem / stOut[ax]); rem -= coord * stOut[ax]
             inCoord = ax == d ? coord + s : coord
             inFlat += inCoord * stIn[ax]
         }
@@ -150,7 +150,7 @@ func Tensor.gather(dim: int, indices: List<int>, indexShape: List<int>) -> Tenso
     for flat in range(outSize) {
         rem = flat; inFlat = 0
         for ax in range(nd) {
-            coord = rem / stOut[ax]; rem -= coord * stOut[ax]
+            coord = int(rem / stOut[ax]); rem -= coord * stOut[ax]
             inCoord = ax == d ? indices[flat] : coord
             inFlat += inCoord * stIn[ax]
         }
@@ -177,7 +177,7 @@ func Tensor.scatter(dim: int, indices: List<int>, indexShape: List<int>, src: Te
     for flat in range(idxSize) {
         rem = flat; dstFlat = 0
         for ax in range(nd) {
-            coord = rem / stIdx[ax]; rem -= coord * stIdx[ax]
+            coord = int(rem / stIdx[ax]); rem -= coord * stIdx[ax]
             dstCoord = ax == d ? indices[flat] : coord
             dstFlat += dstCoord * stSelf[ax]
         }
@@ -204,7 +204,7 @@ func Tensor.indexSelect(dim: int, indices: List<int>) -> Tensor {
     for flat in range(outSize) {
         rem = flat; inFlat = 0
         for ax in range(nd) {
-            coord = rem / stOut[ax]; rem -= coord * stOut[ax]
+            coord = int(rem / stOut[ax]); rem -= coord * stOut[ax]
             inCoord = ax == d ? indices[coord] : coord
             inFlat += inCoord * stIn[ax]
         }
@@ -252,7 +252,7 @@ func whereTensor(cond: List<int>, x: Tensor, y: Tensor) -> Tensor {
     for flat in range(outSize) {
         rem = flat; ix = 0; iy = 0
         for d in range(nd) {
-            coord = rem / stO[d]; rem -= coord * stO[d]
+            coord = int(rem / stO[d]); rem -= coord * stO[d]
             ix += coord * stX[d]; iy += coord * stY[d]
         }
         if cond[flat % cLen] != 0 {
@@ -354,7 +354,7 @@ func Tensor.expand(targetShape: List<int>) -> Tensor {
     for flat in range(outSize) {
         rem = flat; ia = 0
         for d in range(nd) {
-            coord = rem / stO[d]; rem -= coord * stO[d]
+            coord = int(rem / stO[d]); rem -= coord * stO[d]
             ia += coord * stA[d]
         }
         out[flat] = this.data[ia]
@@ -377,7 +377,7 @@ func Tensor.repeatTensor(repeats: List<int>) -> Tensor {
     for flat in range(outSize) {
         rem = flat; inFlat = 0
         for d in range(nd) {
-            coord = rem / stOut[d]; rem -= coord * stOut[d]
+            coord = int(rem / stOut[d]); rem -= coord * stOut[d]
             inFlat += (coord % this.shape[d]) * stIn[d]
         }
         out[flat] = this.data[inFlat]
@@ -567,12 +567,14 @@ func Tensor.dropout(p: float = 0.1, training: bool = true, seed: int = 42) -> Te
     }
     keepProb = 1.0 - p
     scale = keepProb > 1e-6 ? 1.0 / keepProb : 0.0
-    st = seed == 0 ? 42 : seed
+    st = seed & 2147483647
+    if st <= 0 { st = 42 }
     out = listFill(this.size, 0.0)
     mask = listFill(this.size, 0.0)
     for i in range(this.size) {
-        st = (st * 1103515245 + 12345) & 2147483647
-        u = float(st) / 2147483648.0
+        # 53-bit-safe Park-Miller MINSTD LCG (exact parity across native 64-bit int and JS float64)
+        st = (st * 48271) % 2147483647
+        u = float(st) / 2147483647.0
         if u < keepProb {
             mask[i] = scale
             out[i] = this.data[i] * scale

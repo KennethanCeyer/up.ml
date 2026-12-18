@@ -1,0 +1,349 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { SegmentedControl, StepSlider } from 'wrapup'
+import {
+  WebCnnSession,
+  webDemoCnnPreset,
+  webDemoLlmGenerate,
+  webDemoMlpXor,
+} from '../../../src/web_demos.up'
+
+const CNN_LABELS = ["Horizontal", "Vertical", "Cross", "Ring"];
+const LLM_VOCAB = [
+  "up", "ml", "runs", "native", "tensors", "fast", "on", "web",
+  "via", "uptrans", "with", "simd", "int4", "kv", "cache", "llama",
+  "qwen", "gemma", "flash", "attn", "lora", "graph", "onnx", "zero",
+  "copy", "edge", "safe", "typed", "clean", "code", "live", "."
+];
+
+const HOME_MODES = [
+  { id: "cnn", label: "Draw 8×8 CNN" },
+  { id: "mlp", label: "Train MLP (XOR)" },
+  { id: "llm", label: "LLM + KV-Cache" },
+];
+
+const LLM_OPTS = [
+  { value: "0", label: "Llama 3" },
+  { value: "1", label: "Qwen 3" },
+  { value: "2", label: "Gemma 3" },
+];
+
+func timed(fn) {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const data = fn();
+  const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  return { data, ms: Math.max(0.01, t1 - t0) };
+}
+
+export func HomeLiveDemos({ navigate }) {
+  const [mode, setMode] = useState("cnn");
+
+  // Live SimpleCnn session (trained once via up.ml AutogradEngine, sub-ms eng.inference on every stroke)
+  const cnnSessionRef = useRef(null);
+  const paintValRef = useRef(1.0);
+  const paintingRef = useRef(false);
+  const [pixels, setPixels] = useState(() => webDemoCnnPreset(2));
+
+  const cnnPred = useMemo(() => {
+    if (!cnnSessionRef.current) {
+      const sess = new WebCnnSession(101);
+      sess.train(14);
+      cnnSessionRef.current = sess;
+    }
+    return timed(() => cnnSessionRef.current.predict(pixels));
+  }, [pixels]);
+
+  const paintCell = (idx, val) => {
+    setPixels((prev) => {
+      if (prev[idx] === val) return prev;
+      const next = prev.slice();
+      next[idx] = val;
+      return next;
+    });
+  };
+
+  const onGridPointerDown = (idx, e) => {
+    e.preventDefault();
+    paintingRef.current = true;
+    const nextVal = pixels[idx] > 0.5 ? 0.0 : 1.0;
+    paintValRef.current = nextVal;
+    paintCell(idx, nextVal);
+  };
+
+  const onGridPointerMove = (e) => {
+    if (!paintingRef.current) return;
+    if (typeof document === "undefined") return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (el && el.dataset && el.dataset.px !== undefined) {
+      const idx = Number(el.dataset.px);
+      if (!Number.isNaN(idx) && idx >= 0 && idx < 64) {
+        paintCell(idx, paintValRef.current);
+      }
+    }
+  };
+
+  const onGridPointerUp = () => {
+    paintingRef.current = false;
+  };
+
+  // Live Autograd MLP XOR state
+  const [xorEp, setXorEp] = useState(50);
+  const [xorPlaying, setXorPlaying] = useState(false);
+
+  useEffect(() => {
+    if (!xorPlaying) return;
+    const id = setInterval(() => {
+      setXorEp((prev) => {
+        if (prev >= 110) {
+          setXorPlaying(false);
+          return 110;
+        }
+        return prev + 10;
+      });
+    }, 240);
+    return () => clearInterval(id);
+  }, [xorPlaying]);
+
+  const xorRes = useMemo(
+    () => (mode === "mlp" ? timed(() => webDemoMlpXor(xorEp, 0.06, -0.8, 0.8)) : null),
+    [mode, xorEp]
+  );
+
+  // Live LLM KV-Cache state
+  const [llmFamily, setLlmFamily] = useState("1");
+  const [llmSeed, setLlmSeed] = useState(42);
+  const [llmTemp, setLlmTemp] = useState(7);
+
+  const llmRes = useMemo(
+    () => (mode === "llm" ? timed(() => webDemoLlmGenerate(Number(llmFamily), [0, 1, 2, 7], 6, llmTemp / 10, 6, 0.9, llmSeed)) : null),
+    [mode, llmFamily, llmTemp, llmSeed]
+  );
+
+  const llmParsed = useMemo(() => {
+    if (!llmRes) return { gen: [], top5: [] };
+    const arr = llmRes.data;
+    const nGen = Math.trunc(arr[0] || 0);
+    const gen = [];
+    for (let i = 0; i < nGen; i++) gen.push(Math.trunc(arr[1 + i] || 0));
+    const top5 = [];
+    const base = 1 + nGen;
+    for (let i = 0; i < 5; i++) {
+      const idx = base + i * 3;
+      if (idx + 2 < arr.length) {
+        top5.push({ id: Math.trunc(arr[idx]), prob: arr[idx + 1], logit: arr[idx + 2] });
+      }
+    }
+    return { gen, top5 };
+  }, [llmRes]);
+
+  const activeMs = mode === "cnn" ? cnnPred.ms : mode === "mlp" ? (xorRes ? xorRes.ms : 0) : (llmRes ? llmRes.ms : 0);
+
+  return (
+    <div className="ml-home-live">
+      <div className="ml-home-live-bar">
+        <div className="ml-tab-bar" role="tablist" aria-label="Homepage live up.ml demos">
+          {HOME_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="tab"
+              aria-selected={mode === m.id}
+              className={mode === m.id ? "ml-tab-pill is-active" : "ml-tab-pill"}
+              onClick={() => setMode(m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <span className="ml-badge-pill tnum">Live up.ml ES2022 · {activeMs.toFixed(2)} ms</span>
+      </div>
+
+      <div className="ml-home-live-stage">
+        {mode === "cnn" && (
+          <div className="ml-grid-2" style={{ alignItems: "center" }}>
+            <div className="ml-home-cnn-left">
+              <p className="ml-muted" style={{ marginBottom: 10 }}>
+                Draw or drag across the 8x8 grid to run real <code>SimpleCnn</code> (Conv2d + ReLU + MaxPool2d + Linear) via <code>eng.inference</code>.
+              </p>
+              <div
+                className="ml-pixel-grid"
+                role="group"
+                aria-label="8x8 drawable CNN canvas"
+                onPointerMove={onGridPointerMove}
+                onPointerUp={onGridPointerUp}
+                onPointerCancel={onGridPointerUp}
+                onPointerLeave={onGridPointerUp}
+              >
+                {pixels.map((val, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    data-px={idx}
+                    className={val > 0.5 ? "ml-pixel-cell on" : "ml-pixel-cell"}
+                    onPointerDown={(e) => onGridPointerDown(idx, e)}
+                    onClick={(e) => { if (e.detail === 0) paintCell(idx, val > 0.5 ? 0.0 : 1.0); }}
+                    aria-label={`Pixel ${idx}`}
+                  />
+                ))}
+              </div>
+              <div className="ml-lab-toolbar">
+                {CNN_LABELS.map((lbl, idx) => (
+                  <button key={lbl} type="button" className="ml-chip" onClick={() => setPixels(webDemoCnnPreset(idx))}>
+                    {lbl}
+                  </button>
+                ))}
+                <button type="button" className="ml-chip" onClick={() => setPixels(new Array(64).fill(0.0))}>
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="ml-kpi-strip" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginBottom: 14 }}>
+                <div className="ml-kpi">
+                  <div className="ml-kpi-val">{CNN_LABELS[Math.trunc(cnnPred.data[0])] || "Unknown"}</div>
+                  <div className="ml-kpi-label">Predicted Pattern</div>
+                </div>
+                <div className="ml-kpi">
+                  <div className="ml-kpi-val tnum">{((cnnPred.data[1 + Math.trunc(cnnPred.data[0])] || 0) * 100).toFixed(1)}%</div>
+                  <div className="ml-kpi-label">Confidence</div>
+                </div>
+              </div>
+              <div className="ml-bar-list">
+                {CNN_LABELS.map((lbl, idx) => {
+                  const prob = (cnnPred.data[1 + idx] || 0) * 100;
+                  return (
+                    <div key={lbl} className="ml-bar-row">
+                      <div className="ml-bar-head">
+                        <span className="ml-bar-name">{lbl}</span>
+                        <span className="ml-bar-metric tnum">{prob.toFixed(1)}%</span>
+                      </div>
+                      <div className="ml-bar-track">
+                        <div className="ml-bar-fill" style={{ width: `${Math.max(2, prob)}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {mode === "mlp" && xorRes && (
+          <div className="ml-grid-2" style={{ alignItems: "center" }}>
+            <div>
+              <p className="ml-muted" style={{ marginBottom: 12 }}>
+                Trains a live <code>up.ml</code> <code>AutogradEngine</code> 2-layer MLP with <code>AdamWOptimizer</code> on XOR and evaluates in <code>eng.inference</code>.
+              </p>
+              <StepSlider label="Training Epochs" min={10} max={110} step={10} value={xorEp} onChange={setXorEp} valueFormatter={(v) => `${v} ep`} />
+              <div className="ml-cta-row" style={{ marginTop: 12, marginBottom: 12 }}>
+                <button
+                  type="button"
+                  className="ml-btn ml-btn-primary"
+                  onClick={() => {
+                    if (!xorPlaying && xorEp >= 110) setXorEp(10);
+                    setXorPlaying((p) => !p);
+                  }}
+                >
+                  <i className={xorPlaying ? "ri-pause-line" : "ri-play-line"} aria-hidden="true" />
+                  <span>{xorPlaying ? "Pause" : "Animate Training"}</span>
+                </button>
+                <span className="ml-badge-pill tnum">Loss: {xorRes.data[1].toFixed(4)}</span>
+                <span className="ml-badge-pill tnum">Acc: {(xorRes.data[2] * 100).toFixed(0)}%</span>
+              </div>
+            </div>
+
+            <div className="ml-chart-wrap">
+              <svg viewBox="0 0 216 176" className="ml-svg-chart" role="img" aria-label="Live Autograd MLP XOR decision boundary">
+                {Array.from({ length: 36 }, (_, idx) => {
+                  const gx = idx % 6;
+                  const gy = Math.floor(idx / 6);
+                  const p = xorRes.data[7 + idx] || 0;
+                  return <rect key={idx} x={18 + gx * 30} y={4 + gy * 28} width="30" height="28" fill="currentColor" opacity={(0.05 + p * 0.5).toFixed(2)} />;
+                })}
+                {[
+                  { x: -0.8, y: -0.8, c: 0 },
+                  { x: -0.8, y: 0.8, c: 1 },
+                  { x: 0.8, y: -0.8, c: 1 },
+                  { x: 0.8, y: 0.8, c: 0 },
+                ].map((pt, i) => (
+                  <circle
+                    key={i}
+                    cx={(18 + ((pt.x + 1) / 2) * 180).toFixed(1)}
+                    cy={(4 + ((1 - pt.y) / 2) * 168).toFixed(1)}
+                    r="5.5"
+                    fill={pt.c === 1 ? "currentColor" : "var(--bg-canvas)"}
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  />
+                ))}
+              </svg>
+            </div>
+          </div>
+        )}
+
+        {mode === "llm" && llmRes && (
+          <div>
+            <p className="ml-muted" style={{ marginBottom: 12 }}>
+              Runs real <code>LlmModel</code> (RMSNorm, RoPE, GQA, QK-Norm / GeGLU) + incremental <code>KvCache</code> decoding in-browser.
+            </p>
+            <div className="ml-controls-row" style={{ marginBottom: 14 }}>
+              <div>
+                <div className="ml-eyebrow">Architecture</div>
+                <SegmentedControl options={LLM_OPTS} value={llmFamily} onChange={setLlmFamily} ariaLabel="LLM architecture" />
+              </div>
+              <StepSlider label="Temperature" min={2} max={18} step={1} value={llmTemp} onChange={setLlmTemp} valueFormatter={(v) => (v / 10).toFixed(1)} />
+              <button type="button" className="ml-btn ml-btn-primary" onClick={() => setLlmSeed((s) => s + 1)}>
+                <i className="ri-shuffle-line" aria-hidden="true" />
+                <span>Resample (seed={llmSeed})</span>
+              </button>
+            </div>
+
+            <div className="ml-grid-2">
+              <div className="ml-chart-wrap">
+                <div className="ml-eyebrow">KV-Cache Autoregressive Decode</div>
+                <p className="tnum" style={{ fontFamily: "var(--font-mono)", fontSize: 13, lineHeight: 1.7, margin: 0 }}>
+                  <strong>Prompt:</strong> up(0) ml(1) runs(2) web(7)
+                  <br />
+                  <strong>Decoded:</strong> {llmParsed.gen.map((id) => `${LLM_VOCAB[id] || "tok"}(${id})`).join(" ")}
+                </p>
+              </div>
+              <div className="ml-chart-wrap">
+                <div className="ml-eyebrow" style={{ marginBottom: 8 }}>Top-5 Next-Token Probabilities</div>
+                <div className="ml-bar-list">
+                  {llmParsed.top5.map((it) => (
+                    <div key={it.id} className="ml-bar-row">
+                      <div className="ml-bar-head">
+                        <span className="ml-bar-name">{LLM_VOCAB[it.id] || `tok_${it.id}`}</span>
+                        <span className="ml-bar-metric tnum">{(it.prob * 100).toFixed(1)}%</span>
+                      </div>
+                      <div className="ml-bar-track">
+                        <div className="ml-bar-fill" style={{ width: `${Math.max(2, it.prob * 100)}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="ml-home-live-foot">
+        <span className="ml-muted">All 17 model suites run directly in your browser with verified CLI parity ({"< 1e-6"}).</span>
+        <a
+          href="/demos"
+          onClick={(e) => {
+            if (navigate) {
+              e.preventDefault();
+              navigate("/demos");
+            }
+          }}
+          className="eco-text-link"
+        >
+          <span>Open full 17-model suite</span>
+          <i className="ri-arrow-right-line" aria-hidden="true" />
+        </a>
+      </div>
+    </div>
+  );
+}

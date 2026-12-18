@@ -1100,15 +1100,74 @@
     }
 }
 
+@media (max-width: 768px) {
+    .eco-tab-strip,
+    .ml-tab-bar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scroll-snap-type: x proximity;
+        scrollbar-width: none;
+        max-width: 100%;
+        padding-bottom: 2px;
+    }
+    .eco-tab-strip::-webkit-scrollbar,
+    .ml-tab-bar::-webkit-scrollbar {
+        display: none;
+    }
+    .eco-tab-btn,
+    .ml-tab-pill {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        min-height: 40px;
+        scroll-snap-align: start;
+    }
+}
+
 @media (max-width: 640px) {
     .eco-hero-inner {
-        padding: 36px 16px 44px;
+        padding: 28px 14px 36px;
+        gap: 28px;
+    }
+    .eco-install-bar {
+        width: 100%;
+    }
+    .eco-hero-actions {
+        width: 100%;
+    }
+    .eco-hero-actions .eco-btn-primary,
+    .eco-hero-actions .eco-btn-secondary {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+    .eco-hero-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+    }
+    .eco-stat-val {
+        font-size: 16px;
     }
     .eco-section {
-        padding: 40px 16px;
+        padding: 36px 14px;
     }
     .eco-page-wrap {
-        padding: 28px 16px 56px;
+        padding: 22px 14px 56px;
+    }
+    .ml-lab-stage,
+    .eco-chart-panel,
+    .eco-flat-block {
+        padding: 16px 14px;
+    }
+    .ml-canvas-wrap {
+        margin: 0 auto;
+    }
+    .ml-chip {
+        min-height: 38px;
+        padding: 0 12px;
+    }
+    .ml-cli-cmdbar {
+        width: 100%;
     }
     .ml-demo-grid,
     .eco-cap-grid,
@@ -1116,7 +1175,22 @@
         grid-template-columns: minmax(0, 1fr);
     }
     .eco-chart-row {
-        grid-template-columns: 120px minmax(0, 1fr) 104px;
-        gap: 8px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 6px;
+        column-gap: 10px;
+    }
+    .eco-chart-lang {
+        grid-column: 1;
+        grid-row: 1;
+        font-size: 12.5px;
+    }
+    .eco-chart-val {
+        grid-column: 2;
+        grid-row: 1;
+        font-size: 12px;
+    }
+    .eco-chart-track {
+        grid-column: 1 / -1;
+        grid-row: 2;
     }
 }

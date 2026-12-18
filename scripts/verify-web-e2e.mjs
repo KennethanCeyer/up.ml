@@ -292,7 +292,11 @@ try {
       const llmAfter = document.querySelector('.ml-demo-card')?.innerText || '';
       const llmChanged = Boolean(btn) && llmBefore !== llmAfter;
 
-      return { hasWebDevice, tabCount: tabs.length, tabResults, cnnChanged, llmChanged };
+      // Mobile ergonomics check: tab bar stays compact single-row scrollable on narrow viewports
+      const tabBar = document.querySelector('[role="tablist"]');
+      const tabBarHeight = tabBar ? Math.round(tabBar.getBoundingClientRect().height) : 0;
+
+      return { hasWebDevice, tabCount: tabs.length, tabResults, cnnChanged, llmChanged, tabBarHeight };
     })()`);
 
     const errs = cdp.events.filter(
@@ -305,6 +309,7 @@ try {
       (e) => e.method === "Network.responseReceived" && e.params?.response?.status >= 400
     );
 
+    const tabBarOk = !vp.mobile || report.tabBarHeight <= 64;
     const vpOk =
       errs.length === 0 &&
       badHttp.length === 0 &&
@@ -312,13 +317,14 @@ try {
       report.tabCount === 6 &&
       report.cnnChanged &&
       report.llmChanged &&
+      tabBarOk &&
       report.tabResults.every((t) => t.ov <= 0 && !t.hasNaN && !t.hasUndefined && !t.hasEntityLeak && t.clipped === 0);
 
     if (!vpOk) {
       failures++;
       console.error(`FAIL ${vp.name} (${loadMs}ms):`, JSON.stringify({ errs: errs.length, badHttp: badHttp.length, report }));
     } else {
-      console.log(`PASS ${vp.name.padEnd(24)} (${loadMs}ms) — 6/6 tabs, 17 models, 0 overflow, 0 errors, CNN+LLM interactive, Device: web:0`);
+      console.log(`PASS ${vp.name.padEnd(24)} (${loadMs}ms) — 6/6 tabs (bar ${report.tabBarHeight}px), 17 models, 0 overflow, 0 errors, CNN+LLM interactive, Device: web:0`);
     }
   }
   ws.close();

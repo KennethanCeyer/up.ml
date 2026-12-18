@@ -464,7 +464,7 @@ func mlAccumBroadcastGrad(dst: Tensor, gradOut: List<float>, outShape: List<int>
         rem = flat
         di = 0
         for d in range(outNdim) {
-            coord = rem / stOut[d]
+            coord = int(rem / stOut[d])
             rem = rem - coord * stOut[d]
             di += coord * stDst[d]
         }
@@ -501,7 +501,7 @@ func Tensor.add(other: Tensor) -> Tensor {
         for flat in range(outSize) {
             rem = flat; ia = 0; ib = 0
             for d in range(nd) {
-                coord = rem / stO[d]; rem -= coord * stO[d]
+                coord = int(rem / stO[d]); rem -= coord * stO[d]
                 ia += coord * stA[d]; ib += coord * stB[d]
             }
             out[flat] = this.data[ia] + other.data[ib]
@@ -541,7 +541,7 @@ func Tensor.sub(other: Tensor) -> Tensor {
         for flat in range(outSize) {
             rem = flat; ia = 0; ib = 0
             for d in range(nd) {
-                coord = rem / stO[d]; rem -= coord * stO[d]
+                coord = int(rem / stO[d]); rem -= coord * stO[d]
                 ia += coord * stA[d]; ib += coord * stB[d]
             }
             out[flat] = this.data[ia] - other.data[ib]
@@ -567,7 +567,7 @@ func Tensor.mul(other: Tensor) -> Tensor {
         for flat in range(outSize) {
             rem = flat; ia = 0; ib = 0
             for d in range(nd) {
-                coord = rem / stO[d]; rem -= coord * stO[d]
+                coord = int(rem / stO[d]); rem -= coord * stO[d]
                 ia += coord * stA[d]; ib += coord * stB[d]
             }
             out[flat] = this.data[ia] * other.data[ib]
@@ -602,7 +602,7 @@ func Tensor.div(other: Tensor) -> Tensor {
         for flat in range(outSize) {
             rem = flat; ia = 0; ib = 0
             for d in range(nd) {
-                coord = rem / stO[d]; rem -= coord * stO[d]
+                coord = int(rem / stO[d]); rem -= coord * stO[d]
                 ia += coord * stA[d]; ib += coord * stB[d]
             }
             out[flat] = this.data[ia] / other.data[ib]
@@ -675,7 +675,7 @@ func Tensor.matmul(other: Tensor) -> Tensor {
     for b in range(bCount) {
         rem = b; ia = 0; ib = 0
         for d in range(bNd) {
-            coord = rem / stOutB[d]; rem -= coord * stOutB[d]
+            coord = int(rem / stOutB[d]); rem -= coord * stOutB[d]
             ia += coord * stAB[d]; ib += coord * stBB[d]
         }
         aOff = ia * m * k; bOff = ib * k * n; cOff = b * m * n
@@ -758,7 +758,7 @@ func mlTransposeAxes(x: Tensor, dim0: int, dim1: int) -> Tensor {
         rem = flat
         inFlat = 0
         for d in range(nd) {
-            coord = rem / stOut[d]; rem -= coord * stOut[d]
+            coord = int(rem / stOut[d]); rem -= coord * stOut[d]
             srcAxis = d == d0 ? d1 : (d == d1 ? d0 : d)
             inFlat += coord * stIn[srcAxis]
         }

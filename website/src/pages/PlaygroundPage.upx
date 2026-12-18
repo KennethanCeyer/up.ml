@@ -1,6 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CodeBlock, SegmentedControl, StepSlider, Tabs } from 'wrapup'
-import { benchmarkResults } from '../data/benchmarks.upx'
+import { webDemoLlmGenerate, webDemoQuantServingLive } from '../../../src/web_demos.up'
+
+const PG_LLM_VOCAB = [
+  "up", "ml", "runs", "native", "tensors", "fast", "on", "web",
+  "via", "uptrans", "with", "simd", "int4", "kv", "cache", "llama",
+  "qwen", "gemma", "flash", "attn", "lora", "graph", "onnx", "zero",
+  "copy", "edge", "safe", "typed", "clean", "code", "live", "."
+];
+
+const PG_QGROUP_OPTS = [
+  { value: "8", label: "INT4 g=8" },
+  { value: "16", label: "INT4 g=16" },
+  { value: "32", label: "INT4 g=32" },
+];
 
 const TASK_OPTS = [
   { value: "xor", label: "XOR 2D Boundary" },
@@ -52,17 +65,6 @@ const FAMILY_META = {
   qwen3: { norm: "RMSNorm", act: "SwiGLU", extra: "RoPE + GQA + QK-Norm" },
   gemma3: { norm: "RMSNorm (+1)", act: "GeGLU", extra: "Local/Global RoPE + Post-Norms" },
 };
-
-const SAMPLE_CANDIDATES = [
-  { token: "Paris", logit: 4.8 },
-  { token: "Lyon", logit: 3.4 },
-  { token: "France", logit: 2.9 },
-  { token: "Marseille", logit: 2.2 },
-  { token: "London", logit: 1.7 },
-  { token: "Berlin", logit: 1.1 },
-  { token: "Europe", logit: 0.6 },
-  { token: "river", logit: -0.2 },
-];
 
 const XOR_DATA = [
   { x0: -0.75, x1: -0.75, y: 0 },
@@ -248,12 +250,12 @@ export func PlaygroundPage() {
   const [ctxK, setCtxK] = useState(8);
   const [loraRank, setLoraRank] = useState(16);
 
-  // Tab 3: Quantization & Token Sampling Explorer state
+  // Tab 3: Live Quantization & Token Sampling Explorer state (backed by up.ml)
   const [tempRaw, setTempRaw] = useState(7); // 0.7
   const [topK, setTopK] = useState(5);
   const [topPRaw, setTopPRaw] = useState(90); // 0.90
-  const [sampleSeed, setSampleSeed] = useState(1);
-  const [sampledToken, setSampledToken] = useState("Paris");
+  const [sampleSeed, setSampleSeed] = useState(42);
+  const [quantGroup, setQuantGroup] = useState("16");
   const temperature = tempRaw / 10;
   const topP = topPRaw / 100;
 
@@ -387,50 +389,54 @@ export func PlaygroundPage() {
     };
   }, [scale, precision, ctxK, loraRank]);
 
-  // Tab 3: Token Sampling distribution
-  const samplingDist = useMemo(() => {
-    const t = Math.max(0.05, temperature);
-    const maxLogit = SAMPLE_CANDIDATES[0].logit;
-    const exps = SAMPLE_CANDIDATES.map((c, idx) => ({
-      ...c,
-      rank: idx + 1,
-      raw: idx < topK ? Math.exp((c.logit - maxLogit) / t) : 0,
-    }));
-    const sumRaw = exps.reduce((a, b) => a + b.raw, 0) || 1;
+  // Tab 3: Live up.ml LlmModel sampling + live QuantizedLinearInt8/Int4
+  const liveSampling = useMemo(() => {
+    const famIdx = family === "llama" ? 0 : family === "qwen3" ? 1 : 2;
+    const arr = webDemoLlmGenerate(famIdx, [0, 1, 2, 7], 1, temperature, topK, topP, sampleSeed);
+    const nGen = Math.trunc(arr[0] || 0);
+    const pickedId = nGen > 0 ? Math.trunc(arr[1] || 0) : 0;
+    const pickedToken = PG_LLM_VOCAB[pickedId] || `tok_${pickedId}`;
+    const base = 1 + nGen;
+    const rawTop = [];
+    for (let i = 0; i < 8; i++) {
+      const idx = base + i * 3;
+      if (idx + 2 < arr.length) {
+        const tid = Math.trunc(arr[idx]);
+        rawTop.push({
+          id: tid,
+          token: PG_LLM_VOCAB[tid] || `tok_${tid}`,
+          baseP: arr[idx + 1],
+          logit: arr[idx + 2],
+        });
+      }
+    }
     let cum = 0;
     let keepCount = 0;
-    const withP = exps.map((e, idx) => {
-      const p = e.raw / sumRaw;
+    const withActive = rawTop.map((e, idx) => {
       const active = idx < topK && (idx === 0 || cum < topP);
       if (active) keepCount += 1;
-      cum += p;
-      return { ...e, baseP: p, active };
+      cum += e.baseP;
+      return { ...e, active };
     });
-    const activeSum = withP.reduce((a, b) => a + (b.active ? b.baseP : 0), 0) || 1;
+    const activeSum = withActive.reduce((a, b) => a + (b.active ? b.baseP : 0), 0) || 1;
     return {
+      pickedId,
+      pickedToken,
       keepCount,
-      items: withP.map((e) => ({
+      items: withActive.map((e) => ({
         ...e,
         prob: e.active ? e.baseP / activeSum : 0,
       })),
     };
-  }, [temperature, topK, topP]);
+  }, [family, temperature, topK, topP, sampleSeed]);
+
+  const liveQuant = useMemo(
+    () => webDemoQuantServingLive(Number(quantGroup), 0.5, -0.4, 0.8, -0.2),
+    [quantGroup]
+  );
 
   const handleDrawSample = () => {
-    const nextSeed = sampleSeed + 1;
-    setSampleSeed(nextSeed);
-    const r = ((Math.imul(nextSeed * 7919, 1103515245) + 12345) & 2147483647) / 2147483648;
-    let acc = 0;
-    let picked = samplingDist.items[0].token;
-    for (const item of samplingDist.items) {
-      if (!item.active) continue;
-      acc += item.prob;
-      if (r <= acc) {
-        picked = item.token;
-        break;
-      }
-    }
-    setSampledToken(picked);
+    setSampleSeed((s) => s + 1);
   };
 
   const trainCode = `import { ${optKind === "sgd" ? "SgdOptimizer" : "AdamWOptimizer"}, AutogradEngine, ${schedKind === "cosine" ? "CosineAnnealingScheduler, " : ""}LinearLayer, Tensor, clipGradNorm, deviceCpu } from up.ml
@@ -484,16 +490,16 @@ func main() {
   const samplingCode = `import { LlmModel, QuantizedLinearInt4, QuantizedLinearInt8, deviceCpu, llmGenerateSampled, llmInitWeights, qwenConfig } from up.ml
 
 func main() {
-    cfg = qwenConfig(256, 32, 96, 2, 4, 2, true)
+    cfg = qwenConfig(32, 16, 32, 2, 4, 2, true)
     model = LlmModel(cfg, deviceCpu(), 42)
-    promptIds = [1, 7, 15]
-    # Incremental KV-Cache decode with temperature=${temperature.toFixed(1)}, topK=${topK}, topP=${topP.toFixed(2)}
-    tokens = llmGenerateSampled(model, promptIds, 8, ${temperature.toFixed(1)}, ${topK}, ${topP.toFixed(2)}, 42)
-    # Measure INT8 (${benchmarkResults.memory.int8CompressionRatio}x) vs INT4 (${benchmarkResults.memory.int4CompressionRatio}x) error
-    weights = llmInitWeights(256 * 256, 33)
-    q8 = QuantizedLinearInt8(weights, 256, 256)
-    q4 = QuantizedLinearInt4(weights, 256, 256, 32)
-    print("tokens=" + str(len(tokens)) + " int8_mse=" + formatFloat(q8.dequantizeMse(weights), 6) + " int4_mse=" + formatFloat(q4.dequantizeMse(weights), 6))
+    promptIds = [0, 1, 2, 7]
+    # Live KV-Cache decode with temperature=${temperature.toFixed(1)}, topK=${topK}, topP=${topP.toFixed(2)}, seed=${sampleSeed}
+    tokens = llmGenerateSampled(model, promptIds, 1, ${temperature.toFixed(1)}, ${topK}, ${topP.toFixed(2)}, ${sampleSeed})
+    # Live INT8 (${liveQuant[5].toFixed(2)}x) vs INT4 group-${quantGroup} (${liveQuant[6].toFixed(2)}x)
+    weights = llmInitWeights(32 * 32, 33)
+    q8 = QuantizedLinearInt8(weights, 32, 32)
+    q4 = QuantizedLinearInt4(weights, 32, 32, ${quantGroup})
+    print("tokens=" + str(len(tokens)) + " int8_mse=" + formatFloat(q8.dequantizeMse(weights), 8) + " int4_mse=" + formatFloat(q4.dequantizeMse(weights), 8))
 }`;
 
   const labTabs = [
@@ -766,27 +772,27 @@ func main() {
             <div className="ml-cta-row" style={{ marginTop: 16 }}>
               <button type="button" className="ml-btn ml-btn-primary" onClick={handleDrawSample}>
                 <i className="ri-shuffle-line" aria-hidden="true" />
-                <span>Sample Next Token</span>
+                <span>Sample Next Token (seed={sampleSeed})</span>
               </button>
-              <span className="ml-pill tnum">Sampled: {sampledToken}</span>
-              <span className="ml-pill tnum">Active pool: {samplingDist.keepCount} / 8 tokens</span>
+              <span className="ml-badge-pill tnum">Sampled: {liveSampling.pickedToken} (#{liveSampling.pickedId})</span>
+              <span className="ml-badge-pill tnum">Active pool: {liveSampling.keepCount} / 8 tokens</span>
             </div>
           </div>
 
           <div className="ml-grid-2" style={{ marginBottom: 20 }}>
             <div className="ml-chart-wrap">
-              <h3 className="ml-h3" style={{ marginBottom: 12 }}>Next-Token Probability Distribution</h3>
+              <h3 className="ml-h3" style={{ marginBottom: 12 }}>Live LlmModel Next-Token Distribution</h3>
               <div className="ml-bar-list">
-                {samplingDist.items.map((item) => {
+                {liveSampling.items.map((item) => {
                   const pct = Math.round(item.prob * 100);
-                  const isPicked = item.token === sampledToken;
+                  const isPicked = item.id === liveSampling.pickedId;
                   return (
-                    <div key={item.token} className="ml-bar-row">
+                    <div key={item.id} className="ml-bar-row">
                       <div className="ml-bar-head">
                         <span className="ml-bar-name">
-                          {item.token}{isPicked ? " [sampled]" : ""}{!item.active ? " (filtered)" : ""}
+                          {item.token} (#{item.id}){isPicked ? " [sampled]" : ""}{!item.active ? " (filtered)" : ""}
                         </span>
-                        <span className="ml-bar-metric tnum">{pct}% (logit {item.logit.toFixed(1)})</span>
+                        <span className="ml-bar-metric tnum">{pct}% (logit {item.logit.toFixed(2)})</span>
                       </div>
                       <div className="ml-bar-track">
                         <div className={item.active ? "ml-bar-fill" : "ml-bar-fill-muted"} style={{ width: `${Math.max(item.active ? 2 : 0, pct)}%` }} />
@@ -798,24 +804,33 @@ func main() {
             </div>
 
             <div className="ml-chart-wrap">
-              <h3 className="ml-h3" style={{ marginBottom: 12 }}>Measured Quantization Compression</h3>
-              <p className="ml-muted" style={{ marginBottom: 16 }}>
-                Measured directly on a 256x256 FP32 projection layer in benchmarks/bench_ml.up.
+              <h3 className="ml-h3" style={{ marginBottom: 10 }}>Live QuantizedLinearInt8 vs Int4</h3>
+              <p className="ml-muted" style={{ marginBottom: 12 }}>
+                Executed live in-browser via <code>up.ml</code> <code>QuantizedLinearInt8</code> & <code>QuantizedLinearInt4</code> on a 32×32 weight matrix.
               </p>
+              <div style={{ marginBottom: 14 }}>
+                <SegmentedControl options={PG_QGROUP_OPTS} value={quantGroup} onChange={setQuantGroup} ariaLabel="Quantization group size" />
+              </div>
               <div className="ml-bar-list">
                 <div className="ml-bar-row">
                   <div className="ml-bar-head">
                     <span className="ml-bar-name">INT8 Symmetric Per-Channel</span>
-                    <span className="ml-bar-metric tnum">{benchmarkResults.memory.int8CompressionRatio}x (MSE {benchmarkResults.memory.int8DequantMse})</span>
+                    <span className="ml-bar-metric tnum">{liveQuant[5].toFixed(2)}x (MSE {liveQuant[3].toExponential(2)})</span>
                   </div>
-                  <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: "62%" }} /></div>
+                  <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: `${Math.min(100, (liveQuant[5] / 7.5) * 100).toFixed(0)}%` }} /></div>
                 </div>
                 <div className="ml-bar-row">
                   <div className="ml-bar-head">
-                    <span className="ml-bar-name">INT4 Group-32 Symmetric</span>
-                    <span className="ml-bar-metric tnum">{benchmarkResults.memory.int4CompressionRatio}x (MSE {benchmarkResults.memory.int4DequantMse})</span>
+                    <span className="ml-bar-name">INT4 Group-{quantGroup} Symmetric</span>
+                    <span className="ml-bar-metric tnum">{liveQuant[6].toFixed(2)}x (MSE {liveQuant[4].toExponential(2)})</span>
                   </div>
-                  <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: "100%" }} /></div>
+                  <div className="ml-bar-track"><div className="ml-bar-fill" style={{ width: `${Math.min(100, (liveQuant[6] / 7.5) * 100).toFixed(0)}%` }} /></div>
+                </div>
+                <div className="ml-bar-row">
+                  <div className="ml-bar-head">
+                    <span className="ml-bar-name">Live MatVec y[0]: FP64 vs INT8 vs INT4</span>
+                    <span className="ml-bar-metric tnum">{liveQuant[0].toFixed(4)} / {liveQuant[1].toFixed(4)} / {liveQuant[2].toFixed(4)}</span>
+                  </div>
                 </div>
               </div>
             </div>

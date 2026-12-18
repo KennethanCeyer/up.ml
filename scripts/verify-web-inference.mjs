@@ -48,7 +48,7 @@ try {
     nativeDriver,
     `import mlNativeBackend, mlAccelBackend, mlAccelName from native_backend
 import deviceAuto from device
-import webDemoLinearRegression, webDemoLogisticRegression, webDemoKMeans, webDemoPca, webDemoKnn, webDemoMlpXor, webDemoMlpSine, webDemoSequentialInfer, webDemoCnnPreset, webDemoSimpleCnn, webDemoSequenceModels, webDemoTransformerAttention, webDemoLlmGenerate, webDemoPeftAdapters, webDemoRlGridWorld, webDemoRlControl, webDemoQuantServing, webDemoUpGraphRuntime from web_demos
+import webDemoLinearRegression, webDemoLinearRegressionCustom, webDemoLogisticRegression, webDemoLogisticRegressionCustom, webDemoKMeans, webDemoKMeansCustom, webDemoPca, webDemoKnn, webDemoKnnDetailed, webDemoMlpXor, webDemoMlpSine, webDemoSequentialInfer, webDemoSequentialInferLive, webDemoCnnPreset, webDemoSimpleCnn, webDemoSequenceModels, webDemoSequenceModelsTraj, webDemoTransformerAttention, webDemoLlmGenerate, webDemoPeftAdapters, webDemoPeftAdaptersLive, webDemoRlGridWorld, webDemoRlControl, webDemoRlControlLive, webDemoQuantServing, webDemoQuantServingLive, webDemoUpGraphRuntime from web_demos
 
 func emitRow(name: str, vals: List<float>) -> nil {
     sb = StrBuf()
@@ -87,6 +87,15 @@ func main() {
     emitRow("rl_bandit", webDemoRlControl(2, 10))
     emitRow("quant_serving", webDemoQuantServing(0.5, -0.4, 0.8, -0.2))
     emitRow("upgraph_onnx_lazy", webDemoUpGraphRuntime(0.5, -0.2, 0.9, -0.4, 0))
+    emitRow("linear_custom", webDemoLinearRegressionCustom([0.0, 1.0, 2.0, 3.0], [1.0, 3.0, 5.0, 7.0], 4.0, 0.0, 200))
+    emitRow("logistic_custom", webDemoLogisticRegressionCustom([-1.0, -1.0, 1.0, 1.0, -0.8, -0.5, 0.9, 0.7], [0, 1, 0, 1], 0.5, 0.5, 120))
+    emitRow("kmeans_custom", webDemoKMeansCustom([-1.0, -1.0, -1.2, -0.8, 1.0, 1.0, 1.2, 0.8], 2, 20, 0.9, 0.9))
+    emitRow("knn_detailed", webDemoKnnDetailed(3, 0.1, 1.2))
+    emitRow("sequential_live", webDemoSequentialInferLive(0.4, -0.3, 0.7, -0.2, 0.4, 29))
+    emitRow("sequence_traj", webDemoSequenceModelsTraj(0.2, 0.6, -0.3, 0.8))
+    emitRow("peft_live", webDemoPeftAdaptersLive(2, 4.0, 6, 1.0, 0.5))
+    emitRow("rl_ppo_live", webDemoRlControlLive(1, 4, 10))
+    emitRow("quant_live", webDemoQuantServingLive(16, 0.5, -0.4, 0.8, -0.2))
 }
 `
   );
@@ -154,6 +163,15 @@ func main() {
     rl_bandit: wd.webDemoRlControl(2, 10),
     quant_serving: wd.webDemoQuantServing(0.5, -0.4, 0.8, -0.2),
     upgraph_onnx_lazy: wd.webDemoUpGraphRuntime(0.5, -0.2, 0.9, -0.4, 0),
+    linear_custom: wd.webDemoLinearRegressionCustom([0.0, 1.0, 2.0, 3.0], [1.0, 3.0, 5.0, 7.0], 4.0, 0.0, 200),
+    logistic_custom: wd.webDemoLogisticRegressionCustom([-1.0, -1.0, 1.0, 1.0, -0.8, -0.5, 0.9, 0.7], [0, 1, 0, 1], 0.5, 0.5, 120),
+    kmeans_custom: wd.webDemoKMeansCustom([-1.0, -1.0, -1.2, -0.8, 1.0, 1.0, 1.2, 0.8], 2, 20, 0.9, 0.9),
+    knn_detailed: wd.webDemoKnnDetailed(3, 0.1, 1.2),
+    sequential_live: wd.webDemoSequentialInferLive(0.4, -0.3, 0.7, -0.2, 0.4, 29),
+    sequence_traj: wd.webDemoSequenceModelsTraj(0.2, 0.6, -0.3, 0.8),
+    peft_live: wd.webDemoPeftAdaptersLive(2, 4.0, 6, 1.0, 0.5),
+    rl_ppo_live: wd.webDemoRlControlLive(1, 4, 10),
+    quant_live: wd.webDemoQuantServingLive(16, 0.5, -0.4, 0.8, -0.2),
   };
 
   let failures = 0;

@@ -1,7 +1,7 @@
 import { mountTermrecPlayer } from '@kennethanceyer/termrec-player'
 import { AsciiHeroCanvas, CopyButton, TermrecPlayer } from 'wrapup'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
-import { DemoGallery } from '../components/DemoGallery.upx'
+import { HomeLiveDemos } from '../components/HomeLiveDemos.upx'
 import { GraphFormatVisualizer } from '../components/GraphFormatVisualizer.upx'
 import { SponsorSection } from '../components/SponsorSection.upx'
 import { ML_DEMO_CAST } from '../data/demoCast.upx'
@@ -99,7 +99,7 @@ export func HomePage({ navigate, theme }) {
                         <i className="ri-arrow-right-line" aria-hidden="true" />
                     </a>
                 </div>
-                <DemoGallery theme={theme} navigate={navigate} />
+                <HomeLiveDemos navigate={navigate} />
             </div>
         </section>
 

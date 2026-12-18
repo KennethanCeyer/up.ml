@@ -11980,3 +11980,180 @@ Parameters:
 - `actIdx`: Activation index: 0=Gelu, 1=Relu, 2=Silu.
 
 Returns: List containing [out0, out1, origNodes, optNodes, upgraphBytes, onnxBytes, eagerVsLazyDiff].
+
+### `func webDemoLinearRegressionCustom(xsFlat: List<float>, ys: List<float>, queryX: float, l2Reg: float, epochs: int) -> List<float>`
+
+Fit up.ml LinearRegression on custom user-supplied 1D (x, y) points and predict queryX.
+
+Parameters:
+
+- `xsFlat`: Flat list of 1D x coordinates.
+- `ys`: Corresponding target y values.
+- `queryX`: Query x coordinate to predict.
+- `l2Reg`: L2 Ridge penalty.
+- `epochs`: Number of gradient descent epochs.
+
+Returns: List containing [predQuery, slope, bias, r2Score].
+
+### `func webDemoLogisticRegressionCustom(xsFlat: List<float>, ys: List<int>, qx: float, qy: float, epochs: int) -> List<float>`
+
+Fit up.ml LogisticRegression on custom user-supplied 2D points and evaluate a live 6x6 probability boundary.
+
+Parameters:
+
+- `xsFlat`: Flat interleaved [x0, y0, x1, y1, ...] coordinates.
+- `ys`: Binary class labels (0 or 1) for each point.
+- `qx`: Query x coordinate.
+- `qy`: Query y coordinate.
+- `epochs`: Gradient descent epochs.
+
+Returns: List containing [qProb, qCls, accuracy, w0, w1, bias, ...36 grid probabilities].
+
+### `func webDemoKMeansCustom(ptsFlat: List<float>, k: int, maxIter: int, qx: float, qy: float) -> List<float>`
+
+Fit up.ml KMeans clustering on custom user-supplied 2D points and classify a live query point.
+
+Parameters:
+
+- `ptsFlat`: Flat interleaved [x0, y0, x1, y1, ...] point coordinates.
+- `k`: Number of clusters (clamped to [2, 4]).
+- `maxIter`: Maximum Lloyd iterations.
+- `qx`: Query x coordinate.
+- `qy`: Query y coordinate.
+
+Returns: List containing [queryCluster, k, ...2*k centroid coords, ...n sample labels].
+
+### `func webDemoKnnDetailed(k: int, qx: float, qy: float) -> List<float>`
+
+Run up.ml KnnClassifier and return per-sample distances for interactive k-NN neighborhood visualization.
+
+Parameters:
+
+- `k`: Number of nearest neighbors (clamped to [1, 7]).
+- `qx`: Query x coordinate.
+- `qy`: Query y coordinate.
+
+Returns: List containing [predClass, k, dClass0, dClass1, dClass2, ...9 distances to each training sample].
+
+### `class WebCnnSession`
+
+Stateful browser-ready SimpleCnn session separating one-time training from sub-millisecond eng.inference predictions.
+
+#### `WebCnnSession.init(seed: int = 101)`
+
+Initialize a fresh SimpleCnn (Conv2d + ReLU + MaxPool2d + Linear) and AdamW optimizer.
+
+Parameters:
+
+- `seed`: Deterministic RNG seed.
+
+#### `WebCnnSession.train(epochs: int) -> List<float>`
+
+Train the CNN on the 4 canonical 8x8 geometric classes for additional epochs.
+
+Parameters:
+
+- `epochs`: Number of training epochs to execute (clamped to [1, 30]).
+
+Returns: List containing [lastLoss, trainAccuracy, totalTrainedEpochs].
+
+#### `WebCnnSession.predict(pixels: List<float>) -> List<float>`
+
+Classify an arbitrary 8x8 grayscale image in zero-tape separated inference mode.
+
+Parameters:
+
+- `pixels`: Flat 64-element image buffer in [0, 1].
+
+Returns: List containing [predClass, prob0..prob3, logit0..logit3].
+
+### `func webDemoSequentialInferLive(x0: float, x1: float, x2: float, x3: float, dropoutRate: float, seed: int) -> List<float>`
+
+Run Sequential(Linear + BatchNorm1d + Dropout + Linear) with interactive dropout rate and RNG seed to contrast stochastic train() vs deterministic infer().
+
+Parameters:
+
+- `x0`: Input feature 0.
+- `x1`: Input feature 1.
+- `x2`: Input feature 2.
+- `x3`: Input feature 3.
+- `dropoutRate`: Dropout probability in [0.0, 0.75].
+- `seed`: Dropout RNG seed.
+
+Returns: List containing [infer0..2, train0..2, maxDiffEvalVsInfer].
+
+### `func webDemoSequenceModelsTraj(s0: float, s1: float, s2: float, s3: float) -> List<float>`
+
+Run RnnLayer, LstmLayer, and GruLayer across prefix steps t=1..4 and return per-step mean hidden trajectories plus final hidden units.
+
+Parameters:
+
+- `s0`: Step 0 scalar input.
+- `s1`: Step 1 scalar input.
+- `s2`: Step 2 scalar input.
+- `s3`: Step 3 scalar input.
+
+Returns: List containing [rnnMean0..3, lstmMean0..3, gruMean0..3, rnnH0, rnnH1, lstmH0, lstmH1, gruH0, gruH1].
+
+### `func webDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: float, x0: float) -> List<float>`
+
+Train LoRALinear, DoRALinear, and QLoRALinear live for a user-selected number of AdamW steps toward targetVal and compare convergence.
+
+Parameters:
+
+- `rank`: Adapter bottleneck rank (clamped to [1, 8]).
+- `alpha`: LoRA scaling alpha.
+- `steps`: Number of AdamW fine-tuning steps (clamped to [0, 20]).
+- `targetVal`: Target output scalar for adaptation.
+- `x0`: Input feature 0.
+
+Returns: List containing [baseOut0, loraOut0, doraOut0, qloraOut0, loraLoss, doraLoss, qloraLoss, rewardScore, dpoLoss, trainablePct, qloraCompression].
+
+### `func webDemoRlControlLive(algoIdx: int, trainEpisodes: int, rolloutSteps: int) -> List<float>`
+
+Train and evaluate RL control agents live: 0=CartPole DQN, 1=CartPole PPO, 2=Pendulum SAC, 3=Multi-Armed Bandit.
+
+Parameters:
+
+- `algoIdx`: Algorithm selector (0=DQN, 1=PPO, 2=SAC, 3=Bandit).
+- `trainEpisodes`: Number of live training episodes before evaluation (clamped to [0, 12]).
+- `rolloutSteps`: Evaluation rollout length (clamped to [6, 30]).
+
+Returns: List containing [algoIdx, evalReward, nSteps, firstTrainReward, lastTrainReward, ...rolloutTrajectory].
+
+### `func webDemoQuantServingLive(groupSize: int, x0: float, x1: float, x2: float, x3: float) -> List<float>`
+
+Compare FP64 dense matvec vs QuantizedLinearInt8 and QuantizedLinearInt4 with configurable INT4 groupSize and per-channel samples.
+
+Parameters:
+
+- `groupSize`: INT4 quantization group size (clamped to [4, 64]).
+- `x0`: Input element 0.
+- `x1`: Input element 1.
+- `x2`: Input element 2.
+- `x3`: Input element 3.
+
+Returns: List containing [fp0, y8_0, y4_0, mse8, mse4, ratio8, ratio4, err8, err4, ...8*(fp, y8, y4) channel samples].
+
+### `func webDemoEdgeCompletionJson(modelName: str, content: str, promptTokens: int, compTokens: int) -> str`
+
+Format a live OpenAI-compatible chat completion JSON payload via up.ml EdgeServingEngine.
+
+Parameters:
+
+- `modelName`: Serving model identifier.
+- `content`: Assistant response content.
+- `promptTokens`: Prompt token count.
+- `compTokens`: Completion token count.
+
+Returns: Serialized JSON string.
+
+### `func webDemoUpGraphHex(actIdx: int) -> str`
+
+Encode the fused .upgraph binary for the selected activation and return the first 24 bytes in uppercase hex.
+
+Parameters:
+
+- `actIdx`: Activation index: 0=Gelu, 1=Relu, 2=Silu.
+
+Returns: Space-separated uppercase hex string of the .upgraph binary header.

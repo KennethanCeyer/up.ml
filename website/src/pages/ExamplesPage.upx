@@ -63,7 +63,10 @@ export func ExamplesPage({ theme }) {
         </section>
 
         <section className="ml-ex-block">
-            <h2 className="eco-h2" style={{ marginBottom: 20 }}>Captured Runs</h2>
+            <h2 className="eco-h2" style={{ marginBottom: 8 }}>Captured CLI Recordings</h2>
+            <p className="ml-muted" style={{ marginBottom: 20 }}>
+                Pre-recorded animated outputs from native compiled <code>up run</code> CLI runs. Click any tile to jump to the live interactive lab above.
+            </p>
             <DemoGallery theme={theme} onSelect={onSelectDemo} />
         </section>
 

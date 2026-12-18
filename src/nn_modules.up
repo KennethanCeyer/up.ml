@@ -739,7 +739,9 @@ class Dropout {
     ## @param x Input Tensor.
     ## @return Output Tensor.
     func forward(x: Tensor) -> Tensor {
-        this.seed = (this.seed * 1103515245 + 12345) & 2147483647
+        st = this.seed & 2147483647
+        if st <= 0 { st = 42 }
+        this.seed = (st * 48271) % 2147483647
         return x.dropout(this.p, this.training, this.seed)
     }
 
