@@ -660,6 +660,14 @@ Return [cachedTensors, totalRecycledCount, liveTensorCount] diagnostics for the 
 
 Returns: Three-element diagnostic list.
 
+#### `AutogradEngine.inference(body: (AutogradEngine) -> nil) -> nil`
+
+Execute a trailing block with gradient tracking and tape recording disabled on this engine.
+
+Parameters:
+
+- `body`: Trailing block invoked with inference mode active on this engine.
+
 #### `AutogradEngine.makeTensor(shape: List<int>, data: List<float>, requiresGrad: bool) -> Tensor`
 
 Register a new Tensor backed by data on the engine.
@@ -671,6 +679,18 @@ Parameters:
 - `requiresGrad`: Whether to track gradients.
 
 Returns: Newly registered Tensor.
+
+#### `AutogradEngine.makeOpTensor(shape: List<int>, data: List<float>, parentsNeedGrad: bool) -> Tensor`
+
+Wrap an op output tensor: skips gradient buffer allocation and tape registration when gradEnabled is false.
+
+Parameters:
+
+- `shape`: Tensor dimensions.
+- `data`: Flat element buffer.
+- `parentsNeedGrad`: Whether any input operand requires gradients.
+
+Returns: Tracked intermediate Tensor in training mode, or detached Tensor in inference mode.
 
 #### `AutogradEngine.acquireTapeTensor(shape: List<int>, sz: int, requiresGrad: bool, zeroData: bool) -> Tensor`
 
@@ -1132,7 +1152,13 @@ Variants: `Leaf`, `Add`, `AddScalar`, `Sub`, `Mul`, `Scale`, `Div`, `Pow`, `Neg`
 
 Return true when dynamic autograd graph recording is currently enabled.
 
-Returns: True unless inside a noGradScope block.
+Returns: True unless inside a noGradScope or inferenceScope block.
+
+### `func mlIsInferenceMode() -> bool`
+
+Return true when strict inference mode is active via inferenceScope.
+
+Returns: True inside an inferenceScope block.
 
 ### `func mlCurrentAutocast() -> str`
 
@@ -1164,6 +1190,14 @@ func main() {
     }
 }
 ```
+
+### `func inferenceScope(body: (int) -> nil) -> nil`
+
+Execute a trailing block in strict inference mode (disables autograd, enables fused eval fast paths and zero-copy views).
+
+Parameters:
+
+- `body`: Trailing block executed in inference mode.
 
 ### `func enableGradScope(body: (int) -> nil) -> nil`
 
@@ -3504,6 +3538,16 @@ Switch this module and all children into evaluation mode (disables dropout and f
 
 Returns: This Module for chaining.
 
+#### `Module.infer(x: Tensor) -> Tensor`
+
+Execute a single inference forward pass in eval + inferenceScope mode and restore the previous training state.
+
+Parameters:
+
+- `x`: Input Tensor.
+
+Returns: Detached output Tensor produced without autograd overhead.
+
 #### `Module.zeroGrad() -> nil`
 
 Zero gradient buffers across all trainable parameters in this module.
@@ -3609,6 +3653,16 @@ Parameters:
 - `x`: Input Tensor.
 
 Returns: Final output Tensor.
+
+#### `Sequential.infer(x: Tensor) -> Tensor`
+
+Execute a single inference step in eval + inferenceScope mode with O(1) activation memory and restore training state.
+
+Parameters:
+
+- `x`: Input Tensor.
+
+Returns: Detached output Tensor.
 
 #### `Sequential.parameters() -> List<Tensor> { return this.layers.parameters() }`
 

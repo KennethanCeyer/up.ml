@@ -2,7 +2,7 @@
 
 import math
 import Tensor, mlComputeSize, mlComputeStrides from tensor
-import DynOp, mlDynTensor, mlNormDim, mlWrapNoGradTensor from autograd_core
+import DynOp, mlDynTensor, mlIsGradEnabled, mlNormDim, mlWrapNoGradTensor from autograd_core
 import extUpmlRmsNormF64, mlNativeIsAvailable from native_backend
 
 ## Result returned by Tensor.topk and Tensor.sortTensor containing sorted values and corresponding integer indices.
@@ -86,7 +86,8 @@ func Tensor.layerNorm(gamma: Tensor, beta: Tensor, eps: float = 1e-5) -> Tensor 
     cols = this.shape[len(this.shape) - 1]
     rows = this.size / max(1, cols)
     out = listFill(this.size, 0.0)
-    stats = listFill(rows * 2, 0.0)
+    needGrad = mlIsGradEnabled() && (this.requiresGrad || gamma.requiresGrad || beta.requiresGrad)
+    stats = needGrad ? listFill(rows * 2, 0.0) : List<float>()
     for r in range(rows) {
         base = r * cols
         mu = 0.0
@@ -95,14 +96,19 @@ func Tensor.layerNorm(gamma: Tensor, beta: Tensor, eps: float = 1e-5) -> Tensor 
         v = 0.0
         for c in range(cols) { diff = this.data[base + c] - mu; v += diff * diff }
         invS = 1.0 / sqrt(v / float(cols) + eps)
-        stats[r * 2] = mu
-        stats[r * 2 + 1] = invS
+        if needGrad {
+            stats[r * 2] = mu
+            stats[r * 2 + 1] = invS
+        }
         for c in range(cols) {
             out[base + c] = (this.data[base + c] - mu) * invS * gamma.data[c] + beta.data[c]
         }
     }
-    needGrad = this.requiresGrad || gamma.requiresGrad || beta.requiresGrad
-    return mlDynTensor(this.shape, out, needGrad, DynOp.LayerNorm, [this, gamma, beta], [rows, cols], stats)
+    if !needGrad {
+        return mlWrapNoGradTensor(this.shape, out)
+    } else {
+        return mlDynTensor(this.shape, out, true, DynOp.LayerNorm, [this, gamma, beta], [rows, cols], stats)
+    }
 }
 
 ## Apply RMS Normalization over the last dimension of any N-D tensor [..., D] with full autograd.
@@ -113,12 +119,12 @@ func Tensor.rmsNorm(weight: Tensor, eps: float = 1e-5) -> Tensor {
     cols = this.shape[len(this.shape) - 1]
     rows = this.size / max(1, cols)
     out = listFill(this.size, 0.0)
-    needGrad = this.requiresGrad || weight.requiresGrad
+    needGrad = mlIsGradEnabled() && (this.requiresGrad || weight.requiresGrad)
     if !needGrad && mlNativeIsAvailable() && this.size > 0 {
         extUpmlRmsNormF64(rows, cols, this.data.cPtr(), weight.data.cPtr(), eps, out.cPtr())
         return mlWrapNoGradTensor(this.shape, out)
     }
-    invRms = listFill(rows, 0.0)
+    invRms = needGrad ? listFill(rows, 0.0) : List<float>()
     xd = this.data; wd = weight.data
     invCols = 1.0 / float(cols)
     for r in range(rows) {
@@ -126,10 +132,14 @@ func Tensor.rmsNorm(weight: Tensor, eps: float = 1e-5) -> Tensor {
         sq = 0.0
         for c in range(cols) { v = xd[base + c]; sq += v * v }
         ir = 1.0 / sqrt(sq * invCols + eps)
-        invRms[r] = ir
+        if needGrad { invRms[r] = ir }
         for c in range(cols) { out[base + c] = xd[base + c] * ir * wd[c] }
     }
-    return mlDynTensor(this.shape, out, needGrad, DynOp.RmsNorm, [this, weight], [rows, cols], invRms)
+    if !needGrad {
+        return mlWrapNoGradTensor(this.shape, out)
+    } else {
+        return mlDynTensor(this.shape, out, true, DynOp.RmsNorm, [this, weight], [rows, cols], invRms)
+    }
 }
 
 ## Sum elements over all axes (when dim == -999) or along a specific axis dim with full autograd.

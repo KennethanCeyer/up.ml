@@ -6,13 +6,21 @@ import math
 import {
     AdamWOptimizer,
     AutogradEngine,
+    BatchNorm1d,
+    BatchNorm1dLayer,
+    Dropout,
     GraphDType,
     GraphInferenceSession,
     GraphNode,
+    LayerNorm,
+    Linear,
     LinearLayer,
     MlFlowPool,
     ModelGraph,
+    MultiheadAttention,
     QuantizedLinearInt8,
+    RMSNorm,
+    ScaledDotProductAttention,
     SgdOptimizer,
     Tensor,
     deviceCpu,
@@ -23,6 +31,9 @@ import {
     graphAttrFloat,
     graphAttrInt,
     importFromOnnxBytes,
+    inferenceScope,
+    mlIsGradEnabled,
+    mlIsInferenceMode,
     mlNativeBackend,
     mlNativeIsAvailable,
     mlPadeTanh,
@@ -30,6 +41,9 @@ import {
     mlSetForcePureUp,
     ones,
     quantizedLinearInt8FromBytes,
+    randn,
+    reluModule,
+    sequential,
     tensor,
     zeros
 } from mod
@@ -356,4 +370,141 @@ test "up.ml native FP32 autograd, LIFO tape recycling, and AdamW numerical parit
     optb.step()
     assertTrue(abs(l1b.weight.sumValue()) < 100.0)
 }
+
+test "up.ml separated training vs inference paths: zero grad/tape overhead, fused eval layers, and exact numerical parity" {
+    # 1. AutogradEngine: training vs inference (zero tape/tensor growth, zero grad alloc, exact parity)
+    eng = AutogradEngine(deviceCpu(), 41)
+    l1 = LinearLayer(eng, 6, 8)
+    bn = BatchNorm1dLayer(eng, 8, 1e-5, 0.1)
+    l2 = LinearLayer(eng, 8, 4)
+    rnW = eng.ones([4], true)
+    lnG = eng.ones([4], true); lnB = eng.zeros([4], true)
+    x = eng.randnTensor([4, 6], 0.5, false)
+    yTgt = eng.randnTensor([4, 4], 0.2, false)
+    # Warm up BatchNorm running stats during training
+    _ = bn.forward(eng, l1.forward(eng, x))
+    eng.clearTape()
+    bn.setTraining(false)
+
+    # Reference eval output with grad enabled
+    refH = l1.forward(eng, x)
+    refBn = bn.forward(eng, refH)
+    refOut = eng.layerNorm(eng.rmsNorm(l2.forward(eng, eng.relu(refBn)), rnW, 1e-5), lnG, lnB, 1e-5)
+    refCe = eng.crossEntropyLoss(refOut, [0, 1, 2, 3]).item()
+    eng.clearTape()
+
+    # Now run 10 inference steps inside eng.inference { ... } WITHOUT clearTape() -> zero growth!
+    poolIn = eng.randnTensor([1, 4, 4], 0.3, false)
+    embTbl = eng.ones([4, 4], true)
+    liveBefore = len(eng.tensors)
+    infOuts = [refOut]
+    infCe = [0.0]
+    eng.inference { e =>
+        for _ in range(10) {
+            h = l1.forward(e, x)
+            bOut = bn.forward(e, h)
+            o = e.layerNorm(e.rmsNorm(l2.forward(e, e.relu(bOut)), rnW, 1e-5), lnG, lnB, 1e-5)
+            ce = e.crossEntropyLoss(o, [0, 1, 2, 3])
+            _ = e.maxPool2d(poolIn, 2, 2)
+            _ = e.embeddingLookup(embTbl, [0, 2])
+            infOuts[0] = o
+            infCe[0] = ce.item()
+        }
+    }
+    assertTrue(eng.gradEnabled)
+    assertEq(len(eng.tape), 0)
+    assertEq(len(eng.tensors), liveBefore)
+    assertTrue(!infOuts[0].requiresGrad)
+    assertEq(len(infOuts[0].grad), 0)
+    for i in range(refOut.size) { assertTrue(abs(refOut.data[i] - infOuts[0].data[i]) < 1e-12) }
+    assertTrue(abs(refCe - infCe[0]) < 1e-12)
+
+    # FP32 AutogradEngine inference: zero gradF32 allocation & zero tape growth
+    eng32 = AutogradEngine(deviceCpu(), 43)
+    eng32.setPrecision("fp32")
+    fl1 = LinearLayer(eng32, 6, 8)
+    fx = eng32.randnTensor([4, 6], 0.4, false)
+    live32 = len(eng32.tensors)
+    fp32Out = [fx]
+    eng32.inference { e =>
+        fp32Out[0] = e.relu(fl1.forward(e, fx))
+    }
+    assertEq(len(eng32.tensors), live32)
+    assertTrue(!fp32Out[0].requiresGrad)
+    assertEq(len(fp32Out[0].gradF32), 0)
+
+    # 2. Dynamic autograd + Module/Sequential.infer() + inferenceScope parity (native-simd and pure-up)
+    assertTrue(mlIsGradEnabled())
+    assertTrue(!mlIsInferenceMode())
+    sawInf = [false]
+    inferenceScope {
+        sawInf[0] = mlIsInferenceMode() && !mlIsGradEnabled()
+    }
+    assertTrue(sawInf[0])
+    assertTrue(mlIsGradEnabled())
+    assertTrue(!mlIsInferenceMode())
+
+    net = sequential { s =>
+        _ = s.add(Linear(8, 12, true, 51).asModule())
+             .add(BatchNorm1d(12).asModule())
+             .add(reluModule())
+             .add(Dropout(0.5, 53).asModule())
+             .add(Linear(12, 8, true, 57).asModule())
+             .add(RMSNorm(8).asModule())
+             .add(LayerNorm(8).asModule())
+    }
+    dx = randn([4, 8], seed = 61, scale = 0.6)
+    # One training pass to populate BatchNorm running stats
+    _ = net.train().forward(dx)
+    assertTrue(net.training)
+
+    # Reference eval pass with grad enabled vs separated net.infer(dx)
+    refEval = net.eval().forward(dx)
+    _ = net.train()
+    infRes = net.infer(dx)
+    assertTrue(net.training)
+    assertTrue(!infRes.requiresGrad)
+    assertEq(len(infRes.grad), 0)
+    for i in range(refEval.size) { assertTrue(abs(refEval.data[i] - infRes.data[i]) < 1e-11) }
+
+    # Module.infer() on MultiheadAttention & ScaledDotProductAttention (SIMD / Flash inference fast path)
+    mha = MultiheadAttention(8, 2, 0.2, true, 67).asModule()
+    seqX = randn([6, 8], seed = 71, scale = 0.4)
+    mhaRef = mha.eval().forward(seqX)
+    _ = mha.train()
+    mhaInf = mha.infer(seqX)
+    assertTrue(mha.training)
+    assertTrue(!mhaInf.requiresGrad)
+    for i in range(mhaRef.size) { assertTrue(abs(mhaRef.data[i] - mhaInf.data[i]) < 1e-5) }
+
+    sdpa = ScaledDotProductAttention(true, 3, 0.2)
+    sdpa.training = false
+    qS = randn([6, 8], seed = 73, scale = 0.4)
+    kS = randn([6, 8], seed = 79, scale = 0.4)
+    vS = randn([6, 8], seed = 83, scale = 0.4)
+    sdpaRef = sdpa.forward(qS, kS, vS)
+    sdpaInf = [sdpaRef]
+    inferenceScope { sdpaInf[0] = sdpa.forward(qS, kS, vS) }
+    for i in range(sdpaRef.size) { assertTrue(abs(sdpaRef.data[i] - sdpaInf[0].data[i]) < 1e-5) }
+
+    # Exercise pure-up inference fast paths too (Linear, BatchNorm1d, RMSNorm, MHA, SDPA Flash)
+    mlSetForcePureUp(true)
+    pureInf = net.infer(dx)
+    for i in range(refEval.size) { assertTrue(abs(refEval.data[i] - pureInf.data[i]) < 1e-11) }
+    pureMhaInf = mha.infer(seqX)
+    for i in range(mhaRef.size) { assertTrue(abs(mhaRef.data[i] - pureMhaInf.data[i]) < 1e-5) }
+    sdpaPure = [sdpaRef]
+    kRect = randn([4, 8], seed = 89, scale = 0.4)
+    vRect = randn([4, 8], seed = 97, scale = 0.4)
+    inferenceScope {
+        sdpaPure[0] = sdpa.forward(qS, kS, vS)
+        _ = sdpa.forward(qS, kRect, vRect)
+    }
+    for i in range(sdpaRef.size) { assertTrue(abs(sdpaRef.data[i] - sdpaPure[0].data[i]) < 1e-5) }
+    # Empty Sequential infer edge case
+    emptySeq = sequential { s => }
+    assertEq(emptySeq.infer(dx).size, dx.size)
+    mlSetForcePureUp(false)
+}
+
 

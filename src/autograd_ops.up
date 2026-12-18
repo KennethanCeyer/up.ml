@@ -3,7 +3,7 @@
 import math
 import mlClamp from device
 import Tensor, mlComputeSize, mlComputeStrides from tensor
-import DynOp, mlDynTensor, mlNormDim, mlTransposeAxes, mlBroadcastShape, mlBroadcastStrides from autograd_core
+import DynOp, mlDynTensor, mlIsGradEnabled, mlNormDim, mlTransposeAxes, mlBroadcastShape, mlBroadcastStrides, mlWrapNoGradTensor from autograd_core
 import extUpmlGeluF64, extUpmlReluFwdF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 
 ## Reshape this tensor to newShape (supports one -1 inferred dimension) with full autograd.
@@ -495,7 +495,12 @@ func Tensor.relu() -> Tensor {
             out[i] = v > 0.0 ? v : 0.0
         }
     }
-    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Relu, [this], List<int>(), List<float>())
+    needGrad = mlIsGradEnabled() && this.requiresGrad
+    if !needGrad {
+        return mlWrapNoGradTensor(this.shape, out)
+    } else {
+        return mlDynTensor(this.shape, out, true, DynOp.Relu, [this], List<int>(), List<float>())
+    }
 }
 
 ## Apply element-wise LeakyReLU activation with negativeSlope and full autograd.
@@ -526,7 +531,12 @@ func Tensor.gelu() -> Tensor {
             out[i] = 0.5 * x * (1.0 + mlPadeTanh(u))
         }
     }
-    return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Gelu, [this], List<int>(), List<float>())
+    needGrad = mlIsGradEnabled() && this.requiresGrad
+    if !needGrad {
+        return mlWrapNoGradTensor(this.shape, out)
+    } else {
+        return mlDynTensor(this.shape, out, true, DynOp.Gelu, [this], List<int>(), List<float>())
+    }
 }
 
 ## Apply element-wise SiLU (Swish) activation x * sigmoid(x) with full autograd.
@@ -548,7 +558,12 @@ func Tensor.silu() -> Tensor {
 ## @return Dropped-out tensor.
 func Tensor.dropout(p: float = 0.1, training: bool = true, seed: int = 42) -> Tensor {
     if !training || p <= 0.0 {
-        return mlDynTensor(this.shape, this.data.clone(), this.requiresGrad, DynOp.Reshape, [this], List<int>(), List<float>())
+        needGrad = mlIsGradEnabled() && this.requiresGrad
+        if !needGrad {
+            return mlWrapNoGradTensor(this.shape, this.data)
+        } else {
+            return mlDynTensor(this.shape, this.data.clone(), true, DynOp.Reshape, [this], List<int>(), List<float>())
+        }
     }
     keepProb = 1.0 - p
     scale = keepProb > 1e-6 ? 1.0 / keepProb : 0.0

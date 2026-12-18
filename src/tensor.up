@@ -4,7 +4,7 @@ import bytes
 import c
 import math
 import Device, deviceCpu, mlClamp from device
-import extUpmlF32ToF64, extUpmlF64ToF32, extUpmlGemmF64, extUpmlGeluF64, extUpmlLinearBiasActF32, extUpmlLinearBiasActF64, extUpmlLinearBwdF32, extUpmlLinearBwdF64, extUpmlMseBwdF32, extUpmlMseBwdF64, extUpmlMseFwdF32, extUpmlMseFwdF64, extUpmlReadF32Elem, extUpmlReluBwdF32, extUpmlReluBwdF64, extUpmlReluFwdF32, extUpmlReluFwdF64, extUpmlSumF32, extUpmlWriteF32Elem, extUpmlZeroF32, extUpmlZeroF64, mlNativeIsAvailable, mlPadeTanh from native_backend
+import extUpmlF32ToF64, extUpmlF64ToF32, extUpmlGemmF64, extUpmlGeluF64, extUpmlLinearBiasActF32, extUpmlLinearBiasActF64, extUpmlLinearBwdF32, extUpmlLinearBwdF64, extUpmlMseBwdF32, extUpmlMseBwdF64, extUpmlMseFwdF32, extUpmlMseFwdF64, extUpmlReadF32Elem, extUpmlReluBwdF32, extUpmlReluBwdF64, extUpmlReluFwdF32, extUpmlReluFwdF64, extUpmlRmsNormF64, extUpmlSumF32, extUpmlWriteF32Elem, extUpmlZeroF32, extUpmlZeroF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 
 ## Operation tag recorded on the reverse-mode autograd tape.
 enum OpKind {
@@ -369,6 +369,15 @@ class AutogradEngine {
         return [len(this.recycledTensors), this.recycledCount, len(this.tensors)]
     }
 
+    ## Execute a trailing block with gradient tracking and tape recording disabled on this engine.
+    ## @param body Trailing block invoked with inference mode active on this engine.
+    func inference(body: (AutogradEngine) -> nil) -> nil {
+        prev = this.gradEnabled
+        this.gradEnabled = false
+        body(this)
+        this.gradEnabled = prev
+    }
+
     ## Register a new Tensor backed by data on the engine.
     ## @param shape Tensor dimensions.
     ## @param data Flat element buffer.
@@ -385,6 +394,22 @@ class AutogradEngine {
         return t
     }
 
+    ## Wrap an op output tensor: skips gradient buffer allocation and tape registration when gradEnabled is false.
+    ## @param shape Tensor dimensions.
+    ## @param data Flat element buffer.
+    ## @param parentsNeedGrad Whether any input operand requires gradients.
+    ## @return Tracked intermediate Tensor in training mode, or detached Tensor in inference mode.
+    func makeOpTensor(shape: List<int>, data: List<float>, parentsNeedGrad: bool) -> Tensor {
+        if !this.gradEnabled {
+            return Tensor(-1, shape, data, false, this.device)
+        }
+        tid = len(this.tensors)
+        t = Tensor(tid, shape, data, parentsNeedGrad, this.device)
+        this.tensors.push(t)
+        this.isTapeOut.push(true)
+        return t
+    }
+
     ## Acquire or allocate an intermediate op output tensor eligible for O(1) LIFO recycling on clearTape().
     ## @param shape Tensor dimensions.
     ## @param sz Flat element count matching shape.
@@ -392,6 +417,9 @@ class AutogradEngine {
     ## @param zeroData When true, zero-initialize reused data buffers.
     ## @return Registered intermediate Tensor ready to be filled in place.
     func acquireTapeTensor(shape: List<int>, sz: int, requiresGrad: bool, zeroData: bool) -> Tensor {
+        if !this.gradEnabled {
+            return Tensor(-1, shape, listFill(sz, 0.0), false, this.device)
+        }
         tid = len(this.tensors)
         nr = len(this.recycledTensors)
         if nr > 0 && !this.recycledTensors[nr - 1].isF32 && this.recycledTensors[nr - 1].size == sz {
@@ -436,6 +464,11 @@ class AutogradEngine {
     ## @param requiresGrad Whether to track gradients.
     ## @return Registered intermediate native FP32 Tensor ready to be filled in place.
     func acquireTapeTensorF32(shape: List<int>, sz: int, requiresGrad: bool) -> Tensor {
+        if !this.gradEnabled {
+            t = Tensor(-1, shape, List<float>(), false, this.device)
+            t.size = sz; t.isF32 = true; t.dtype = "fp32"; t.dataF32 = bytes.alloc(max(1, sz) * 4)
+            return t
+        }
         tid = len(this.tensors); nr = len(this.recycledTensors)
         if nr > 0 && this.recycledTensors[nr - 1].isF32 && this.recycledTensors[nr - 1].size == sz {
             t = this.recycledTensors.pop(); t.id = tid; t.shape = shape; t.requiresGrad = requiresGrad
@@ -500,7 +533,7 @@ class AutogradEngine {
         n = a.size
         out = listFill(n, 0.0)
         for i in range(n) { out[i] = a.data[i] + b.data[i] }
-        t = this.makeTensor(a.shape, out, a.requiresGrad || b.requiresGrad)
+        t = this.makeOpTensor(a.shape, out, a.requiresGrad || b.requiresGrad)
         this.record(OpKind.Add, a.id, b.id, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -513,7 +546,7 @@ class AutogradEngine {
         n = a.size
         out = listFill(n, 0.0)
         for i in range(n) { out[i] = a.data[i] - b.data[i] }
-        t = this.makeTensor(a.shape, out, a.requiresGrad || b.requiresGrad)
+        t = this.makeOpTensor(a.shape, out, a.requiresGrad || b.requiresGrad)
         this.record(OpKind.Sub, a.id, b.id, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -526,7 +559,7 @@ class AutogradEngine {
         n = a.size
         out = listFill(n, 0.0)
         for i in range(n) { out[i] = a.data[i] * b.data[i] }
-        t = this.makeTensor(a.shape, out, a.requiresGrad || b.requiresGrad)
+        t = this.makeOpTensor(a.shape, out, a.requiresGrad || b.requiresGrad)
         this.record(OpKind.Mul, a.id, b.id, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -539,7 +572,7 @@ class AutogradEngine {
         n = a.size
         out = listFill(n, 0.0)
         for i in range(n) { out[i] = a.data[i] * s }
-        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        t = this.makeOpTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.Scale, a.id, -1, t, s, List<int>(), List<float>())
         return t
     }
@@ -557,7 +590,7 @@ class AutogradEngine {
             base = r * cols
             for c in range(cols) { out[base + c] = x.data[base + c] + bias.data[c] }
         }
-        t = this.makeTensor(x.shape, out, x.requiresGrad || bias.requiresGrad)
+        t = this.makeOpTensor(x.shape, out, x.requiresGrad || bias.requiresGrad)
         this.record(OpKind.AddBias, x.id, bias.id, t, 0.0, [rows, cols], List<float>())
         return t
     }
@@ -639,7 +672,7 @@ class AutogradEngine {
         for i in range(m) {
             for j in range(n) { out[j * m + i] = a.data[i * n + j] }
         }
-        t = this.makeTensor([n, m], out, a.requiresGrad)
+        t = this.makeOpTensor([n, m], out, a.requiresGrad)
         this.record(OpKind.Transpose2D, a.id, -1, t, 0.0, [m, n], List<float>())
         return t
     }
@@ -649,7 +682,7 @@ class AutogradEngine {
     ## @param newShape Target shape with identical total element count.
     ## @return Reshaped tensor.
     func reshape(a: Tensor, newShape: List<int>) -> Tensor {
-        t = this.makeTensor(newShape, a.data.clone(), a.requiresGrad)
+        t = this.makeOpTensor(newShape, a.data.clone(), a.requiresGrad)
         this.record(OpKind.Reshape, a.id, -1, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -710,7 +743,7 @@ class AutogradEngine {
             sig = 1.0 / (1.0 + math.exp(-mlClamp(x, -20.0, 20.0)))
             out[i] = x * sig
         }
-        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        t = this.makeOpTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.Silu, a.id, -1, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -723,7 +756,7 @@ class AutogradEngine {
         for i in range(a.size) {
             out[i] = 1.0 / (1.0 + math.exp(-mlClamp(a.data[i], -20.0, 20.0)))
         }
-        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        t = this.makeOpTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.Sigmoid, a.id, -1, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -737,7 +770,7 @@ class AutogradEngine {
             e2 = math.exp(2.0 * mlClamp(a.data[i], -15.0, 15.0))
             out[i] = (e2 - 1.0) / (e2 + 1.0)
         }
-        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        t = this.makeOpTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.Tanh, a.id, -1, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -748,7 +781,7 @@ class AutogradEngine {
     func sum(a: Tensor) -> Tensor {
         s = 0.0
         for i in range(a.size) { s += a.data[i] }
-        t = this.makeTensor([1], [s], a.requiresGrad)
+        t = this.makeOpTensor([1], [s], a.requiresGrad)
         this.record(OpKind.Sum, a.id, -1, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -759,7 +792,7 @@ class AutogradEngine {
     func mean(a: Tensor) -> Tensor {
         s = 0.0
         for i in range(a.size) { s += a.data[i] }
-        t = this.makeTensor([1], [s / float(max(1, a.size))], a.requiresGrad)
+        t = this.makeOpTensor([1], [s / float(max(1, a.size))], a.requiresGrad)
         this.record(OpKind.Mean, a.id, -1, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -784,7 +817,7 @@ class AutogradEngine {
             invS = 1.0 / s
             for c in range(cols) { out[base + c] *= invS }
         }
-        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        t = this.makeOpTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.Softmax, a.id, -1, t, 0.0, [rows, cols], List<float>())
         return t
     }
@@ -799,7 +832,11 @@ class AutogradEngine {
         needGrad = this.gradEnabled && (x.requiresGrad || weight.requiresGrad)
         t = this.acquireTapeTensor(x.shape, rows * cols, needGrad, false)
         out = t.data
-        invRms = listFill(rows, 0.0)
+        if !needGrad && mlNativeIsAvailable() && rows * cols > 0 {
+            extUpmlRmsNormF64(rows, cols, x.data.cPtr(), weight.data.cPtr(), eps, out.cPtr())
+            return t
+        }
+        invRms = needGrad ? listFill(rows, 0.0) : List<float>()
         xd = x.data; wd = weight.data
         invCols = 1.0 / float(cols)
         for r in range(rows) {
@@ -810,12 +847,12 @@ class AutogradEngine {
                 sq += v * v
             }
             ir = 1.0 / sqrt(sq * invCols + eps)
-            invRms[r] = ir
+            if needGrad { invRms[r] = ir }
             for c in range(cols) {
                 out[base + c] = xd[base + c] * ir * wd[c]
             }
         }
-        this.record(OpKind.RmsNorm, x.id, weight.id, t, eps, [rows, cols], invRms)
+        if needGrad { this.record(OpKind.RmsNorm, x.id, weight.id, t, eps, [rows, cols], invRms) }
         return t
     }
 
@@ -827,9 +864,9 @@ class AutogradEngine {
     ## @return Normalized tensor.
     func layerNorm(x: Tensor, gamma: Tensor, beta: Tensor, eps: float) -> Tensor {
         rows = x.shape[0]; cols = x.shape[1]
+        needGrad = this.gradEnabled && (x.requiresGrad || gamma.requiresGrad || beta.requiresGrad)
         out = listFill(rows * cols, 0.0)
-        means = listFill(rows, 0.0)
-        invStds = listFill(rows, 0.0)
+        aux = needGrad ? listFill(rows * 2, 0.0) : List<float>()
         for r in range(rows) {
             base = r * cols
             mu = 0.0
@@ -838,16 +875,13 @@ class AutogradEngine {
             v = 0.0
             for c in range(cols) { d = x.data[base + c] - mu; v += d * d }
             invS = 1.0 / sqrt(v / float(cols) + eps)
-            means[r] = mu
-            invStds[r] = invS
+            if needGrad { aux[r * 2] = mu; aux[r * 2 + 1] = invS }
             for c in range(cols) {
                 out[base + c] = (x.data[base + c] - mu) * invS * gamma.data[c] + beta.data[c]
             }
         }
-        t = this.makeTensor(x.shape, out, x.requiresGrad || gamma.requiresGrad || beta.requiresGrad)
-        aux = List<float>()
-        for r in range(rows) { aux.push(means[r]); aux.push(invStds[r]) }
-        this.record(OpKind.LayerNorm, x.id, gamma.id, t, eps, [rows, cols, beta.id], aux)
+        t = this.makeOpTensor(x.shape, out, needGrad)
+        if needGrad { this.record(OpKind.LayerNorm, x.id, gamma.id, t, eps, [rows, cols, beta.id], aux) }
         return t
     }
 
@@ -863,8 +897,9 @@ class AutogradEngine {
             idx = indices[i]
             for d in range(dim) { out[i * dim + d] = table.data[idx * dim + d] }
         }
-        t = this.makeTensor([seq, dim], out, table.requiresGrad)
-        this.record(OpKind.Embedding, table.id, -1, t, 0.0, indices.clone(), List<float>())
+        needGrad = this.gradEnabled && table.requiresGrad
+        t = this.makeOpTensor([seq, dim], out, needGrad)
+        if needGrad { this.record(OpKind.Embedding, table.id, -1, t, 0.0, indices.clone(), List<float>()) }
         return t
     }
 
@@ -902,7 +937,7 @@ class AutogradEngine {
                 }
             }
         }
-        t = this.makeTensor([cout, oh, ow], out, x.requiresGrad || w.requiresGrad)
+        t = this.makeOpTensor([cout, oh, ow], out, x.requiresGrad || w.requiresGrad)
         this.record(OpKind.Conv2d, x.id, w.id, t, 0.0, [cin, h, wd, cout, kh, kw, oh, ow, stride, pad], List<float>())
         return t
     }
@@ -917,7 +952,8 @@ class AutogradEngine {
         oh = (h - kSize) / stride + 1
         ow = (wd - kSize) / stride + 1
         out = listFill(ch * oh * ow, 0.0)
-        argIdx = listFill(ch * oh * ow, 0)
+        needGrad = this.gradEnabled && x.requiresGrad
+        argIdx = needGrad ? listFill(ch * oh * ow, 0) : List<int>()
         for c in range(ch) {
             for oy in range(oh) {
                 for ox in range(ow) {
@@ -931,12 +967,12 @@ class AutogradEngine {
                     }
                     oIdx = (c * oh + oy) * ow + ox
                     out[oIdx] = best
-                    argIdx[oIdx] = bi
+                    if needGrad { argIdx[oIdx] = bi }
                 }
             }
         }
-        t = this.makeTensor([ch, oh, ow], out, x.requiresGrad)
-        this.record(OpKind.MaxPool2d, x.id, -1, t, 0.0, argIdx, List<float>())
+        t = this.makeOpTensor([ch, oh, ow], out, needGrad)
+        if needGrad { this.record(OpKind.MaxPool2d, x.id, -1, t, 0.0, argIdx, List<float>()) }
         return t
     }
 
@@ -985,7 +1021,7 @@ class AutogradEngine {
                 acc += dlt * (diff - 0.5 * dlt)
             }
         }
-        t = this.makeTensor([1], [acc / float(max(1, n))], pred.requiresGrad)
+        t = this.makeOpTensor([1], [acc / float(max(1, n))], pred.requiresGrad)
         this.record(OpKind.HuberLoss, pred.id, target.id, t, dlt, List<int>(), List<float>())
         return t
     }
@@ -996,7 +1032,8 @@ class AutogradEngine {
     ## @return Scalar [1] cross-entropy loss tensor.
     func crossEntropyLoss(logits: Tensor, targets: List<int>) -> Tensor {
         rows = logits.shape[0]; cols = logits.shape[1]
-        probs = listFill(rows * cols, 0.0)
+        needGrad = this.gradEnabled && logits.requiresGrad
+        probs = needGrad ? listFill(rows * cols, 0.0) : List<float>()
         loss = 0.0
         for r in range(rows) {
             base = r * cols
@@ -1005,20 +1042,26 @@ class AutogradEngine {
             s = 0.0
             for c in range(cols) {
                 e = math.exp(logits.data[base + c] - mx)
-                probs[base + c] = e
+                if needGrad { probs[base + c] = e }
                 s += e
             }
-            for c in range(cols) { probs[base + c] /= s }
             tgt = targets[r]
-            pTgt = probs[base + tgt]
-            if pTgt < 1e-12 { pTgt = 1e-12 }
-            loss -= math.log(pTgt)
+            if needGrad {
+                for c in range(cols) { probs[base + c] /= s }
+                pTgt = probs[base + tgt]
+                if pTgt < 1e-12 { pTgt = 1e-12 }
+                loss -= math.log(pTgt)
+            } else {
+                loss += (mx + math.log(max(1e-12, s))) - logits.data[base + tgt]
+            }
         }
         loss /= float(max(1, rows))
-        t = this.makeTensor([1], [loss], logits.requiresGrad)
-        meta = [rows, cols]
-        for r in range(rows) { meta.push(targets[r]) }
-        this.record(OpKind.CrossEntropy, logits.id, -1, t, 0.0, meta, probs)
+        t = this.makeOpTensor([1], [loss], needGrad)
+        if needGrad {
+            meta = [rows, cols]
+            for r in range(rows) { meta.push(targets[r]) }
+            this.record(OpKind.CrossEntropy, logits.id, -1, t, 0.0, meta, probs)
+        }
         return t
     }
 
@@ -1032,7 +1075,7 @@ class AutogradEngine {
             v = a.data[i]
             out[i] = v > 0.0 ? v : negativeSlope * v
         }
-        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        t = this.makeOpTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.LeakyRelu, a.id, -1, t, negativeSlope, List<int>(), List<float>())
         return t
     }
@@ -1052,7 +1095,7 @@ class AutogradEngine {
             lse = mx + math.log(s)
             for c in range(cols) { out[base + c] = a.data[base + c] - lse }
         }
-        t = this.makeTensor(a.shape, out, a.requiresGrad)
+        t = this.makeOpTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.LogSoftmax, a.id, -1, t, 0.0, [rows, cols], List<float>())
         return t
     }
@@ -1068,7 +1111,7 @@ class AutogradEngine {
         for i in range(a.size) { out[i] = a.data[i] }
         for i in range(b.size) { out[a.size + i] = b.data[i] }
         newShape = len(a.shape) > 1 ? [rA + rB, cols] : [rA + rB]
-        t = this.makeTensor(newShape, out, a.requiresGrad || b.requiresGrad)
+        t = this.makeOpTensor(newShape, out, a.requiresGrad || b.requiresGrad)
         this.record(OpKind.ConcatRows, a.id, b.id, t, 0.0, [a.size, b.size], List<float>())
         return t
     }
@@ -1080,7 +1123,7 @@ class AutogradEngine {
     func l1Loss(pred: Tensor, target: Tensor) -> Tensor {
         acc = 0.0
         for i in range(pred.size) { acc += abs(pred.data[i] - target.data[i]) }
-        t = this.makeTensor([1], [acc / float(max(1, pred.size))], pred.requiresGrad)
+        t = this.makeOpTensor([1], [acc / float(max(1, pred.size))], pred.requiresGrad)
         this.record(OpKind.L1Loss, pred.id, target.id, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -1097,7 +1140,7 @@ class AutogradEngine {
             mz = z > 0.0 ? z : 0.0
             acc += mz - z * y + math.log(1.0 + math.exp(-abs(z)))
         }
-        t = this.makeTensor([1], [acc / float(max(1, logits.size))], logits.requiresGrad)
+        t = this.makeOpTensor([1], [acc / float(max(1, logits.size))], logits.requiresGrad)
         this.record(OpKind.BceWithLogits, logits.id, targets.id, t, 0.0, List<int>(), List<float>())
         return t
     }
@@ -1115,7 +1158,7 @@ class AutogradEngine {
                 acc += p * (math.log(p) - logProbs.data[i])
             }
         }
-        t = this.makeTensor([1], [acc / float(batch)], logProbs.requiresGrad)
+        t = this.makeOpTensor([1], [acc / float(batch)], logProbs.requiresGrad)
         this.record(OpKind.KlDiv, logProbs.id, targetProbs.id, t, 0.0, [batch], List<float>())
         return t
     }

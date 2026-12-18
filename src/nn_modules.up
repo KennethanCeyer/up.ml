@@ -4,7 +4,8 @@ import math
 import Device, deviceCpu from device
 import Tensor, mlComputeSize from tensor
 import StateDict from training
-import tensor, zeros, ones, randn, mlDynTensor, DynOp from autograd_core
+import tensor, zeros, ones, randn, mlDynTensor, mlIsGradEnabled, mlWrapNoGradTensor, inferenceScope, DynOp from autograd_core
+import extUpmlLinearBiasActF64, mlNativeIsAvailable from native_backend
 import autograd_ops
 import autograd_reduce
 import autograd_bwd
@@ -126,6 +127,20 @@ class Module {
         return this
     }
 
+    ## Execute a single inference forward pass in eval + inferenceScope mode and restore the previous training state.
+    ## @param x Input Tensor.
+    ## @return Detached output Tensor produced without autograd overhead.
+    func infer(x: Tensor) -> Tensor {
+        wasTraining = this.training
+        if wasTraining { _ = this.eval() }
+        res = [x]
+        inferenceScope {
+            res[0] = this.forward(x)
+        }
+        if wasTraining { _ = this.train() }
+        return res[0]
+    }
+
     ## Zero gradient buffers across all trainable parameters in this module.
     func zeroGrad() -> nil {
         ps = this.parameters()
@@ -244,11 +259,35 @@ class Sequential {
     ## @param x Input Tensor.
     ## @return Final output Tensor.
     func forward(x: Tensor) -> Tensor {
-        acts = [x]
-        for i in range(this.layers.len()) {
-            acts.push(this.layers.at(i).forward(acts[i]))
+        n = this.layers.len()
+        if !this.training && !mlIsGradEnabled() {
+            if n == 0 { return mlWrapNoGradTensor(x.shape, x.data) }
+            cur = this.layers.at(0).forward(x)
+            for i in range(1, n) {
+                cur = this.layers.at(i).forward(cur)
+            }
+            return cur
+        } else {
+            acts = [x]
+            for i in range(n) {
+                acts.push(this.layers.at(i).forward(acts[i]))
+            }
+            return acts[len(acts) - 1]
         }
-        return acts[len(acts) - 1]
+    }
+
+    ## Execute a single inference step in eval + inferenceScope mode with O(1) activation memory and restore training state.
+    ## @param x Input Tensor.
+    ## @return Detached output Tensor.
+    func infer(x: Tensor) -> Tensor {
+        wasTraining = this.training
+        if wasTraining { _ = this.eval() }
+        res = [x]
+        inferenceScope {
+            res[0] = this.forward(x)
+        }
+        if wasTraining { _ = this.train() }
+        return res[0]
     }
 
     ## Collect all trainable parameters from all stages.
@@ -370,14 +409,33 @@ class Linear {
     ## @return Projected Tensor [..., outFeatures].
     func forward(x: Tensor) -> Tensor {
         if len(x.shape) == 2 {
+            needGrad = mlIsGradEnabled() && (x.requiresGrad || this.weight.requiresGrad || (this.hasBias && this.bias.requiresGrad))
+            if !needGrad && this.hasBias {
+                m = x.shape[0]; k = x.shape[1]; n = this.outFeatures
+                out = listFill(m * n, 0.0)
+                if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
+                    extUpmlLinearBiasActF64(m, n, k, x.data.cPtr(), this.weight.data.cPtr(), this.bias.data.cPtr(), 1, 0, out.cPtr())
+                    return mlWrapNoGradTensor([m, n], out)
+                }
+                xd = x.data; wd = this.weight.data; bd = this.bias.data
+                for r in range(m) {
+                    aBase = r * k; cBase = r * n
+                    for j in range(n) { out[cBase + j] = bd[j] }
+                    for p in range(k) {
+                        av = xd[aBase + p]; wBase = p * n
+                        for j in range(n) { out[cBase + j] += av * wd[wBase + j] }
+                    }
+                }
+                return mlWrapNoGradTensor([m, n], out)
+            }
             out = x.matmul(this.weight)
             return this.hasBias ? out.add(this.bias) : out
         }
         orig = x.shape.clone()
         rows = x.size / max(1, this.inFeatures)
         flat = x.reshape([rows, this.inFeatures])
-        out2 = flat.matmul(this.weight)
-        if this.hasBias { out2 = out2.add(this.bias) }
+        needGrad3 = mlIsGradEnabled() && (x.requiresGrad || this.weight.requiresGrad || (this.hasBias && this.bias.requiresGrad))
+        out2 = (!needGrad3 && this.hasBias) ? this.forward(flat) : (this.hasBias ? flat.matmul(this.weight).add(this.bias) : flat.matmul(this.weight))
         outShape = orig.clone(); outShape[len(outShape) - 1] = this.outFeatures
         return out2.reshape(outShape)
     }
@@ -578,6 +636,24 @@ class BatchNorm1d {
                     this.runningVar.data[c] = (1.0 - this.momentum) * this.runningVar.data[c] + this.momentum * vr.data[c]
                 }
                 return x.sub(mu).mul(vr.addScalar(this.eps).rsqrt(0.0)).mul(this.weight).add(this.bias)
+            }
+            if !mlIsGradEnabled() {
+                rows = x.shape[0]; cols = this.numFeatures
+                sc = listFill(cols, 0.0); sh = listFill(cols, 0.0)
+                rm = this.runningMean.data; rv = this.runningVar.data
+                wd = this.weight.data; bd = this.bias.data
+                for c in range(cols) {
+                    s = wd[c] / sqrt(rv[c] + this.eps)
+                    sc[c] = s
+                    sh[c] = bd[c] - rm[c] * s
+                }
+                out = listFill(rows * cols, 0.0)
+                xd = x.data
+                for r in range(rows) {
+                    base = r * cols
+                    for c in range(cols) { out[base + c] = xd[base + c] * sc[c] + sh[c] }
+                }
+                return mlWrapNoGradTensor(x.shape, out)
             }
             return x.sub(this.runningMean).mul(this.runningVar.addScalar(this.eps).rsqrt(0.0)).mul(this.weight).add(this.bias)
         }

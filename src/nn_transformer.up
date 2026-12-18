@@ -2,7 +2,8 @@
 
 import math
 import Tensor from tensor
-import tensor, zeros, randn from autograd_core
+import tensor, zeros, randn, mlIsGradEnabled from autograd_core
+import flashMultiHeadAttention from parallel
 import cat, stack from autograd_ops
 import autograd_reduce
 import NamedParam, Module, Linear, LayerNorm, Dropout from nn_modules
@@ -92,6 +93,10 @@ class ScaledDotProductAttention {
     func forward(q: Tensor, k: Tensor, v: Tensor) -> Tensor {
         nd = len(q.shape)
         tq = q.shape[nd - 2]; tk = k.shape[nd - 2]; d = q.shape[nd - 1]
+        if !this.training && !mlIsGradEnabled() && nd == 2 {
+            if tq == tk { return flashMultiHeadAttention(q, k, v, 1, this.causal, this.blockSize) }
+            return this.forwardFlashTiled(q, k, v)
+        }
         invScale = 1.0 / sqrt(float(max(1, d)))
         scores = q.matmul(k.transpose(-2, -1)).scale(invScale)
         if this.causal {
@@ -199,6 +204,13 @@ class MultiheadAttention {
     ## @return Attended output tensor matching query.shape.
     func forwardQkv(query: Tensor, key: Tensor, value: Tensor) -> Tensor {
         was2d = len(query.shape) == 2
+        if was2d && !this.sdpa.training && !mlIsGradEnabled() && query.shape[0] == key.shape[0] && key.shape[0] == value.shape[0] {
+            qProj = this.wq.forward(query)
+            kProj = this.wk.forward(key)
+            vProj = this.wv.forward(value)
+            ctx = flashMultiHeadAttention(qProj, kProj, vProj, this.numHeads, this.causal, this.sdpa.blockSize)
+            return this.wo.forward(ctx)
+        }
         qIn = was2d ? query.unsqueeze(0) : query
         kIn = was2d ? key.unsqueeze(0) : key
         vIn = was2d ? value.unsqueeze(0) : value

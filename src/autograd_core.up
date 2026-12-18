@@ -71,9 +71,15 @@ enum DynOp {
 }
 
 ## Return true when dynamic autograd graph recording is currently enabled.
-## @return True unless inside a noGradScope block.
+## @return True unless inside a noGradScope or inferenceScope block.
 func mlIsGradEnabled() -> bool {
     return c.getGlobal(247).addr() == 0
+}
+
+## Return true when strict inference mode is active via inferenceScope.
+## @return True inside an inferenceScope block.
+func mlIsInferenceMode() -> bool {
+    return c.getGlobal(247).addr() >= 2
 }
 
 ## Return the active autocast precision string ("fp32", "bf16", or "fp16").
@@ -114,6 +120,18 @@ func noGradScope(body: (int) -> nil) -> nil {
     prev = os.env("UP_ML_NO_GRAD")
     prevCode = c.getGlobal(247).addr()
     c.setGlobal(247, c.null().offset(1))
+    os.setEnv("UP_ML_NO_GRAD", "1")
+    body(0)
+    c.setGlobal(247, c.null().offset(prevCode))
+    os.setEnv("UP_ML_NO_GRAD", prev)
+}
+
+## Execute a trailing block in strict inference mode (disables autograd, enables fused eval fast paths and zero-copy views).
+## @param body Trailing block executed in inference mode.
+func inferenceScope(body: (int) -> nil) -> nil {
+    prev = os.env("UP_ML_NO_GRAD")
+    prevCode = c.getGlobal(247).addr()
+    c.setGlobal(247, c.null().offset(2))
     os.setEnv("UP_ML_NO_GRAD", "1")
     body(0)
     c.setGlobal(247, c.null().offset(prevCode))
@@ -489,7 +507,12 @@ func Tensor.add(other: Tensor) -> Tensor {
             out[flat] = this.data[ia] + other.data[ib]
         }
     }
-    return mlDynTensor(outShape, out, this.requiresGrad || other.requiresGrad, DynOp.Add, [this, other], List<int>(), List<float>())
+    needGrad = mlIsGradEnabled() && (this.requiresGrad || other.requiresGrad)
+    if !needGrad {
+        return mlWrapNoGradTensor(outShape, out)
+    } else {
+        return mlDynTensor(outShape, out, true, DynOp.Add, [this, other], List<int>(), List<float>())
+    }
 }
 
 ## Add a scalar constant s to every element of this tensor with full autograd.
@@ -633,7 +656,7 @@ func Tensor.matmul(other: Tensor) -> Tensor {
                 }
             }
         }
-        needGrad = this.requiresGrad || other.requiresGrad
+        needGrad = mlIsGradEnabled() && (this.requiresGrad || other.requiresGrad)
         if !needGrad { return mlWrapNoGradTensor([m, n], out) }
         return mlDynTensor([m, n], out, true, DynOp.Matmul, [this, other], [2, m, k, n, 1], List<float>())
     }

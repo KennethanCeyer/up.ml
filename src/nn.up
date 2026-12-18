@@ -460,6 +460,23 @@ class BatchNorm1dLayer {
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
         rows = x.shape[0]
         cols = x.shape[1]
+        if !this.training && !eng.gradEnabled {
+            sc = listFill(cols, 0.0)
+            sh = listFill(cols, 0.0)
+            gd = this.gamma.data; bd = this.beta.data
+            for c in range(cols) {
+                s = gd[c] / sqrt(this.runningVar[c] + this.eps)
+                sc[c] = s
+                sh[c] = bd[c] - this.runningMean[c] * s
+            }
+            out = listFill(rows * cols, 0.0)
+            xd = x.data
+            for r in range(rows) {
+                base = r * cols
+                for c in range(cols) { out[base + c] = xd[base + c] * sc[c] + sh[c] }
+            }
+            return eng.makeOpTensor([rows, cols], out, false)
+        }
         mean = listFill(cols, 0.0)
         variance = listFill(cols, 0.0)
         if this.training && rows > 0 {
