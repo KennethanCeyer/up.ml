@@ -7,6 +7,6 @@ license = "Apache-2.0"
 entry = "src/mod.up"
 
 [toolchain]
-up = "0.3.0"
+up = "0.4.1"
 
 [dependencies]
