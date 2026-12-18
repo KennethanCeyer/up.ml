@@ -64,7 +64,7 @@ export func getRouteMeta(route) {
   }
   return {
     title: "up.ml | Machine Learning and Deep Learning for up",
-    description: "Native autograd tensors, neural networks, Llama, Qwen, and Gemma LLM inference, LoRA fine-tuning, reinforcement learning, and INT8/INT4 edge serving.",
+    description: "Autograd tensors, neural networks, Llama, Qwen, and Gemma LLM inference, LoRA fine-tuning, reinforcement learning, and INT8/INT4 edge serving for up.",
   };
 }
 
@@ -96,7 +96,7 @@ export func App({ initialPath }) {
     }
     return [
       ...docItems,
-      { title: "Live Browser ML Demos (All 17 Models)", section: "Interactive", href: "/demos", snippet: "Run real up.ml models in the browser via uptrans: Linear/Logistic/KMeans/PCA/KNN, MLP, SimpleCnn, RNN/LSTM/GRU, Transformer/Flash, Llama/Qwen/Gemma LLMs, LoRA/DoRA/QLoRA, RL, INT8/INT4, and .upgraph." },
+      { title: "Live Browser ML Demos (All 17 Models)", section: "Interactive", href: "/demos", snippet: "Run up.ml models in the browser via uptrans: Linear/Logistic/KMeans/PCA/KNN, MLP, SimpleCnn, RNN/LSTM/GRU, Transformer/Flash, Llama/Qwen/Gemma LLMs, LoRA/DoRA/QLoRA, RL, INT8/INT4, and .upgraph." },
       { title: "ML Playground", section: "Interactive", href: "/playground", snippet: "Training curves, LLM architecture explorer, and LoRA VRAM budget estimator." },
       { title: "Benchmarks", section: "Performance", href: "/benchmarks", snippet: "Reproducible up build -O3 latency, throughput, and memory results." },
       ...refItems,

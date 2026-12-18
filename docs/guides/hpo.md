@@ -1,6 +1,6 @@
 # Hyperparameter Optimization (LaTeX Theory & Step-by-Step Guide)
 
-`src/hpo.up` provides an Optuna and Ray-Tune-style hyperparameter optimization suite compiled natively with `up`, covering Grid and Random baselines, Tree-structured Parzen Estimator (TPE) Bayesian optimization, Gaussian Process UCB, Median Pruning, Successive Halving / Hyperband multi-fidelity scheduling, and Population-Based Training (PBT).
+`src/hpo.up` provides an Optuna and Ray-Tune-style hyperparameter optimization suite compiled with `up`, covering Grid and Random baselines, Tree-structured Parzen Estimator (TPE) Bayesian optimization, Gaussian Process UCB, Median Pruning, Successive Halving / Hyperband multi-fidelity scheduling, and Population-Based Training (PBT).
 
 ---
 

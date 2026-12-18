@@ -16,7 +16,7 @@ const CAPABILITIES = [
     {
         icon: "ri-git-merge-line",
         title: ".upgraph & ONNX",
-        desc: "Native graph IR with operator fusion, INT4 packing, and bidirectional ONNX IR v9."
+        desc: "Graph IR with operator fusion, INT4 packing, and bidirectional ONNX IR v9."
     },
     {
         icon: "ri-save-3-line",
@@ -43,9 +43,9 @@ export func HomePage({ navigate, theme }) {
             <AsciiHeroCanvas theme={theme} glyphs=".:=+*#%01" cellSize={26} className="eco-hero-canvas" />
             <div className="eco-hero-inner">
                 <div className="eco-hero-copy">
-                    <h1 className="eco-h1">Native machine learning for up.</h1>
+                    <h1 className="eco-h1">Machine learning for up.</h1>
                     <p className="eco-lead">
-                        Autograd, .upgraph/ONNX, checkpointing, LLM inference, and INT8/INT4 edge serving compiled to native binaries.
+                        Autograd, .upgraph/ONNX, checkpointing, LLM inference, and INT8/INT4 edge serving compiled to standalone executables.
                     </p>
                     <div className="eco-install-bar">
                         <span className="eco-install-cmd">up pkg add up.ml</span>

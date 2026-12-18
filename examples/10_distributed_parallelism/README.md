@@ -40,7 +40,7 @@ up run -O3 examples/10_distributed_parallelism/main.up
 
 ## Execution & Inference Output
 
-In-process 4-rank Megatron TP matches unsharded matmul exactly (max_diff=0.000000000); analytical FSDP cuts 7B static RAM 104.3 -> 13.0 GB/GPU.
+In-process 4 rank Megatron TP matches unsharded matmul exactly (max_diff=0.000000000); analytical FSDP cuts 7B static RAM 104.3 -> 13.0 GB/GPU.
 
 ```text
 mode=in_process_4_ranks tp_max_diff=0.000000000 zero3_w0=0.9899

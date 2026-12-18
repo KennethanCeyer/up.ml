@@ -1,6 +1,6 @@
 # 14: Experiment Tracking, Verified Artifacts & HTML Report
 
-Trains a real 2-layer SiLU MLP for 25 epochs, logs live loss and system telemetry, exports the trained .upgraph/ONNX artifacts with an HTML5 report, and runs standalone inference.
+Trains a 2 layer SiLU MLP for 25 epochs, logs live loss and system telemetry, exports the trained .upgraph/ONNX artifacts with an HTML5 report, and runs standalone inference.
 
 ## Core Code
 
@@ -49,7 +49,7 @@ up run -O3 examples/14_experiment_tracking_and_report/main.up
 
 ## Execution & Inference Output
 
-Trains MLP (loss 0.6753 -> 0.0061), publishes verified 3-file ModelArtifact + HTML5 report, and reloaded .upgraph predicts both classes (0 and 1) accurately.
+Trains MLP (loss 0.6753 -> 0.0061), publishes verified ModelArtifact (3 files) + HTML5 report, and reloaded .upgraph predicts both classes (0 and 1) accurately.
 
 ```text
 run_id=silu_mlp_v1_684436 status=completed epochs=25

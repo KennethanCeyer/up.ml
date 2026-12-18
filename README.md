@@ -6,7 +6,7 @@
 <h1 align="center">up.ml</h1>
 
 <p align="center">
-  Native machine learning, reverse-mode autograd, model graphs, checkpointing, LLM inference, and edge serving for <a href="https://uplang.dev">up</a>.
+  Machine learning, reverse-mode autograd, model graphs, checkpointing, LLM inference, and edge serving for <a href="https://uplang.dev">up</a>.
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
   <img src="./docs/assets/demo_light.svg#gh-light-mode-only" width="680" alt="up.ml demo" />
 </p>
 
-`up.ml` compiles machine learning workloads directly to native binaries through LLVM 18 without a Python runtime. It includes reverse-mode autograd, neural network modules, functional transforms (`grad`, `jacrev`, `jacfwd`, `vmap`, `scan`), lazy fusion with cached `jit`, native `.upgraph` graphs with bidirectional ONNX IR v9 conversion, atomic checkpointing, remote tracking with HTML5 model reports, Llama/Qwen/Gemma Model Hub loaders, RL, HPO, distributed parallelism, and INT8/INT4 edge serving. Try interactive demos at [ml.uplang.dev/examples](https://ml.uplang.dev/examples).
+`up.ml` compiles machine learning workloads directly to standalone executables through LLVM 18 without a Python runtime. It includes reverse-mode autograd, neural network modules, functional transforms (`grad`, `jacrev`, `jacfwd`, `vmap`, `scan`), lazy fusion with cached `jit`, `.upgraph` model graphs with bidirectional ONNX IR v9 conversion, atomic checkpointing, remote tracking with HTML5 model reports, Llama/Qwen/Gemma Model Hub loaders, RL, HPO, distributed parallelism, and INT8/INT4 edge serving. Try live browser demos at [ml.uplang.dev/demos](https://ml.uplang.dev/demos) and runnable examples at [ml.uplang.dev/examples](https://ml.uplang.dev/examples).
 
 ## Install
 
@@ -87,7 +87,7 @@ Run with optimization enabled (`up run -O3 main.up`):
 start_loss=0.4286 final_loss=0.0001
 ```
 
-## Native Model Graph, Fusion, and ONNX Conversion
+## Model Graph (.upgraph), Fusion, and ONNX Conversion
 
 `.upgraph` (`UPGR v1`) stores symbolic dynamic shapes, control-flow subgraphs (`If`, `Loop`, `Scan`), fused operators (`FusedLinearBiasAct`, `FusedResidualRMSNorm`), adaptive weight packing (FP16, BF16, INT8, INT4, Sparse CSR, Delta RLE), training metadata, and an FNV-64a integrity checksum trailer. Exporting via `saveOnnx()` lowers fused nodes back into standard ONNX Opset 18 operators automatically.
 
@@ -189,7 +189,7 @@ UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
 
 ## Architecture
 
-`up.ml` compiles autograd, neural modules, native `.upgraph` serialization, checkpointing, packed BF16 LLM inference, alignment, and edge serving into one native binary:
+`up.ml` compiles autograd, neural modules, `.upgraph` serialization, checkpointing, packed BF16 LLM inference, alignment, and edge serving into one executable:
 
 ![up.ml architecture](./docs/assets/ml_architecture_dark.svg#gh-dark-mode-only)
 ![up.ml architecture](./docs/assets/ml_architecture_light.svg#gh-light-mode-only)
@@ -199,7 +199,7 @@ UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
 > [!NOTE]
 > Collected on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GiB RAM, Ubuntu 24.04.5 LTS)** with OS page caches dropped before every suite, warmup of at least 5 iterations, median of 15 to 19 timed runs, and numerical parity verified (`maxAbsDiff <= 1.3e-5`) across `up.ml`, PyTorch 2.16.0+cpu, JAX 0.12.1, TensorFlow 2.22.0, ONNX Runtime 1.32.0, and C++20 Eigen 3.4.0 ([CI run 50138682270](https://github.com/KennethanCeyer/up/actions/runs/50138682270)).
 >
-> All frameworks execute on 1 CPU thread unless noted otherwise. With zero-dependency AVX-512/AVX2/NEON SIMD kernels, native FP32 storage, LIFO tape recycling, and fused lazy/jit execution, `up.ml` leads all 7 benchmark workloads against PyTorch, JAX, TensorFlow, ONNX Runtime, and C++20 Eigen — achieving 1.07x to 27.26x faster latency than Eigen, 1.62x to 16.06x faster than PyTorch, 5.5 MB peak resident memory (12.9x to 143.6x lower than Python/ORT peers), and `.upgraph` files up to 7.76x smaller than ONNX.
+> All frameworks execute on 1 CPU thread unless noted otherwise. With zero-dependency AVX-512/AVX2/NEON SIMD kernels, FP32 tensor storage, LIFO tape recycling, and fused lazy/jit execution, `up.ml` leads all 7 benchmark workloads against PyTorch, JAX, TensorFlow, ONNX Runtime, and C++20 Eigen, running 1.07x to 27.26x faster than Eigen and 1.62x to 16.06x faster than PyTorch, with 5.5 MB peak resident memory (12.9x to 143.6x lower than Python and ONNX Runtime peers) and `.upgraph` files up to 7.76x smaller than ONNX.
 
 ![up.ml GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_dark.svg#gh-dark-mode-only)
 ![up.ml GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_light.svg#gh-light-mode-only)
@@ -233,7 +233,7 @@ UP_ML_DEMO_ANIM=1 up run -O3 examples/08_training_viz_and_progress/main.up
 | --- | --- |
 | [User Guide](./docs/GUIDE.md) | Tape lifecycle, neural modules, optimizers, Hub LLMs, alignment, RL, HPO, distributed parallelism, and visualization |
 | [Functional Transforms, Lazy Fusion, and Concurrency](./docs/guides/functional_and_fusion.md) | Receiver extensions, scoped blocks, stateless `PRNGKey`, `PyTree`, `grad`/`jacrev`/`jacfwd`/`vmap`/`scan`, `LazyTensor` + `jit`, `upflow`, and `ReactiveTrainer` |
-| [Native Model Graph (.upgraph) and ONNX](./docs/guides/model_graph_and_onnx.md) | Symbolic shapes, control flow, operator fusion, adaptive compression, and bidirectional ONNX IR v9 conversion |
+| [Model Graph (.upgraph) and ONNX](./docs/guides/model_graph_and_onnx.md) | Symbolic shapes, control flow, operator fusion, adaptive compression, and bidirectional ONNX IR v9 conversion |
 | [Checkpointing and Standalone Inference](./docs/guides/checkpointing_and_inference.md) | Atomic `CheckpointManager`, FNV-64a digests, best-K rotation, exact resume, and `GraphInferenceSession` |
 | [Experiment Tracking and Web Model Artifacts](./docs/guides/experiment_tracking_and_artifacts.md) | Local NDJSON and remote HTTP/MLflow/W&B sinks, verified `ArtifactRegistry`, and standalone HTML5 training reports |
 | [Autograd, Init, Optimizers, and AMP](./docs/guides/autograd_and_mechanics.md) | Mathematical derivations for VJP autograd, LogSumExp/BCE stability, `gradcheck`, initializers, AdamW, OneCycleLR, and `GradScaler` |

@@ -1,6 +1,6 @@
-# 13: Native .upgraph Fusion, Compression & ONNX Export
+# 13: .upgraph Fusion, Compression & ONNX Export
 
-Fuses a 6-node graph into 3 FusedLinearBiasAct/RMSNorm ops, exports .upgraph (up to 7.76x smaller than ONNX) and ONNX IR v9, and runs zero-tape GraphInferenceSession.
+Fuses a 6 node graph into 3 FusedLinearBiasAct/RMSNorm ops, exports .upgraph (up to 7.76x smaller than ONNX) and ONNX IR v9, and runs zero-tape GraphInferenceSession.
 
 ## Core Code
 
@@ -43,7 +43,7 @@ up run -O3 examples/13_inference_and_graph_export/main.up
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./termrec_dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="./termrec_light.svg">
-  <img src="./termrec_dark.svg" width="680" alt="Native .upgraph Fusion, Compression & ONNX Export terminal recording">
+  <img src="./termrec_dark.svg" width="680" alt=".upgraph Fusion, Compression & ONNX Export terminal recording">
 </picture>
 
 ## Execution & Inference Output
@@ -67,7 +67,7 @@ expressivity_score_upgraph=76 vs_onnx=52
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./graph_formats_dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="./graph_formats_light.svg">
-  <img src="./graph_formats_dark.svg" width="640" alt="Native .upgraph Fusion, Compression & ONNX Export up.plot chart">
+  <img src="./graph_formats_dark.svg" width="640" alt=".upgraph Fusion, Compression & ONNX Export up.plot chart">
 </picture>
 
 Full source: [`main.up`](./main.up) | Raw output: [`output.txt`](./output.txt)

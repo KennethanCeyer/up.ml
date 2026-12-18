@@ -1,6 +1,6 @@
 # Edge Serving & Quantization
 
-`up.ml` compiles ahead-of-time to small native binaries (5 to 10 MB RSS for inference harnesses, zero Python interpreter) and includes post-training quantization plus OpenAI-compatible HTTP/SSE payload formatters.
+`up.ml` compiles ahead-of-time to small standalone executables (5 to 10 MB RSS for inference harnesses, no Python interpreter) and includes post-training quantization plus OpenAI-compatible HTTP/SSE payload formatters.
 
 ## INT8 & INT4 Post-Training Quantization
 
@@ -36,7 +36,7 @@ func main() {
 
 ## Deployment Targets
 
-- **Linux / macOS / Windows native binaries**: `up build -O3 -o ml-server server.up`
+- **Linux / macOS / Windows executables**: `up build -O3 -o ml-server server.up`
 - **Alpine / musl static containers**: `up build -O3 --target x86_64-linux-musl`
 - **WebAssembly (`wasm32-wasi`)**: `up build -O3 --target wasm32-wasi`
 - **Mobile (Android JNI / iOS Mach-O)**: cross-compile via `up build --target aarch64-linux-android` or `--target aarch64-apple-ios`

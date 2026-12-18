@@ -4,7 +4,7 @@ This guide explains the functional and systems primitives built directly into `u
 
 ## Receiver Extensions and Scoped Execution
 
-Native `up` slices convert directly to tensors through type receiver extensions (`[float].toTensor()`, `[[float]].toTensor()`, and `NdArrayView.toTensor()`). Execution state such as gradient tracking, mixed precision, and device placement stays scoped to trailing blocks so resources clean up automatically on block exit.
+Standard `up` slices convert directly to tensors through type receiver extensions (`[float].toTensor()`, `[[float]].toTensor()`, and `NdArrayView.toTensor()`). Execution state such as gradient tracking, mixed precision, and device placement stays scoped to trailing blocks so resources clean up automatically on block exit.
 
 ```up
 import { autocastScope, noGradScope, randn, toTensor, zeros } from up.ml
@@ -91,7 +91,7 @@ kernels=2 eliminated=3 cacheHits=1 y0=-0.6251
 
 ## Parallel Execution and Reactive Training Streams
 
-`MlFlowPool` dispatches matrix multiplications, attention heads, data prefetching (`AsyncDataLoader`), RL episode rollouts (`parallelRolloutEpisodes`), and asynchronous `.safetensors` writes (`saveCheckpointAsync`) across native `upflow` worker threads. `ReactiveTrainer` exposes scalar streams (`WatchScalar` and `MetricStream`) for exponential moving averages, NaN guards, and early stopping.
+`MlFlowPool` dispatches matrix multiplications, attention heads, data prefetching (`AsyncDataLoader`), RL episode rollouts (`parallelRolloutEpisodes`), and asynchronous `.safetensors` writes (`saveCheckpointAsync`) across `upflow` worker threads. `ReactiveTrainer` exposes scalar streams (`WatchScalar` and `MetricStream`) for exponential moving averages, NaN guards, and early stopping.
 
 ```up
 import { MlFlowPool, ReactiveTrainer, parallelRolloutEpisodes, randn } from up.ml

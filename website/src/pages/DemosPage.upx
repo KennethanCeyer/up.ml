@@ -142,7 +142,7 @@ func ClassicalDemosTab() {
       <div className="ml-demo-card">
         <div className="ml-demo-head">
           <h2 className="ml-h3">1. LinearRegression (Ridge L2 + GD)</h2>
-          <span className="ml-pill tnum">up.ml real run · {linRes.ms.toFixed(2)} ms</span>
+          <span className="ml-pill tnum">{linRes.ms.toFixed(2)} ms</span>
         </div>
         <div className="ml-grid-2" style={{ alignItems: "center" }}>
           <div>
@@ -265,7 +265,7 @@ func ClassicalDemosTab() {
 
         <div className="ml-demo-card">
           <div className="ml-demo-head">
-            <h2 className="ml-h3">5. KnnClassifier (3-Class Nearest Neighbor)</h2>
+            <h2 className="ml-h3">5. KnnClassifier (3 Classes, Nearest Neighbor)</h2>
             <span className="ml-pill tnum">{knnRes.ms.toFixed(2)} ms</span>
           </div>
           <div className="ml-grid-3">
@@ -324,11 +324,11 @@ func NeuralDemosTab() {
     <div>
       <div className="ml-demo-card">
         <div className="ml-demo-head">
-          <h2 className="ml-h3">6. SimpleCnn (Conv2d + ReLU + MaxPool2d + Linear) — Draw 8×8 Pattern</h2>
-          <span className="ml-pill tnum">up.ml real run · {cnnRes.ms.toFixed(2)} ms</span>
+          <h2 className="ml-h3">6. SimpleCnn (Conv2d + ReLU + MaxPool2d + Linear): Draw 8×8 Pattern</h2>
+          <span className="ml-pill tnum">{cnnRes.ms.toFixed(2)} ms</span>
         </div>
         <p className="ml-muted" style={{ marginBottom: 14 }}>
-          Click pixels on the 8×8 canvas or select a preset. The real up.ml SimpleCnn trains and runs separated eng.inference right in your browser.
+          Click pixels on the 8×8 canvas or pick a preset. SimpleCnn trains and runs eng.inference directly in the browser.
         </p>
         <div className="ml-grid-2" style={{ alignItems: "start" }}>
           <div>
@@ -389,7 +389,7 @@ func NeuralDemosTab() {
       <div className="ml-grid-2">
         <div className="ml-demo-card">
           <div className="ml-demo-head">
-            <h2 className="ml-h3">7. Autograd MLP — XOR (Train + eng.inference)</h2>
+            <h2 className="ml-h3">7. Autograd MLP: XOR (Train + eng.inference)</h2>
             <span className="ml-pill tnum">{xorRes.ms.toFixed(2)} ms</span>
           </div>
           <div className="ml-grid-3">
@@ -415,7 +415,7 @@ func NeuralDemosTab() {
 
         <div className="ml-demo-card">
           <div className="ml-demo-head">
-            <h2 className="ml-h3">8. Autograd MLP — Sine Regression</h2>
+            <h2 className="ml-h3">8. Autograd MLP: Sine Regression</h2>
             <span className="ml-pill tnum">{sinRes.ms.toFixed(2)} ms</span>
           </div>
           <div className="ml-grid-2">
@@ -459,8 +459,8 @@ func NeuralDemosTab() {
 
       <div className="ml-demo-card">
         <div className="ml-demo-head">
-          <h2 className="ml-h3">9. Sequential.infer() — Folded BatchNorm1d + Zero-Copy Dropout</h2>
-          <span className="ml-pill tnum">{seqInfRes.ms.toFixed(2)} ms · infer parity diff {seqInfRes.data[6].toFixed(6)}</span>
+          <h2 className="ml-h3">9. Sequential.infer(): Folded BatchNorm1d + Zero-Copy Dropout</h2>
+          <span className="ml-pill tnum">{seqInfRes.ms.toFixed(2)} ms | parity diff {seqInfRes.data[6].toFixed(6)}</span>
         </div>
         <div className="ml-grid-2">
           <StepSlider label="Input x0" min={-15} max={15} step={1} value={seqIn0} onChange={setSeqIn0} valueFormatter={(v) => (v / 10).toFixed(1)} />
@@ -499,8 +499,8 @@ func SeqTransformerDemosTab() {
     <div>
       <div className="ml-demo-card">
         <div className="ml-demo-head">
-          <h2 className="ml-h3">10. RnnLayer, LstmLayer, and GruLayer — Live 4-Step Sequence</h2>
-          <span className="ml-pill tnum">up.ml real run · {rnnRes.ms.toFixed(2)} ms</span>
+          <h2 className="ml-h3">10. RnnLayer, LstmLayer, and GruLayer (4 Step Sequence)</h2>
+          <span className="ml-pill tnum">{rnnRes.ms.toFixed(2)} ms</span>
         </div>
         <div className="ml-grid-2">
           <div>
@@ -512,7 +512,7 @@ func SeqTransformerDemosTab() {
           <div className="ml-bar-list">
             {[
               { name: "RnnLayer (Elman Tanh)", mean: rnnRes.data[0], h0: rnnRes.data[1], h1: rnnRes.data[2] },
-              { name: "LstmLayer (4-Gate Cell)", mean: rnnRes.data[3], h0: rnnRes.data[4], h1: rnnRes.data[5] },
+              { name: "LstmLayer (4 Gate Cell)", mean: rnnRes.data[3], h0: rnnRes.data[4], h1: rnnRes.data[5] },
               { name: "GruLayer (Reset/Update)", mean: rnnRes.data[6], h0: rnnRes.data[7], h1: rnnRes.data[8] },
             ].map((row) => (
               <div key={row.name} className="ml-bar-row">
@@ -532,7 +532,7 @@ func SeqTransformerDemosTab() {
       <div className="ml-demo-card">
         <div className="ml-demo-head">
           <h2 className="ml-h3">11. MultiheadAttention (Flash) + RoPE + SwiGLU + TransformerBlock</h2>
-          <span className="ml-pill tnum">{trRes.ms.toFixed(2)} ms · Flash parity diff {trRes.data[4].toExponential(1)}</span>
+          <span className="ml-pill tnum">{trRes.ms.toFixed(2)} ms | Flash diff {trRes.data[4].toExponential(1)}</span>
         </div>
         <div className="ml-controls-row" style={{ marginBottom: 14 }}>
           <div>
@@ -613,10 +613,10 @@ func LlmDemosTab() {
     <div className="ml-demo-card">
       <div className="ml-demo-head">
         <h2 className="ml-h3">12. Live LlmModel + KvCache Generation (Llama 3, Qwen 3, Gemma 3)</h2>
-        <span className="ml-pill tnum">up.ml real forwardToken · {llmRes.ms.toFixed(2)} ms</span>
+        <span className="ml-pill tnum">forwardToken | {llmRes.ms.toFixed(2)} ms</span>
       </div>
       <p className="ml-muted" style={{ marginBottom: 14 }}>
-        Executes the actual up.ml LlmModel (RMSNorm, RoPE, GQA, QK-Norm / GeGLU, incremental KvCache, and llmGenerateSampled) compiled by uptrans.
+        Runs up.ml LlmModel (RMSNorm, RoPE, GQA, QK-Norm / GeGLU, incremental KvCache, and llmGenerateSampled) compiled by uptrans.
       </p>
       <div className="ml-controls-row" style={{ marginBottom: 14 }}>
         <div>
@@ -715,7 +715,7 @@ func PeftRlDemosTab() {
       <div className="ml-demo-card">
         <div className="ml-demo-head">
           <h2 className="ml-h3">13. PEFT Adapters (LoRA, DoRA, QLoRA, RewardModelHead & DPO)</h2>
-          <span className="ml-pill tnum">up.ml real run · {peftRes.ms.toFixed(2)} ms</span>
+          <span className="ml-pill tnum">{peftRes.ms.toFixed(2)} ms</span>
         </div>
         <div className="ml-grid-3" style={{ marginBottom: 14 }}>
           <StepSlider label="Adapter Rank r" min={1} max={8} step={1} value={peftRank} onChange={setPeftRank} valueFormatter={(v) => `r=${v}`} />
@@ -823,7 +823,7 @@ func EdgeGraphDemosTab() {
       <div className="ml-demo-card">
         <div className="ml-demo-head">
           <h2 className="ml-h3">16. Edge Serving (INT8, INT4 & EdgeServingEngine)</h2>
-          <span className="ml-pill tnum">up.ml real run · {quantRes.ms.toFixed(2)} ms</span>
+          <span className="ml-pill tnum">{quantRes.ms.toFixed(2)} ms</span>
         </div>
         <div className="ml-grid-2" style={{ marginBottom: 14 }}>
           <StepSlider label="Input x0" min={-15} max={15} step={1} value={qX0} onChange={setQX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
@@ -843,7 +843,7 @@ func EdgeGraphDemosTab() {
       <div className="ml-demo-card">
         <div className="ml-demo-head">
           <h2 className="ml-h3">17. .upgraph Binary, ONNX Export & LazyTensor Fusion</h2>
-          <span className="ml-pill tnum">up.ml real run · {upgRes.ms.toFixed(2)} ms</span>
+          <span className="ml-pill tnum">{upgRes.ms.toFixed(2)} ms</span>
         </div>
         <div style={{ marginBottom: 12 }}>
           <SegmentedControl options={ACT_OPTS} value={ugAct} onChange={setUgAct} ariaLabel="Graph activation" />
@@ -874,17 +874,17 @@ export func DemosPage() {
   return (
     <div className="ml-page">
       <div className="ml-demo-badge">
-        <span>100% Isomorphic up.ml → uptrans ES2022</span>
-        <span>·</span>
-        <span>{modelCount} Live Model Suites</span>
-        <span>·</span>
+        <span>up.ml via uptrans ES2022</span>
+        <span>|</span>
+        <span>{modelCount} Model Suites</span>
+        <span>|</span>
         <span>Device: {runtimeDevice}</span>
-        <span>·</span>
-        <span>Native LLVM Parity Verified ({"< 1e-6"})</span>
+        <span>|</span>
+        <span>CLI Parity Checked ({"< 1e-6"})</span>
       </div>
       <h1 className="ml-h1">Live Browser ML Inference Demos</h1>
       <p className="ml-lead">
-        Every model on this page runs the exact same up.ml .up source code directly in your browser via uptrans — zero backend servers, zero JavaScript rewrites, and verified numerical parity with native LLVM up binaries.
+        Each demo compiles the up.ml .up model code to ES2022 via uptrans and runs directly in the browser without a backend server, verified against compiled LLVM runs.
       </p>
 
       <Tabs tabs={DEMO_TABS} activeId={activeTab} onChange={setActiveTab} ariaLabel="Live ML model demo categories" />

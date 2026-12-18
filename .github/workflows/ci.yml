@@ -183,7 +183,7 @@ jobs:
             UP_NO_AUTO_DISPATCH=1 up test --coverage --min-coverage 95 --no-cache tests/
             UP_NO_AUTO_DISPATCH=1 UP_ML_NO_NATIVE=1 up test --no-cache tests/perf_and_ergonomics_test.up tests/web_demos_test.up
           fi
-          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.1/uptrans-darwin-arm64" \
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.1/uptrans-darwin-aarch64" \
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UPTRANS_BIN="$HOME/.local/bin/uptrans" node scripts/verify-web-inference.mjs

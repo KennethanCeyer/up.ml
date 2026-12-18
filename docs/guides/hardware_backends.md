@@ -1,10 +1,10 @@
-# Native Multi-Backend Hardware Support (CPU, CUDA, MPS, TPU, ROCm, Vulkan, XPU)
+# Multi-Backend Hardware Support (CPU, CUDA, MPS, TPU, ROCm, Vulkan, XPU)
 
-`up.ml` exposes a uniform, first-class `Device` abstraction with automatic runtime hardware discovery via `up`'s direct C ABI (`c.hasLib`) and lexical device scoping (`with withDevice(ctx, dev)`).
+`up.ml` exposes a uniform `Device` abstraction with automatic runtime hardware discovery via `up`'s direct C ABI (`c.hasLib`) and lexical device scoping (`with withDevice(ctx, dev)`).
 
 ## Supported Backends
 
-| Backend | Constructor | Runtime Probe | Native Acceleration Stack |
+| Backend | Constructor | Runtime Probe | Acceleration Stack |
 | --- | --- | --- | --- |
 | **CPU** | `deviceCpu()` | Always available | LLVM 18 `-O3` auto-vectorized kernels + `up`/`down` M:N thread pool |
 | **NVIDIA CUDA** | `deviceCuda(index)` | `libcublas.so` / `libcudart.so` / `/dev/nvidia0` / `nvcuda.dll` | cuBLAS / CUDA Runtime FFI via `@c.extern` |
@@ -37,4 +37,4 @@ func main() {
 
 ## Portable Fallback Guarantee
 
-When an explicit accelerator device (such as `deviceMps()` or `deviceTpu(0)`) is targeted on a machine without that physical hardware, `up.ml` preserves full device metadata and routes compute transparently through the deterministic native LLVM `-O3` kernels so pipelines remain reproducible across platforms.
+When an explicit accelerator device (such as `deviceMps()` or `deviceTpu(0)`) is targeted on a machine without that physical hardware, `up.ml` preserves full device metadata and routes compute transparently through the deterministic LLVM `-O3` CPU kernels so pipelines remain reproducible across platforms.

@@ -16,7 +16,7 @@ export const DOC_CHAPTERS = [
       {
         id: "fluent-receivers-scopes",
         heading: "1. Receiver Extensions, Fluent N-D Autograd & Trailing-Block Scopes",
-        body: "Convert native slices and up.num views directly via [float].toTensor(), [[float]].toTensor(), and NdArrayView.toTensor(), chain N-D broadcasted operations fluently, and scope execution with trailing blocks (noGradScope, enableGradScope, withDeviceScope, autocastScope, sequential).",
+        body: "Convert standard slices and up.num views directly via [float].toTensor(), [[float]].toTensor(), and NdArrayView.toTensor(), chain N-D broadcasted operations fluently, and scope execution with trailing blocks (noGradScope, enableGradScope, withDeviceScope, autocastScope, sequential).",
         codeTitle: "fluent_chain.up",
         codeLang: "up",
         code: `import { CrossEntropyLoss, autocastScope, noGradScope, randn, toTensor, zeros } from up.ml
@@ -84,7 +84,7 @@ func main() {
       {
         id: "upflow-reactive",
         heading: "4. upflow Parallelism & Reactive Watch Streams",
-        body: "Scale matmul, batched matmul, multi-head attention, gradient accumulation, prefetching DataLoaders, RL rollouts, and async .safetensors checkpointing across native upflow worker threads, while wiring early stopping and NaN guards declaratively onto ReactiveTrainer.loss.stream().",
+        body: "Scale matmul, batched matmul, multi-head attention, gradient accumulation, prefetching DataLoaders, RL rollouts, and async .safetensors checkpointing across upflow worker threads, while wiring early stopping and NaN guards declaratively onto ReactiveTrainer.loss.stream().",
         codeTitle: "upflow_reactive.up",
         codeLang: "up",
         code: `import { MlFlowPool, ReactiveTrainer, parallelRolloutEpisodes, randn } from up.ml
@@ -192,7 +192,7 @@ func main() {
       {
         id: "architecture-overview",
         heading: "End-to-End Architecture",
-        body: "up.ml unifies reverse-mode autograd, neural networks, classical ML, LLM inference, LoRA fine-tuning, RL, and quantized edge serving inside a single native library.",
+        body: "up.ml unifies reverse-mode autograd, neural networks, classical ML, LLM inference, LoRA fine-tuning, RL, and quantized edge serving inside a single package.",
         demo: {
           light: "/diagrams/ml_architecture_light.svg",
           dark: "/diagrams/ml_architecture_dark.svg",
@@ -279,7 +279,7 @@ func main() {
       {
         id: "training-components",
         heading: "Core Training Primitives",
-        body: "up.ml bundles initialization, mini-batch sampling, optimizers, learning-rate schedules, mixed-precision scaling, exponential moving averages, and safetensors serialization in one native package.",
+        body: "up.ml bundles initialization, mini-batch sampling, optimizers, learning-rate schedules, mixed-precision scaling, exponential moving averages, and safetensors serialization in one package.",
         table: {
           headers: ["Subsystem", "up.ml Primitives"],
           rows: [
@@ -529,7 +529,7 @@ func main() {
       {
         id: "arch-matrix",
         heading: "Architecture and Model Support",
-        body: "loadLlmConfig automatically detects architecture details from config.json. All 3 model families run natively with KV-Cache and LLVM O3 optimization.",
+        body: "loadLlmConfig automatically detects architecture details from config.json. All 3 model families run with KV-Cache and LLVM O3 optimization.",
         table: {
           headers: ["Model Family", "Norm Type", "Activation", "Attention & RoPE", "4L Decode (LLVM O3)"],
           rows: [
@@ -631,7 +631,7 @@ func main() {
           light: "/examples/07_llm_hub_llama_qwen_gemma/termrec_gemma_light.svg",
           dark: "/examples/07_llm_hub_llama_qwen_gemma/termrec_gemma_dark.svg",
           alt: "Gemma 3 open-weight terminal recording",
-          caption: "Live termrec capture running 18 layer BF16 Gemma 3 (262k vocab) natively in up.ml.",
+          caption: "Live termrec capture running 18 layer BF16 Gemma 3 (262k vocab) in up.ml.",
         },
         codeTitle: "kaggle_hub.up",
         codeLang: "up",
@@ -816,7 +816,7 @@ func main() {
     slug: "hpo",
     group: "Models & Fine-Tuning",
     title: "Hyperparameter Optimization (HPO)",
-    description: "Tune models natively with SearchSpace, Grid, Random, TPE Bayesian, GP-UCB, MedianPruner, Successive Halving/ASHA, Hyperband, and Population-Based Training.",
+    description: "Tune models with SearchSpace, Grid, Random, TPE Bayesian, GP-UCB, MedianPruner, Successive Halving/ASHA, Hyperband, and Population-Based Training.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/hpo.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
     sections: [
@@ -920,7 +920,7 @@ func main() {
       {
         id: "device-scopes",
         heading: "Hardware Probing and Lexical Scopes",
-        body: "deviceAuto selects the highest-priority available accelerator on the host and falls back to native LLVM O3 CPU execution. Use DeviceContext and withDevice (or MlRuntime with autocast) to scope placement cleanly.",
+        body: "deviceAuto selects the highest-priority available accelerator on the host and falls back to LLVM O3 CPU execution. Use DeviceContext and withDevice (or MlRuntime with autocast) to scope placement cleanly.",
         codeTitle: "devices.up",
         codeLang: "up",
         code: `import { DeviceContext, deviceAuto, listAvailableDevices, withDevice } from up.ml
@@ -1005,7 +1005,7 @@ func main() {
   {
     slug: "model-graph-and-onnx",
     group: "Systems & Deployment",
-    title: "Native Model Graph (.upgraph) & ONNX",
+    title: "Model Graph (.upgraph) & ONNX",
     description: "Build symbolic-shape graphs with control flow, fuse operators, compress up to 7.76x smaller than ONNX, and convert bidirectionally with ONNX IR v9.",
     editUrl: "https://github.com/KennethanCeyer/up.ml/blob/main/docs/guides/model_graph_and_onnx.md",
     issueUrl: "https://github.com/KennethanCeyer/up.ml/issues/new",
@@ -1013,7 +1013,7 @@ func main() {
       {
         id: "upgraph-compression-fusion",
         heading: "Operator Fusion, Adaptive Compression, and ONNX Interop",
-        body: "Native .upgraph (UPGR v1) uses interned varint symbols, adaptive FP16/BF16/INT8/INT4/SparseCSR/DeltaRLE weight packing, symbolic dimensions, control-flow subgraphs, and FNV-64a integrity trailers. saveOnnx() lowers fused nodes back to standard ONNX Opset 18 operators automatically.",
+        body: ".upgraph (UPGR v1) uses interned varint symbols, adaptive FP16/BF16/INT8/INT4/SparseCSR/DeltaRLE weight packing, symbolic dimensions, control-flow subgraphs, and FNV-64a integrity trailers. saveOnnx() lowers fused nodes back to standard ONNX Opset 18 operators automatically.",
         demo: {
           light: "/examples/13_inference_and_graph_export/graph_formats_light.svg",
           dark: "/examples/13_inference_and_graph_export/graph_formats_dark.svg",

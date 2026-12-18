@@ -1,6 +1,6 @@
-# Native Model Graph (.upgraph) and Bidirectional ONNX Conversion
+# Model Graph (.upgraph) and Bidirectional ONNX Conversion
 
-This guide explains how to define, optimize, compress, export, and execute standalone computation graphs in `up.ml`. It covers the native `.upgraph` (`UPGR v1`) binary container, operator fusion passes, adaptive weight compression, and bidirectional ONNX Protobuf (IR v9, Opset 18) conversion.
+This guide explains how to define, optimize, compress, export, and execute standalone computation graphs in `up.ml`. It covers the `.upgraph` (`UPGR v1`) binary container, operator fusion passes, adaptive weight compression, and bidirectional ONNX Protobuf (IR v9, Opset 18) conversion.
 
 ## Format Capabilities
 
@@ -12,7 +12,7 @@ Standard interchange formats such as ONNX Protobuf and Safetensors with external
 | Adaptive FP16, BF16, INT8, INT4, Sparse CSR, and Delta RLE | Yes (up to 7.76x smaller) | Manual QDQ nodes | F32, F16, and BF16 only |
 | Symbolic dynamic dimensions (`batch`, `seq_len`) | Yes | Yes | No |
 | Structured control-flow subgraphs (`If`, `Loop`, `Scan`) | Yes | Limited | No |
-| Native fused operators (`FusedLinearBiasAct`, `FusedResidualRMSNorm`) | Yes | Custom domains required | No |
+| Built-in fused operators (`FusedLinearBiasAct`, `FusedResidualRMSNorm`) | Yes | Custom domains required | No |
 | Embedded training metadata (loss, optimizer, LR, LoRA rank) | Yes | No | External string map |
 | Built-in FNV-64a integrity checksum trailer | Yes | No | No |
 

@@ -11,14 +11,14 @@ export const BENCH_ENV = {
     "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/50138682270",
     "compilers": {
         "up": "up 0.3.0 (-O3, embedded libLLVM 18 + lld 18 + AVX-512/AVX2 SIMD)",
-        "cpp_eigen": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)"
+        "cpp_eigen": "C++20 Eigen 3.4.0 (-O3, 1 thread)"
     },
     "peerLibraries": {
         "torch": "PyTorch 2.16.0+cpu (1 thread)",
         "jax": "JAX 0.12.1 (CPU jit, 1 thread)",
         "tf": "TensorFlow 2.22.0 (CPU graph, 1 thread)",
         "ort": "ONNX Runtime 1.32.0 (CPU, 1 thread)",
-        "cpp_eigen": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)"
+        "cpp_eigen": "C++20 Eigen 3.4.0 (-O3, 1 thread)"
     }
 }
 
@@ -38,7 +38,7 @@ export const BENCH_SUITES = [
                 "highlight": true
             },
             {
-                "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
+                "lang": "C++20 Eigen 3.4.0 (-O3, 1 thread)",
                 "value": 37.1,
                 "peerLib": true
             },
@@ -79,7 +79,7 @@ export const BENCH_SUITES = [
                 "highlight": true
             },
             {
-                "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
+                "lang": "C++20 Eigen 3.4.0 (-O3, 1 thread)",
                 "value": 34.4,
                 "peerLib": true
             },
@@ -144,7 +144,7 @@ export const BENCH_SUITES = [
                 "peerLib": true
             },
             {
-                "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
+                "lang": "C++20 Eigen 3.4.0 (-O3, 1 thread)",
                 "value": 1253.8,
                 "peerLib": true
             }
@@ -165,7 +165,7 @@ export const BENCH_SUITES = [
                 "highlight": true
             },
             {
-                "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
+                "lang": "C++20 Eigen 3.4.0 (-O3, 1 thread)",
                 "value": 30.9,
                 "peerLib": true
             },
@@ -206,7 +206,7 @@ export const BENCH_SUITES = [
                 "highlight": true
             },
             {
-                "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
+                "lang": "C++20 Eigen 3.4.0 (-O3, 1 thread)",
                 "value": 58.5,
                 "peerLib": true
             },
@@ -251,7 +251,7 @@ export const BENCH_SUITES = [
                 "highlight": true
             },
             {
-                "lang": "C++20 Eigen 3.4.0 (-O3 native, 1 thread)",
+                "lang": "C++20 Eigen 3.4.0 (-O3, 1 thread)",
                 "value": 6.2,
                 "peerLib": true
             },

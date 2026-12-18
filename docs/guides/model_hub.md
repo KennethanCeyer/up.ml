@@ -1,6 +1,6 @@
 # External Model Hub (`up.ml.hub.huggingface` & `up.ml.hub.kaggle`)
 
-Never commit multi-hundred-MB `.safetensors` or `.gguf` weight files into Git repositories. Instead, `up.ml` provides native Hub clients under `up.ml.hub.huggingface` and `up.ml.hub.kaggle` that fetch open-weight checkpoints on demand into a local cache (`~/.cache/up.ml/{huggingface,kaggle}`) and load them directly into `CompactLlmModel` and `HfTokenizer`.
+Never commit multi-hundred-MB `.safetensors` or `.gguf` weight files into Git repositories. Instead, `up.ml` provides built-in Hub clients under `up.ml.hub.huggingface` and `up.ml.hub.kaggle` that fetch open-weight checkpoints on demand into a local cache (`~/.cache/up.ml/{huggingface,kaggle}`) and load them directly into `CompactLlmModel` and `HfTokenizer`.
 
 ## HuggingFace Hub (`import up.ml.hub.huggingface`)
 

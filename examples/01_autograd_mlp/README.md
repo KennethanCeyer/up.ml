@@ -1,6 +1,6 @@
 # 01: Reverse-Mode Tape Training & Inference
 
-Trains a 2-layer SiLU MLP with Huber loss, gradient clipping, AdamW, and cosine annealing, then runs inference on trained and unseen vectors.
+Trains a 2 layer SiLU MLP with Huber loss, gradient clipping, AdamW, and cosine annealing, then runs inference on trained and unseen vectors.
 
 ## Core Code
 

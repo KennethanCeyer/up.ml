@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 882 304" width="882" height="304" role="img" aria-label="up.ml end-to-end architecture">
   <rect width="882" height="304" fill="#000000" rx="10" />
   <text x="28" y="34" font-family="'Gilroy', Inter, system-ui, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">up.ml End-to-End Pipeline</text>
-  <text x="854" y="34" text-anchor="end" font-family="'Roboto Mono', monospace" font-size="11" fill="#A1A1AA">LLVM -O3 native binary, zero Python runtime</text>
+  <text x="854" y="34" text-anchor="end" font-family="'Roboto Mono', monospace" font-size="11" fill="#A1A1AA">LLVM -O3 executable, zero Python runtime</text>
   
       <rect x="28" y="58" width="184" height="196" rx="8" fill="#0A0A0A" stroke="#3F3F46" stroke-width="1" />
       <rect x="40" y="70" width="24" height="18" rx="4" fill="#FFFFFF" />

@@ -16,7 +16,7 @@ For a matrix multiplication $Y = X W$ with $X \in \mathbb{R}^{B \times D_{\text{
 
 $$\frac{\partial \mathcal{L}}{\partial X} = \bar{Y} W^{\top}, \qquad \frac{\partial \mathcal{L}}{\partial W} = X^{\top} \bar{Y}$$
 
-Why reverse-mode dominates deep learning: when $\mathcal{L} \in \mathbb{R}$ is scalar and the network has $P$ parameters, a single backward pass computes **all $P$ partial derivatives** in $O(1)$ times the forward cost (compared to $O(P)$ forward passes for finite differences or forward-mode AD).
+Why reverse-mode is standard in deep learning: when $\mathcal{L} \in \mathbb{R}$ is scalar and the network has $P$ parameters, a single backward pass computes **all $P$ partial derivatives** in $O(1)$ times the forward cost (compared to $O(P)$ forward passes for finite differences or forward-mode AD).
 
 ### Numerical Stability: LogSumExp, `logSoftmaxRows`, and `bceWithLogitsLoss`
 
