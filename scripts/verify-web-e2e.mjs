@@ -118,8 +118,8 @@ class CDP {
   }
 }
 
-async function waitForWs(port) {
-  for (let i = 0; i < 80; i++) {
+async function waitForWs(port, getStderr) {
+  for (let i = 0; i < 250; i++) {
     try {
       const res = await fetch(`http://127.0.0.1:${port}/json/list`);
       const pages = await res.json();
@@ -128,13 +128,15 @@ async function waitForWs(port) {
     } catch {}
     await new Promise((r) => setTimeout(r, 120));
   }
-  throw new Error("Timed out waiting for Chrome CDP endpoint");
+  const detail = getStderr ? `\nChrome stderr:\n${getStderr()}` : "";
+  throw new Error(`Timed out waiting for Chrome CDP endpoint on port ${port}${detail}`);
 }
 
 const urlArgIdx = process.argv.indexOf("--url");
 const externalUrl = urlArgIdx >= 0 ? process.argv[urlArgIdx + 1] : null;
 const chromeBin = findChrome();
 const cdpPort = 9300 + Math.floor(Math.random() * 500);
+const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "upml-e2e-chrome-"));
 
 let staticSrv = null;
 let baseUrl = externalUrl;
@@ -154,15 +156,20 @@ const chrome = spawn(
     "--no-sandbox",
     "--disable-gpu",
     "--disable-dev-shm-usage",
+    `--user-data-dir=${userDataDir}`,
     `--remote-debugging-port=${cdpPort}`,
     "about:blank",
   ],
   { stdio: ["ignore", "pipe", "pipe"] }
 );
+let chromeStderr = "";
+chrome.stderr.on("data", (chunk) => {
+  chromeStderr = (chromeStderr + chunk.toString()).slice(-4000);
+});
 
 let failures = 0;
 try {
-  const wsUrl = await waitForWs(cdpPort);
+  const wsUrl = await waitForWs(cdpPort, () => chromeStderr);
   const ws = new WebSocket(wsUrl);
   await new Promise((res, rej) => {
     ws.onopen = res;
@@ -310,6 +317,9 @@ try {
 } finally {
   chrome.kill("SIGKILL");
   if (staticSrv) staticSrv.close();
+  try {
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  } catch {}
 }
 
 if (failures > 0) {
