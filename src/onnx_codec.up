@@ -8,6 +8,7 @@ import time
 import { GraphAttr, GraphDType, GraphNode, GraphTensorSpec, GraphWeight, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrInts, graphAttrStr } from graph_ir
 import { UpBinReader, UpBinWriter, decodeUpGraph, encodeUpGraph } from graph_codec
 import { optimizeModelGraph } from graph_opt
+import mlFormatShape from tensor
 
 ## Convert a GraphDType to its official ONNX TensorProto.DataType integer code.
 ## @param dt GraphDType variant.
@@ -243,11 +244,14 @@ func pbSkipField(r: UpBinReader, wireType: int) -> nil {
     if wireType == 0 {
         _ = r.readVarUInt()
     } else if wireType == 1 {
+        if r.pos + 8 > r.total { throw Error("pbSkipField: truncated 64-bit field") }
         r.pos += 8
     } else if wireType == 2 {
         n = r.readVarUInt()
+        if n < 0 || r.pos + n > r.total { throw Error("pbSkipField: truncated length-delimited field") }
         r.pos += n
     } else if wireType == 5 {
+        if r.pos + 4 > r.total { throw Error("pbSkipField: truncated 32-bit field") }
         r.pos += 4
     } else {
         throw Error("pbSkipField: unsupported wire type " + str(wireType))
@@ -271,6 +275,7 @@ func onnxDecodeTensor(data: Bytes) -> GraphWeight {
             dims.push(r.readVarUInt())
         } else if fn == 1 && wt == 2 {
             blen = r.readVarUInt()
+            if r.pos + blen > r.total { throw Error("onnxDecodeTensor: truncated dims payload") }
             endP = r.pos + blen
             while r.pos < endP { dims.push(r.readVarUInt()) }
         } else if fn == 2 && wt == 0 {
@@ -279,12 +284,14 @@ func onnxDecodeTensor(data: Bytes) -> GraphWeight {
             vals.push(r.readF32())
         } else if fn == 4 && wt == 2 {
             blen = r.readVarUInt()
+            if r.pos + blen > r.total { throw Error("onnxDecodeTensor: truncated float_data payload") }
             cnt = blen / 4
             for _ in range(cnt) { vals.push(r.readF32()) }
         } else if fn == 8 && wt == 2 {
             name = r.readStr()
         } else if fn == 9 && wt == 2 {
             blen = r.readVarUInt()
+            if r.pos + blen > r.total { throw Error("onnxDecodeTensor: truncated raw_data payload") }
             if dtypeCode == 11 {
                 cnt = blen / 8
                 for _ in range(cnt) { vals.push(r.readF64()) }
@@ -294,6 +301,13 @@ func onnxDecodeTensor(data: Bytes) -> GraphWeight {
             }
         } else {
             pbSkipField(r, wt)
+        }
+    }
+    if len(dims) > 0 && len(vals) > 0 {
+        expectedElems = 1
+        for i in range(len(dims)) { expectedElems *= dims[i] }
+        if expectedElems != len(vals) {
+            throw Error("onnxDecodeTensor(" + name + "): shape mismatch (expected " + mlFormatShape(dims) + " = " + str(expectedElems) + " elems, actual [" + str(len(vals)) + "])")
         }
     }
     w = GraphWeight(name, dims, vals, WeightEncoding.RawF32)
@@ -423,15 +437,23 @@ func onnxDecodeValueInfo(data: Bytes) -> GraphTensorSpec {
 ## @param data Raw .onnx Protobuf bytes.
 ## @return Parsed ModelGraph.
 func importFromOnnxBytes(data: Bytes) -> ModelGraph {
+    if data.len() == 0 {
+        throw Error("importFromOnnxBytes: empty ONNX buffer")
+    }
     r = UpBinReader(data)
     g = ModelGraph("imported_onnx", 18)
+    hasGraph = false
     while r.pos < r.total {
         tag = r.readVarUInt()
         fn = tag >> 3
         wt = tag & 7
+        if fn == 0 {
+            throw Error("importFromOnnxBytes: invalid protobuf field tag 0")
+        }
         if fn == 2 && wt == 2 {
             g.producer = r.readStr()
         } else if fn == 7 && wt == 2 {
+            hasGraph = true
             gLen = r.readVarUInt()
             gr = UpBinReader(r.readBytesSlice(gLen))
             while gr.pos < gr.total {
@@ -467,6 +489,9 @@ func importFromOnnxBytes(data: Bytes) -> ModelGraph {
             }
         } else { pbSkipField(r, wt) }
     }
+    if !hasGraph {
+        throw Error("importFromOnnxBytes: invalid ONNX ModelProto (missing GraphProto)")
+    }
     return g
 }
 
@@ -482,6 +507,9 @@ func saveOnnx(path: str, g: ModelGraph) -> int {
 ## @param path Source .onnx file path.
 ## @return Imported ModelGraph.
 func loadOnnx(path: str) -> ModelGraph {
+    if !file.exists(path) {
+        throw Error("loadOnnx: file not found: " + path)
+    }
     return importFromOnnxBytes(file.readBytes(path))
 }
 

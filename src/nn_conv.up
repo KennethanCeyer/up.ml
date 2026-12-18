@@ -2,7 +2,7 @@
 
 import math
 import extUpmlConv2dF64, mlNativeIsAvailable from native_backend
-import Tensor from tensor
+import Tensor, mlShapeDiagnostic from tensor
 import zeros, randn, mlDynTensor, DynOp from autograd_core
 import autograd_ops
 import NamedParam, Module from nn_modules
@@ -45,9 +45,15 @@ class Conv1d {
     ## @param x Input feature tensor.
     ## @return Convolved output tensor.
     func forward(x: Tensor) -> Tensor {
+        if len(x.shape) != 2 && len(x.shape) != 3 {
+            throw Error(mlShapeDiagnostic("Conv1d", "[B>0, " + str(this.inChannels) + ", L]", x.shape))
+        }
         was2d = len(x.shape) == 2
         inp = was2d ? x.unsqueeze(0) : x
         bSz = inp.shape[0]; cin = inp.shape[1]; inL = inp.shape[2]
+        if bSz <= 0 || cin != this.inChannels || inL + 2 * this.padding < this.kernelSize {
+            throw Error(mlShapeDiagnostic("Conv1d", "[B>0, " + str(this.inChannels) + ", L>=" + str(this.kernelSize - 2 * this.padding) + "]", x.shape))
+        }
         outL = (inL + 2 * this.padding - this.kernelSize) / this.stride + 1
         out = listFill(bSz * this.outChannels * outL, 0.0)
         for b in range(bSz) {
@@ -127,10 +133,16 @@ class Conv2d {
     ## @param x Input spatial feature map.
     ## @return Convolved output feature map.
     func forward(x: Tensor) -> Tensor {
+        if len(x.shape) != 3 && len(x.shape) != 4 {
+            throw Error(mlShapeDiagnostic("Conv2d", "[B>0, " + str(this.inChannels) + ", H, W]", x.shape))
+        }
         was3d = len(x.shape) == 3
         inp = was3d ? x.unsqueeze(0) : x
         bSz = inp.shape[0]; cin = inp.shape[1]; h = inp.shape[2]; wd = inp.shape[3]
         kh = this.kernelSize; kw = this.kernelSize
+        if bSz <= 0 || cin != this.inChannels || h + 2 * this.padding < kh || wd + 2 * this.padding < kw {
+            throw Error(mlShapeDiagnostic("Conv2d", "[B>0, " + str(this.inChannels) + ", H>=" + str(kh - 2 * this.padding) + ", W>=" + str(kw - 2 * this.padding) + "]", x.shape))
+        }
         oh = (h + 2 * this.padding - kh) / this.stride + 1
         ow = (wd + 2 * this.padding - kw) / this.stride + 1
         out = listFill(bSz * this.outChannels * oh * ow, 0.0)

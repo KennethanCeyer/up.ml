@@ -1232,4 +1232,20 @@
         grid-column: 1 / -1;
         grid-row: 2;
     }
+    .ml-demo-card .ml-controls-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+    .ml-demo-card .ml-demo-actions .ml-btn {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+}
+
+.eco-tab-btn:focus-visible,
+.eco-text-link:focus-visible,
+.ml-chip:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
 }

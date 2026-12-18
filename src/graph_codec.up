@@ -5,6 +5,7 @@ import file
 import math
 import { GraphNode, GraphSubgraph, GraphWeight, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrInts, graphAttrStr, graphDTypeFromTag, graphDTypeTag, weightEncodingFromTag, weightEncodingTag } from graph_ir
 import bf16BitsToFloat, f16BitsToFloat from weights
+import mlFormatShape from tensor
 
 ## Compute a deterministic FNV-1a 64 bit integrity hash split into [lo32, hi30] limbs for exact parity across native 64-bit and JS/Web runtimes.
 ## @param data Raw binary buffer.
@@ -770,8 +771,16 @@ func decodeUpGraph(data: Bytes) -> ModelGraph {
         enc = weightEncodingFromTag(r.readU8())
         nD = r.readVarUInt()
         sh = List<int>()
-        for _ in range(nD) { sh.push(r.readVarUInt()) }
+        expectedElems = 1
+        for _ in range(nD) {
+            dimV = r.readVarUInt()
+            sh.push(dimV)
+            expectedElems *= dimV
+        }
         vals = decodeWeightPayload(r, enc)
+        if nD > 0 && expectedElems != len(vals) {
+            throw Error("decodeUpGraph(" + wName + "): shape mismatch (expected " + mlFormatShape(sh) + " = " + str(expectedElems) + " elems, actual [" + str(len(vals)) + "])")
+        }
         _ = g.addWeight(wName, sh, vals, enc)
     }
 
@@ -810,6 +819,9 @@ func saveUpGraph(path: str, g: ModelGraph) -> int {
 ## @param path Source .upgraph path.
 ## @return Decoded ModelGraph.
 func loadUpGraph(path: str) -> ModelGraph {
+    if !file.exists(path) {
+        throw Error("loadUpGraph: file not found: " + path)
+    }
     raw = file.readBytes(path)
     return decodeUpGraph(raw)
 }

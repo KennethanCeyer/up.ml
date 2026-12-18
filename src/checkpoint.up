@@ -5,7 +5,7 @@ import file
 import json
 import math
 import time
-import { Tensor } from tensor
+import { Tensor, mlFormatShape } from tensor
 import { SafetensorsFile, saveSafetensorsF32 } from weights
 import { upGraphChecksum } from graph_codec
 
@@ -84,16 +84,25 @@ class CheckpointBundle {
         this.optimDatas.push(data)
     }
 
-    ## Restore a named model parameter tensor in place from this bundle.
+    ## Restore a named model parameter tensor in place from this bundle, validating exact shape compatibility.
     ## @param name Parameter key.
     ## @param dst Target Tensor whose data buffer will be overwritten.
     ## @return True if restored, false if key was missing.
     func restoreModelTensor(name: str, dst: Tensor) -> bool {
         for i in range(len(this.modelNames)) {
             if this.modelNames[i] == name {
+                savedShape = this.modelShapes[i]
                 src = this.modelDatas[i]
-                n = min(len(src), len(dst.data))
-                for k in range(n) { dst.data[k] = src[k] }
+                sameShape = len(savedShape) == len(dst.shape)
+                if sameShape {
+                    for d in range(len(savedShape)) {
+                        if savedShape[d] != dst.shape[d] { sameShape = false; break }
+                    }
+                }
+                if !sameShape || len(src) != len(dst.data) {
+                    throw Error("CheckpointBundle.restoreModelTensor(" + name + "): shape mismatch (expected " + mlFormatShape(dst.shape) + ", actual " + mlFormatShape(savedShape) + ")")
+                }
+                for k in range(len(src)) { dst.data[k] = src[k] }
                 return true
             }
         }
@@ -297,5 +306,27 @@ class CheckpointManager {
     ## @return Restored best CheckpointBundle.
     func loadBest() -> CheckpointBundle {
         return this.loadFromManifest(this.dir + "/best.json")
+    }
+
+    ## Load the latest integrity-verified checkpoint, falling back to best.json or older retained step snapshots if latest.json or its weights are corrupted.
+    ## @return Restored verified CheckpointBundle.
+    func loadLatestOrFallback() -> CheckpointBundle {
+        latestPath = this.dir + "/latest.json"
+        if this.verify(latestPath) {
+            return this.loadFromManifest(latestPath)
+        }
+        bestPath = this.dir + "/best.json"
+        if this.verify(bestPath) {
+            return this.loadFromManifest(bestPath)
+        }
+        idx = len(this.savedSteps) - 1
+        while idx >= 0 {
+            cand = this.metaPathFor(this.savedSteps[idx])
+            if this.verify(cand) {
+                return this.loadFromManifest(cand)
+            }
+            idx -= 1
+        }
+        throw Error("CheckpointManager: no valid checkpoint available for recovery in " + this.dir)
     }
 }

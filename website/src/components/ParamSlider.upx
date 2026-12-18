@@ -1,0 +1,53 @@
+import { useId } from 'react'
+
+export func ParamSlider({
+  label,
+  min,
+  max,
+  step = 1,
+  value,
+  onChange,
+  valueFormatter,
+  disabled = false,
+  ariaLabel,
+}) {
+  const inputId = useId();
+  const formatted = valueFormatter ? valueFormatter(value) : String(value);
+  const span = max - min;
+  const pct = span > 0 ? Math.max(0, Math.min(100, ((value - min) / span) * 100)) : 0;
+
+  return (
+    <div className={disabled ? "ml-slider is-disabled" : "ml-slider"}>
+      <div className="ml-slider-head">
+        <label htmlFor={inputId} className="ml-slider-label">{label}</label>
+        <output htmlFor={inputId} className="ml-slider-val tnum">{formatted}</output>
+      </div>
+      <div className="ml-slider-track-wrap">
+        <div className="ml-slider-rail" aria-hidden="true">
+          <div className="ml-slider-fill" style={{ width: `${pct.toFixed(1)}%` }} />
+        </div>
+        <input
+          id={inputId}
+          type="range"
+          className="ml-slider-input"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          disabled={disabled}
+          aria-label={ariaLabel || label}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={value}
+          aria-valuetext={formatted}
+          onChange={(e) => {
+            const next = Number(e.target.value);
+            if (!Number.isNaN(next) && onChange) {
+              onChange(next);
+            }
+          }}
+        />
+      </div>
+    </div>
+  );
+}

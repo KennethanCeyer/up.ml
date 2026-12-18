@@ -2,7 +2,7 @@
 
 import math
 import mlClamp from device
-import Tensor, AutogradEngine from tensor
+import Tensor, AutogradEngine, mlShapeDiagnostic from tensor
 
 ## Dense affine projection layer computing x * W + b with Xavier initialization.
 class LinearLayer {
@@ -28,6 +28,9 @@ class LinearLayer {
     ## @param x Input tensor of shape [batch, inDim].
     ## @return Output tensor of shape [batch, outDim].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        if len(x.shape) != 2 || x.shape[0] <= 0 || x.shape[1] != this.inDim {
+            throw Error(mlShapeDiagnostic("LinearLayer", "[B>0, " + str(this.inDim) + "]", x.shape))
+        }
         return eng.linear(x, this.weight, this.bias)
     }
 
@@ -59,6 +62,10 @@ class LayerNormLayer {
     ## @param x Input tensor of shape [rows, dim].
     ## @return Normalized tensor of shape [rows, dim].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        dim = this.gamma.size
+        if len(x.shape) != 2 || x.shape[0] <= 0 || x.shape[1] != dim {
+            throw Error(mlShapeDiagnostic("LayerNormLayer", "[B>0, " + str(dim) + "]", x.shape))
+        }
         return eng.layerNorm(x, this.gamma, this.beta, this.eps)
     }
 
@@ -88,6 +95,10 @@ class RmsNormLayer {
     ## @param x Input tensor of shape [rows, dim].
     ## @return Normalized tensor of shape [rows, dim].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        dim = this.weight.size
+        if len(x.shape) != 2 || x.shape[0] <= 0 || x.shape[1] != dim {
+            throw Error(mlShapeDiagnostic("RmsNormLayer", "[B>0, " + str(dim) + "]", x.shape))
+        }
         return eng.rmsNorm(x, this.weight, this.eps)
     }
 
@@ -150,6 +161,10 @@ class Conv2dLayer {
     ## @param x Input tensor of shape [inCh, H, W].
     ## @return Output feature map of shape [outCh, outH, outW].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
+        inCh = this.weight.shape[1]
+        if len(x.shape) != 3 || x.shape[0] != inCh || x.shape[1] <= 0 || x.shape[2] <= 0 {
+            throw Error(mlShapeDiagnostic("Conv2dLayer", "[" + str(inCh) + ", H>0, W>0]", x.shape))
+        }
         return eng.conv2d(x, this.weight, this.stride, this.pad)
     }
 
@@ -593,8 +608,17 @@ class Conv1dLayer {
     ## @param x Input tensor of shape [inCh, seqLen].
     ## @return Output tensor of shape [outCh, outLen].
     func forward(eng: AutogradEngine, x: Tensor) -> Tensor {
-        x4 = eng.reshape(x, [this.inCh, 1, x.shape[1]])
-        y4 = eng.conv2d(x4, this.weight, this.stride, this.pad)
+        if len(x.shape) != 2 || x.shape[0] != this.inCh || x.shape[1] <= 0 {
+            throw Error(mlShapeDiagnostic("Conv1dLayer", "[" + str(this.inCh) + ", L>0]", x.shape))
+        }
+        seqIn = x
+        if this.pad > 0 {
+            xt = eng.transpose2D(x)
+            z = eng.zeros([this.pad, this.inCh], false)
+            seqIn = eng.transpose2D(eng.concatRows(eng.concatRows(z, xt), z))
+        }
+        x4 = eng.reshape(seqIn, [this.inCh, 1, seqIn.shape[1]])
+        y4 = eng.conv2d(x4, this.weight, this.stride, 0)
         return eng.reshape(y4, [this.outCh, y4.shape[2]])
     }
 

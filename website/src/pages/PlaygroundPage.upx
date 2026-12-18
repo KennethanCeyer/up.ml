@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CodeBlock, SegmentedControl, StepSlider, Tabs } from 'wrapup'
+import { CodeBlock, SegmentedControl, Tabs } from 'wrapup'
+import { ParamSlider as StepSlider } from '../components/ParamSlider.upx'
 import { webDemoLlmGenerate, webDemoQuantServingLive } from '../../../src/web_demos.up'
 
 const PG_LLM_VOCAB = [

@@ -5,10 +5,10 @@ import math
 import Tensor from tensor
 import extUpmlAdamwStepF32, extUpmlAdamwStepF64Mv32, extUpmlSgdStepF64, mlNativeIsAvailable from native_backend
 
-## Clip the global L2 norm of parameter gradients in place when it exceeds maxNorm.
+## Clip the global L2 norm of parameter gradients in place when it exceeds maxNorm, sanitizing NaN/Inf and avoiding float64 square overflow.
 ## @param params List of trainable Tensor parameters.
 ## @param maxNorm Maximum allowed L2 gradient norm.
-## @return Unclipped global L2 gradient norm before scaling.
+## @return Unclipped global L2 gradient norm before scaling (after non-finite sanitization).
 ## @example
 ## import { AutogradEngine, clipGradNorm, deviceCpu } from up.ml
 ## func main() {
@@ -19,14 +19,36 @@ import extUpmlAdamwStepF32, extUpmlAdamwStepF64Mv32, extUpmlSgdStepF64, mlNative
 ##     print("norm=" + formatFloat(norm, 2))
 ## }
 func clipGradNorm(params: List<Tensor>, maxNorm: float) -> float {
-    totSq = 0.0
+    lim = maxNorm > 0.0 ? maxNorm : 0.0
+    maxAbs = 0.0
     for pi in range(len(params)) {
         p = params[pi]
-        for i in range(p.size) { totSq += p.grad[i] * p.grad[i] }
+        for i in range(p.size) {
+            g = p.grad[i]
+            if g != g {
+                p.grad[i] = 0.0
+            } else if g > 1e300 {
+                p.grad[i] = lim
+            } else if g < -1e300 {
+                p.grad[i] = -lim
+            }
+            ag = abs(p.grad[i])
+            if ag > maxAbs { maxAbs = ag }
+        }
     }
-    norm = sqrt(totSq)
-    if norm > maxNorm && norm > 1e-12 {
-        sc = maxNorm / norm
+    if maxAbs <= 1e-300 { return 0.0 }
+    invMax = 1.0 / maxAbs
+    scaledSq = 0.0
+    for pi in range(len(params)) {
+        p = params[pi]
+        for i in range(p.size) {
+            r = p.grad[i] * invMax
+            scaledSq += r * r
+        }
+    }
+    norm = maxAbs * sqrt(scaledSq)
+    if norm > lim && norm > 1e-12 {
+        sc = lim / norm
         for pi in range(len(params)) {
             p = params[pi]
             for i in range(p.size) { p.grad[i] *= sc }
@@ -347,20 +369,24 @@ class StepLrScheduler {
     }
 }
 
-## Clamp every element of parameter gradients into [-clipValue, +clipValue] in place.
+## Clamp every element of parameter gradients into [-clipValue, +clipValue] in place, zeroing NaN entries.
 ## @param params List of trainable Tensor parameters.
 ## @param clipValue Positive upper bound on each scalar gradient magnitude.
-## @return Total number of gradient elements clamped.
+## @return Total number of gradient elements clamped or sanitized.
 func clipGradValue(params: List<Tensor>, clipValue: float) -> int {
     lim = abs(clipValue)
     clamped = 0
     for pi in range(len(params)) {
         p = params[pi]
         for i in range(p.size) {
-            if p.grad[i] > lim {
+            g = p.grad[i]
+            if g != g {
+                p.grad[i] = 0.0
+                clamped += 1
+            } else if g > lim {
                 p.grad[i] = lim
                 clamped += 1
-            } else if p.grad[i] < -lim {
+            } else if g < -lim {
                 p.grad[i] = -lim
                 clamped += 1
             }

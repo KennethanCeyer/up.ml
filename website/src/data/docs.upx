@@ -137,7 +137,7 @@ func main() {
       {
         id: "upkg-manifest",
         heading: "Declare in upkg.toml",
-        body: "Declare up.ml and pin the up v0.3.0 toolchain in your project's upkg.toml manifest.",
+        body: "Declare up.ml and pin the up v0.4.2 toolchain in your project's upkg.toml manifest.",
         codeTitle: "upkg.toml",
         codeLang: "toml",
         code: `[package]
@@ -146,7 +146,7 @@ version = "0.1.0"
 entry = "src/main.up"
 
 [toolchain]
-up = "0.3.0"
+up = "0.4.2"
 
 [dependencies]
 "up.ml" = "0.1.0"`,

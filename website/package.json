@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Official ml.uplang.dev documentation website for up.ml, built in .upx with React 19, wrapup v0.2.4, and uptrans.",
+  "description": "Official ml.uplang.dev documentation website for up.ml, built in .upx with React 19, wrapup v0.2.14, and uptrans.",
   "scripts": {
     "gen-docs": "node ../scripts/gen-docs.mjs",
     "check-docs": "node ../scripts/gen-docs.mjs --check",
@@ -15,6 +15,6 @@
     "katex": "^0.19.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "wrapup": "https://github.com/KennethanCeyer/wrapup/releases/download/v0.2.12/wrapup-0.2.12.tgz"
+    "wrapup": "https://github.com/KennethanCeyer/wrapup/releases/download/v0.2.14/wrapup-0.2.14.tgz"
   }
 }

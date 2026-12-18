@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { SegmentedControl, StepSlider, Tabs } from 'wrapup'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SegmentedControl, Tabs } from 'wrapup'
+import { ParamSlider as StepSlider } from '../components/ParamSlider.upx'
 import { deviceAuto } from '../../../src/device.up'
 import {
   WebCnnSession,
@@ -136,6 +137,29 @@ func timedRun(fn) {
   return { data, ms: Math.max(0.01, t1 - t0) };
 }
 
+func LiveProgressBar({ label, value, max, meta, running = false }) {
+  const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+  return (
+    <div className={running ? "ml-progress-wrap is-running" : "ml-progress-wrap"}>
+      <div className="ml-progress-head">
+        <span className="ml-progress-label">{label}</span>
+        <span className="ml-progress-meta tnum">{meta || `${value} / ${max} (${Math.round(pct)}%)`}</span>
+      </div>
+      <div
+        className="ml-progress-track"
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={max}
+        aria-valuenow={value}
+        aria-valuetext={meta || `${value} of ${max}`}
+      >
+        <div className="ml-progress-fill" style={{ width: `${pct.toFixed(1)}%` }} />
+      </div>
+    </div>
+  );
+}
+
 func svgPointFromEvent(e, vbW, vbH) {
   const rect = e.currentTarget.getBoundingClientRect();
   return {
@@ -144,7 +168,7 @@ func svgPointFromEvent(e, vbW, vbH) {
   };
 }
 
-func ClassicalDemosTab() {
+func ClassicalDemosTab({ onStatus }) {
   // 1. LinearRegression (interactive click-to-add points)
   const [linPts, setLinPts] = useState(DEFAULT_LINREG);
   const [linXRaw, setLinXRaw] = useState(60);
@@ -277,12 +301,39 @@ func ClassicalDemosTab() {
               <div className="ml-kpi"><div className="ml-kpi-val tnum">{linRes.data[3].toFixed(4)}</div><div className="ml-kpi-label">R² Fit</div></div>
             </div>
             <div className="ml-lab-toolbar">
-              <button type="button" className="ml-chip" onClick={() => setLinPts(DEFAULT_LINREG)}>Reset Points</button>
-              <span className="ml-muted" style={{ alignSelf: "center" }}>Tap chart to add data points</span>
+              <button
+                type="button"
+                className="ml-chip"
+                onClick={() => {
+                  setLinPts(DEFAULT_LINREG);
+                  setLinXRaw(60);
+                  setLinL2Raw(0);
+                  onStatus("LinearRegression reset to 6 default samples.");
+                }}
+              >
+                Reset
+              </button>
+              <span className="ml-muted" style={{ alignSelf: "center" }}>Tap chart (or press Enter) to add points</span>
             </div>
           </div>
           <div className="ml-chart-wrap">
-            <svg viewBox="0 0 320 180" className="ml-svg-chart ml-svg-interactive" onClick={onLinSvgClick} role="img" aria-label="LinearRegression interactive plot">
+            <svg
+              viewBox="0 0 320 180"
+              className="ml-svg-chart ml-svg-interactive"
+              tabIndex={0}
+              onClick={onLinSvgClick}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  const nx = Number((linXRaw / 10).toFixed(2));
+                  const ny = Number((linRes.data[0] + 1.2).toFixed(2));
+                  setLinPts((prev) => [...prev.slice(-23), { x: nx, y: ny }]);
+                  onStatus(`Added LinearRegression point (${nx}, ${ny}).`);
+                }
+              }}
+              role="button"
+              aria-label="LinearRegression interactive plot. Click or press Enter to add a data point."
+            >
               <line x1="28" y1="156" x2="300" y2="156" stroke="currentColor" strokeOpacity="0.2" />
               <line x1="28" y1="16" x2="28" y2="156" stroke="currentColor" strokeOpacity="0.2" />
               <line
@@ -407,6 +458,16 @@ func ClassicalDemosTab() {
           <div className="ml-badge-row" style={{ marginBottom: 10 }}>
             <span className="ml-badge-pill tnum">PC1: {pcaRes.data[0].toFixed(3)}</span>
             <span className="ml-badge-pill tnum">PC2: {pcaRes.data[1].toFixed(3)}</span>
+            <button
+              type="button"
+              className="ml-chip"
+              onClick={() => {
+                setPcaQ0(14); setPcaQ1(24); setPcaQ2(-6); setPcaQ3(12);
+                onStatus("PCA query vector reset to defaults.");
+              }}
+            >
+              Reset
+            </button>
           </div>
           <svg viewBox="0 0 240 160" className="ml-svg-chart" role="img" aria-label="PCA 4D to 2D projection scatter">
             <line x1="16" y1="80" x2="224" y2="80" stroke="currentColor" strokeOpacity="0.2" />
@@ -444,8 +505,40 @@ func ClassicalDemosTab() {
             <span className="ml-badge-pill tnum">d0: {knnRes.data[2].toFixed(2)}</span>
             <span className="ml-badge-pill tnum">d1: {knnRes.data[3].toFixed(2)}</span>
             <span className="ml-badge-pill tnum">d2: {knnRes.data[4].toFixed(2)}</span>
+            <button
+              type="button"
+              className="ml-chip"
+              onClick={() => {
+                setKnnK(3); setKnnXRaw(2); setKnnYRaw(9);
+                onStatus("KnnClassifier query reset (k=3).");
+              }}
+            >
+              Reset
+            </button>
           </div>
-          <svg viewBox="0 0 216 180" className="ml-svg-chart ml-svg-interactive" onClick={onKnnSvgClick} role="img" aria-label="KnnClassifier interactive neighborhood">
+          <svg
+            viewBox="0 0 216 180"
+            className="ml-svg-chart ml-svg-interactive"
+            tabIndex={0}
+            onClick={onKnnSvgClick}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight") {
+                e.preventDefault();
+                setKnnXRaw((v) => Math.min(15, v + 2));
+              } else if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                setKnnXRaw((v) => Math.max(-15, v - 2));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setKnnYRaw((v) => Math.min(15, v + 2));
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setKnnYRaw((v) => Math.max(-15, v - 2));
+              }
+            }}
+            role="application"
+            aria-label="KnnClassifier interactive neighborhood. Click or use arrow keys to move the query point."
+          >
             {(() => {
               const qx = 18 + ((knnXRaw / 10 + 1.6) / 3.2) * 180;
               const qy = 6 + ((1.6 - knnYRaw / 10) / 3.2) * 168;
@@ -478,13 +571,15 @@ func ClassicalDemosTab() {
   );
 }
 
-func NeuralDemosTab() {
-  // 6. SimpleCnn with stateful WebCnnSession + pointer drag-to-draw
+func NeuralDemosTab({ onStatus }) {
+  // 6. SimpleCnn with stateful WebCnnSession + pointer drag-to-draw + live Auto Train / Stop / Reset
   const cnnSessionRef = useRef(null);
   const paintValRef = useRef(1.0);
   const paintingRef = useRef(false);
   const [cnnPixels, setCnnPixels] = useState(() => webDemoCnnPreset(2));
   const [cnnStats, setCnnStats] = useState({ epochs: 14, loss: 0.0007, acc: 1.0, trainMs: 0 });
+  const [cnnHistory, setCnnHistory] = useState(() => [{ ep: 1, loss: 1.32 }, { ep: 14, loss: 0.0007 }]);
+  const [cnnPlaying, setCnnPlaying] = useState(false);
 
   // 7. Autograd MLP XOR
   const [xorEp, setXorEp] = useState(70);
@@ -497,6 +592,7 @@ func NeuralDemosTab() {
   const [sinEp, setSinEp] = useState(70);
   const [sinX, setSinX] = useState(5);
   const [sinPlaying, setSinPlaying] = useState(false);
+  const [sinHistory, setSinHistory] = useState(() => []);
 
   // 9. Sequential.infer() live dropout + seed comparison
   const [seqIn0, setSeqIn0] = useState(4);
@@ -512,6 +608,7 @@ func NeuralDemosTab() {
       const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
       cnnSessionRef.current = sess;
       setCnnStats({ epochs: Math.trunc(st[2]), loss: st[0], acc: st[1], trainMs: Math.max(0.01, t1 - t0) });
+      setCnnHistory([{ ep: 1, loss: 1.32 }, { ep: Math.trunc(st[2]), loss: st[0] }]);
     }
     return cnnSessionRef.current;
   };
@@ -521,18 +618,45 @@ func NeuralDemosTab() {
     return timedRun(() => sess.predict(cnnPixels));
   }, [cnnPixels, cnnStats.epochs]);
 
-  const handleRetrainCnn = () => {
+  const trainCnnStep = (stepEpochs) => {
     const sess = ensureCnn();
-    const res = timedRun(() => sess.train(5));
-    setCnnStats({ epochs: Math.trunc(res.data[2]), loss: res.data[0], acc: res.data[1], trainMs: res.ms });
+    const res = timedRun(() => sess.train(stepEpochs));
+    const ep = Math.trunc(res.data[2]);
+    const loss = res.data[0];
+    const acc = res.data[1];
+    setCnnStats({ epochs: ep, loss, acc, trainMs: res.ms });
+    setCnnHistory((prev) => [...prev.slice(-29), { ep, loss }]);
+    return { ep, loss, acc };
+  };
+
+  const handleRetrainCnn = () => {
+    const st = trainCnnStep(5);
+    onStatus(`SimpleCnn trained to epoch ${st.ep} (loss ${st.loss.toFixed(4)}, acc ${(st.acc * 100).toFixed(0)}%).`);
   };
 
   const handleResetCnn = () => {
+    setCnnPlaying(false);
     const sess = new WebCnnSession(101);
     const res = timedRun(() => sess.train(1));
     cnnSessionRef.current = sess;
-    setCnnStats({ epochs: Math.trunc(res.data[2]), loss: res.data[0], acc: res.data[1], trainMs: res.ms });
+    const ep = Math.trunc(res.data[2]);
+    const loss = res.data[0];
+    setCnnStats({ epochs: ep, loss, acc: res.data[1], trainMs: res.ms });
+    setCnnHistory([{ ep, loss }]);
+    onStatus(`SimpleCnn weights reset to epoch ${ep} (loss ${loss.toFixed(4)}).`);
   };
+
+  useEffect(() => {
+    if (!cnnPlaying) return;
+    const id = setInterval(() => {
+      const st = trainCnnStep(1);
+      if (st.ep >= 30) {
+        setCnnPlaying(false);
+        onStatus(`SimpleCnn auto-training completed at epoch ${st.ep} (loss ${st.loss.toFixed(4)}, acc ${(st.acc * 100).toFixed(0)}%).`);
+      }
+    }, 180);
+    return () => clearInterval(id);
+  }, [cnnPlaying]);
 
   const setPixelAt = (idx, val) => {
     setCnnPixels((prev) => {
@@ -566,12 +690,33 @@ func NeuralDemosTab() {
     paintingRef.current = false;
   };
 
+  const onCnnCellKeyDown = (idx, e) => {
+    let targetIdx = -1;
+    if (e.key === "ArrowRight") {
+      targetIdx = (idx % 8) < 7 ? idx + 1 : idx;
+    } else if (e.key === "ArrowLeft") {
+      targetIdx = (idx % 8) > 0 ? idx - 1 : idx;
+    } else if (e.key === "ArrowDown") {
+      targetIdx = idx + 8 < 64 ? idx + 8 : idx;
+    } else if (e.key === "ArrowUp") {
+      targetIdx = idx - 8 >= 0 ? idx - 8 : idx;
+    }
+    if (targetIdx >= 0 && targetIdx !== idx && typeof document !== "undefined") {
+      e.preventDefault();
+      const nextEl = document.querySelector(`.ml-pixel-cell[data-px="${targetIdx}"]`);
+      if (nextEl && nextEl.focus) {
+        nextEl.focus();
+      }
+    }
+  };
+
   useEffect(() => {
     if (!xorPlaying) return;
     const id = setInterval(() => {
       setXorEp((prev) => {
         if (prev >= 110) {
           setXorPlaying(false);
+          onStatus("Autograd MLP XOR training completed at 110 epochs.");
           return 110;
         }
         return prev + 10;
@@ -586,6 +731,7 @@ func NeuralDemosTab() {
       setSinEp((prev) => {
         if (prev >= 110) {
           setSinPlaying(false);
+          onStatus("Autograd MLP Sine regression training completed at 110 epochs.");
           return 110;
         }
         return prev + 10;
@@ -607,6 +753,14 @@ func NeuralDemosTab() {
     [seqIn0, seqIn1, seqDropRaw, seqSeed]
   );
 
+  useEffect(() => {
+    const mseVal = sinRes.data[2] || 0;
+    setSinHistory((prev) => {
+      if (prev.length > 0 && prev[prev.length - 1].ep === sinEp) return prev;
+      return [...prev.slice(-11), { ep: sinEp, mse: mseVal }];
+    });
+  }, [sinEp, sinRes]);
+
   return (
     <div>
       <div className="ml-demo-card">
@@ -615,14 +769,14 @@ func NeuralDemosTab() {
           <span className="ml-badge-pill tnum">infer {cnnRes.ms.toFixed(2)} ms · {cnnStats.epochs} ep (loss {cnnStats.loss.toFixed(4)})</span>
         </div>
         <p className="ml-muted" style={{ marginBottom: 14 }}>
-          Draw or drag across the 8×8 canvas with mouse or touch. <code>WebCnnSession</code> trains live via <code>AutogradEngine</code> and runs sub-ms <code>eng.inference</code> on every stroke.
+          Draw or drag across the 8×8 canvas with mouse, touch, or arrow keys + Space. <code>WebCnnSession</code> trains live via <code>AutogradEngine</code> and runs sub-ms <code>eng.inference</code> on every stroke.
         </p>
         <div className="ml-grid-2" style={{ alignItems: "start" }}>
           <div>
             <div
               className="ml-pixel-grid"
               role="group"
-              aria-label="8x8 drawable input grid"
+              aria-label="8x8 drawable input grid (arrow keys navigate, Space toggles)"
               onPointerMove={onCnnPointerMove}
               onPointerUp={onCnnPointerUp}
               onPointerCancel={onCnnPointerUp}
@@ -633,27 +787,80 @@ func NeuralDemosTab() {
                   key={idx}
                   type="button"
                   data-px={idx}
+                  aria-pressed={val > 0.5}
                   className={val > 0.5 ? "ml-pixel-cell on" : "ml-pixel-cell"}
                   onPointerDown={(e) => onCnnPointerDown(idx, e)}
+                  onKeyDown={(e) => onCnnCellKeyDown(idx, e)}
                   onClick={(e) => { if (e.detail === 0) setPixelAt(idx, val > 0.5 ? 0.0 : 1.0); }}
-                  aria-label={`Pixel ${idx}`}
+                  aria-label={`Pixel row ${Math.floor(idx / 8) + 1} col ${(idx % 8) + 1} (${val > 0.5 ? "on" : "off"})`}
                 />
               ))}
             </div>
             <div className="ml-lab-toolbar">
               {CNN_LABELS.map((lbl, idx) => (
-                <button key={lbl} type="button" className="ml-chip" onClick={() => setCnnPixels(webDemoCnnPreset(idx))}>
+                <button
+                  key={lbl}
+                  type="button"
+                  className="ml-chip"
+                  onClick={() => {
+                    setCnnPixels(webDemoCnnPreset(idx));
+                    onStatus(`Loaded SimpleCnn preset: ${lbl}.`);
+                  }}
+                >
                   {lbl}
                 </button>
               ))}
-              <button type="button" className="ml-chip" onClick={() => setCnnPixels(new Array(64).fill(0.0))}>
+              <button
+                type="button"
+                className="ml-chip"
+                onClick={() => {
+                  setCnnPixels(new Array(64).fill(0.0));
+                  onStatus("Cleared 8x8 SimpleCnn canvas.");
+                }}
+              >
                 Clear
               </button>
             </div>
-            <div className="ml-lab-toolbar">
-              <button type="button" className="ml-chip is-active" onClick={handleRetrainCnn}>+5 Train Epochs</button>
-              <button type="button" className="ml-chip" onClick={handleResetCnn}>Reset Weights (1 ep)</button>
+            <div className="ml-demo-actions">
+              <button
+                type="button"
+                className="ml-chip is-active"
+                onClick={() => {
+                  if (cnnStats.epochs >= 30) {
+                    const sess = new WebCnnSession(101);
+                    const res = timedRun(() => sess.train(1));
+                    cnnSessionRef.current = sess;
+                    setCnnStats({ epochs: Math.trunc(res.data[2]), loss: res.data[0], acc: res.data[1], trainMs: res.ms });
+                    setCnnHistory([{ ep: Math.trunc(res.data[2]), loss: res.data[0] }]);
+                  }
+                  setCnnPlaying(true);
+                  onStatus("Started live SimpleCnn epoch-by-epoch training.");
+                }}
+                disabled={cnnPlaying}
+              >
+                {cnnPlaying ? "Training..." : "Auto Train"}
+              </button>
+              <button
+                type="button"
+                className="ml-chip"
+                onClick={() => {
+                  setCnnPlaying(false);
+                  onStatus(`Stopped SimpleCnn training at epoch ${cnnStats.epochs} (loss ${cnnStats.loss.toFixed(4)}).`);
+                }}
+                disabled={!cnnPlaying}
+              >
+                Stop
+              </button>
+              <button type="button" className="ml-chip" onClick={handleRetrainCnn} disabled={cnnPlaying}>+5 Epochs</button>
+              <button type="button" className="ml-chip" onClick={handleResetCnn}>Reset</button>
             </div>
+            <LiveProgressBar
+              label="CNN Training Progress"
+              value={Math.min(30, cnnStats.epochs)}
+              max={30}
+              running={cnnPlaying}
+              meta={`Epoch ${cnnStats.epochs}/30 · Loss ${cnnStats.loss.toFixed(4)} · Acc ${(cnnStats.acc * 100).toFixed(0)}%`}
+            />
           </div>
           <div>
             <div className="ml-kpi-strip" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginBottom: 14 }}>
@@ -666,7 +873,7 @@ func NeuralDemosTab() {
                 <div className="ml-kpi-label">Top Confidence</div>
               </div>
             </div>
-            <div className="ml-bar-list">
+            <div className="ml-bar-list" style={{ marginBottom: 14 }}>
               {CNN_LABELS.map((lbl, idx) => {
                 const prob = (cnnRes.data[1 + idx] || 0) * 100;
                 const logit = cnnRes.data[5 + idx] || 0;
@@ -683,6 +890,30 @@ func NeuralDemosTab() {
                 );
               })}
             </div>
+            <div className="ml-chart-wrap">
+              <div className="ml-eyebrow" style={{ marginBottom: 4 }}>Live CNN Epoch / Loss Curve ({cnnHistory.length} pts)</div>
+              <svg viewBox="0 0 280 96" className="ml-svg-chart" role="img" aria-label="SimpleCnn live epoch loss curve">
+                <line x1="18" y1="80" x2="266" y2="80" stroke="currentColor" strokeOpacity="0.2" />
+                <line x1="18" y1="12" x2="18" y2="80" stroke="currentColor" strokeOpacity="0.2" />
+                {cnnHistory.length >= 2 && (
+                  <polyline
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    points={cnnHistory.map((pt, i) => {
+                      const px = 18 + (i / Math.max(1, cnnHistory.length - 1)) * 248;
+                      const py = 80 - Math.min(1, pt.loss / 1.5) * 64;
+                      return `${px.toFixed(1)},${py.toFixed(1)}`;
+                    }).join(" ")}
+                  />
+                )}
+                {cnnHistory.map((pt, i) => {
+                  const px = 18 + (i / Math.max(1, cnnHistory.length - 1)) * 248;
+                  const py = 80 - Math.min(1, pt.loss / 1.5) * 64;
+                  return <circle key={i} cx={px.toFixed(1)} cy={py.toFixed(1)} r="2.8" fill="currentColor" />;
+                })}
+              </svg>
+            </div>
           </div>
         </div>
       </div>
@@ -694,22 +925,58 @@ func NeuralDemosTab() {
             <span className="ml-badge-pill tnum">{xorRes.ms.toFixed(2)} ms</span>
           </div>
           <div className="ml-grid-2" style={{ marginBottom: 10 }}>
-            <StepSlider label="Epochs" min={10} max={110} step={10} value={xorEp} onChange={setXorEp} valueFormatter={(v) => `${v}`} />
+            <StepSlider label="Epochs" min={10} max={110} step={10} value={xorEp} onChange={setXorEp} valueFormatter={(v) => `${v} ep`} />
             <StepSlider label="Learning Rate" min={1} max={15} step={1} value={xorLrRaw} onChange={setXorLrRaw} valueFormatter={(v) => (v / 100).toFixed(2)} />
             <StepSlider label="Query x0" min={-10} max={10} step={2} value={xorX0} onChange={setXorX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
             <StepSlider label="Query x1" min={-10} max={10} step={2} value={xorX1} onChange={setXorX1} valueFormatter={(v) => (v / 10).toFixed(1)} />
           </div>
-          <div className="ml-badge-row" style={{ marginBottom: 10 }}>
+          <div className="ml-demo-actions" style={{ marginBottom: 10 }}>
             <button
               type="button"
               className="ml-chip is-active"
               onClick={() => {
-                if (!xorPlaying && xorEp >= 110) setXorEp(10);
-                setXorPlaying((p) => !p);
+                if (xorEp >= 110) setXorEp(10);
+                setXorPlaying(true);
+                onStatus("Started Autograd MLP XOR training animation.");
+              }}
+              disabled={xorPlaying}
+            >
+              {xorPlaying ? "Training..." : "Train Live"}
+            </button>
+            <button
+              type="button"
+              className="ml-chip"
+              onClick={() => {
+                setXorPlaying(false);
+                onStatus(`Stopped MLP XOR at epoch ${xorEp} (loss ${xorRes.data[1].toFixed(4)}, acc ${(xorRes.data[2] * 100).toFixed(0)}%).`);
+              }}
+              disabled={!xorPlaying}
+            >
+              Stop
+            </button>
+            <button
+              type="button"
+              className="ml-chip"
+              onClick={() => {
+                setXorPlaying(false);
+                setXorEp(10);
+                setXorLrRaw(6);
+                setXorX0(-8);
+                setXorX1(8);
+                onStatus("Reset MLP XOR to 10 epochs (lr=0.06).");
               }}
             >
-              {xorPlaying ? "Pause" : "Animate Train"}
+              Reset
             </button>
+          </div>
+          <LiveProgressBar
+            label="XOR Training Epoch"
+            value={xorEp}
+            max={110}
+            running={xorPlaying}
+            meta={`Epoch ${xorEp}/110 · Loss ${xorRes.data[1].toFixed(4)} · Acc ${(xorRes.data[2] * 100).toFixed(0)}%`}
+          />
+          <div className="ml-badge-row" style={{ marginBottom: 10 }}>
             <span className="ml-badge-pill tnum">P(y=1): {(xorRes.data[0] * 100).toFixed(1)}%</span>
             <span className="ml-badge-pill tnum">Loss: {xorRes.data[1].toFixed(4)}</span>
             <span className="ml-badge-pill tnum">Acc: {(xorRes.data[2] * 100).toFixed(0)}%</span>
@@ -749,20 +1016,58 @@ func NeuralDemosTab() {
             <span className="ml-badge-pill tnum">{sinRes.ms.toFixed(2)} ms</span>
           </div>
           <div className="ml-grid-2" style={{ marginBottom: 10 }}>
-            <StepSlider label="Epochs" min={10} max={110} step={10} value={sinEp} onChange={setSinEp} valueFormatter={(v) => `${v}`} />
+            <StepSlider label="Epochs" min={10} max={110} step={10} value={sinEp} onChange={setSinEp} valueFormatter={(v) => `${v} ep`} />
             <StepSlider label="Query x" min={-10} max={10} step={1} value={sinX} onChange={setSinX} valueFormatter={(v) => (v / 10).toFixed(1)} />
           </div>
-          <div className="ml-badge-row" style={{ marginBottom: 10 }}>
+          <div className="ml-demo-actions" style={{ marginBottom: 10 }}>
             <button
               type="button"
               className="ml-chip is-active"
               onClick={() => {
-                if (!sinPlaying && sinEp >= 110) setSinEp(10);
-                setSinPlaying((p) => !p);
+                if (sinEp >= 110) {
+                  setSinEp(10);
+                  setSinHistory([]);
+                }
+                setSinPlaying(true);
+                onStatus("Started Autograd MLP Sine regression training.");
+              }}
+              disabled={sinPlaying}
+            >
+              {sinPlaying ? "Training..." : "Train Live"}
+            </button>
+            <button
+              type="button"
+              className="ml-chip"
+              onClick={() => {
+                setSinPlaying(false);
+                onStatus(`Stopped MLP Sine at epoch ${sinEp} (MSE ${sinRes.data[2].toFixed(4)}).`);
+              }}
+              disabled={!sinPlaying}
+            >
+              Stop
+            </button>
+            <button
+              type="button"
+              className="ml-chip"
+              onClick={() => {
+                setSinPlaying(false);
+                setSinEp(10);
+                setSinX(5);
+                setSinHistory([]);
+                onStatus("Reset MLP Sine regression to 10 epochs.");
               }}
             >
-              {sinPlaying ? "Pause" : "Animate Train"}
+              Reset
             </button>
+          </div>
+          <LiveProgressBar
+            label="Sine Regression Epoch"
+            value={sinEp}
+            max={110}
+            running={sinPlaying}
+            meta={`Epoch ${sinEp}/110 · MSE ${sinRes.data[2].toFixed(4)}`}
+          />
+          <div className="ml-badge-row" style={{ marginBottom: 10 }}>
             <span className="ml-badge-pill tnum">Pred: {sinRes.data[0].toFixed(3)}</span>
             <span className="ml-badge-pill tnum">True: {sinRes.data[1].toFixed(3)}</span>
             <span className="ml-badge-pill tnum">MSE: {sinRes.data[2].toFixed(4)}</span>
@@ -802,6 +1107,11 @@ func NeuralDemosTab() {
               strokeWidth="2.4"
             />
           </svg>
+          {sinHistory.length >= 2 && (
+            <div className="ml-muted tnum" style={{ marginTop: 6, fontSize: 11 }}>
+              Tracked MSE steps: {sinHistory.map((h) => `${h.ep}ep:${h.mse.toFixed(3)}`).join(" → ")}
+            </div>
+          )}
         </div>
       </div>
 
@@ -818,10 +1128,27 @@ func NeuralDemosTab() {
           <StepSlider label="Input x1" min={-15} max={15} step={1} value={seqIn1} onChange={setSeqIn1} valueFormatter={(v) => (v / 10).toFixed(1)} />
           <StepSlider label="Dropout p" min={0} max={70} step={5} value={seqDropRaw} onChange={setSeqDropRaw} valueFormatter={(v) => (v / 100).toFixed(2)} />
         </div>
-        <div className="ml-cta-row" style={{ marginBottom: 14 }}>
-          <button type="button" className="ml-btn ml-btn-primary" onClick={() => setSeqSeed((s) => s + 7)}>
+        <div className="ml-demo-actions" style={{ marginBottom: 14 }}>
+          <button
+            type="button"
+            className="ml-btn ml-btn-primary"
+            onClick={() => {
+              setSeqSeed((s) => s + 7);
+              onStatus(`Resampled Sequential.train() Dropout pass (seed=${seqSeed + 7}).`);
+            }}
+          >
             <i className="ri-shuffle-line" aria-hidden="true" />
             <span>Resample Train Pass (seed={seqSeed})</span>
+          </button>
+          <button
+            type="button"
+            className="ml-btn ml-btn-secondary"
+            onClick={() => {
+              setSeqIn0(4); setSeqIn1(-3); setSeqDropRaw(40); setSeqSeed(29);
+              onStatus("Reset Sequential.infer() inputs and Dropout probability.");
+            }}
+          >
+            Reset
           </button>
         </div>
         <div className="ml-grid-2">
@@ -867,7 +1194,7 @@ func NeuralDemosTab() {
   );
 }
 
-func SeqTransformerDemosTab() {
+func SeqTransformerDemosTab({ onStatus }) {
   const [wav0, setWav0] = useState(2);
   const [wav1, setWav1] = useState(6);
   const [wav2, setWav2] = useState(-3);
@@ -885,11 +1212,12 @@ func SeqTransformerDemosTab() {
     [trSeqLen, trCausal, trScale]
   );
 
-  const applyPreset = (vals) => {
+  const applyPreset = (vals, name) => {
     setWav0(vals[0]);
     setWav1(vals[1]);
     setWav2(vals[2]);
     setWav3(vals[3]);
+    if (name) onStatus(`Applied sequence waveform preset: ${name}.`);
   };
 
   const seqLenN = Math.trunc(trRes.data[0] || 4);
@@ -903,10 +1231,17 @@ func SeqTransformerDemosTab() {
         </div>
         <div className="ml-lab-toolbar" style={{ marginTop: 0, marginBottom: 12 }}>
           {WAVE_PRESETS.map((wp) => (
-            <button key={wp.id} type="button" className="ml-chip" onClick={() => applyPreset(wp.vals)}>
+            <button key={wp.id} type="button" className="ml-chip" onClick={() => applyPreset(wp.vals, wp.label)}>
               {wp.label}
             </button>
           ))}
+          <button
+            type="button"
+            className="ml-chip"
+            onClick={() => applyPreset([2, 6, -3, 8], "Default")}
+          >
+            Reset
+          </button>
         </div>
         <div className="ml-grid-2">
           <div className="ml-grid-2">
@@ -964,6 +1299,16 @@ func SeqTransformerDemosTab() {
           </div>
           <StepSlider label="Sequence Length" min={2} max={6} step={1} value={trSeqLen} onChange={setTrSeqLen} valueFormatter={(v) => `${v} tokens`} />
           <StepSlider label="Signal Scale" min={1} max={15} step={1} value={trScale} onChange={setTrScale} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          <button
+            type="button"
+            className="ml-chip"
+            onClick={() => {
+              setTrSeqLen(4); setTrCausal("1"); setTrScale(5);
+              onStatus("Reset Transformer attention controls to causal 4-token defaults.");
+            }}
+          >
+            Reset
+          </button>
         </div>
         <div className="ml-grid-2" style={{ alignItems: "center" }}>
           <div className="ml-attn-grid-wrap">
@@ -1006,7 +1351,7 @@ func SeqTransformerDemosTab() {
   );
 }
 
-func LlmDemosTab() {
+func LlmDemosTab({ onStatus }) {
   const [llmFamily, setLlmFamily] = useState("1");
   const [promptIds, setPromptIds] = useState([0, 1, 2, 7]);
   const [llmMaxNew, setLlmMaxNew] = useState(6);
@@ -1049,6 +1394,7 @@ func LlmDemosTab() {
       setStreamStep((prev) => {
         if (prev >= llmParsed.genTokens.length) {
           setStreaming(false);
+          onStatus(`LLM KV-Cache decode completed (${llmParsed.genTokens.length} tokens).`);
           return llmParsed.genTokens.length;
         }
         return prev + 1;
@@ -1085,29 +1431,66 @@ func LlmDemosTab() {
         <StepSlider label="Top-P" min={20} max={100} step={5} value={llmTopP} onChange={setLlmTopP} valueFormatter={(v) => (v / 100).toFixed(2)} />
       </div>
 
-      <div className="ml-grid-2" style={{ marginBottom: 16, alignItems: "center" }}>
+      <div className="ml-grid-2" style={{ marginBottom: 12, alignItems: "center" }}>
         <StepSlider label="Max New Tokens" min={1} max={10} step={1} value={llmMaxNew} onChange={setLlmMaxNew} valueFormatter={(v) => `${v} tokens`} />
-        <div className="ml-cta-row" style={{ marginBottom: 0 }}>
-          <button type="button" className="ml-btn ml-btn-primary" onClick={() => setLlmSeed((s) => s + 1)}>
+        <div className="ml-demo-actions" style={{ marginBottom: 0 }}>
+          <button
+            type="button"
+            className="ml-btn ml-btn-primary"
+            onClick={() => {
+              setLlmSeed((s) => s + 1);
+              onStatus(`Resampled LLM decoding with seed=${llmSeed + 1}.`);
+            }}
+          >
             <i className="ri-shuffle-line" aria-hidden="true" />
             <span>Resample (seed={llmSeed})</span>
           </button>
           <button
             type="button"
             className="ml-btn ml-btn-secondary"
+            disabled={streaming}
             onClick={() => {
               setStreamStep(0);
               setStreaming(true);
+              onStatus("Started live token-by-token KV-Cache stream decode.");
             }}
           >
             <i className="ri-play-line" aria-hidden="true" />
-            <span>Stream Decode</span>
+            <span>{streaming ? "Decoding..." : "Stream Decode"}</span>
           </button>
-          <button type="button" className="ml-btn ml-btn-secondary" onClick={() => setPromptIds([0, 1, 2, 7])}>
+          <button
+            type="button"
+            className="ml-btn ml-btn-secondary"
+            disabled={!streaming}
+            onClick={() => {
+              setStreaming(false);
+              onStatus(`Stopped LLM stream decode at ${streamStep}/${llmParsed.genTokens.length} tokens.`);
+            }}
+          >
+            Stop
+          </button>
+          <button
+            type="button"
+            className="ml-btn ml-btn-secondary"
+            onClick={() => {
+              setStreaming(false);
+              setPromptIds([0, 1, 2, 7]);
+              setLlmTemp(7); setLlmTopK(6); setLlmTopP(90); setLlmMaxNew(6); setLlmSeed(42);
+              onStatus("Reset LLM prompt and sampling parameters.");
+            }}
+          >
             Reset
           </button>
         </div>
       </div>
+
+      <LiveProgressBar
+        label="KV-Cache Token Decode"
+        value={streamStep}
+        max={Math.max(1, llmParsed.genTokens.length)}
+        running={streaming}
+        meta={`${streamStep} / ${llmParsed.genTokens.length} tokens · ${tokPerSec} tok/s`}
+      />
 
       <div style={{ marginBottom: 14 }}>
         <div className="ml-eyebrow">Tap Vocabulary Tokens to Append to Prompt ({promptIds.length}/8)</div>
@@ -1157,12 +1540,13 @@ func LlmDemosTab() {
   );
 }
 
-func PeftRlDemosTab() {
+func PeftRlDemosTab({ onStatus }) {
   // 13. PEFT Adapters (live training of LoRA, DoRA, QLoRA)
   const [peftRank, setPeftRank] = useState(2);
   const [peftAlpha, setPeftAlpha] = useState(4);
   const [peftSteps, setPeftSteps] = useState(8);
   const [peftTargetRaw, setPeftTargetRaw] = useState(10);
+  const [peftPlaying, setPeftPlaying] = useState(false);
 
   // 14. RL GridWorld with live rollout animation
   const [rlGwAlgo, setRlGwAlgo] = useState("0");
@@ -1174,6 +1558,21 @@ func PeftRlDemosTab() {
   const [rlCtrlAlgo, setRlCtrlAlgo] = useState("1");
   const [rlCtrlEp, setRlCtrlEp] = useState(6);
   const [rlCtrlSteps, setRlCtrlSteps] = useState(16);
+
+  useEffect(() => {
+    if (!peftPlaying) return;
+    const id = setInterval(() => {
+      setPeftSteps((prev) => {
+        if (prev >= 18) {
+          setPeftPlaying(false);
+          onStatus("PEFT LoRA/DoRA/QLoRA adaptation completed (18 steps).");
+          return 18;
+        }
+        return prev + 1;
+      });
+    }, 180);
+    return () => clearInterval(id);
+  }, [peftPlaying]);
 
   const peftRes = useMemo(
     () => timedRun(() => webDemoPeftAdaptersLive(peftRank, peftAlpha, peftSteps, peftTargetRaw / 10, 0.5)),
@@ -1244,12 +1643,55 @@ func PeftRlDemosTab() {
         <p className="ml-muted" style={{ marginBottom: 12 }}>
           Trains <code>LoRALinear</code>, <code>DoRALinear</code>, and 4-bit <code>QLoRALinear</code> live in-browser toward Target={targetScalar.toFixed(1)} while keeping the base weight frozen.
         </p>
-        <div className="ml-grid-2" style={{ marginBottom: 14 }}>
+        <div className="ml-grid-2" style={{ marginBottom: 12 }}>
           <StepSlider label="Adaptation Steps" min={0} max={18} step={1} value={peftSteps} onChange={setPeftSteps} valueFormatter={(v) => `${v} steps`} />
           <StepSlider label="Target Output" min={-15} max={15} step={1} value={peftTargetRaw} onChange={setPeftTargetRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
           <StepSlider label="Adapter Rank r" min={1} max={8} step={1} value={peftRank} onChange={setPeftRank} valueFormatter={(v) => `r=${v}`} />
           <StepSlider label="LoRA Alpha" min={1} max={16} step={1} value={peftAlpha} onChange={setPeftAlpha} valueFormatter={(v) => `α=${v}`} />
         </div>
+        <div className="ml-demo-actions" style={{ marginBottom: 10 }}>
+          <button
+            type="button"
+            className="ml-chip is-active"
+            disabled={peftPlaying}
+            onClick={() => {
+              if (peftSteps >= 18) setPeftSteps(0);
+              setPeftPlaying(true);
+              onStatus("Started live LoRA/DoRA/QLoRA adaptation loop.");
+            }}
+          >
+            {peftPlaying ? "Adapting..." : "Animate Adapt"}
+          </button>
+          <button
+            type="button"
+            className="ml-chip"
+            disabled={!peftPlaying}
+            onClick={() => {
+              setPeftPlaying(false);
+              onStatus(`Stopped PEFT adaptation at step ${peftSteps}/18 (LoRA MSE ${peftRes.data[4].toFixed(4)}).`);
+            }}
+          >
+            Stop
+          </button>
+          <button
+            type="button"
+            className="ml-chip"
+            onClick={() => {
+              setPeftPlaying(false);
+              setPeftSteps(0); setPeftRank(2); setPeftAlpha(4); setPeftTargetRaw(10);
+              onStatus("Reset PEFT adapter parameters to step 0.");
+            }}
+          >
+            Reset
+          </button>
+        </div>
+        <LiveProgressBar
+          label="PEFT Adaptation Progress"
+          value={peftSteps}
+          max={18}
+          running={peftPlaying}
+          meta={`Step ${peftSteps}/18 · LoRA MSE ${peftRes.data[4].toFixed(4)} · QLoRA MSE ${peftRes.data[6].toFixed(4)}`}
+        />
         <div className="ml-bar-list" style={{ marginBottom: 14 }}>
           {peftRows.map((row) => {
             const pct = Math.min(100, Math.max(4, ((row.val + 2) / 4) * 100));
@@ -1285,20 +1727,52 @@ func PeftRlDemosTab() {
             <SegmentedControl options={RL_GW_OPTS} value={rlGwAlgo} onChange={(v) => { setRlGwAlgo(v); setGwAnimIdx(-1); setGwPlaying(false); }} ariaLabel="GridWorld RL algorithm" />
             <StepSlider label="Episodes" min={20} max={160} step={20} value={rlGwEp} onChange={(v) => { setRlGwEp(v); setGwAnimIdx(-1); setGwPlaying(false); }} valueFormatter={(v) => `${v} ep`} />
           </div>
-          <div className="ml-badge-row" style={{ marginBottom: 12 }}>
+          <div className="ml-demo-actions" style={{ marginBottom: 10 }}>
             <button
               type="button"
               className="ml-chip is-active"
+              disabled={gwPlaying}
               onClick={() => {
                 setGwAnimIdx(0);
                 setGwPlaying(true);
+                onStatus("Started RL GridWorld policy rollout.");
               }}
             >
               {gwPlaying ? "Running..." : "Play Rollout"}
             </button>
+            <button
+              type="button"
+              className="ml-chip"
+              disabled={!gwPlaying}
+              onClick={() => {
+                setGwPlaying(false);
+                onStatus(`Stopped GridWorld rollout at step ${Math.max(0, gwAnimIdx)}.`);
+              }}
+            >
+              Stop
+            </button>
+            <button
+              type="button"
+              className="ml-chip"
+              onClick={() => {
+                setGwPlaying(false);
+                setGwAnimIdx(-1);
+                setRlGwEp(80);
+                onStatus("Reset RL GridWorld rollout and episodes.");
+              }}
+            >
+              Reset
+            </button>
             <span className="ml-badge-pill tnum">Steps: {Math.trunc(rlGwRes.data[1])}</span>
             <span className="ml-badge-pill tnum">Goal: {rlGwRes.data[2] > 0.5 ? "REACHED" : "NOT YET"}</span>
           </div>
+          <LiveProgressBar
+            label="GridWorld Rollout Step"
+            value={Math.max(0, gwAnimIdx)}
+            max={Math.max(1, gwPath.length - 1)}
+            running={gwPlaying}
+            meta={`Step ${Math.max(0, gwAnimIdx)} / ${Math.max(1, gwPath.length - 1)}`}
+          />
           <div className="ml-rl-grid" role="img" aria-label="4x4 GridWorld learned policy">
             {Array.from({ length: 16 }, (_, s) => {
               const act = Math.trunc(rlGwRes.data[3 + s] || 0);
@@ -1335,12 +1809,28 @@ func PeftRlDemosTab() {
             <StepSlider label="Train Episodes" min={0} max={10} step={1} value={rlCtrlEp} onChange={setRlCtrlEp} valueFormatter={(v) => `${v} ep`} />
             <StepSlider label="Eval Steps" min={6} max={26} step={2} value={rlCtrlSteps} onChange={setRlCtrlSteps} valueFormatter={(v) => `${v} steps`} />
           </div>
-          <div className="ml-badge-row" style={{ marginTop: 10, marginBottom: 10 }}>
+          <div className="ml-demo-actions" style={{ marginTop: 10, marginBottom: 10 }}>
             <span className="ml-badge-pill tnum">Eval Reward: {rlCtrlRes.data[1].toFixed(2)}</span>
             {rlCtrlEp > 0 && (
               <span className="ml-badge-pill tnum">Train: {rlCtrlRes.data[3].toFixed(1)} → {rlCtrlRes.data[4].toFixed(1)}</span>
             )}
+            <button
+              type="button"
+              className="ml-chip"
+              onClick={() => {
+                setRlCtrlAlgo("1"); setRlCtrlEp(6); setRlCtrlSteps(16);
+                onStatus("Reset RL Control to CartPole PPO (6 episodes).");
+              }}
+            >
+              Reset
+            </button>
           </div>
+          <LiveProgressBar
+            label="RL Control Training Episodes"
+            value={rlCtrlEp}
+            max={10}
+            meta={`${rlCtrlEp} / 10 episodes · Eval ${rlCtrlRes.data[1].toFixed(2)}`}
+          />
           <svg viewBox="0 0 300 140" className="ml-svg-chart" role="img" aria-label="RL trajectory curve">
             <line x1="16" y1="70" x2="284" y2="70" stroke="currentColor" strokeOpacity="0.2" />
             <polyline
@@ -1362,7 +1852,7 @@ func PeftRlDemosTab() {
   );
 }
 
-func EdgeGraphDemosTab() {
+func EdgeGraphDemosTab({ onStatus }) {
   const [qGroup, setQGroup] = useState("16");
   const [qX0, setQX0] = useState(5);
   const [qX1, setQX1] = useState(-4);
@@ -1397,9 +1887,21 @@ func EdgeGraphDemosTab() {
           <div className="ml-eyebrow">INT4 Group Size</div>
           <SegmentedControl options={QUANT_GROUP_OPTS} value={qGroup} onChange={setQGroup} ariaLabel="INT4 group size" />
         </div>
-        <div className="ml-grid-2" style={{ marginBottom: 14 }}>
+        <div className="ml-grid-2" style={{ marginBottom: 10 }}>
           <StepSlider label="Input x0" min={-15} max={15} step={1} value={qX0} onChange={setQX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
           <StepSlider label="Input x1" min={-15} max={15} step={1} value={qX1} onChange={setQX1} valueFormatter={(v) => (v / 10).toFixed(1)} />
+        </div>
+        <div className="ml-demo-actions" style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            className="ml-chip"
+            onClick={() => {
+              setQGroup("16"); setQX0(5); setQX1(-4);
+              onStatus("Reset Edge Serving quantization controls (INT4 g=16).");
+            }}
+          >
+            Reset
+          </button>
         </div>
         <div className="ml-kpi-strip" style={{ marginBottom: 14 }}>
           <div className="ml-kpi"><div className="ml-kpi-val tnum">{quantRes.data[0].toFixed(4)}</div><div className="ml-kpi-label">FP64 Dense</div></div>
@@ -1419,9 +1921,21 @@ func EdgeGraphDemosTab() {
         <div style={{ marginBottom: 12 }}>
           <SegmentedControl options={ACT_OPTS} value={ugAct} onChange={setUgAct} ariaLabel="Graph activation" />
         </div>
-        <div className="ml-grid-2" style={{ marginBottom: 14 }}>
+        <div className="ml-grid-2" style={{ marginBottom: 10 }}>
           <StepSlider label="Input x0" min={-15} max={15} step={1} value={ugX0} onChange={setUgX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
           <StepSlider label="Input x1" min={-15} max={15} step={1} value={ugX1} onChange={setUgX1} valueFormatter={(v) => (v / 10).toFixed(1)} />
+        </div>
+        <div className="ml-demo-actions" style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            className="ml-chip"
+            onClick={() => {
+              setUgAct("0"); setUgX0(5); setUgX1(-2);
+              onStatus("Reset .upgraph binary runtime controls to GELU defaults.");
+            }}
+          >
+            Reset
+          </button>
         </div>
         <div className="ml-chart-wrap" style={{ marginBottom: 12 }}>
           <div className="ml-eyebrow" style={{ marginBottom: 6 }}>Live Graph Fusion Pass ({Math.trunc(upgRes.data[2])} → {Math.trunc(upgRes.data[3])} Node)</div>
@@ -1458,8 +1972,12 @@ func EdgeGraphDemosTab() {
 
 export func DemosPage() {
   const [activeTab, setActiveTab] = useState("classical");
+  const [liveStatus, setLiveStatus] = useState("Ready — all 17 up.ml models run live via uptrans ES2022.");
   const modelCount = useMemo(() => webDemoCatalog().length, []);
   const runtimeDevice = useMemo(() => deviceAuto().toStr(), []);
+  const onStatus = useCallback((msg) => {
+    setLiveStatus(msg);
+  }, []);
 
   return (
     <div className="ml-page">
@@ -1474,17 +1992,31 @@ export func DemosPage() {
       </div>
       <h1 className="ml-h1">Live Browser ML Inference Demos</h1>
       <p className="ml-lead">
-        Every demo below executes the real up.ml .up source transpiled to ES2022 via uptrans directly in your browser. Tap plots, draw on the CNN canvas, train adapters, and inspect live binary graphs.
+        Every demo below executes the real up.ml .up source transpiled to ES2022 via uptrans directly in your browser. Adjust parameter sliders, train or stop live runs, draw on the CNN canvas, and inspect real-time metrics.
       </p>
 
-      <Tabs tabs={DEMO_TABS} activeId={activeTab} onChange={setActiveTab} ariaLabel="Live ML model demo categories" />
+      <div className="ml-live-status" role="status" aria-live="polite" aria-atomic="true">
+        <span className="ml-live-dot" aria-hidden="true" />
+        <span>{liveStatus}</span>
+      </div>
+
+      <Tabs
+        tabs={DEMO_TABS}
+        activeId={activeTab}
+        onChange={(nextId) => {
+          setActiveTab(nextId);
+          const tabObj = DEMO_TABS.find((t) => t.id === nextId);
+          if (tabObj) setLiveStatus(`Switched demo category to ${tabObj.label}.`);
+        }}
+        ariaLabel="Live ML model demo categories"
+      />
       <div style={{ marginTop: 20 }}>
-        {activeTab === "classical" && <ClassicalDemosTab />}
-        {activeTab === "neural" && <NeuralDemosTab />}
-        {activeTab === "seq-tr" && <SeqTransformerDemosTab />}
-        {activeTab === "llm" && <LlmDemosTab />}
-        {activeTab === "peft-rl" && <PeftRlDemosTab />}
-        {activeTab === "edge" && <EdgeGraphDemosTab />}
+        {activeTab === "classical" && <ClassicalDemosTab onStatus={onStatus} />}
+        {activeTab === "neural" && <NeuralDemosTab onStatus={onStatus} />}
+        {activeTab === "seq-tr" && <SeqTransformerDemosTab onStatus={onStatus} />}
+        {activeTab === "llm" && <LlmDemosTab onStatus={onStatus} />}
+        {activeTab === "peft-rl" && <PeftRlDemosTab onStatus={onStatus} />}
+        {activeTab === "edge" && <EdgeGraphDemosTab onStatus={onStatus} />}
       </div>
     </div>
   );

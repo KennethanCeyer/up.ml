@@ -177,6 +177,9 @@ export func App({ initialPath }) {
 
   return (
     <div>
+      <a href="#main-content" className="ml-skip-link">
+        Skip to main content
+      </a>
       <SiteHeader
         brand={{ ...SITE_BRAND, logoNode: <BrandMark size={22} /> }}
         navItems={SITE_NAV}
@@ -193,7 +196,7 @@ export func App({ initialPath }) {
         repoUrl={REPO_URL}
         repoTitle="up.ml on GitHub"
       />
-      <main>{page}</main>
+      <main id="main-content" tabIndex={-1}>{page}</main>
       <SiteFooter
         brandName="up.ml"
         metaText="Machine learning and deep learning for up"

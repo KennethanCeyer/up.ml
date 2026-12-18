@@ -342,7 +342,7 @@ try {
         tabResults.push({ label, ov: docSw - docCw, hasNaN, hasUndefined, hasEntityLeak, clipped: clipped.length });
       }
 
-      // Interactive test 1: CNN 8x8 pixel click
+      // Interactive test 1: CNN 8x8 pixel click + sliders + progressbar + Stop/Reset + aria-live
       tabs[1].click();
       await wait(90);
       const cnnBefore = document.querySelector('.ml-demo-card')?.innerText || '';
@@ -351,6 +351,16 @@ try {
       await wait(90);
       const cnnAfter = document.querySelector('.ml-demo-card')?.innerText || '';
       const cnnChanged = px.length === 64 && cnnBefore !== cnnAfter;
+
+      // Verify ParamSlider rendering, progress bars, Stop/Reset controls, skip-link, and aria-live
+      const sliderCount = document.querySelectorAll('input[type="range"].ml-slider-input').length;
+      const sliderValCount = document.querySelectorAll('output.ml-slider-val').length;
+      const progressBarCount = document.querySelectorAll('[role="progressbar"]').length;
+      const hasSkipLink = Boolean(document.querySelector('a.ml-skip-link[href="#main-content"]') && document.getElementById('main-content'));
+      const liveEl = document.querySelector('[aria-live="polite"]');
+      const hasAriaLive = Boolean(liveEl && liveEl.textContent.trim().length > 0);
+      const hasStopBtn = Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === 'Stop');
+      const hasResetBtn = Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === 'Reset');
 
       // Interactive test 2: LLM Resample
       tabs[3].click();
@@ -366,7 +376,21 @@ try {
       const tabBar = document.querySelector('[role="tablist"]');
       const tabBarHeight = tabBar ? Math.round(tabBar.getBoundingClientRect().height) : 0;
 
-      return { hasWebDevice, tabCount: tabs.length, tabResults, cnnChanged, llmChanged, tabBarHeight };
+      return {
+        hasWebDevice,
+        tabCount: tabs.length,
+        tabResults,
+        cnnChanged,
+        llmChanged,
+        tabBarHeight,
+        sliderCount,
+        sliderValCount,
+        progressBarCount,
+        hasSkipLink,
+        hasAriaLive,
+        hasStopBtn,
+        hasResetBtn,
+      };
     })()`);
 
     const errs = cdp.events.filter(
@@ -380,6 +404,14 @@ try {
     );
 
     const tabBarOk = !vp.mobile || report.tabBarHeight <= 64;
+    const uxOk =
+      report.sliderCount >= 5 &&
+      report.sliderValCount >= 5 &&
+      report.progressBarCount >= 3 &&
+      report.hasSkipLink &&
+      report.hasAriaLive &&
+      report.hasStopBtn &&
+      report.hasResetBtn;
     const vpOk =
       errs.length === 0 &&
       badHttp.length === 0 &&
@@ -388,13 +420,14 @@ try {
       report.cnnChanged &&
       report.llmChanged &&
       tabBarOk &&
+      uxOk &&
       report.tabResults.every((t) => t.ov <= 0 && !t.hasNaN && !t.hasUndefined && !t.hasEntityLeak && t.clipped === 0);
 
     if (!vpOk) {
       failures++;
       console.error(`FAIL ${vp.name} (${loadMs}ms):`, JSON.stringify({ errs: errs.length, badHttp: badHttp.length, report }));
     } else {
-      console.log(`PASS ${vp.name.padEnd(24)} (${loadMs}ms) — 6/6 tabs (bar ${report.tabBarHeight}px), 17 models, 0 overflow, 0 errors, CNN+LLM interactive, Device: web:0`);
+      console.log(`PASS ${vp.name.padEnd(24)} (${loadMs}ms) — 6/6 tabs (bar ${report.tabBarHeight}px), ${report.sliderCount} sliders, ${report.progressBarCount} progressbars, skip+live+stop+reset OK, 0 ov, 0 errs`);
     }
   }
   ws.close();

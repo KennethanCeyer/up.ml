@@ -50,6 +50,27 @@ func mlComputeSize(shape: List<int>) -> int {
     return sz
 }
 
+## Format a tensor shape list as a human-readable string such as "[2, 3]".
+## @param shape Dimension sizes along each axis.
+## @return Formatted shape string.
+func mlFormatShape(shape: List<int>) -> str {
+    out = "["
+    for i in range(len(shape)) {
+        if i > 0 { out += ", " }
+        out += str(shape[i])
+    }
+    return out + "]"
+}
+
+## Format a standardized diagnostic message containing the layer/op name, expected shape, and actual shape.
+## @param layerName Name of the layer or tensor operator.
+## @param expected Human-readable expected shape specification (for example "[B, 16] (B > 0)").
+## @param actual Actual runtime tensor shape.
+## @return Formatted diagnostic error message string.
+func mlShapeDiagnostic(layerName: str, expected: str, actual: List<int>) -> str {
+    return layerName + ": shape mismatch (expected " + expected + ", actual " + mlFormatShape(actual) + ")"
+}
+
 ## Compute contiguous row-major strides for a given tensor shape.
 ## @param shape Dimension sizes along each axis.
 ## @return Stride list matching the rank of shape.
@@ -530,6 +551,9 @@ class AutogradEngine {
     ## @param b Right operand tensor of matching size.
     ## @return Sum tensor.
     func add(a: Tensor, b: Tensor) -> Tensor {
+        if a.size != b.size {
+            throw Error(mlShapeDiagnostic("AutogradEngine.add", mlFormatShape(a.shape), b.shape))
+        }
         n = a.size
         out = listFill(n, 0.0)
         for i in range(n) { out[i] = a.data[i] + b.data[i] }
@@ -543,6 +567,9 @@ class AutogradEngine {
     ## @param b Right operand tensor of matching size.
     ## @return Difference tensor.
     func sub(a: Tensor, b: Tensor) -> Tensor {
+        if a.size != b.size {
+            throw Error(mlShapeDiagnostic("AutogradEngine.sub", mlFormatShape(a.shape), b.shape))
+        }
         n = a.size
         out = listFill(n, 0.0)
         for i in range(n) { out[i] = a.data[i] - b.data[i] }
@@ -556,6 +583,9 @@ class AutogradEngine {
     ## @param b Right operand tensor of matching size.
     ## @return Product tensor.
     func mul(a: Tensor, b: Tensor) -> Tensor {
+        if a.size != b.size {
+            throw Error(mlShapeDiagnostic("AutogradEngine.mul", mlFormatShape(a.shape), b.shape))
+        }
         n = a.size
         out = listFill(n, 0.0)
         for i in range(n) { out[i] = a.data[i] * b.data[i] }
@@ -583,8 +613,14 @@ class AutogradEngine {
     ## @return Bias-shifted tensor of shape [B, D].
     func addBias(x: Tensor, bias: Tensor) -> Tensor {
         # x: [B, D], bias: [D]
+        if len(x.shape) != 2 || x.shape[0] <= 0 || x.shape[1] <= 0 {
+            throw Error(mlShapeDiagnostic("AutogradEngine.addBias", "[B>0, D>0]", x.shape))
+        }
         rows = x.shape[0]
         cols = x.shape[1]
+        if bias.size != cols {
+            throw Error(mlShapeDiagnostic("AutogradEngine.addBias.bias", "[" + str(cols) + "]", bias.shape))
+        }
         out = listFill(rows * cols, 0.0)
         for r in range(rows) {
             base = r * cols
@@ -600,8 +636,9 @@ class AutogradEngine {
     ## @param b Right matrix tensor of shape [K, N].
     ## @return Product matrix tensor of shape [M, N].
     func matmul(a: Tensor, b: Tensor) -> Tensor {
-        if len(a.shape) < 2 || len(b.shape) < 2 || a.shape[1] != b.shape[0] {
-            throw Error("AutogradEngine.matmul shape mismatch: left=" + str(a.shape) + ", right=" + str(b.shape))
+        if len(a.shape) != 2 || len(b.shape) != 2 || a.shape[0] <= 0 || a.shape[1] <= 0 || b.shape[0] <= 0 || b.shape[1] <= 0 || a.shape[1] != b.shape[0] {
+            expStr = len(b.shape) >= 1 ? ("[M>0, " + str(b.shape[0]) + "]") : "[M>0, K>0]"
+            throw Error(mlShapeDiagnostic("AutogradEngine.matmul", expStr + " x [K>0, N>0]", a.shape) + " vs right=" + mlFormatShape(b.shape))
         }
         m = a.shape[0]; k = a.shape[1]; n = b.shape[1]
         mn = m * n
@@ -631,10 +668,14 @@ class AutogradEngine {
     ## @param bias Bias vector tensor of shape [N].
     ## @return Output matrix tensor of shape [M, N].
     func linear(x: Tensor, weight: Tensor, bias: Tensor) -> Tensor {
-        if len(x.shape) < 2 || len(weight.shape) < 2 || x.shape[1] != weight.shape[0] {
-            throw Error("AutogradEngine.linear shape mismatch: x=" + str(x.shape) + ", weight=" + str(weight.shape))
+        if len(x.shape) != 2 || len(weight.shape) != 2 || x.shape[0] <= 0 || weight.shape[0] <= 0 || weight.shape[1] <= 0 || x.shape[1] != weight.shape[0] {
+            expK = len(weight.shape) >= 1 ? str(weight.shape[0]) : "K"
+            throw Error(mlShapeDiagnostic("AutogradEngine.linear", "[B>0, " + expK + "]", x.shape) + ", weight=" + mlFormatShape(weight.shape))
         }
         m = x.shape[0]; k = x.shape[1]; n = weight.shape[1]
+        if bias.size != n {
+            throw Error(mlShapeDiagnostic("AutogradEngine.linear.bias", "[" + str(n) + "]", bias.shape))
+        }
         mn = m * n
         needGrad = this.gradEnabled && (x.requiresGrad || weight.requiresGrad || bias.requiresGrad)
         if mlNativeIsAvailable() && mn > 0 {
@@ -667,6 +708,9 @@ class AutogradEngine {
     ## @param a Input 2D tensor.
     ## @return Transposed tensor.
     func transpose2D(a: Tensor) -> Tensor {
+        if len(a.shape) != 2 || a.shape[0] <= 0 || a.shape[1] <= 0 {
+            throw Error(mlShapeDiagnostic("AutogradEngine.transpose2D", "[M>0, N>0]", a.shape))
+        }
         m = a.shape[0]; n = a.shape[1]
         out = listFill(m * n, 0.0)
         for i in range(m) {
@@ -682,6 +726,9 @@ class AutogradEngine {
     ## @param newShape Target shape with identical total element count.
     ## @return Reshaped tensor.
     func reshape(a: Tensor, newShape: List<int>) -> Tensor {
+        if len(newShape) == 0 || mlComputeSize(newShape) != a.size {
+            throw Error(mlShapeDiagnostic("AutogradEngine.reshape", "shape with " + str(a.size) + " elements from " + mlFormatShape(a.shape), newShape))
+        }
         t = this.makeOpTensor(newShape, a.data.clone(), a.requiresGrad)
         this.record(OpKind.Reshape, a.id, -1, t, 0.0, List<int>(), List<float>())
         return t
@@ -801,6 +848,9 @@ class AutogradEngine {
     ## @param a Input 2D logit tensor.
     ## @return Row-normalized probability tensor.
     func softmaxRows(a: Tensor) -> Tensor {
+        if len(a.shape) != 2 || a.shape[0] <= 0 || a.shape[1] <= 0 {
+            throw Error(mlShapeDiagnostic("AutogradEngine.softmaxRows", "[B>0, C>0]", a.shape))
+        }
         rows = a.shape[0]
         cols = a.shape[1]
         out = listFill(rows * cols, 0.0)
@@ -828,7 +878,13 @@ class AutogradEngine {
     ## @param eps Numerical stability epsilon.
     ## @return Normalized tensor.
     func rmsNorm(x: Tensor, weight: Tensor, eps: float) -> Tensor {
+        if len(x.shape) != 2 || x.shape[0] <= 0 || x.shape[1] <= 0 {
+            throw Error(mlShapeDiagnostic("AutogradEngine.rmsNorm", "[B>0, D>0]", x.shape))
+        }
         rows = x.shape[0]; cols = x.shape[1]
+        if weight.size != cols {
+            throw Error(mlShapeDiagnostic("AutogradEngine.rmsNorm.weight", "[" + str(cols) + "]", weight.shape))
+        }
         needGrad = this.gradEnabled && (x.requiresGrad || weight.requiresGrad)
         t = this.acquireTapeTensor(x.shape, rows * cols, needGrad, false)
         out = t.data
@@ -863,7 +919,13 @@ class AutogradEngine {
     ## @param eps Numerical stability epsilon.
     ## @return Normalized tensor.
     func layerNorm(x: Tensor, gamma: Tensor, beta: Tensor, eps: float) -> Tensor {
+        if len(x.shape) != 2 || x.shape[0] <= 0 || x.shape[1] <= 0 {
+            throw Error(mlShapeDiagnostic("AutogradEngine.layerNorm", "[B>0, D>0]", x.shape))
+        }
         rows = x.shape[0]; cols = x.shape[1]
+        if gamma.size != cols || beta.size != cols {
+            throw Error(mlShapeDiagnostic("AutogradEngine.layerNorm.params", "[" + str(cols) + "]", gamma.size != cols ? gamma.shape : beta.shape))
+        }
         needGrad = this.gradEnabled && (x.requiresGrad || gamma.requiresGrad || beta.requiresGrad)
         out = listFill(rows * cols, 0.0)
         aux = needGrad ? listFill(rows * 2, 0.0) : List<float>()
@@ -911,10 +973,17 @@ class AutogradEngine {
     ## @return Output feature map of shape [C_out, outH, outW].
     func conv2d(x: Tensor, w: Tensor, stride: int, pad: int) -> Tensor {
         # x: [C_in, H, W], w: [C_out, C_in, KH, KW]
+        if len(x.shape) != 3 || len(w.shape) != 4 || x.shape[0] != w.shape[1] || x.shape[1] <= 0 || x.shape[2] <= 0 {
+            expCh = len(w.shape) >= 2 ? str(w.shape[1]) : "C_in"
+            throw Error(mlShapeDiagnostic("AutogradEngine.conv2d", "[" + expCh + ", H>0, W>0]", x.shape) + ", kernel=" + mlFormatShape(w.shape))
+        }
         cin = x.shape[0]; h = x.shape[1]; wd = x.shape[2]
         cout = w.shape[0]; kh = w.shape[2]; kw = w.shape[3]
         oh = (h + 2 * pad - kh) / stride + 1
         ow = (wd + 2 * pad - kw) / stride + 1
+        if oh <= 0 || ow <= 0 {
+            throw Error(mlShapeDiagnostic("AutogradEngine.conv2d", "spatial size >= kernel [" + str(kh) + ", " + str(kw) + "]", x.shape))
+        }
         out = listFill(cout * oh * ow, 0.0)
         if mlNativeIsAvailable() && oh > 0 && ow > 0 {
             extUpmlConv2dF64(1, cin, h, wd, cout, kh, kw, stride, pad, x.data.cPtr(), w.data.cPtr(), out.cPtr())
@@ -953,6 +1022,9 @@ class AutogradEngine {
     ## @param stride Pooling stride.
     ## @return Downsampled feature map.
     func maxPool2d(x: Tensor, kSize: int, stride: int) -> Tensor {
+        if len(x.shape) != 3 || x.shape[0] <= 0 || x.shape[1] < kSize || x.shape[2] < kSize {
+            throw Error(mlShapeDiagnostic("AutogradEngine.maxPool2d", "[C>0, H>=" + str(kSize) + ", W>=" + str(kSize) + "]", x.shape))
+        }
         ch = x.shape[0]; h = x.shape[1]; wd = x.shape[2]
         oh = (h - kSize) / stride + 1
         ow = (wd - kSize) / stride + 1
@@ -986,6 +1058,9 @@ class AutogradEngine {
     ## @param target Ground-truth tensor of matching size.
     ## @return Scalar [1] MSE loss tensor.
     func mseLoss(pred: Tensor, target: Tensor) -> Tensor {
+        if pred.size <= 0 || pred.size != target.size {
+            throw Error(mlShapeDiagnostic("AutogradEngine.mseLoss", "non-empty " + mlFormatShape(target.shape), pred.shape))
+        }
         n = pred.size
         if pred.isF32 && target.isF32 && mlNativeIsAvailable() && n > 0 {
             t = this.acquireTapeTensorF32([1], 1, this.gradEnabled && pred.requiresGrad)
@@ -1015,6 +1090,9 @@ class AutogradEngine {
     ## @param delta Threshold separating quadratic and linear error regimes.
     ## @return Scalar [1] Huber loss tensor.
     func huberLoss(pred: Tensor, target: Tensor, delta: float) -> Tensor {
+        if pred.size <= 0 || pred.size != target.size {
+            throw Error(mlShapeDiagnostic("AutogradEngine.huberLoss", "non-empty " + mlFormatShape(target.shape), pred.shape))
+        }
         n = pred.size
         dlt = max(1e-6, delta)
         acc = 0.0
@@ -1036,7 +1114,18 @@ class AutogradEngine {
     ## @param targets Ground-truth class indices of length batch.
     ## @return Scalar [1] cross-entropy loss tensor.
     func crossEntropyLoss(logits: Tensor, targets: List<int>) -> Tensor {
+        if len(logits.shape) != 2 || logits.shape[0] <= 0 || logits.shape[1] <= 0 {
+            throw Error(mlShapeDiagnostic("AutogradEngine.crossEntropyLoss", "[B>0, C>0]", logits.shape))
+        }
         rows = logits.shape[0]; cols = logits.shape[1]
+        if len(targets) != rows {
+            throw Error(mlShapeDiagnostic("AutogradEngine.crossEntropyLoss.targets", "[" + str(rows) + "]", [len(targets)]))
+        }
+        for r in range(rows) {
+            if targets[r] < 0 || targets[r] >= cols {
+                throw Error("AutogradEngine.crossEntropyLoss: target index " + str(targets[r]) + " out of range [0, " + str(cols) + ")")
+            }
+        }
         needGrad = this.gradEnabled && logits.requiresGrad
         probs = needGrad ? listFill(rows * cols, 0.0) : List<float>()
         loss = 0.0
@@ -1089,6 +1178,9 @@ class AutogradEngine {
     ## @param a Input 2D tensor of shape [rows, cols].
     ## @return Log-probability tensor of shape [rows, cols].
     func logSoftmaxRows(a: Tensor) -> Tensor {
+        if len(a.shape) != 2 || a.shape[0] <= 0 || a.shape[1] <= 0 {
+            throw Error(mlShapeDiagnostic("AutogradEngine.logSoftmaxRows", "[B>0, C>0]", a.shape))
+        }
         rows = a.shape[0]; cols = a.shape[1]
         out = listFill(a.size, 0.0)
         for r in range(rows) {
@@ -1110,6 +1202,10 @@ class AutogradEngine {
     ## @param b Bottom 2D tensor of shape [rowsB, cols].
     ## @return Concatenated tensor of shape [rowsA + rowsB, cols].
     func concatRows(a: Tensor, b: Tensor) -> Tensor {
+        if len(a.shape) == 0 || len(b.shape) == 0 || len(a.shape) != len(b.shape) || (len(a.shape) > 1 && a.shape[1] != b.shape[1]) {
+            expB = len(a.shape) > 1 ? ("[B, " + str(a.shape[1]) + "]") : "[N]"
+            throw Error(mlShapeDiagnostic("AutogradEngine.concatRows", expB, b.shape))
+        }
         rA = a.shape[0]; rB = b.shape[0]
         cols = len(a.shape) > 1 ? a.shape[1] : 1
         out = listFill(a.size + b.size, 0.0)
@@ -1126,6 +1222,9 @@ class AutogradEngine {
     ## @param target Ground-truth target tensor of matching size.
     ## @return Scalar [1] mean L1 loss tensor.
     func l1Loss(pred: Tensor, target: Tensor) -> Tensor {
+        if pred.size <= 0 || pred.size != target.size {
+            throw Error(mlShapeDiagnostic("AutogradEngine.l1Loss", "non-empty " + mlFormatShape(target.shape), pred.shape))
+        }
         acc = 0.0
         for i in range(pred.size) { acc += abs(pred.data[i] - target.data[i]) }
         t = this.makeOpTensor([1], [acc / float(max(1, pred.size))], pred.requiresGrad)
@@ -1138,6 +1237,9 @@ class AutogradEngine {
     ## @param targets Binary target probabilities in [0, 1] of matching size.
     ## @return Scalar [1] mean BCE loss tensor.
     func bceWithLogitsLoss(logits: Tensor, targets: Tensor) -> Tensor {
+        if logits.size <= 0 || logits.size != targets.size {
+            throw Error(mlShapeDiagnostic("AutogradEngine.bceWithLogitsLoss", "non-empty " + mlFormatShape(targets.shape), logits.shape))
+        }
         acc = 0.0
         for i in range(logits.size) {
             z = logits.data[i]
@@ -1155,6 +1257,9 @@ class AutogradEngine {
     ## @param targetProbs Target probability distribution of matching shape.
     ## @return Scalar [1] batch-mean KL divergence tensor.
     func klDivLoss(logProbs: Tensor, targetProbs: Tensor) -> Tensor {
+        if logProbs.size <= 0 || logProbs.size != targetProbs.size {
+            throw Error(mlShapeDiagnostic("AutogradEngine.klDivLoss", "non-empty " + mlFormatShape(targetProbs.shape), logProbs.shape))
+        }
         batch = len(logProbs.shape) > 1 ? max(1, logProbs.shape[0]) : 1
         acc = 0.0
         for i in range(logProbs.size) {

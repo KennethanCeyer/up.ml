@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { SegmentedControl, StepSlider } from 'wrapup'
+import { SegmentedControl } from 'wrapup'
+import { ParamSlider as StepSlider } from './ParamSlider.upx'
 import {
   WebCnnSession,
   webDemoCnnPreset,

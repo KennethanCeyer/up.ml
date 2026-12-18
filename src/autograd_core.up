@@ -4,7 +4,7 @@ import c
 import os
 import math
 import Device, deviceCpu, deviceCuda, deviceMps, deviceTpu, deviceRocm, deviceVulkan, deviceXpu, mlClamp from device
-import Tensor, mlComputeSize, mlComputeStrides from tensor
+import Tensor, mlComputeSize, mlComputeStrides, mlFormatShape from tensor
 import NdArrayView, quantizeAutocast from context
 import extUpmlAddBias2dF64, extUpmlGemmF64, mlNativeIsAvailable from native_backend
 
@@ -641,7 +641,7 @@ func Tensor.matmul(other: Tensor) -> Tensor {
     if na == 2 && nb == 2 {
         m = this.shape[0]; k = this.shape[1]; n = other.shape[1]
         if k != other.shape[0] {
-            throw Error("Tensor.matmul shape mismatch: left=" + str(this.shape) + ", right=" + str(other.shape))
+            throw Error("Tensor.matmul: shape mismatch (expected [M, " + str(other.shape[0]) + "] x [" + str(other.shape[0]) + ", N], actual left=" + mlFormatShape(this.shape) + ", right=" + mlFormatShape(other.shape) + ")")
         }
         out = listFill(m * n, 0.0)
         if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {

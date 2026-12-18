@@ -2,7 +2,7 @@
 
 import math
 import Device, deviceCpu from device
-import Tensor, mlComputeSize from tensor
+import Tensor, mlComputeSize, mlShapeDiagnostic from tensor
 import StateDict from training
 import tensor, zeros, ones, randn, mlDynTensor, mlIsGradEnabled, mlWrapNoGradTensor, inferenceScope, DynOp from autograd_core
 import extUpmlLinearBiasActF64, mlNativeIsAvailable from native_backend
@@ -408,6 +408,9 @@ class Linear {
     ## @param x Input Tensor.
     ## @return Projected Tensor [..., outFeatures].
     func forward(x: Tensor) -> Tensor {
+        if len(x.shape) < 1 || x.shape[0] <= 0 || x.shape[len(x.shape) - 1] != this.inFeatures {
+            throw Error(mlShapeDiagnostic("Linear", "[B>0, ..., " + str(this.inFeatures) + "]", x.shape))
+        }
         if len(x.shape) == 2 {
             needGrad = mlIsGradEnabled() && (x.requiresGrad || this.weight.requiresGrad || (this.hasBias && this.bias.requiresGrad))
             if !needGrad && this.hasBias {
@@ -484,6 +487,9 @@ class LayerNorm {
     ## @param x Input Tensor [..., normalizedShape].
     ## @return Normalized Tensor.
     func forward(x: Tensor) -> Tensor {
+        if len(x.shape) < 1 || x.shape[0] <= 0 || x.shape[len(x.shape) - 1] != this.normalizedShape {
+            throw Error(mlShapeDiagnostic("LayerNorm", "[B>0, ..., " + str(this.normalizedShape) + "]", x.shape))
+        }
         return x.layerNorm(this.weight, this.bias, this.eps)
     }
 
@@ -524,6 +530,9 @@ class RMSNorm {
     ## @param x Input Tensor [..., dim].
     ## @return Normalized Tensor.
     func forward(x: Tensor) -> Tensor {
+        if len(x.shape) < 1 || x.shape[0] <= 0 || x.shape[len(x.shape) - 1] != this.dim {
+            throw Error(mlShapeDiagnostic("RMSNorm", "[B>0, ..., " + str(this.dim) + "]", x.shape))
+        }
         return x.rmsNorm(this.weight, this.eps)
     }
 
@@ -627,6 +636,9 @@ class BatchNorm1d {
     ## @param x Input Tensor.
     ## @return Normalized Tensor.
     func forward(x: Tensor) -> Tensor {
+        if (len(x.shape) != 2 && len(x.shape) != 3) || x.shape[0] <= 0 || x.shape[1] != this.numFeatures {
+            throw Error(mlShapeDiagnostic("BatchNorm1d", "[B>0, " + str(this.numFeatures) + "] or [B>0, " + str(this.numFeatures) + ", L]", x.shape))
+        }
         if len(x.shape) == 2 {
             if this.training {
                 mu = x.mean(0, true)

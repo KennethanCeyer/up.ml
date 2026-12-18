@@ -1,31 +1,113 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { CodeBlock, HeadingAnchor, highlightCode, scrollToCurrentHash } from 'wrapup'
 import { referenceModules, referenceStats } from '../data/reference.upx'
 
+const KIND_FILTERS = [
+  { id: "all", label: "All kinds" },
+  { id: "class", label: "Classes" },
+  { id: "func", label: "Functions" },
+  { id: "enum", label: "Enums" },
+];
+
+const PAGE_BATCH = 24;
+
 export func ReferencePage() {
   const [selectedMod, setSelectedMod] = useState("all");
+  const [selectedKind, setSelectedKind] = useState("all");
   const [query, setQuery] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_BATCH);
+  const searchRef = useRef(null);
+  const deferredQuery = useDeferredValue(query);
 
-  useEffect(() => {
-    setTimeout(() => { scrollToCurrentHash(88); }, 40);
+  // Pre-compute normalized lowercase search text once so keystrokes stay < 1ms
+  const indexedModules = useMemo(() => {
+    return referenceModules.map((mod) => ({
+      ...mod,
+      symbols: mod.symbols.map((sym) => {
+        const memText = (sym.members || [])
+          .map((mem) => `${mem.name} ${mem.summary || ""}`)
+          .join(" ");
+        return {
+          ...sym,
+          _searchText: `${mod.id} ${mod.title} ${sym.kind} ${sym.name} ${sym.signature} ${sym.summary || ""} ${memText}`.toLowerCase(),
+        };
+      }),
+    }));
   }, []);
 
-  const filteredModules = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return referenceModules
-      .filter((m) => selectedMod === "all" || m.id === selectedMod)
-      .map((m) => {
-        if (!q) return m;
-        const syms = m.symbols.filter((s) => {
-          if (s.name.toLowerCase().includes(q) || s.signature.toLowerCase().includes(q) || s.summary.toLowerCase().includes(q)) {
-            return true;
-          }
-          return s.members.some((mem) => mem.name.toLowerCase().includes(q) || mem.summary.toLowerCase().includes(q));
-        });
-        return { ...m, symbols: syms };
-      })
-      .filter((m) => m.symbols.length > 0);
-  }, [selectedMod, query]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.location.hash && window.location.hash.length > 1) {
+      setVisibleLimit(9999);
+    }
+    setTimeout(() => { scrollToCurrentHash(88); }, 60);
+
+    const onKeyDown = (e) => {
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const tag = (document.activeElement?.tagName || "").toLowerCase();
+        if (tag !== "input" && tag !== "textarea" && tag !== "select") {
+          e.preventDefault();
+          if (searchRef.current) searchRef.current.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Reset pagination when filters change (show more immediately when actively searching)
+  useEffect(() => {
+    setVisibleLimit(deferredQuery.trim() ? PAGE_BATCH * 2 : PAGE_BATCH);
+  }, [selectedMod, selectedKind, deferredQuery]);
+
+  const filtered = useMemo(() => {
+    const q = deferredQuery.trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    const mods = [];
+    let totalSymbols = 0;
+
+    for (const m of indexedModules) {
+      if (selectedMod !== "all" && m.id !== selectedMod) continue;
+      const syms = m.symbols.filter((s) => {
+        if (selectedKind !== "all" && s.kind !== selectedKind) return false;
+        if (tokens.length === 0) return true;
+        return tokens.every((tok) => s._searchText.includes(tok));
+      });
+      if (syms.length > 0) {
+        totalSymbols += syms.length;
+        mods.push({ ...m, symbols: syms });
+      }
+    }
+    return { mods, totalSymbols };
+  }, [indexedModules, selectedMod, selectedKind, deferredQuery]);
+
+  const displayedModules = useMemo(() => {
+    const out = [];
+    let remaining = visibleLimit;
+    let shownCount = 0;
+    for (const mod of filtered.mods) {
+      if (remaining <= 0) break;
+      const slice = mod.symbols.slice(0, remaining);
+      if (slice.length > 0) {
+        out.push({ ...mod, symbols: slice });
+        remaining -= slice.length;
+        shownCount += slice.length;
+      }
+    }
+    return { mods: out, shownCount };
+  }, [filtered.mods, visibleLimit]);
+
+  const hasActiveFilter = selectedMod !== "all" || selectedKind !== "all" || query.trim().length > 0;
+  const remainingSymbols = Math.max(0, filtered.totalSymbols - displayedModules.shownCount);
+  const isStale = query !== deferredQuery;
+
+  const clearAllFilters = () => {
+    setQuery("");
+    setSelectedMod("all");
+    setSelectedKind("all");
+    setVisibleLimit(PAGE_BATCH);
+    if (searchRef.current) searchRef.current.focus();
+  };
 
   return (
     <div className="ml-page">
@@ -33,11 +115,18 @@ export func ReferencePage() {
 
       <div className="ml-ref-controls">
         <input
+          ref={searchRef}
           type="search"
           className="ml-ref-search"
-          placeholder="Filter symbols..."
+          placeholder="Filter symbols, methods, or modules... (press /)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && query) {
+              e.preventDefault();
+              setQuery("");
+            }
+          }}
           aria-label="Search API reference"
         />
         <select
@@ -48,14 +137,40 @@ export func ReferencePage() {
         >
           <option value="all">All modules ({referenceStats.moduleCount})</option>
           {referenceModules.map((m) => (
-            <option key={m.id} value={m.id}>{m.id}</option>
+            <option key={m.id} value={m.id}>{m.id} ({m.symbols.length})</option>
           ))}
         </select>
+        {hasActiveFilter && (
+          <button type="button" className="ml-chip" onClick={clearAllFilters}>
+            Clear filters
+          </button>
+        )}
+      </div>
+
+      <div className="ml-ref-kind-row" role="group" aria-label="Filter by symbol category">
+        {KIND_FILTERS.map((k) => (
+          <button
+            key={k.id}
+            type="button"
+            className={selectedKind === k.id ? "ml-chip is-active" : "ml-chip"}
+            aria-pressed={selectedKind === k.id}
+            onClick={() => setSelectedKind(k.id)}
+          >
+            {k.label}
+          </button>
+        ))}
+        <span className="ml-ref-status tnum" role="status" aria-live="polite">
+          {isStale
+            ? "Filtering..."
+            : `Showing ${displayedModules.shownCount} of ${filtered.totalSymbols} symbols across ${filtered.mods.length} module${filtered.mods.length === 1 ? "" : "s"}`}
+        </span>
       </div>
 
       <div className="ml-pill-row" role="tablist" aria-label="Filter by module">
         <button
           type="button"
+          role="tab"
+          aria-selected={selectedMod === "all"}
           className={selectedMod === "all" ? "ml-pill is-active" : "ml-pill"}
           onClick={() => setSelectedMod("all")}
         >
@@ -65,6 +180,8 @@ export func ReferencePage() {
           <button
             key={m.id}
             type="button"
+            role="tab"
+            aria-selected={selectedMod === m.id}
             className={selectedMod === m.id ? "ml-pill is-active" : "ml-pill"}
             onClick={() => setSelectedMod(m.id)}
           >
@@ -73,57 +190,84 @@ export func ReferencePage() {
         ))}
       </div>
 
-      {filteredModules.length === 0 ? (
-        <p className="ml-muted">No symbols matched "{query}".</p>
+      {displayedModules.mods.length === 0 ? (
+        <div className="ml-demo-card" style={{ marginTop: 12 }}>
+          <p className="ml-muted" style={{ marginBottom: 12 }}>
+            No symbols matched {query ? `"${query}"` : "the current filter"}.
+          </p>
+          <button type="button" className="ml-chip is-active" onClick={clearAllFilters}>
+            Reset filters
+          </button>
+        </div>
       ) : (
-        filteredModules.map((mod) => (
-          <section key={mod.id} style={{ marginBottom: 44 }}>
-            <HeadingAnchor id={`mod-${mod.id}`} as="h2" title={mod.title} className="ml-h2">{mod.title}</HeadingAnchor>
-            {mod.symbols.map((sym) => (
-              <div key={sym.id} className="ml-symbol-card">
-                <div className="ml-symbol-meta">
-                  <HeadingAnchor id={sym.id} as="h3" title={sym.name} className="ml-symbol-title">
-                    <span>{sym.kind}</span> <code>{sym.name}</code>
-                  </HeadingAnchor>
-                  <span className="tnum">{sym.file}:{sym.line}</span>
-                </div>
-                <div className="ml-symbol-sig">{highlightCode(sym.signature, "up")}</div>
-                <p className="ml-muted">{sym.summary}</p>
-                {sym.params && sym.params.length > 0 && (
-                  <div className="ml-member-list">
-                    {sym.params.map((p) => (
-                      <div key={p.name} className="ml-member-item ml-muted">
-                        <code>{p.name}</code>: {p.desc}
-                      </div>
-                    ))}
+        <>
+          {displayedModules.mods.map((mod) => (
+            <section key={mod.id} style={{ marginBottom: 44 }}>
+              <HeadingAnchor id={`mod-${mod.id}`} as="h2" title={mod.title} className="ml-h2">{mod.title}</HeadingAnchor>
+              {mod.symbols.map((sym) => (
+                <div key={sym.id} className="ml-symbol-card">
+                  <div className="ml-symbol-meta">
+                    <HeadingAnchor id={sym.id} as="h3" title={sym.name} className="ml-symbol-title">
+                      <span>{sym.kind}</span> <code>{sym.name}</code>
+                    </HeadingAnchor>
+                    <span className="tnum">{sym.file}:{sym.line}</span>
                   </div>
-                )}
-                {sym.returns && (
-                  <p className="ml-muted" style={{ marginTop: 8 }}>
-                    <strong>Returns:</strong> {sym.returns}
-                  </p>
-                )}
-                {sym.example && (
-                  <div style={{ marginTop: 12 }}>
-                    <CodeBlock title="Example" lang="up" code={sym.example} />
-                  </div>
-                )}
-                {sym.members && sym.members.length > 0 && (
-                  <div className="ml-member-list">
-                    {sym.members.map((mem) => (
-                      <div key={mem.id} className="ml-member-item">
-                        <div className="ml-symbol-sig" style={{ fontSize: 12, marginBottom: 4 }}>
-                          {highlightCode(sym.kind === "enum" ? mem.signature : `${sym.name}.${mem.signature.replace(/^func\s+/, "")}`, "up")}
+                  <div className="ml-symbol-sig">{highlightCode(sym.signature, "up")}</div>
+                  <p className="ml-muted">{sym.summary}</p>
+                  {sym.params && sym.params.length > 0 && (
+                    <div className="ml-member-list">
+                      {sym.params.map((p) => (
+                        <div key={p.name} className="ml-member-item ml-muted">
+                          <code>{p.name}</code>: {p.desc}
                         </div>
-                        {mem.summary && <p className="ml-muted">{mem.summary}</p>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </section>
-        ))
+                      ))}
+                    </div>
+                  )}
+                  {sym.returns && (
+                    <p className="ml-muted" style={{ marginTop: 8 }}>
+                      <strong>Returns:</strong> {sym.returns}
+                    </p>
+                  )}
+                  {sym.example && (
+                    <div style={{ marginTop: 12 }}>
+                      <CodeBlock title="Example" lang="up" code={sym.example} />
+                    </div>
+                  )}
+                  {sym.members && sym.members.length > 0 && (
+                    <div className="ml-member-list">
+                      {sym.members.map((mem) => (
+                        <div key={mem.id} className="ml-member-item">
+                          <div className="ml-symbol-sig" style={{ fontSize: 12, marginBottom: 4 }}>
+                            {highlightCode(sym.kind === "enum" ? mem.signature : `${sym.name}.${mem.signature.replace(/^func\s+/, "")}`, "up")}
+                          </div>
+                          {mem.summary && <p className="ml-muted">{mem.summary}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </section>
+          ))}
+          {remainingSymbols > 0 && (
+            <div className="ml-demo-actions" style={{ justifyContent: "center", marginTop: 8, marginBottom: 24 }}>
+              <button
+                type="button"
+                className="ml-btn ml-btn-primary"
+                onClick={() => setVisibleLimit((prev) => prev + PAGE_BATCH)}
+              >
+                Show {Math.min(PAGE_BATCH, remainingSymbols)} more ({remainingSymbols} remaining)
+              </button>
+              <button
+                type="button"
+                className="ml-btn ml-btn-secondary"
+                onClick={() => setVisibleLimit(filtered.totalSymbols)}
+              >
+                Show all ({filtered.totalSymbols})
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

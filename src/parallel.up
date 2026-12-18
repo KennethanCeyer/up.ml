@@ -5,7 +5,7 @@ import math
 import file
 import json
 import bytes
-import Tensor, mlComputeSize from tensor
+import Tensor, mlComputeSize, mlFormatShape from tensor
 import tensor, mlWrapNoGradTensor from autograd_core
 import StateDict from training
 import extUpmlGemmF64, extUpmlMhaHeadsF64, mlNativeIsAvailable from native_backend
@@ -648,7 +648,7 @@ func flashMultiHeadAttention(
     blockSize: int = 32
 ) -> Tensor {
     if len(q.shape) != 2 || len(k.shape) != 2 || len(v.shape) != 2 {
-        throw Error("flashMultiHeadAttention expects 2D [seqLen, dModel] tensors; got q=" + str(q.shape) + ", k=" + str(k.shape) + ", v=" + str(v.shape))
+        throw Error("flashMultiHeadAttention: shape mismatch (expected 2D [seqLen, dModel], actual q=" + mlFormatShape(q.shape) + ", k=" + mlFormatShape(k.shape) + ", v=" + mlFormatShape(v.shape) + ")")
     }
     seqLen = q.shape[0]; dModel = q.shape[1]
     nh = max(1, numHeads)

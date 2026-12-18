@@ -590,6 +590,28 @@ Parameters:
 
 Returns: Product of all dimension sizes.
 
+### `func mlFormatShape(shape: List<int>) -> str`
+
+Format a tensor shape list as a human-readable string such as "[2, 3]".
+
+Parameters:
+
+- `shape`: Dimension sizes along each axis.
+
+Returns: Formatted shape string.
+
+### `func mlShapeDiagnostic(layerName: str, expected: str, actual: List<int>) -> str`
+
+Format a standardized diagnostic message containing the layer/op name, expected shape, and actual shape.
+
+Parameters:
+
+- `layerName`: Name of the layer or tensor operator.
+- `expected`: Human-readable expected shape specification (for example "[B, 16] (B > 0)").
+- `actual`: Actual runtime tensor shape.
+
+Returns: Formatted diagnostic error message string.
+
 ### `func mlComputeStrides(shape: List<int>) -> List<int>`
 
 Compute contiguous row-major strides for a given tensor shape.
@@ -5954,14 +5976,14 @@ Source: `src/optim.up`. Tape-engine SgdOptimizer, RmsPropOptimizer, AdamWOptimiz
 
 ### `func clipGradNorm(params: List<Tensor>, maxNorm: float) -> float`
 
-Clip the global L2 norm of parameter gradients in place when it exceeds maxNorm.
+Clip the global L2 norm of parameter gradients in place when it exceeds maxNorm, sanitizing NaN/Inf and avoiding float64 square overflow.
 
 Parameters:
 
 - `params`: List of trainable Tensor parameters.
 - `maxNorm`: Maximum allowed L2 gradient norm.
 
-Returns: Unclipped global L2 gradient norm before scaling.
+Returns: Unclipped global L2 gradient norm before scaling (after non-finite sanitization).
 
 ```up
 import { AutogradEngine, clipGradNorm, deviceCpu } from up.ml
@@ -6127,14 +6149,14 @@ Returns: Decayed learning rate.
 
 ### `func clipGradValue(params: List<Tensor>, clipValue: float) -> int`
 
-Clamp every element of parameter gradients into [-clipValue, +clipValue] in place.
+Clamp every element of parameter gradients into [-clipValue, +clipValue] in place, zeroing NaN entries.
 
 Parameters:
 
 - `params`: List of trainable Tensor parameters.
 - `clipValue`: Positive upper bound on each scalar gradient magnitude.
 
-Returns: Total number of gradient elements clamped.
+Returns: Total number of gradient elements clamped or sanitized.
 
 ### `class RmsPropOptimizer`
 
@@ -11317,7 +11339,7 @@ Parameters:
 
 #### `CheckpointBundle.restoreModelTensor(name: str, dst: Tensor) -> bool`
 
-Restore a named model parameter tensor in place from this bundle.
+Restore a named model parameter tensor in place from this bundle, validating exact shape compatibility.
 
 Parameters:
 
@@ -11415,6 +11437,12 @@ Returns: Restored latest CheckpointBundle.
 Load the highest-scoring (best metric) checkpoint in this manager's directory.
 
 Returns: Restored best CheckpointBundle.
+
+#### `CheckpointManager.loadLatestOrFallback() -> CheckpointBundle`
+
+Load the latest integrity-verified checkpoint, falling back to best.json or older retained step snapshots if latest.json or its weights are corrupted.
+
+Returns: Restored verified CheckpointBundle.
 
 ## Experiment Tracking & Remote Telemetry {#tracking}
 

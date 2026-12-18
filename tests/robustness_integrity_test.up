@@ -1,0 +1,396 @@
+import bytes
+import file
+import math
+import { AutogradEngine, BatchNorm1d, CheckpointBundle, CheckpointManager, CheckpointMeta, Conv1d, Conv1dLayer, Conv2d, Conv2dLayer, GraphDType, GraphNode, LayerNorm, LayerNormLayer, Linear, LinearLayer, ModelGraph, RMSNorm, RmsNormLayer, Tensor, UpBinWriter, clipGradNorm, clipGradValue, decodeUpGraph, deviceCpu, encodeUpGraph, exportToOnnxBytes, importFromOnnxBytes, loadOnnx, loadUpGraph, mlShapeDiagnostic, onnxDecodeTensor, pbWriteBytesField, pbWriteStrField, pbWriteVarintField, saveOnnx, saveUpGraph, zeros } from mod
+
+func assertDiagContains(msg: str, layerName: str, expectedPart: str, actualPart: str) -> nil {
+    assertTrue(msg.contains(layerName))
+    assertTrue(msg.contains("expected"))
+    assertTrue(msg.contains(expectedPart))
+    assertTrue(msg.contains("actual"))
+    assertTrue(msg.contains(actualPart))
+}
+
+test "AutogradEngine shape mismatch and empty batch diagnostics include layer, expected, and actual shapes" {
+    eng = AutogradEngine(deviceCpu(), 7)
+    a23 = eng.zeros([2, 3], false)
+    b24 = eng.zeros([2, 4], false)
+    empty2d = eng.makeTensor([0, 3], List<float>(), false)
+    empty1d = eng.makeTensor([0], List<float>(), false)
+
+    # Elementwise add / sub / mul mismatch
+    msg = ""
+    try { _ = eng.add(a23, b24) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.add", "[2, 3]", "[2, 4]")
+
+    msg = ""
+    try { _ = eng.sub(a23, b24) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.sub", "[2, 3]", "[2, 4]")
+
+    msg = ""
+    try { _ = eng.mul(a23, b24) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.mul", "[2, 3]", "[2, 4]")
+
+    # addBias empty batch & bias dim mismatch
+    msg = ""
+    try { _ = eng.addBias(empty2d, eng.zeros([3], false)) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.addBias", "[B>0, D>0]", "[0, 3]")
+
+    msg = ""
+    try { _ = eng.addBias(a23, eng.zeros([5], false)) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.addBias.bias", "[3]", "[5]")
+
+    # matmul & linear empty batch / inner dim / bias mismatch
+    msg = ""
+    try { _ = eng.matmul(empty2d, eng.zeros([3, 2], false)) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.matmul", "[M>0, 3]", "[0, 3]")
+
+    msg = ""
+    try { _ = eng.linear(empty2d, eng.zeros([3, 2], false), eng.zeros([2], false)) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.linear", "[B>0, 3]", "[0, 3]")
+
+    msg = ""
+    try { _ = eng.linear(a23, eng.zeros([3, 2], false), eng.zeros([4], false)) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.linear.bias", "[2]", "[4]")
+
+    # transpose2D & reshape
+    msg = ""
+    try { _ = eng.transpose2D(empty2d) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.transpose2D", "[M>0, N>0]", "[0, 3]")
+
+    msg = ""
+    try { _ = eng.reshape(a23, [4, 4]) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.reshape", "6 elements", "[4, 4]")
+
+    # softmaxRows, logSoftmaxRows, rmsNorm, layerNorm
+    msg = ""
+    try { _ = eng.softmaxRows(empty2d) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.softmaxRows", "[B>0, C>0]", "[0, 3]")
+
+    msg = ""
+    try { _ = eng.logSoftmaxRows(empty2d) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.logSoftmaxRows", "[B>0, C>0]", "[0, 3]")
+
+    msg = ""
+    try { _ = eng.rmsNorm(empty2d, eng.ones([3], false), 1e-5) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.rmsNorm", "[B>0, D>0]", "[0, 3]")
+
+    msg = ""
+    try { _ = eng.rmsNorm(a23, eng.ones([5], false), 1e-5) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.rmsNorm.weight", "[3]", "[5]")
+
+    msg = ""
+    try { _ = eng.layerNorm(empty2d, eng.ones([3], false), eng.zeros([3], false), 1e-5) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.layerNorm", "[B>0, D>0]", "[0, 3]")
+
+    msg = ""
+    try { _ = eng.layerNorm(a23, eng.ones([3], false), eng.zeros([5], false), 1e-5) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.layerNorm.params", "[3]", "[5]")
+
+    # conv2d & maxPool2d
+    msg = ""
+    try { _ = eng.conv2d(eng.zeros([2, 4, 4], false), eng.zeros([4, 1, 3, 3], false), 1, 0) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.conv2d", "[1, H>0, W>0]", "[2, 4, 4]")
+
+    msg = ""
+    try { _ = eng.conv2d(eng.zeros([1, 2, 2], false), eng.zeros([4, 1, 5, 5], false), 1, 0) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.conv2d", "[5, 5]", "[1, 2, 2]")
+
+    msg = ""
+    try { _ = eng.maxPool2d(eng.zeros([1, 1, 1], false), 2, 2) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.maxPool2d", "H>=2", "[1, 1, 1]")
+
+    # Loss functions & concatRows
+    msg = ""
+    try { _ = eng.mseLoss(empty1d, empty1d) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.mseLoss", "[0]", "[0]")
+
+    msg = ""
+    try { _ = eng.huberLoss(a23, b24, 1.0) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.huberLoss", "[2, 4]", "[2, 3]")
+
+    msg = ""
+    try { _ = eng.l1Loss(a23, b24) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.l1Loss", "[2, 4]", "[2, 3]")
+
+    msg = ""
+    try { _ = eng.bceWithLogitsLoss(a23, b24) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.bceWithLogitsLoss", "[2, 4]", "[2, 3]")
+
+    msg = ""
+    try { _ = eng.klDivLoss(a23, b24) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.klDivLoss", "[2, 4]", "[2, 3]")
+
+    msg = ""
+    try { _ = eng.crossEntropyLoss(empty2d, List<int>()) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.crossEntropyLoss", "[B>0, C>0]", "[0, 3]")
+
+    msg = ""
+    try { _ = eng.crossEntropyLoss(a23, [0]) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.crossEntropyLoss.targets", "[2]", "[1]")
+
+    msg = ""
+    try { _ = eng.crossEntropyLoss(a23, [0, 9]) } catch e { msg = e.message() }
+    assertTrue(msg.contains("AutogradEngine.crossEntropyLoss"))
+    assertTrue(msg.contains("out of range"))
+
+    msg = ""
+    try { _ = eng.concatRows(a23, b24) } catch e { msg = e.message() }
+    assertDiagContains(msg, "AutogradEngine.concatRows", "[B, 3]", "[2, 4]")
+
+    assertTrue(mlShapeDiagnostic("TestLayer", "[2, 4]", [2, 5]).contains("TestLayer"))
+}
+
+test "Neural layer forward shape and empty-batch diagnostics report layer name, expected, and actual shapes" {
+    eng = AutogradEngine(deviceCpu(), 11)
+    linLayer = LinearLayer(eng, 4, 2)
+    lnLayer = LayerNormLayer(eng, 4, 1e-5)
+    rnLayer = RmsNormLayer(eng, 4, 1e-5)
+    c2Layer = Conv2dLayer(eng, 1, 2, 3, 1, 0)
+
+    msg = ""
+    try { _ = linLayer.forward(eng, eng.zeros([2, 7], false)) } catch e { msg = e.message() }
+    assertDiagContains(msg, "LinearLayer", "[B>0, 4]", "[2, 7]")
+
+    msg = ""
+    try { _ = lnLayer.forward(eng, eng.zeros([2, 6], false)) } catch e { msg = e.message() }
+    assertDiagContains(msg, "LayerNormLayer", "[B>0, 4]", "[2, 6]")
+
+    msg = ""
+    try { _ = rnLayer.forward(eng, eng.zeros([2, 6], false)) } catch e { msg = e.message() }
+    assertDiagContains(msg, "RmsNormLayer", "[B>0, 4]", "[2, 6]")
+
+    msg = ""
+    try { _ = c2Layer.forward(eng, eng.zeros([3, 6, 6], false)) } catch e { msg = e.message() }
+    assertDiagContains(msg, "Conv2dLayer", "[1, H>0, W>0]", "[3, 6, 6]")
+
+    c1Layer = Conv1dLayer(eng, 2, 3, 3, 1, 1)
+    msg = ""
+    try { _ = c1Layer.forward(eng, eng.zeros([5, 6], false)) } catch e { msg = e.message() }
+    assertDiagContains(msg, "Conv1dLayer", "[2, L>0]", "[5, 6]")
+
+    # N-D dynamic modules: Linear, LayerNorm, RMSNorm, BatchNorm1d, Conv1d, Conv2d
+    linMod = Linear(4, 2, true, 13)
+    lnMod = LayerNorm(4)
+    rnMod = RMSNorm(4)
+    bnMod = BatchNorm1d(4)
+    c1Mod = Conv1d(2, 3, 3, 1, 0, true, 17)
+    c2Mod = Conv2d(2, 3, 3, 1, 0, true, 19)
+
+    msg = ""
+    try { _ = linMod.forward(zeros([2, 5])) } catch e { msg = e.message() }
+    assertDiagContains(msg, "Linear", "[B>0, ..., 4]", "[2, 5]")
+
+    msg = ""
+    try { _ = linMod.forward(Tensor(-1, [0, 4], List<float>(), false, deviceCpu())) } catch e { msg = e.message() }
+    assertDiagContains(msg, "Linear", "[B>0, ..., 4]", "[0, 4]")
+
+    msg = ""
+    try { _ = lnMod.forward(zeros([2, 7])) } catch e { msg = e.message() }
+    assertDiagContains(msg, "LayerNorm", "[B>0, ..., 4]", "[2, 7]")
+
+    msg = ""
+    try { _ = rnMod.forward(zeros([2, 7])) } catch e { msg = e.message() }
+    assertDiagContains(msg, "RMSNorm", "[B>0, ..., 4]", "[2, 7]")
+
+    msg = ""
+    try { _ = bnMod.forward(zeros([2, 7])) } catch e { msg = e.message() }
+    assertDiagContains(msg, "BatchNorm1d", "[B>0, 4]", "[2, 7]")
+
+    msg = ""
+    try { _ = c1Mod.forward(zeros([4])) } catch e { msg = e.message() }
+    assertDiagContains(msg, "Conv1d", "[B>0, 2, L]", "[4]")
+
+    msg = ""
+    try { _ = c1Mod.forward(zeros([1, 5, 6])) } catch e { msg = e.message() }
+    assertDiagContains(msg, "Conv1d", "[B>0, 2, L>=3]", "[1, 5, 6]")
+
+    msg = ""
+    try { _ = c2Mod.forward(zeros([4, 4])) } catch e { msg = e.message() }
+    assertDiagContains(msg, "Conv2d", "[B>0, 2, H, W]", "[4, 4]")
+
+    msg = ""
+    try { _ = c2Mod.forward(zeros([1, 5, 6, 6])) } catch e { msg = e.message() }
+    assertDiagContains(msg, "Conv2d", "[B>0, 2, H>=3, W>=3]", "[1, 5, 6, 6]")
+}
+
+test "Gradient NaN/Inf and float64-overflow explosion clipping sanitizes all gradients safely" {
+    eng = AutogradEngine(deviceCpu(), 23)
+    w = eng.makeTensor([4], [1.0, 2.0, 3.0, 4.0], true)
+
+    # Case 1: NaN, +Inf, -Inf mixed in gradients
+    zeroF = 0.0
+    nanVal = zeroF / zeroF
+    posInf = 1.0 / zeroF
+    negInf = -1.0 / zeroF
+    w.grad = [nanVal, posInf, negInf, 3.0]
+
+    n1 = clipGradNorm([w], 2.0)
+    assertTrue(n1 == n1)
+    assertTrue(n1 < 1e300)
+    sq1 = 0.0
+    for i in range(4) {
+        g = w.grad[i]
+        assertTrue(g == g)
+        assertTrue(abs(g) <= 2.0 + 1e-9)
+        sq1 += g * g
+    }
+    assertTrue(sqrt(sq1) <= 2.0 + 1e-6)
+    assertEq(w.grad[0], 0.0)
+
+    # Case 2: Extreme 1e200 gradient explosion (would overflow g*g to Inf without maxAbs scaling)
+    w.grad = [1e200, -1e200, 0.0, 0.0]
+    n2 = clipGradNorm([w], 1.0)
+    assertTrue(n2 == n2)
+    assertTrue(n2 > 1e199)
+    assertTrue(abs(w.grad[0] - 0.70710678) < 1e-5)
+    assertTrue(abs(w.grad[1] + 0.70710678) < 1e-5)
+
+    # Case 3: All-zero / all-NaN returns 0.0 cleanly
+    w.grad = [nanVal, 0.0, 0.0, 0.0]
+    assertEq(clipGradNorm([w], 1.0), 0.0)
+    assertEq(w.grad[0], 0.0)
+
+    # Case 4: clipGradValue sanitizes NaN -> 0.0 and clamps +Inf / -Inf
+    w.grad = [nanVal, posInf, negInf, 0.25]
+    clamped = clipGradValue([w], 1.5)
+    assertEq(clamped, 3)
+    assertEq(w.grad[0], 0.0)
+    assertEq(w.grad[1], 1.5)
+    assertEq(w.grad[2], -1.5)
+    assertEq(w.grad[3], 0.25)
+}
+
+test "Invalid ONNX, corrupted .upgraph, and corrupted checkpoint recovery diagnostics" {
+    # 1. Invalid ONNX buffers: empty, garbage/missing GraphProto, truncated protobuf, missing file, tensor shape mismatch
+    gotEmpty = false
+    try { _ = importFromOnnxBytes(bytes.alloc(0)) } catch e { gotEmpty = e.message().contains("empty") }
+    assertTrue(gotEmpty)
+
+    gotMissingGraph = false
+    wNoGraph = UpBinWriter()
+    pbWriteVarintField(wNoGraph, 1, 9)
+    try { _ = importFromOnnxBytes(wNoGraph.toBytes()) } catch e { gotMissingGraph = e.message().contains("missing GraphProto") }
+    assertTrue(gotMissingGraph)
+
+    gotZeroTag = false
+    badZero = bytes.alloc(4)
+    try { _ = importFromOnnxBytes(badZero) } catch e { gotZeroTag = e.message().contains("field tag 0") }
+    assertTrue(gotZeroTag)
+
+    # Truncated length-delimited field
+    wTrunc = UpBinWriter()
+    wTrunc.writeVarUInt((9 << 3) | 2)
+    wTrunc.writeVarUInt(500)
+    gotTrunc = false
+    try { _ = importFromOnnxBytes(wTrunc.toBytes()) } catch e { gotTrunc = e.message().contains("truncated") }
+    assertTrue(gotTrunc)
+
+    # Truncated 64-bit & 32-bit skip fields
+    wTrunc64 = UpBinWriter()
+    wTrunc64.writeVarUInt((9 << 3) | 1)
+    wTrunc64.writeU8(1)
+    gotTrunc64 = false
+    try { _ = importFromOnnxBytes(wTrunc64.toBytes()) } catch e { gotTrunc64 = e.message().contains("truncated 64-bit") }
+    assertTrue(gotTrunc64)
+
+    wTrunc32 = UpBinWriter()
+    wTrunc32.writeVarUInt((9 << 3) | 5)
+    wTrunc32.writeU8(1)
+    gotTrunc32 = false
+    try { _ = importFromOnnxBytes(wTrunc32.toBytes()) } catch e { gotTrunc32 = e.message().contains("truncated 32-bit") }
+    assertTrue(gotTrunc32)
+
+    # ONNX tensor shape vs raw_data count mismatch
+    twBad = UpBinWriter()
+    pbWriteVarintField(twBad, 1, 2)
+    pbWriteVarintField(twBad, 1, 3) # expects 6 floats
+    pbWriteVarintField(twBad, 2, 1)
+    pbWriteStrField(twBad, 8, "fc1.weight")
+    raw4 = bytes.alloc(8) # only 2 floats
+    pbWriteBytesField(twBad, 9, raw4)
+    tMsg = ""
+    try { _ = onnxDecodeTensor(twBad.toBytes()) } catch e { tMsg = e.message() }
+    assertDiagContains(tMsg, "onnxDecodeTensor(fc1.weight)", "[2, 3]", "[2]")
+
+    # Missing ONNX & .upgraph files
+    missingOnnx = false
+    try { _ = loadOnnx(file.tempDir() + "/does_not_exist_upml_test.onnx") } catch e { missingOnnx = e.message().contains("not found") }
+    assertTrue(missingOnnx)
+
+    missingUpg = false
+    try { _ = loadUpGraph(file.tempDir() + "/does_not_exist_upml_test.upgraph") } catch e { missingUpg = e.message().contains("not found") }
+    assertTrue(missingUpg)
+
+    # Corrupted .upgraph: checksum tamper + weight shape mismatch
+    g = ModelGraph("tiny_robust", 18)
+    _ = g.addInput("x", GraphDType.F32, [1, 2], ["", ""])
+    _ = g.addOutput("y", GraphDType.F32, [1, 2], ["", ""])
+    _ = g.addWeight("w", [2, 2], [1.0, 0.0, 0.0, 1.0])
+    _ = g.addNode(GraphNode("mm", "MatMul", ["x", "w"], ["y"]))
+    rawUpg = encodeUpGraph(g)
+    tampered = bytes.alloc(rawUpg.len())
+    for i in range(rawUpg.len()) { tampered.ptr().writeU8(i, rawUpg.ptr().readU8(i)) }
+    tampered.ptr().writeU8(10, (tampered.ptr().readU8(10) + 1) & 255)
+    gotChkErr = false
+    try { _ = decodeUpGraph(tampered) } catch e { gotChkErr = e.message().contains("checksum") }
+    assertTrue(gotChkErr)
+
+    gBadWt = ModelGraph("bad_wt", 18)
+    _ = gBadWt.addWeight("bad_w", [3, 3], [1.0, 2.0])
+    rawBadWt = encodeUpGraph(gBadWt)
+    uMsg = ""
+    try { _ = decodeUpGraph(rawBadWt) } catch e { uMsg = e.message() }
+    assertDiagContains(uMsg, "decodeUpGraph(bad_w)", "[3, 3]", "[2]")
+
+    # 2. Corrupted checkpoint recovery & restoreModelTensor shape mismatch
+    ckDir = file.tempDir() + "/upml_robust_ckpt"
+    mgr = CheckpointManager(ckDir, 3, true)
+    eng = AutogradEngine(deviceCpu(), 31)
+    w1 = eng.makeTensor([2, 2], [1.5, -0.5, 0.25, 2.0], true)
+
+    b1 = CheckpointBundle(CheckpointMeta(10, 1, "val_loss", 0.35, 0.01, 42))
+    b1.addModelTensor("fc.weight", w1)
+    _ = mgr.save(b1)
+
+    w1.data = [3.0, -1.0, 0.5, 4.0]
+    b2 = CheckpointBundle(CheckpointMeta(20, 2, "val_loss", 0.50, 0.005, 43))
+    b2.addModelTensor("fc.weight", w1)
+    _ = mgr.save(b2)
+
+    # Tamper latest weights file (step 20) -> verify fails -> loadLatestOrFallback recovers step 10 (best.json)
+    badWPath = mgr.weightsPathFor(20)
+    _ = file.writeAll(badWPath, "corrupted_bytes")
+    assertTrue(!mgr.verify(ckDir + "/latest.json"))
+    recovered = mgr.loadLatestOrFallback()
+    assertEq(recovered.meta.step, 10)
+
+    # Restore into wrong shape tensor must report param name, expected, and actual shape
+    wrongDst = eng.zeros([2, 3], false)
+    rMsg = ""
+    try { _ = recovered.restoreModelTensor("fc.weight", wrongDst) } catch e { rMsg = e.message() }
+    assertDiagContains(rMsg, "CheckpointBundle.restoreModelTensor(fc.weight)", "[2, 3]", "[2, 2]")
+
+    # Restore into matching shape succeeds
+    rightDst = eng.zeros([2, 2], false)
+    assertTrue(recovered.restoreModelTensor("fc.weight", rightDst))
+    assertTrue(abs(rightDst.data[0] - 1.5) < 1e-6)
+
+    # Corrupt best.json too and test fallback to savedSteps + total failure when all corrupted
+    _ = file.writeAll(ckDir + "/best.json", "{invalid_json")
+    recFromSteps = mgr.loadLatestOrFallback()
+    assertEq(recFromSteps.meta.step, 10)
+
+    _ = file.writeAll(mgr.weightsPathFor(10), "corrupted_too")
+    allBad = false
+    try { _ = mgr.loadLatestOrFallback() } catch e { allBad = e.message().contains("no valid checkpoint") }
+    assertTrue(allBad)
+
+    # Cleanup
+    _ = file.remove(ckDir + "/latest.json")
+    _ = file.remove(ckDir + "/best.json")
+    _ = file.remove(mgr.weightsPathFor(10))
+    _ = file.remove(mgr.metaPathFor(10))
+    _ = file.remove(mgr.weightsPathFor(20))
+    _ = file.remove(mgr.metaPathFor(20))
+}
