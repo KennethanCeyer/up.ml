@@ -1,7 +1,7 @@
 # up.ml: Dynamic N-D Autograd Normalization, Softmax, Reductions, TopK & Sorting
 
 import math
-import Tensor, mlComputeSize, mlComputeStrides from tensor
+import Tensor, mlComputeSize, mlComputeStrides from tensor_core
 import DynOp, mlDynTensor, mlIsGradEnabled, mlNormDim, mlWrapNoGradTensor from autograd_core
 import extUpmlRmsNormF64, mlNativeIsAvailable from native_backend
 

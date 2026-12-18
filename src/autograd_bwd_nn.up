@@ -1,19 +1,19 @@
-# up.ml: Dynamic Autograd Backward VJP Helpers for Convolutions, Pooling & Losses
+# up.ml: Dynamic Autograd Backward VJP Helpers for Convolutions, Pooling, FlashSDPA, and Losses
 
 import math
 import mlClamp from device
-import Tensor from tensor
+import Tensor from tensor_core
 import DynOp from autograd_core
 
-## Accumulate analytic reverse-mode gradients for dynamic NN/loss ops (Conv1d/2d/Transpose2d, Pool2d, Losses).
-## @param nd Output tensor node whose upstream grad is populated.
-func mlDynBackwardNn(nd: Tensor) -> nil {
+## Backward VJP for Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, and AvgPool2d.
+## @param nd Output tensor node with populated nd.grad.
+## @return True if op was handled.
+func mlDynBwdConvPool(nd: Tensor) -> bool {
     op = nd.opTag
     if op == DynOp.Conv1d {
         x = nd.parents[0]; w = nd.parents[1]
         bSz = nd.auxInts[0]; cin = nd.auxInts[1]; inL = nd.auxInts[2]
-        cout = nd.auxInts[3]; kSz = nd.auxInts[4]; outL = nd.auxInts[5]
-        st = nd.auxInts[6]; pd = nd.auxInts[7]
+        cout = nd.auxInts[3]; kSz = nd.auxInts[4]; outL = nd.auxInts[5]; st = nd.auxInts[6]; pd = nd.auxInts[7]
         if x.requiresGrad { x.ensureGrad() }
         if w.requiresGrad { w.ensureGrad() }
         for b in range(bSz) {
@@ -24,8 +24,7 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
                         for k in range(kSz) {
                             ix = ox * st + k - pd
                             if ix < 0 || ix >= inL { continue }
-                            xIdx = (b * cin + ic) * inL + ix
-                            wIdx = (oc * cin + ic) * kSz + k
+                            xIdx = (b * cin + ic) * inL + ix; wIdx = (oc * cin + ic) * kSz + k
                             if x.requiresGrad { x.grad[xIdx] += go * w.data[wIdx] }
                             if w.requiresGrad { w.grad[wIdx] += go * x.data[xIdx] }
                         }
@@ -33,7 +32,7 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
                 }
             }
         }
-        return
+        return true
     }
     if op == DynOp.Conv2d {
         x = nd.parents[0]; w = nd.parents[1]
@@ -65,7 +64,7 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
                 }
             }
         }
-        return
+        return true
     }
     if op == DynOp.ConvTranspose2d {
         x = nd.parents[0]; w = nd.parents[1]
@@ -78,8 +77,7 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
             for ic in range(cin) {
                 for iy in range(h) {
                     for ix in range(wd) {
-                        xIdx = ((b * cin + ic) * h + iy) * wd + ix
-                        xv = x.data[xIdx]
+                        xIdx = ((b * cin + ic) * h + iy) * wd + ix; xv = x.data[xIdx]
                         for oc in range(cout) {
                             for ky in range(kh) {
                                 oy = iy * st + ky - pd
@@ -99,7 +97,7 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
                 }
             }
         }
-        return
+        return true
     }
     if op == DynOp.MaxPool2d {
         x = nd.parents[0]
@@ -107,7 +105,7 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
             x.ensureGrad()
             for i in range(nd.size) { x.grad[nd.auxInts[i]] += nd.grad[i] }
         }
-        return
+        return true
     }
     if op == DynOp.AvgPool2d {
         x = nd.parents[0]
@@ -120,16 +118,10 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
                 for c in range(ch) {
                     for oy in range(oh) {
                         for ox in range(ow) {
-                            y0 = oy * sh; x0 = ox * sw
-                            cnt = 0
+                            y0 = oy * sh; x0 = ox * sw; cnt = 0
                             for ky in range(kh) {
-                                iy = y0 + ky
-                                if iy >= h { continue }
-                                for kx in range(kw) {
-                                    ix = x0 + kx
-                                    if ix >= wd { continue }
-                                    cnt += 1
-                                }
+                                if y0 + ky >= h { continue }
+                                for kx in range(kw) { if x0 + kx < wd { cnt += 1 } }
                             }
                             sc = nd.grad[((b * ch + c) * oh + oy) * ow + ox] / float(max(1, cnt))
                             for ky in range(kh) {
@@ -137,8 +129,7 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
                                 if iy >= h { continue }
                                 for kx in range(kw) {
                                     ix = x0 + kx
-                                    if ix >= wd { continue }
-                                    x.grad[((b * ch + c) * h + iy) * wd + ix] += sc
+                                    if ix < wd { x.grad[((b * ch + c) * h + iy) * wd + ix] += sc }
                                 }
                             }
                         }
@@ -146,15 +137,75 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
                 }
             }
         }
-        return
+        return true
     }
+    return false
+}
+
+## Memory-efficient O(N) block-tiled FlashAttention-2 recomputation backward supporting causal masks, GQA/MQA, and sliding window.
+## @param nd Output tensor node with opTag == DynOp.FlashSdpa and O(B*H*Tq) cached logsumexp in auxFloats.
+func mlDynBwdFlashSdpa(nd: Tensor) -> nil {
+    q = nd.parents[0]; k = nd.parents[1]; v = nd.parents[2]
+    bSz = nd.auxInts[0]; nHq = nd.auxInts[1]; nHkv = nd.auxInts[2]
+    tq = nd.auxInts[3]; tk = nd.auxInts[4]; d = nd.auxInts[5]
+    causal = nd.auxInts[6] != 0; bc = max(1, nd.auxInts[7]); win = nd.auxInts[8]
+    invScale = 1.0 / sqrt(float(max(1, d)))
+    gqaRatio = max(1, nHq / max(1, nHkv))
+    if q.requiresGrad { q.ensureGrad() }
+    if k.requiresGrad { k.ensureGrad() }
+    if v.requiresGrad { v.ensureGrad() }
+    for b in range(bSz) {
+        for hq in range(nHq) {
+            hkv = hq / gqaRatio
+            qHead = (b * nHq + hq) * tq * d
+            kHead = (b * nHkv + hkv) * tk * d
+            lseHead = (b * nHq + hq) * tq
+            for i in range(tq) {
+                oOff = qHead + i * d
+                di = 0.0
+                for col in range(d) { di += nd.grad[oOff + col] * nd.data[oOff + col] }
+                lseI = nd.auxFloats[lseHead + i]
+                j0 = 0
+                while j0 < tk {
+                    j1 = j0 + bc
+                    if j1 > tk { j1 = tk }
+                    for j in range(j0, j1) {
+                        if causal && j > i { continue }
+                        if win > 0 && (i - j) >= win { continue }
+                        if win > 0 && !causal && (j - i) >= win { continue }
+                        kOff = kHead + j * d
+                        dot = 0.0
+                        for col in range(d) { dot += q.data[oOff + col] * k.data[kOff + col] }
+                        pij = math.exp(dot * invScale - lseI)
+                        dp = 0.0
+                        for col in range(d) {
+                            go = nd.grad[oOff + col]
+                            dp += go * v.data[kOff + col]
+                            if v.requiresGrad { v.grad[kOff + col] += pij * go }
+                        }
+                        ds = pij * (dp - di) * invScale
+                        for col in range(d) {
+                            if q.requiresGrad { q.grad[oOff + col] += ds * k.data[kOff + col] }
+                            if k.requiresGrad { k.grad[kOff + col] += ds * q.data[oOff + col] }
+                        }
+                    }
+                    j0 = j1
+                }
+            }
+        }
+    }
+}
+
+## Backward VJP for CrossEntropy, BCEWithLogits, MSE, L1, SmoothL1, KLDiv, FocalLoss, and CTCLoss.
+## @param nd Output tensor node with populated nd.grad.
+func mlDynBwdLosses(nd: Tensor) -> nil {
+    op = nd.opTag
     if op == DynOp.CrossEntropy {
         logits = nd.parents[0]
         if logits.requiresGrad {
             logits.ensureGrad()
             rows = nd.auxInts[0]; cols = nd.auxInts[1]; validCnt = max(1, nd.auxInts[2]); ignoreIdx = nd.auxInts[3]
-            smooth = nd.auxFloats[0]
-            sc = nd.grad[0] / float(validCnt)
+            smooth = nd.auxFloats[0]; sc = nd.grad[0] / float(validCnt)
             for r in range(rows) {
                 tgt = nd.auxInts[4 + r]
                 if tgt == ignoreIdx { continue }
@@ -169,11 +220,48 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
         }
         return
     }
+    if op == DynOp.FocalLoss {
+        logits = nd.parents[0]
+        if logits.requiresGrad {
+            logits.ensureGrad()
+            rows = nd.auxInts[0]; cols = nd.auxInts[1]; validCnt = max(1, nd.auxInts[2])
+            alpha = nd.auxFloats[0]; gamma = nd.auxFloats[1]; sc = nd.grad[0] * alpha / float(validCnt)
+            for r in range(rows) {
+                tgt = nd.auxInts[3 + r]
+                if tgt < 0 || tgt >= cols { continue }
+                base = r * cols
+                pt = nd.auxFloats[2 + base + tgt]
+                ptSafe = pt < 1e-12 ? 1e-12 : pt
+                oneMinusPt = 1.0 - pt
+                if oneMinusPt < 0.0 { oneMinusPt = 0.0 }
+                modPow = gamma == 0.0 ? 1.0 : math.pow(oneMinusPt, gamma)
+                modDeriv = 0.0
+                if gamma > 0.0 && oneMinusPt > 1e-12 {
+                    modDeriv = gamma * pt * math.pow(oneMinusPt, gamma - 1.0) * math.log(ptSafe)
+                }
+                factor = sc * (modPow - modDeriv)
+                for c in range(cols) {
+                    p = nd.auxFloats[2 + base + c]
+                    delta = c == tgt ? 1.0 : 0.0
+                    logits.grad[base + c] += factor * (p - delta)
+                }
+            }
+        }
+        return
+    }
+    if op == DynOp.CtcLoss {
+        logP = nd.parents[0]
+        if logP.requiresGrad {
+            logP.ensureGrad()
+            sc = nd.grad[0]
+            for i in range(logP.size) { logP.grad[i] += sc * nd.auxFloats[i] }
+        }
+        return
+    }
     if op == DynOp.BceWithLogits {
         logits = nd.parents[0]; targets = nd.parents[1]
         if logits.requiresGrad {
-            logits.ensureGrad()
-            sc = nd.grad[0] / float(max(1, logits.size))
+            logits.ensureGrad(); sc = nd.grad[0] / float(max(1, logits.size))
             for i in range(logits.size) {
                 sig = 1.0 / (1.0 + math.exp(-mlClamp(logits.data[i], -40.0, 40.0)))
                 logits.grad[i] += sc * (sig - targets.data[i])
@@ -182,21 +270,13 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
         return
     }
     if op == DynOp.MseLoss {
-        pred = nd.parents[0]; tgt = nd.parents[1]
-        sc = 2.0 * nd.grad[0] / float(max(1, pred.size))
-        if pred.requiresGrad {
-            pred.ensureGrad()
-            for i in range(pred.size) { pred.grad[i] += sc * (pred.data[i] - tgt.data[i]) }
-        }
-        if tgt.requiresGrad {
-            tgt.ensureGrad()
-            for i in range(tgt.size) { tgt.grad[i] -= sc * (pred.data[i] - tgt.data[i]) }
-        }
+        pred = nd.parents[0]; tgt = nd.parents[1]; sc = 2.0 * nd.grad[0] / float(max(1, pred.size))
+        if pred.requiresGrad { pred.ensureGrad(); for i in range(pred.size) { pred.grad[i] += sc * (pred.data[i] - tgt.data[i]) } }
+        if tgt.requiresGrad { tgt.ensureGrad(); for i in range(tgt.size) { tgt.grad[i] -= sc * (pred.data[i] - tgt.data[i]) } }
         return
     }
     if op == DynOp.L1Loss {
-        pred = nd.parents[0]; tgt = nd.parents[1]
-        sc = nd.grad[0] / float(max(1, pred.size))
+        pred = nd.parents[0]; tgt = nd.parents[1]; sc = nd.grad[0] / float(max(1, pred.size))
         if pred.requiresGrad {
             pred.ensureGrad()
             for i in range(pred.size) {
@@ -207,34 +287,32 @@ func mlDynBackwardNn(nd: Tensor) -> nil {
         return
     }
     if op == DynOp.SmoothL1Loss {
-        pred = nd.parents[0]; tgt = nd.parents[1]
-        beta = nd.auxFloats[0]
-        sc = nd.grad[0] / float(max(1, pred.size))
+        pred = nd.parents[0]; tgt = nd.parents[1]; beta = nd.auxFloats[0]; sc = nd.grad[0] / float(max(1, pred.size))
         if pred.requiresGrad {
             pred.ensureGrad()
             for i in range(pred.size) {
                 d = pred.data[i] - tgt.data[i]
-                if abs(d) < beta {
-                    pred.grad[i] += sc * (d / beta)
-                } else if d > 0.0 {
-                    pred.grad[i] += sc
-                } else {
-                    pred.grad[i] -= sc
-                }
+                if abs(d) < beta { pred.grad[i] += sc * (d / beta) } else if d > 0.0 { pred.grad[i] += sc } else { pred.grad[i] -= sc }
             }
         }
         return
     }
     if op == DynOp.KlDivLoss {
-        logP = nd.parents[0]; tgt = nd.parents[1]
-        batch = max(1, nd.auxInts[0])
-        sc = nd.grad[0] / float(batch)
+        logP = nd.parents[0]; tgt = nd.parents[1]; batch = max(1, nd.auxInts[0]); sc = nd.grad[0] / float(batch)
         if logP.requiresGrad {
             logP.ensureGrad()
-            for i in range(logP.size) {
-                p = tgt.data[i]
-                if p > 1e-12 { logP.grad[i] -= sc * p }
-            }
+            for i in range(logP.size) { p = tgt.data[i]; if p > 1e-12 { logP.grad[i] -= sc * p } }
         }
     }
+}
+
+## Accumulate analytic reverse-mode gradients for dynamic NN/attention/loss ops.
+## @param nd Output tensor node whose upstream grad is populated.
+func mlDynBackwardNn(nd: Tensor) -> nil {
+    if nd.opTag == DynOp.FlashSdpa {
+        mlDynBwdFlashSdpa(nd)
+        return
+    }
+    if mlDynBwdConvPool(nd) { return }
+    mlDynBwdLosses(nd)
 }

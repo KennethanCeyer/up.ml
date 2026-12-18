@@ -1,0 +1,236 @@
+# up.ml: Automatic Mixed Precision (FP16/BF16 casting, AmpGradScaler with dynamic loss scaling & NaN/Inf skip), Gradient Checkpointing, and Dynamic Gradient Accumulation
+
+import math
+import Tensor from tensor_core
+import tensor, mlDynTensor, mlIsGradEnabled, noGradScope, autocastScope, DynOp from autograd_core
+import Module from nn_modules
+import f16BitsToFloat, bf16BitsToFloat from weights
+import floatToF16Bits, floatToBf16Bits from graph_codec
+
+## Round every element of a Tensor to exact IEEE-754 FP16 (half-precision) representable values, preserving autograd via straight-through identity when gradients are enabled.
+## @param x Input Tensor.
+## @return Tensor rounded to FP16 precision with dtype="fp16".
+func castTensorFp16(x: Tensor) -> Tensor {
+    out = listFill(x.size, 0.0)
+    for i in range(x.size) {
+        out[i] = f16BitsToFloat(floatToF16Bits(x.data[i]))
+    }
+    t = mlDynTensor(x.shape, out, mlIsGradEnabled() && x.requiresGrad, DynOp.Reshape, [x], List<int>(), List<float>())
+    t.dtype = "fp16"
+    return t
+}
+
+## Round every element of a Tensor to exact IEEE-754 BF16 (bfloat16) representable values, preserving autograd via straight-through identity when gradients are enabled.
+## @param x Input Tensor.
+## @return Tensor rounded to BF16 precision with dtype="bf16".
+func castTensorBf16(x: Tensor) -> Tensor {
+    out = listFill(x.size, 0.0)
+    for i in range(x.size) {
+        out[i] = bf16BitsToFloat(floatToBf16Bits(x.data[i]))
+    }
+    t = mlDynTensor(x.shape, out, mlIsGradEnabled() && x.requiresGrad, DynOp.Reshape, [x], List<int>(), List<float>())
+    t.dtype = "bf16"
+    return t
+}
+
+## Dynamic AMP GradScaler for dynamic Tensor autograd: scales scalar loss, detects NaN/Inf gradient overflow, skips unsafe steps, and adapts loss scale automatically.
+class AmpGradScaler {
+    scale: float
+    growthFactor: float
+    backoffFactor: float
+    growthInterval: int
+    growthTracker: int
+    skippedSteps: int
+    appliedSteps: int
+    enabled: bool
+
+    ## Construct an AmpGradScaler.
+    ## @param initScale Starting multiplicative loss scale (default 65536.0).
+    ## @param growthFactor Multiplier applied after growthInterval clean steps (default 2.0).
+    ## @param backoffFactor Multiplier applied on overflow detection (default 0.5).
+    ## @param growthInterval Consecutive overflow-free steps before growing scale (default 2000).
+    ## @param enabled Enable scaling when true; acts as pass-through when false (default true).
+    func init(
+        initScale: float = 65536.0,
+        growthFactor: float = 2.0,
+        backoffFactor: float = 0.5,
+        growthInterval: int = 2000,
+        enabled: bool = true
+    ) {
+        this.scale = max(1.0, initScale)
+        this.growthFactor = growthFactor
+        this.backoffFactor = backoffFactor
+        this.growthInterval = max(1, growthInterval)
+        this.growthTracker = 0
+        this.skippedSteps = 0
+        this.appliedSteps = 0
+        this.enabled = enabled
+    }
+
+    ## Multiply a dynamic scalar loss Tensor by the active loss scale factor.
+    ## @param loss Unscaled scalar loss Tensor.
+    ## @return Scaled scalar loss Tensor ready for .backward().
+    func scaleLoss(loss: Tensor) -> Tensor {
+        if !this.enabled { return loss }
+        return loss.scale(this.scale)
+    }
+
+    ## Unscale gradients of params in place by 1/scale and return true iff every gradient element is finite.
+    ## @param params Trainable parameter tensors after backward().
+    ## @return True if all unscaled gradients are finite; false if NaN/Inf overflow occurred.
+    func unscale(params: List<Tensor>) -> bool {
+        if !this.enabled { return true }
+        invScale = 1.0 / max(1e-12, this.scale)
+        finite = true
+        for pi in range(len(params)) {
+            p = params[pi]
+            for i in range(len(p.grad)) {
+                v = p.grad[i] * invScale
+                if v != v || abs(v) > 1e30 {
+                    finite = false
+                    p.grad[i] = 0.0
+                } else {
+                    p.grad[i] = v
+                }
+            }
+        }
+        return finite
+    }
+
+    ## Unscale params, run stepFn() only when gradients are finite (skipping on NaN/Inf), and update the dynamic scale factor.
+    ## @param params Trainable parameter tensors.
+    ## @param stepFn Closure invoking optimizer.step().
+    ## @return True if the optimizer step was applied; false if skipped due to overflow.
+    func step(params: List<Tensor>, stepFn: () -> nil) -> bool {
+        ok = this.unscale(params)
+        if ok {
+            stepFn()
+            this.appliedSteps += 1
+        }
+        this.update(ok)
+        return ok
+    }
+
+    ## Update dynamic loss scale based on whether the step had finite gradients.
+    ## @param stepValid True when gradients were finite; false on overflow.
+    func update(stepValid: bool) -> nil {
+        if !this.enabled { return }
+        if !stepValid {
+            this.scale = max(1.0, this.scale * this.backoffFactor)
+            this.growthTracker = 0
+            this.skippedSteps += 1
+        } else {
+            this.growthTracker += 1
+            if this.growthTracker >= this.growthInterval {
+                this.scale *= this.growthFactor
+                this.growthTracker = 0
+            }
+        }
+    }
+}
+
+## Memory-saving Gradient Checkpointing: executes fn(x) under noGradScope so intermediate activations are not retained, and recomputes fn(x) during backward() to emit exact gradients for both x and all parameters closed over by fn.
+## @param fn Differentiable forward segment (Tensor) -> Tensor.
+## @param x Segment boundary input Tensor.
+## @return Output Tensor linked to x via a recomputing DynOp.Checkpoint node.
+func gradCheckpoint(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor {
+    if !mlIsGradEnabled() {
+        return fn(x)
+    }
+    res = [x]
+    noGradScope { _ =>
+        xDet = Tensor(-1, x.shape, x.data.clone(), false, x.device)
+        res[0] = fn(xDet)
+    }
+    yNoGrad = res[0]
+    y = mlDynTensor(yNoGrad.shape, yNoGrad.data.clone(), true, DynOp.Checkpoint, [x], List<int>(), List<float>())
+    y.ckptFn = fn
+    return y
+}
+
+## Checkpoint a single slice [startIdx, endIdx) of a Module list.
+## @param modules Full ordered list of Module stages.
+## @param startIdx Inclusive starting module index.
+## @param endIdx Exclusive ending module index.
+## @param x Segment input Tensor.
+## @return Checkpointed segment output Tensor.
+func mlCheckpointModuleRange(modules: List<Module>, startIdx: int, endIdx: int, x: Tensor) -> Tensor {
+    return gradCheckpoint((inp: Tensor) => {
+        acts = [inp]
+        for idx in range(startIdx, endIdx) {
+            acts.push(modules[idx].forward(acts[len(acts) - 1]))
+        }
+        return acts[len(acts) - 1]
+    }, x)
+}
+
+## Apply Gradient Checkpointing across a list of Modules partitioned into segments stages, saving activation memory while preserving exact gradients.
+## @param modules Ordered list of Module stages.
+## @param x Input Tensor.
+## @param segments Number of checkpointed segments (default 2).
+## @return Output Tensor after executing all modules with segment-level gradient checkpointing.
+func gradCheckpointSequential(modules: List<Module>, x: Tensor, segments: int = 2) -> Tensor {
+    n = len(modules)
+    if n == 0 { return x }
+    segs = max(1, min(n, segments))
+    chunk = (n + segs - 1) / segs
+    acts = [x]
+    start = 0
+    while start < n {
+        end = min(n, start + chunk)
+        acts.push(mlCheckpointModuleRange(modules, start, end, acts[len(acts) - 1]))
+        start = end
+    }
+    return acts[len(acts) - 1]
+}
+
+## Micro-batch gradient accumulator for dynamic Tensor autograd enabling large effective batch sizes with bounded memory.
+class DynamicGradAccumulator {
+    accumSteps: int
+    microStep: int
+    buffers: List<List<float>>
+
+    ## Construct a DynamicGradAccumulator for params over accumSteps micro-batches.
+    ## @param params Trainable parameter tensors.
+    ## @param accumSteps Number of micro-batches to accumulate before stepping (>= 1).
+    func init(params: List<Tensor>, accumSteps: int = 4) {
+        this.accumSteps = max(1, accumSteps)
+        this.microStep = 0
+        this.buffers = List<List<float>>()
+        for i in range(len(params)) {
+            this.buffers.push(listFill(params[i].size, 0.0))
+        }
+    }
+
+    ## Reset internal accumulation buffers and micro-step counter to zero.
+    func zeroBuffers() -> nil {
+        this.microStep = 0
+        for p in range(len(this.buffers)) {
+            b = this.buffers[p]
+            for i in range(len(b)) { b[i] = 0.0 }
+        }
+    }
+
+    ## Accumulate params[i].grad / accumSteps and return true on the final micro-batch when averaged grads have been written back to params.
+    ## @param params Trainable parameter tensors matching init order.
+    ## @return True when an optimizer step should now be performed.
+    func accumulate(params: List<Tensor>) -> bool {
+        inv = 1.0 / float(this.accumSteps)
+        for p in range(min(len(params), len(this.buffers))) {
+            params[p].ensureGrad()
+            g = params[p].grad
+            b = this.buffers[p]
+            for i in range(min(len(g), len(b))) { b[i] += g[i] * inv }
+        }
+        this.microStep += 1
+        if this.microStep >= this.accumSteps {
+            for p in range(min(len(params), len(this.buffers))) {
+                params[p].grad = this.buffers[p].clone()
+                for i in range(len(this.buffers[p])) { this.buffers[p][i] = 0.0 }
+            }
+            this.microStep = 0
+            return true
+        }
+        return false
+    }
+}

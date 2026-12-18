@@ -2,7 +2,7 @@
 
 import math
 import mlClamp from device
-import Tensor, mlComputeSize, mlComputeStrides from tensor
+import Tensor, mlComputeSize, mlComputeStrides from tensor_core
 import DynOp, mlDynTensor, mlIsGradEnabled, mlNormDim, mlTransposeAxes, mlBroadcastShape, mlBroadcastStrides, mlWrapNoGradTensor from autograd_core
 import extUpmlGeluF64, extUpmlReluFwdF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 

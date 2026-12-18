@@ -6,7 +6,8 @@ import io
 import math
 import time
 import mlClamp from device
-import Tensor, AutogradEngine from tensor
+import Tensor from tensor_core
+import AutogradEngine from tensor
 import NdArrayView from context
 
 ## Render a list of scalar metrics into a compact single-line Unicode sparkline.

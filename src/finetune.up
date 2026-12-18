@@ -2,7 +2,8 @@
 
 import math
 import mlClamp from device
-import Tensor, AutogradEngine from tensor
+import Tensor from tensor_core
+import AutogradEngine from tensor
 import QuantizedLinearInt4 from serving
 
 ## Low-Rank Adaptation wrapper around a frozen base weight matrix for parameter-efficient fine-tuning.

@@ -1,7 +1,7 @@
 # up.ml: Sequence and Attention Modules (RoPE, ScaledDotProductAttention, MultiheadAttention, SwiGLU, TransformerEncoderLayer, TransformerDecoderLayer, LSTM, GRU)
 
 import math
-import Tensor from tensor
+import Tensor from tensor_core
 import tensor, zeros, randn, mlIsGradEnabled from autograd_core
 import flashMultiHeadAttention from parallel
 import cat, stack from autograd_ops

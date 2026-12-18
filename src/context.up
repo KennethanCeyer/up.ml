@@ -2,8 +2,7 @@
 
 import math
 import Device, deviceCpu, mlClamp from device
-import Tensor, mlComputeSize, mlComputeStrides from tensor
-
+import Tensor, mlComputeSize, mlComputeStrides from tensor_core
 ## Quantize a scalar float to simulate reduced-precision autocast dtypes ("bf16", "fp16", or "fp32").
 ## @param x Input float value.
 ## @param dtype Target precision string ("fp32", "bf16", or "fp16").

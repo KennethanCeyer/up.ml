@@ -1,0 +1,200 @@
+# up.ml: High-level ONNX OpSet 18 interoperability facade (export/import builders, operator catalog, and numerical equivalence verification)
+
+import math
+import Tensor from tensor_core
+import { GraphDType, GraphNode, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrInts } from graph_ir
+import { GraphInferenceSession } from graph_opt
+import { exportToOnnxBytes, importFromOnnxBytes, loadOnnx, saveOnnx } from onnx_codec
+import { Conv2d } from nn_conv
+import { LayerNorm, Linear } from nn_modules
+import { RoPE, ScaledDotProductAttention } from nn_transformer
+
+## Return the list of standard ONNX OpSet 18 operators supported end-to-end by up.ml export, import, and GraphInferenceSession.
+## @return List of canonical ONNX operator names.
+func onnxSupportedOps() -> List<str> {
+    return [
+        "Conv", "MatMul", "Gemm", "Add", "Sub", "Mul", "Div",
+        "Relu", "Gelu", "Silu", "Sigmoid", "Tanh", "LeakyRelu", "Clip",
+        "LayerNormalization", "RMSNormalization", "Softmax",
+        "Reshape", "Transpose", "Concat", "Slice", "RoPE", "Attention", "Identity"
+    ]
+}
+
+## Numerical equivalence report comparing eager up.ml Tensor output against exported-and-reimported ONNX execution.
+class OnnxEquivalenceReport {
+    passed: bool
+    onnxBytes: int
+    nodeCount: int
+    maxAbsDiff: float
+    cosineSim: float
+
+    ## Construct an OnnxEquivalenceReport.
+    ## @param passed True when maxAbsDiff <= tol.
+    ## @param onnxBytes Serialized .onnx Protobuf byte size.
+    ## @param nodeCount Number of decoded ONNX GraphNodes.
+    ## @param maxAbsDiff Maximum absolute elementwise difference between eager and ONNX outputs.
+    ## @param cosineSim Cosine similarity between eager and ONNX outputs.
+    func init(passed: bool, onnxBytes: int, nodeCount: int, maxAbsDiff: float, cosineSim: float) {
+        this.passed = passed
+        this.onnxBytes = onnxBytes
+        this.nodeCount = nodeCount
+        this.maxAbsDiff = maxAbsDiff
+        this.cosineSim = cosineSim
+    }
+}
+
+## Export an up.ml Linear + LayerNorm + Gelu + Linear + Softmax block into an ONNX OpSet 18 ModelGraph.
+## @param fc1 First Linear layer.
+## @param norm LayerNorm applied after fc1.
+## @param fc2 Second Linear layer.
+## @param batchSize Batch size B for static shape metadata.
+## @return ModelGraph ready for exportToOnnxBytes or saveOnnx.
+func buildOnnxMlpNormGraph(fc1: Linear, norm: LayerNorm, fc2: Linear, batchSize: int = 1) -> ModelGraph {
+    g = ModelGraph("upml_mlp_norm_onnx", 18)
+    _ = g.addInput("x", GraphDType.F32, [batchSize, fc1.inFeatures], List<str>())
+    _ = g.addOutput("probs", GraphDType.F32, [batchSize, fc2.outFeatures], List<str>())
+    _ = g.addWeight("fc1.weight", fc1.weight.shape, fc1.weight.data, WeightEncoding.RawF32)
+    _ = g.addWeight("fc1.bias", fc1.bias.shape, fc1.bias.data, WeightEncoding.RawF32)
+    _ = g.addWeight("norm.weight", norm.weight.shape, norm.weight.data, WeightEncoding.RawF32)
+    _ = g.addWeight("norm.bias", norm.bias.shape, norm.bias.data, WeightEncoding.RawF32)
+    _ = g.addWeight("fc2.weight", fc2.weight.shape, fc2.weight.data, WeightEncoding.RawF32)
+    _ = g.addWeight("fc2.bias", fc2.bias.shape, fc2.bias.data, WeightEncoding.RawF32)
+
+    n1 = GraphNode("fc1", "Gemm", ["x", "fc1.weight", "fc1.bias"], ["h1"])
+    _ = n1.addAttr(graphAttrInt("transB", 0))
+    _ = g.addNode(n1)
+
+    n2 = GraphNode("ln", "LayerNorm", ["h1", "norm.weight", "norm.bias"], ["h2"])
+    _ = n2.addAttr(graphAttrFloat("epsilon", norm.eps))
+    _ = g.addNode(n2)
+
+    _ = g.addNode(GraphNode("gelu", "Gelu", ["h2"], ["h3"]))
+
+    n4 = GraphNode("fc2", "Gemm", ["h3", "fc2.weight", "fc2.bias"], ["logits"])
+    _ = n4.addAttr(graphAttrInt("transB", 0))
+    _ = g.addNode(n4)
+
+    n5 = GraphNode("softmax", "Softmax", ["logits"], ["probs"])
+    _ = n5.addAttr(graphAttrInt("cols", fc2.outFeatures))
+    _ = g.addNode(n5)
+    return g
+}
+
+## Export an up.ml Conv2d layer into an ONNX OpSet 18 ModelGraph.
+## @param conv Conv2d layer instance.
+## @param height Input spatial height H.
+## @param width Input spatial width W.
+## @return ModelGraph executing ONNX Conv.
+func buildOnnxConv2dGraph(conv: Conv2d, height: int, width: int) -> ModelGraph {
+    oh = (height + 2 * conv.padding - conv.kernelSize) / conv.stride + 1
+    ow = (width + 2 * conv.padding - conv.kernelSize) / conv.stride + 1
+    g = ModelGraph("upml_conv2d_onnx", 18)
+    _ = g.addInput("x", GraphDType.F32, [1, conv.inChannels, height, width], List<str>())
+    _ = g.addOutput("y", GraphDType.F32, [1, conv.outChannels, oh, ow], List<str>())
+    _ = g.addWeight("conv.weight", conv.weight.shape, conv.weight.data, WeightEncoding.RawF32)
+    inps = ["x", "conv.weight"]
+    if conv.hasBias {
+        _ = g.addWeight("conv.bias", conv.bias.shape, conv.bias.data, WeightEncoding.RawF32)
+        inps.push("conv.bias")
+    }
+    nd = GraphNode("conv0", "Conv", inps, ["y"])
+    _ = nd.addAttr(graphAttrInt("inChannels", conv.inChannels))
+    _ = nd.addAttr(graphAttrInt("outChannels", conv.outChannels))
+    _ = nd.addAttr(graphAttrInt("height", height))
+    _ = nd.addAttr(graphAttrInt("width", width))
+    _ = nd.addAttr(graphAttrInt("kernelH", conv.kernelSize))
+    _ = nd.addAttr(graphAttrInt("kernelW", conv.kernelSize))
+    _ = nd.addAttr(graphAttrInt("stride", conv.stride))
+    _ = nd.addAttr(graphAttrInt("pad", conv.padding))
+    _ = nd.addAttr(graphAttrInts("kernel_shape", [conv.kernelSize, conv.kernelSize]))
+    _ = nd.addAttr(graphAttrInts("strides", [conv.stride, conv.stride]))
+    _ = nd.addAttr(graphAttrInts("pads", [conv.padding, conv.padding, conv.padding, conv.padding]))
+    _ = g.addNode(nd)
+    return g
+}
+
+## Export an ONNX ModelGraph combining RoPE, Attention, Slice, Concat, Transpose, and Reshape.
+## @param seqLen Sequence length T.
+## @param headDim Per-head dimension D (even integer).
+## @param causal Enable causal lower-triangular masking when true.
+## @param theta RoPE frequency base (default 10000.0).
+## @return ModelGraph exercising RoPE, Attention, Slice, Concat, Transpose, and Reshape.
+func buildOnnxTransformerOpsGraph(seqLen: int, headDim: int, causal: bool = true, theta: float = 10000.0) -> ModelGraph {
+    g = ModelGraph("upml_transformer_ops_onnx", 18)
+    _ = g.addInput("q", GraphDType.F32, [seqLen, headDim], List<str>())
+    _ = g.addInput("k", GraphDType.F32, [seqLen, headDim], List<str>())
+    _ = g.addInput("v", GraphDType.F32, [seqLen, headDim], List<str>())
+    _ = g.addOutput("y", GraphDType.F32, [headDim, seqLen], List<str>())
+
+    rq = GraphNode("rope_q", "RoPE", ["q"], ["qr"])
+    _ = rq.addAttr(graphAttrInt("seqLen", seqLen))
+    _ = rq.addAttr(graphAttrInt("headDim", headDim))
+    _ = rq.addAttr(graphAttrFloat("theta", theta))
+    _ = g.addNode(rq)
+
+    rk = GraphNode("rope_k", "RoPE", ["k"], ["kr"])
+    _ = rk.addAttr(graphAttrInt("seqLen", seqLen))
+    _ = rk.addAttr(graphAttrInt("headDim", headDim))
+    _ = rk.addAttr(graphAttrFloat("theta", theta))
+    _ = g.addNode(rk)
+
+    att = GraphNode("sdpa", "Attention", ["qr", "kr", "v"], ["ctx"])
+    _ = att.addAttr(graphAttrInt("seqLen", seqLen))
+    _ = att.addAttr(graphAttrInt("headDim", headDim))
+    _ = att.addAttr(graphAttrInt("causal", causal ? 1 : 0))
+    _ = g.addNode(att)
+
+    halfElems = (seqLen * headDim) / 2
+    s1 = GraphNode("slice_lo", "Slice", ["ctx"], ["p1"])
+    _ = s1.addAttr(graphAttrInt("start", 0))
+    _ = s1.addAttr(graphAttrInt("end", halfElems))
+    _ = g.addNode(s1)
+
+    s2 = GraphNode("slice_hi", "Slice", ["ctx"], ["p2"])
+    _ = s2.addAttr(graphAttrInt("start", halfElems))
+    _ = s2.addAttr(graphAttrInt("end", seqLen * headDim))
+    _ = g.addNode(s2)
+
+    _ = g.addNode(GraphNode("cat_ctx", "Concat", ["p1", "p2"], ["joined"]))
+    _ = g.addNode(GraphNode("rsh", "Reshape", ["joined"], ["rsh_out"]))
+
+    tr = GraphNode("tr_out", "Transpose", ["rsh_out"], ["y"])
+    _ = tr.addAttr(graphAttrInt("rows", seqLen))
+    _ = tr.addAttr(graphAttrInt("cols", headDim))
+    _ = g.addNode(tr)
+    return g
+}
+
+## Round-trip a ModelGraph through standards-compliant ONNX Protobuf bytes, execute via GraphInferenceSession, and verify numerical equivalence against eager reference values.
+## @param g ModelGraph to serialize and re-import as ONNX.
+## @param feedMap Named flat input buffers.
+## @param outputName Target output tensor name in g.
+## @param eagerExpected Expected flat output vector computed by eager up.ml execution.
+## @param tol Maximum absolute tolerance (default 1e-4).
+## @return OnnxEquivalenceReport with pass/fail status, maxAbsDiff, and cosine similarity.
+func verifyOnnxEquivalence(
+    g: ModelGraph,
+    feedMap: Map<str, List<float>>,
+    outputName: str,
+    eagerExpected: List<float>,
+    tol: float = 1e-4
+) -> OnnxEquivalenceReport {
+    raw = exportToOnnxBytes(g)
+    reimported = importFromOnnxBytes(raw)
+    sess = GraphInferenceSession(reimported)
+    outs = sess.run(feedMap)
+    got = outs[outputName]
+    n = min(len(eagerExpected), len(got))
+    maxDiff = 0.0
+    dot = 0.0; na = 0.0; nb = 0.0
+    for i in range(n) {
+        d = abs(eagerExpected[i] - got[i])
+        if d > maxDiff { maxDiff = d }
+        dot += eagerExpected[i] * got[i]
+        na += eagerExpected[i] * eagerExpected[i]
+        nb += got[i] * got[i]
+    }
+    cosSim = (sqrt(na) * sqrt(nb)) > 1e-12 ? (dot / (sqrt(na) * sqrt(nb))) : 1.0
+    ok = len(got) == len(eagerExpected) && maxDiff <= tol
+    return OnnxEquivalenceReport(ok, raw.len(), len(reimported.nodes), maxDiff, cosSim)
+}

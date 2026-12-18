@@ -157,6 +157,8 @@ jobs:
           OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/ml_test.up
           OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/web_demos_test.up
           OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/robustness_integrity_test.up
+          OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/gradcheck_all_ops_test.up
+          OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/convergence_and_pipeline_test.up
 
       - name: Verify cross-runtime Web ML inference parity (Linux x86_64 native-simd & pure-up vs uptrans ES2022 JS)
         if: matrix.coverage_gate

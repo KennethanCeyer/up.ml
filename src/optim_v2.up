@@ -1,7 +1,7 @@
 # up.ml: Optimizers (SGD, Adam, AdamW, RMSprop, Lion, Adafactor), LR Schedulers, and Tensor Initializers
 
 import math
-import Tensor from tensor
+import Tensor from tensor_core
 import calculateFanInAndFanOut from training
 import cosineWarmupLr from optim
 import PRNGKey, prngKey from functional

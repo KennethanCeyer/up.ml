@@ -4,7 +4,8 @@
 
 import math
 import time
-import Tensor, AutogradEngine, noGrad from tensor
+import Tensor from tensor_core
+import AutogradEngine, noGrad from tensor
 import SafetensorsFile, saveSafetensorsF32 from weights
 
 ## Compute (fanIn, fanOut) receptive field dimensions for a weight tensor.

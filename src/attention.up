@@ -1,0 +1,310 @@
+# up.ml: Memory-efficient O(N) block-tiled FlashAttention SDPA (causal, GQA/MQA, sliding-window, full FlashAttention-2 autograd) and Paged/Sliding-Window KV-Cache
+
+import math
+import Tensor from tensor_core
+import mlShapeDiagnostic from tensor_io
+import tensor, mlDynTensor, mlIsGradEnabled, DynOp from autograd_core
+
+## Normalize 2D [T, D], 3D [H, T, D], or 4D [B, H, T, D] Q/K/V shapes into 4D [B, H, T, D] descriptor [B, H, T, D].
+## @param shape Input tensor shape.
+## @return Four-element list [B, H, T, D].
+func mlNormAttnShape4D(shape: List<int>) -> List<int> {
+    nd = len(shape)
+    if nd == 2 { return [1, 1, shape[0], shape[1]] }
+    if nd == 3 { return [1, shape[0], shape[1], shape[2]] }
+    if nd == 4 { return [shape[0], shape[1], shape[2], shape[3]] }
+    throw Error(mlShapeDiagnostic("flashSdpa", "[T, D] or [H, T, D] or [B, H, T, D]", shape))
+}
+
+## Memory-efficient O(N) block-tiled FlashAttention Scaled Dot-Product Attention supporting causal masks, GQA/MQA, sliding windows, and full FlashAttention-2 recomputation autograd.
+## @param q Query Tensor of shape [B, H_q, Tq, D] (or [H_q, Tq, D] / [Tq, D]).
+## @param k Key Tensor of shape [B, H_kv, Tk, D] where H_q is divisible by H_kv (GQA/MQA supported).
+## @param v Value Tensor of shape [B, H_kv, Tk, D] matching k.
+## @param causal Apply causal lower-triangular mask (j <= i) when true (default false).
+## @param blockSize Key/value tile block size for online softmax (default 16).
+## @param windowSize Sliding-window attention span (0 disables windowing; > 0 attends to |i - j| < windowSize).
+## @return Context Tensor matching q.shape with full O(N) FlashAttention-2 autograd backward.
+func flashSdpa(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    causal: bool = false,
+    blockSize: int = 16,
+    windowSize: int = 0
+) -> Tensor {
+    qs = mlNormAttnShape4D(q.shape)
+    ks = mlNormAttnShape4D(k.shape)
+    vs = mlNormAttnShape4D(v.shape)
+    bSz = qs[0]; nHq = qs[1]; tq = qs[2]; d = qs[3]
+    nHkv = ks[1]; tk = ks[2]
+    if ks[0] != bSz || vs[0] != bSz || vs[1] != nHkv || vs[2] != tk || ks[3] != d || vs[3] != d || nHkv <= 0 || (nHq % nHkv) != 0 {
+        throw Error(mlShapeDiagnostic("flashSdpa", "compatible Q/K/V [B, H_q|H_kv, T, D] with H_q % H_kv == 0", k.shape))
+    }
+    bc = max(1, blockSize)
+    win = max(0, windowSize)
+    invScale = 1.0 / sqrt(float(max(1, d)))
+    gqaRatio = nHq / nHkv
+    out = listFill(bSz * nHq * tq * d, 0.0)
+    lse = listFill(bSz * nHq * tq, 0.0)
+    for b in range(bSz) {
+        for hq in range(nHq) {
+            hkv = hq / gqaRatio
+            qHead = (b * nHq + hq) * tq * d
+            kHead = (b * nHkv + hkv) * tk * d
+            lseHead = (b * nHq + hq) * tq
+            for i in range(tq) {
+                qOff = qHead + i * d
+                mi = -1e30; li = 0.0
+                acc = listFill(d, 0.0)
+                j0 = 0
+                while j0 < tk {
+                    j1 = j0 + bc
+                    if j1 > tk { j1 = tk }
+                    mTile = -1e30
+                    tileScores = listFill(j1 - j0, -1e30)
+                    for j in range(j0, j1) {
+                        if causal && j > i { continue }
+                        if win > 0 && (i - j) >= win { continue }
+                        if win > 0 && !causal && (j - i) >= win { continue }
+                        kOff = kHead + j * d
+                        dot = 0.0
+                        for col in range(d) { dot += q.data[qOff + col] * k.data[kOff + col] }
+                        sc = dot * invScale
+                        tileScores[j - j0] = sc
+                        if sc > mTile { mTile = sc }
+                    }
+                    if mTile > -1e29 {
+                        mNew = mi > mTile ? mi : mTile
+                        alpha = mi > -1e29 ? math.exp(mi - mNew) : 0.0
+                        li *= alpha
+                        for col in range(d) { acc[col] *= alpha }
+                        for j in range(j0, j1) {
+                            if causal && j > i { continue }
+                            if win > 0 && (i - j) >= win { continue }
+                            if win > 0 && !causal && (j - i) >= win { continue }
+                            p = math.exp(tileScores[j - j0] - mNew)
+                            li += p
+                            vOff = kHead + j * d
+                            for col in range(d) { acc[col] += p * v.data[vOff + col] }
+                        }
+                        mi = mNew
+                    }
+                    j0 = j1
+                }
+                invL = li > 1e-12 ? (1.0 / li) : 0.0
+                for col in range(d) { out[qOff + col] = acc[col] * invL }
+                lse[lseHead + i] = li > 1e-12 ? (mi + math.log(li)) : -1e30
+            }
+        }
+    }
+    needGrad = mlIsGradEnabled() && (q.requiresGrad || k.requiresGrad || v.requiresGrad)
+    return mlDynTensor(
+        q.shape,
+        out,
+        needGrad,
+        DynOp.FlashSdpa,
+        [q, k, v],
+        [bSz, nHq, nHkv, tq, tk, d, causal ? 1 : 0, bc, win],
+        lse
+    )
+}
+
+## Single physical KV-Cache page storing up to blockSize token key/value slots across numKvHeads * headDim.
+class PagedKvBlock {
+    blockId: int
+    blockSize: int
+    kvDim: int
+    usedSlots: int
+    keys: List<float>
+    values: List<float>
+
+    ## Allocate a physical PagedKvBlock.
+    ## @param blockId Physical block identifier in the pool.
+    ## @param blockSize Maximum tokens stored per block.
+    ## @param kvDim Total KV width (numKvHeads * headDim).
+    func init(blockId: int, blockSize: int, kvDim: int) {
+        this.blockId = blockId
+        this.blockSize = max(1, blockSize)
+        this.kvDim = max(1, kvDim)
+        this.usedSlots = 0
+        this.keys = listFill(this.blockSize * this.kvDim, 0.0)
+        this.values = listFill(this.blockSize * this.kvDim, 0.0)
+    }
+
+    ## Write a single token's K and V vectors into slot idx within this page.
+    ## @param slot Local slot index in [0, blockSize).
+    ## @param kVec Key vector of length kvDim.
+    ## @param vVec Value vector of length kvDim.
+    func writeSlot(slot: int, kVec: List<float>, vVec: List<float>) -> nil {
+        base = slot * this.kvDim
+        for i in range(this.kvDim) {
+            this.keys[base + i] = kVec[i]
+            this.values[base + i] = vVec[i]
+        }
+        if slot + 1 > this.usedSlots { this.usedSlots = slot + 1 }
+    }
+}
+
+## vLLM-style Paged & Sliding-Window KV-Cache managing physical page pools, per-sequence block tables, GQA attention, and window eviction.
+class PagedKvCache {
+    numKvHeads: int
+    headDim: int
+    blockSize: int
+    maxBlocks: int
+    windowSize: int
+    pool: List<PagedKvBlock>
+    freeBlocks: List<int>
+    blockTables: Map<int, List<int>>
+    seqLengths: Map<int, int>
+    evictedTokens: Map<int, int>
+
+    ## Initialize a PagedKvCache with a fixed physical block pool and optional sliding-window capacity.
+    ## @param numKvHeads Number of KV attention heads (supports GQA/MQA when query has more heads).
+    ## @param headDim Per-head dimension D.
+    ## @param blockSize Tokens per physical KV page (default 16).
+    ## @param maxBlocks Total physical blocks in the cache pool (default 64).
+    ## @param windowSize Sliding-window token limit (0 = unlimited context; > 0 evicts oldest full pages beyond windowSize).
+    func init(numKvHeads: int, headDim: int, blockSize: int = 16, maxBlocks: int = 64, windowSize: int = 0) {
+        this.numKvHeads = max(1, numKvHeads)
+        this.headDim = max(1, headDim)
+        this.blockSize = max(1, blockSize)
+        this.maxBlocks = max(1, maxBlocks)
+        this.windowSize = max(0, windowSize)
+        this.pool = List<PagedKvBlock>()
+        this.freeBlocks = List<int>()
+        kvDim = this.numKvHeads * this.headDim
+        for i in range(this.maxBlocks) {
+            this.pool.push(PagedKvBlock(i, this.blockSize, kvDim))
+            this.freeBlocks.push(this.maxBlocks - 1 - i)
+        }
+        this.blockTables = Map<int, List<int>>()
+        this.seqLengths = Map<int, int>()
+        this.evictedTokens = Map<int, int>()
+    }
+
+    ## Return number of currently unallocated physical blocks in the pool.
+    ## @return Available block count.
+    func freeBlockCount() -> int {
+        return len(this.freeBlocks)
+    }
+
+    ## Return the number of active cached tokens retained for sequence seqId.
+    ## @param seqId Sequence identifier.
+    ## @return Cached token count.
+    func seqLen(seqId: int) -> int {
+        if !this.seqLengths.has(seqId) { return 0 }
+        return this.seqLengths[seqId]
+    }
+
+    ## Return total number of tokens evicted by sliding-window page reclamation for seqId.
+    ## @param seqId Sequence identifier.
+    ## @return Evicted token count.
+    func evictedCount(seqId: int) -> int {
+        if !this.evictedTokens.has(seqId) { return 0 }
+        return this.evictedTokens[seqId]
+    }
+
+    ## Allocate one physical page from the free list.
+    ## @return Allocated physical block ID.
+    func allocBlock() -> int {
+        if len(this.freeBlocks) == 0 {
+            throw Error("PagedKvCache: physical block pool exhausted (maxBlocks=" + str(this.maxBlocks) + ")")
+        }
+        bid = this.freeBlocks.pop()
+        this.pool[bid].usedSlots = 0
+        return bid
+    }
+
+    ## Append one token's K/V vectors (length numKvHeads * headDim) to sequence seqId, allocating new pages and reclaiming stale sliding-window pages as needed.
+    ## @param seqId Sequence identifier.
+    ## @param kVec Key vector of length numKvHeads * headDim.
+    ## @param vVec Value vector of length numKvHeads * headDim.
+    func appendToken(seqId: int, kVec: List<float>, vVec: List<float>) -> nil {
+        if !this.blockTables.has(seqId) {
+            this.blockTables[seqId] = List<int>()
+            this.seqLengths[seqId] = 0
+            this.evictedTokens[seqId] = 0
+        }
+        tbl = this.blockTables[seqId]
+        curLen = this.seqLengths[seqId]
+        if len(tbl) == 0 || this.pool[tbl[len(tbl) - 1]].usedSlots >= this.blockSize {
+            tbl.push(this.allocBlock())
+        }
+        lastBlk = this.pool[tbl[len(tbl) - 1]]
+        lastBlk.writeSlot(lastBlk.usedSlots, kVec, vVec)
+        curLen += 1
+        # Sliding-window page eviction: free oldest full block whenever retained tokens exceed windowSize + blockSize - 1
+        if this.windowSize > 0 && len(tbl) > 1 && curLen > this.windowSize + this.blockSize - 1 {
+            oldBid = tbl[0]
+            oldUsed = this.pool[oldBid].usedSlots
+            this.pool[oldBid].usedSlots = 0
+            this.freeBlocks.push(oldBid)
+            newTbl = List<int>()
+            for i in range(1, len(tbl)) { newTbl.push(tbl[i]) }
+            this.blockTables[seqId] = newTbl
+            curLen -= oldUsed
+            this.evictedTokens[seqId] = this.evictedTokens[seqId] + oldUsed
+        } else {
+            this.blockTables[seqId] = tbl
+        }
+        this.seqLengths[seqId] = curLen
+    }
+
+    ## Free all physical KV blocks owned by sequence seqId back to the pool.
+    ## @param seqId Sequence identifier.
+    func freeSequence(seqId: int) -> nil {
+        if !this.blockTables.has(seqId) { return }
+        tbl = this.blockTables[seqId]
+        for i in range(len(tbl)) {
+            bid = tbl[i]
+            this.pool[bid].usedSlots = 0
+            this.freeBlocks.push(bid)
+        }
+        this.blockTables[seqId] = List<int>()
+        this.seqLengths[seqId] = 0
+    }
+
+    ## Attend a single-token multi-head query vector qVec [numQHeads * headDim] over the paged KV blocks of seqId using GQA online softmax and optional sliding window.
+    ## @param seqId Sequence identifier.
+    ## @param qVec Query vector of length numQHeads * headDim.
+    ## @param numQHeads Number of query heads (divisible by numKvHeads).
+    ## @return Context vector of length numQHeads * headDim.
+    func attendQuery(seqId: int, qVec: List<float>, numQHeads: int) -> List<float> {
+        d = this.headDim
+        out = listFill(numQHeads * d, 0.0)
+        if !this.blockTables.has(seqId) || this.seqLengths[seqId] == 0 { return out }
+        tbl = this.blockTables[seqId]
+        totalTok = this.seqLengths[seqId]
+        startTok = this.windowSize > 0 ? max(0, totalTok - this.windowSize) : 0
+        gqa = max(1, numQHeads / this.numKvHeads)
+        invScale = 1.0 / sqrt(float(d))
+        for hq in range(numQHeads) {
+            hkv = hq / gqa
+            qOff = hq * d
+            mi = -1e30; li = 0.0
+            acc = listFill(d, 0.0)
+            tokPos = 0
+            for bi in range(len(tbl)) {
+                blk = this.pool[tbl[bi]]
+                for sl in range(blk.usedSlots) {
+                    if tokPos >= startTok {
+                        kvOff = sl * blk.kvDim + hkv * d
+                        dot = 0.0
+                        for c in range(d) { dot += qVec[qOff + c] * blk.keys[kvOff + c] }
+                        sc = dot * invScale
+                        mNew = sc > mi ? sc : mi
+                        alpha = mi > -1e29 ? math.exp(mi - mNew) : 0.0
+                        p = math.exp(sc - mNew)
+                        li = li * alpha + p
+                        for c in range(d) { acc[c] = acc[c] * alpha + p * blk.values[kvOff + c] }
+                        mi = mNew
+                    }
+                    tokPos += 1
+                }
+            }
+            invL = li > 1e-12 ? (1.0 / li) : 0.0
+            for c in range(d) { out[qOff + c] = acc[c] * invL }
+        }
+        return out
+    }
+}

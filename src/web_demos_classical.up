@@ -1,0 +1,304 @@
+# up.ml: Classical ML live web demo kernels (LinearRegression, LogisticRegression, KMeans, PCA, KNN)
+
+import LinearRegression, LogisticRegression, KMeans, Pca, KnnClassifier from regression
+
+## Fit and run live inference with up.ml LinearRegression on a 1D dataset.
+## @param queryX Query x coordinate to predict.
+## @param l2Reg L2 Ridge regularization strength.
+## @param epochs Number of gradient descent epochs.
+## @return List containing [predQuery, weight0, bias, r2Score, y0..y5].
+func mlDemoLinearRegression(queryX: float, l2Reg: float, epochs: int) -> List<float> {
+    xs = [[0.0], [1.0], [2.0], [3.0], [4.0], [5.0]]
+    ys = [0.9, 2.8, 5.1, 7.0, 9.2, 11.1]
+    model = LinearRegression(l2Reg, 0.0)
+    ep = max(20, min(600, epochs))
+    model.fit(xs, ys, 0.04, ep)
+    preds = model.predict(xs)
+    qPred = model.predict([[queryX]])[0]
+    meanY = 0.0
+    for i in range(len(ys)) { meanY += ys[i] }
+    meanY = meanY / float(len(ys))
+    ssTot = 0.0
+    ssRes = 0.0
+    for i in range(len(ys)) {
+        d1 = ys[i] - meanY
+        d2 = ys[i] - preds[i]
+        ssTot += d1 * d1
+        ssRes += d2 * d2
+    }
+    r2 = 1.0 - ssRes / max(1e-9, ssTot)
+    out = [qPred, model.weights[0], model.bias, r2]
+    for i in range(len(preds)) { out.push(preds[i]) }
+    return out
+}
+
+## Fit up.ml LinearRegression on custom user-supplied 1D (x, y) points and predict queryX.
+## @param xsFlat Flat list of 1D x coordinates.
+## @param ys Corresponding target y values.
+## @param queryX Query x coordinate to predict.
+## @param l2Reg L2 Ridge penalty.
+## @param epochs Number of gradient descent epochs.
+## @return List containing [predQuery, slope, bias, r2Score].
+func mlDemoLinearRegressionCustom(xsFlat: List<float>, ys: List<float>, queryX: float, l2Reg: float, epochs: int) -> List<float> {
+    n = min(len(xsFlat), len(ys))
+    if n < 2 {
+        return mlDemoLinearRegression(queryX, l2Reg, epochs)
+    }
+    xs = List<List<float>>()
+    yClean = List<float>()
+    for i in range(n) {
+        xs.push([xsFlat[i]])
+        yClean.push(ys[i])
+    }
+    model = LinearRegression(l2Reg, 0.0)
+    ep = max(40, min(600, epochs))
+    model.fit(xs, yClean, 0.025, ep)
+    preds = model.predict(xs)
+    qPred = model.predict([[queryX]])[0]
+    meanY = 0.0
+    for i in range(n) { meanY += yClean[i] }
+    meanY = meanY / float(n)
+    ssTot = 0.0
+    ssRes = 0.0
+    for i in range(n) {
+        d1 = yClean[i] - meanY
+        d2 = yClean[i] - preds[i]
+        ssTot += d1 * d1
+        ssRes += d2 * d2
+    }
+    r2 = 1.0 - ssRes / max(1e-9, ssTot)
+    return [qPred, model.weights[0], model.bias, r2]
+}
+
+## Fit and run live 2D classification with up.ml LogisticRegression.
+## @param qx Query x coordinate in [-2, 2].
+## @param qy Query y coordinate in [-2, 2].
+## @param epochs Number of gradient descent epochs.
+## @return List containing [probaQuery, predClass, accuracy, w0, w1, bias, ...36 grid probabilities].
+func mlDemoLogisticRegression(qx: float, qy: float, epochs: int) -> List<float> {
+    xs = [
+        [-1.3, -1.1], [-1.0, -0.6], [-0.7, -1.2], [-1.4, -0.3], [-0.5, -0.8], [-0.9, -0.2],
+        [1.2, 1.1], [0.8, 1.3], [1.4, 0.5], [0.6, 0.9], [1.0, 0.2], [0.4, 1.2]
+    ]
+    ys = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]
+    model = LogisticRegression(0.01)
+    model.fit(xs, ys, 0.35, max(20, min(400, epochs)))
+    qProb = model.predictProba([[qx, qy]])[0]
+    qCls = float(model.predict([[qx, qy]])[0])
+    preds = model.predict(xs)
+    ok = 0
+    for i in range(len(ys)) {
+        if preds[i] == ys[i] { ok += 1 }
+    }
+    acc = float(ok) / float(len(ys))
+    out = [qProb, qCls, acc, model.weights[0], model.weights[1], model.bias]
+    for gy in range(6) {
+        for gx in range(6) {
+            px = -1.6 + (float(gx) + 0.5) * (3.2 / 6.0)
+            py = 1.6 - (float(gy) + 0.5) * (3.2 / 6.0)
+            out.push(model.predictProba([[px, py]])[0])
+        }
+    }
+    return out
+}
+
+## Fit up.ml LogisticRegression on custom user-supplied 2D points and evaluate a live 6x6 probability boundary.
+## @param xsFlat Flat interleaved [x0, y0, x1, y1, ...] coordinates.
+## @param ys Binary class labels (0 or 1) for each point.
+## @param qx Query x coordinate.
+## @param qy Query y coordinate.
+## @param epochs Gradient descent epochs.
+## @return List containing [qProb, qCls, accuracy, w0, w1, bias, ...36 grid probabilities].
+func mlDemoLogisticRegressionCustom(xsFlat: List<float>, ys: List<int>, qx: float, qy: float, epochs: int) -> List<float> {
+    n = min(len(xsFlat) / 2, len(ys))
+    if n < 2 {
+        return mlDemoLogisticRegression(qx, qy, epochs)
+    }
+    xs = List<List<float>>()
+    yClean = List<int>()
+    for i in range(n) {
+        xs.push([xsFlat[i * 2], xsFlat[i * 2 + 1]])
+        yClean.push(ys[i] > 0 ? 1 : 0)
+    }
+    model = LogisticRegression(0.01)
+    model.fit(xs, yClean, 0.35, max(20, min(400, epochs)))
+    qProb = model.predictProba([[qx, qy]])[0]
+    qCls = float(model.predict([[qx, qy]])[0])
+    preds = model.predict(xs)
+    ok = 0
+    for i in range(n) {
+        if preds[i] == yClean[i] { ok += 1 }
+    }
+    acc = float(ok) / float(n)
+    out = [qProb, qCls, acc, model.weights[0], model.weights[1], model.bias]
+    for gy in range(6) {
+        for gx in range(6) {
+            px = -1.6 + (float(gx) + 0.5) * (3.2 / 6.0)
+            py = 1.6 - (float(gy) + 0.5) * (3.2 / 6.0)
+            out.push(model.predictProba([[px, py]])[0])
+        }
+    }
+    return out
+}
+
+## Fit up.ml KMeans clustering and classify a query point against learned centroids.
+## @param k Number of clusters (clamped to [2, 4]).
+## @param maxIter Maximum Lloyd iterations.
+## @param qx Query x coordinate.
+## @param qy Query y coordinate.
+## @return List containing [queryCluster, k, ...2*k centroid coords, ...12 sample cluster labels].
+func mlDemoKMeans(k: int, maxIter: int, qx: float, qy: float) -> List<float> {
+    pts = [
+        [-1.4, -1.2], [-1.1, -1.5], [-1.3, -0.8],
+        [1.3, 1.2], [1.5, 0.9], [1.0, 1.4],
+        [-1.2, 1.3], [-0.9, 1.1], [-1.4, 0.9],
+        [1.2, -1.1], [1.4, -1.4], [0.9, -1.0]
+    ]
+    kk = max(2, min(4, k))
+    km = KMeans(kk)
+    labels = km.fit(pts, max(5, min(60, maxIter)))
+    bestC = 0
+    bestD = 1e18
+    for cIdx in range(len(km.centroids)) {
+        dx = qx - km.centroids[cIdx][0]
+        dy = qy - km.centroids[cIdx][1]
+        d = dx * dx + dy * dy
+        if d < bestD {
+            bestD = d
+            bestC = cIdx
+        }
+    }
+    out = [float(bestC), float(len(km.centroids))]
+    for cIdx in range(len(km.centroids)) {
+        out.push(km.centroids[cIdx][0])
+        out.push(km.centroids[cIdx][1])
+    }
+    for i in range(len(labels)) { out.push(float(labels[i])) }
+    return out
+}
+
+## Fit up.ml KMeans clustering on custom user-supplied 2D points and classify a live query point.
+## @param ptsFlat Flat interleaved [x0, y0, x1, y1, ...] point coordinates.
+## @param k Number of clusters (clamped to [2, 4]).
+## @param maxIter Maximum Lloyd iterations.
+## @param qx Query x coordinate.
+## @param qy Query y coordinate.
+## @return List containing [queryCluster, k, ...2*k centroid coords, ...n sample labels].
+func mlDemoKMeansCustom(ptsFlat: List<float>, k: int, maxIter: int, qx: float, qy: float) -> List<float> {
+    n = len(ptsFlat) / 2
+    kk = max(2, min(4, k))
+    if n < kk {
+        return mlDemoKMeans(kk, maxIter, qx, qy)
+    }
+    pts = List<List<float>>()
+    for i in range(n) {
+        pts.push([ptsFlat[i * 2], ptsFlat[i * 2 + 1]])
+    }
+    km = KMeans(kk)
+    labels = km.fit(pts, max(5, min(60, maxIter)))
+    bestC = 0
+    bestD = 1e18
+    for cIdx in range(len(km.centroids)) {
+        dx = qx - km.centroids[cIdx][0]
+        dy = qy - km.centroids[cIdx][1]
+        d = dx * dx + dy * dy
+        if d < bestD {
+            bestD = d
+            bestC = cIdx
+        }
+    }
+    out = [float(bestC), float(len(km.centroids))]
+    for cIdx in range(len(km.centroids)) {
+        out.push(km.centroids[cIdx][0])
+        out.push(km.centroids[cIdx][1])
+    }
+    for i in range(len(labels)) { out.push(float(labels[i])) }
+    return out
+}
+
+## Fit up.ml PCA to reduce 4D feature vectors to 2D and project a live query vector.
+## @param q0 Query feature 0.
+## @param q1 Query feature 1.
+## @param q2 Query feature 2.
+## @param q3 Query feature 3.
+## @return List containing [projQ0, projQ1, ...16 projected 2D coordinates for 8 samples].
+func mlDemoPca(q0: float, q1: float, q2: float, q3: float) -> List<float> {
+    xs = [
+        [1.0, 2.0, 0.5, -1.0],
+        [1.5, 2.8, 0.8, -1.4],
+        [2.0, 3.9, 1.1, -1.9],
+        [2.5, 4.7, 1.4, -2.5],
+        [-1.0, -1.8, -0.4, 1.1],
+        [-1.6, -3.1, -0.9, 1.6],
+        [-2.1, -4.0, -1.2, 2.2],
+        [-0.4, -0.7, 0.2, 0.5]
+    ]
+    pca = Pca(2)
+    pca.fit(xs, 30)
+    qProj = pca.transform([[q0, q1, q2, q3]])[0]
+    dsProj = pca.transform(xs)
+    out = [qProj[0], qProj[1]]
+    for i in range(len(dsProj)) {
+        out.push(dsProj[i][0])
+        out.push(dsProj[i][1])
+    }
+    return out
+}
+
+## Fit up.ml KnnClassifier on a 3-class 2D dataset and classify a live query point.
+## @param k Number of nearest neighbors (clamped to [1, 7]).
+## @param qx Query x coordinate.
+## @param qy Query y coordinate.
+## @return List containing [predClass, k, dClass0, dClass1, dClass2].
+func mlDemoKnn(k: int, qx: float, qy: float) -> List<float> {
+    xs = [
+        [-1.2, -1.0], [-0.9, -1.3], [-1.4, -0.7],
+        [1.2, -0.9], [0.9, -1.2], [1.4, -0.6],
+        [0.0, 1.3], [-0.3, 1.0], [0.3, 1.1]
+    ]
+    ys = [0, 0, 0, 1, 1, 1, 2, 2, 2]
+    kk = max(1, min(7, k))
+    knn = KnnClassifier(kk)
+    knn.fit(xs, ys)
+    pred = knn.predict([[qx, qy]])[0]
+    minD = [1e9, 1e9, 1e9]
+    for i in range(len(xs)) {
+        dx = qx - xs[i][0]
+        dy = qy - xs[i][1]
+        d = sqrt(dx * dx + dy * dy)
+        cls = ys[i]
+        if d < minD[cls] { minD[cls] = d }
+    }
+    return [float(pred), float(kk), minD[0], minD[1], minD[2]]
+}
+
+## Run up.ml KnnClassifier and return per-sample distances for interactive k-NN neighborhood visualization.
+## @param k Number of nearest neighbors (clamped to [1, 7]).
+## @param qx Query x coordinate.
+## @param qy Query y coordinate.
+## @return List containing [predClass, k, dClass0, dClass1, dClass2, ...9 distances to each training sample].
+func mlDemoKnnDetailed(k: int, qx: float, qy: float) -> List<float> {
+    xs = [
+        [-1.2, -1.0], [-0.9, -1.3], [-1.4, -0.7],
+        [1.2, -0.9], [0.9, -1.2], [1.4, -0.6],
+        [0.0, 1.3], [-0.3, 1.0], [0.3, 1.1]
+    ]
+    ys = [0, 0, 0, 1, 1, 1, 2, 2, 2]
+    kk = max(1, min(7, k))
+    knn = KnnClassifier(kk)
+    knn.fit(xs, ys)
+    pred = knn.predict([[qx, qy]])[0]
+    minD = [1e9, 1e9, 1e9]
+    dists = List<float>()
+    for i in range(len(xs)) {
+        dx = qx - xs[i][0]
+        dy = qy - xs[i][1]
+        d = sqrt(dx * dx + dy * dy)
+        dists.push(d)
+        cls = ys[i]
+        if d < minD[cls] { minD[cls] = d }
+    }
+    out = [float(pred), float(kk), minD[0], minD[1], minD[2]]
+    for i in range(len(dists)) { out.push(dists[i]) }
+    return out
+}

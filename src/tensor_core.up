@@ -1,0 +1,328 @@
+# up.ml: Core N-dimensional Tensor storage, strides, FP32/FP64 buffers, OpKind, and TapeNode
+
+import bytes
+import Device from device
+import extUpmlF32ToF64, extUpmlF64ToF32, extUpmlReadF32Elem, extUpmlSumF32, extUpmlZeroF32, extUpmlZeroF64, mlNativeIsAvailable from native_backend
+
+## Operation tag recorded on the reverse-mode autograd tape.
+enum OpKind {
+    Add
+    Sub
+    Mul
+    Scale
+    Matmul
+    AddBias
+    Linear
+    Relu
+    Gelu
+    Silu
+    Sigmoid
+    Tanh
+    Sum
+    Mean
+    Reshape
+    Transpose2D
+    Softmax
+    LayerNorm
+    RmsNorm
+    Embedding
+    Conv2d
+    MaxPool2d
+    MseLoss
+    HuberLoss
+    CrossEntropy
+    LeakyRelu
+    LogSoftmax
+    ConcatRows
+    L1Loss
+    BceWithLogits
+    KlDiv
+}
+
+## Compute the total number of scalar elements for a given tensor shape.
+## @param shape Dimension sizes along each axis.
+## @return Product of all dimension sizes.
+func mlComputeSize(shape: List<int>) -> int {
+    sz = 1
+    for i in range(len(shape)) { sz *= shape[i] }
+    return sz
+}
+
+## Compute contiguous row-major strides for a given tensor shape.
+## @param shape Dimension sizes along each axis.
+## @return Stride list matching the rank of shape.
+func mlComputeStrides(shape: List<int>) -> List<int> {
+    n = len(shape)
+    strides = listFill(n, 1)
+    if n <= 1 { return strides }
+    acc = 1
+    i = n - 1
+    while i >= 0 {
+        strides[i] = acc
+        acc *= shape[i]
+        i -= 1
+    }
+    return strides
+}
+
+## Return true when a stride list matches standard contiguous row-major layout for shape.
+## @param shape Tensor shape dimensions.
+## @param strides Strides along each dimension.
+## @return True if contiguous in C-order.
+func mlIsContiguousStrides(shape: List<int>, strides: List<int>) -> bool {
+    if len(shape) != len(strides) { return false }
+    expected = mlComputeStrides(shape)
+    for i in range(len(shape)) {
+        if shape[i] > 1 && strides[i] != expected[i] { return false }
+    }
+    return true
+}
+
+## Stateless identity helper used as default no-op checkpoint callback on normal Tensor instances.
+## @param t Input Tensor.
+## @return Same Tensor unchanged.
+func mlIdentityTensor(t: Tensor) -> Tensor {
+    return t
+}
+
+## N-dimensional floating-point tensor carrying shape, strides, data, gradient buffer, dynamic autograd DAG links, dtype, and device placement.
+class Tensor {
+    id: int
+    shape: List<int>
+    strides: List<int>
+    size: int
+    data: List<float>
+    grad: List<float>
+    requiresGrad: bool
+    device: Device
+    dtype: str
+    opTag: int
+    parents: List<Tensor>
+    auxInts: List<int>
+    auxFloats: List<float>
+    dagVisited: bool
+    gradZeroed: bool
+    isF32: bool
+    dataF32: Bytes
+    gradF32: Bytes
+    ckptFn: (Tensor) -> Tensor
+
+    ## Construct a Tensor with an explicit tape ID, shape, backing buffer, and device.
+    ## @param id AutogradEngine tensor identifier (-1 for standalone dynamic-graph tensors).
+    ## @param shape Tensor dimensions.
+    ## @param data Flat row-major element values.
+    ## @param requiresGrad Whether gradients should be accumulated during backward.
+    ## @param dev Compute device descriptor.
+    func init(id: int, shape: List<int>, data: List<float>, requiresGrad: bool, dev: Device) {
+        this.id = id
+        this.shape = shape.clone()
+        this.strides = mlComputeStrides(this.shape)
+        this.size = mlComputeSize(this.shape)
+        this.data = data
+        if requiresGrad {
+            this.grad = listFill(this.size, 0.0)
+        } else {
+            this.grad = List<float>()
+        }
+        this.requiresGrad = requiresGrad
+        this.device = dev
+        this.dtype = "fp32"
+        this.opTag = 0
+        this.parents = List<Tensor>()
+        this.auxInts = List<int>()
+        this.auxFloats = List<float>()
+        this.dagVisited = false
+        this.gradZeroed = false
+        this.isF32 = false
+        this.dataF32 = bytes.alloc(0)
+        this.gradF32 = bytes.alloc(0)
+        this.ckptFn = mlIdentityTensor
+    }
+
+    ## Return the 128-byte staggered native pointer to the FP32 gradient buffer (avoids 4KB L1D aliasing with dataF32).
+    ## @return Native pointer to the first float32 gradient element.
+    func gradF32Ptr() -> Ptr => this.gradF32.ptr().offset(128)
+
+    ## Return true when this tensor has contiguous row-major strides.
+    ## @return Contiguity flag.
+    func isContiguous() -> bool {
+        return mlIsContiguousStrides(this.shape, this.strides)
+    }
+
+    ## Convert this tensor in place to compact 4-byte native IEEE-754 FP32 storage when native SIMD is active.
+    ## @return This tensor (chainable).
+    func toF32() -> Tensor {
+        if this.isF32 || !mlNativeIsAvailable() { return this }
+        sz = this.size
+        if sz > 0 {
+            this.dataF32 = bytes.alloc(sz * 4)
+            if len(this.data) == sz { extUpmlF64ToF32(sz, this.data.cPtr(), this.dataF32.ptr()) }
+            if this.requiresGrad {
+                this.gradF32 = bytes.alloc(sz * 4 + 128)
+                if len(this.grad) == sz { extUpmlF64ToF32(sz, this.grad.cPtr(), this.gradF32.ptr().offset(128)) }
+            }
+        }
+        this.isF32 = true; this.dtype = "fp32"; this.data = List<float>(); this.grad = List<float>()
+        return this
+    }
+
+    ## Materialize native FP32 data and gradient buffers back into List<float> FP64 storage.
+    ## @return This tensor (chainable).
+    func toF64() -> Tensor {
+        if !this.isF32 { return this }
+        sz = this.size
+        if sz > 0 && mlNativeIsAvailable() {
+            d = listFill(sz, 0.0); extUpmlF32ToF64(sz, this.dataF32.ptr(), d.cPtr()); this.data = d
+            if this.requiresGrad && len(this.gradF32) >= sz * 4 + 128 {
+                g = listFill(sz, 0.0); extUpmlF32ToF64(sz, this.gradF32.ptr().offset(128), g.cPtr()); this.grad = g
+            } else { this.grad = List<float>() }
+        }
+        this.isF32 = false; this.dtype = "fp64"; this.dataF32 = bytes.alloc(0); this.gradF32 = bytes.alloc(0)
+        return this
+    }
+
+    ## Populate tensor values from a List<float> into native FP32 storage (or FP64 when pure-up fallback is active).
+    ## @param vals Flat row-major element values matching tensor size.
+    func setDataF32(vals: List<float>) -> nil {
+        sz = len(vals); this.size = sz
+        if mlNativeIsAvailable() && sz > 0 {
+            if len(this.dataF32) < sz * 4 { this.dataF32 = bytes.alloc(sz * 4) }
+            extUpmlF64ToF32(sz, vals.cPtr(), this.dataF32.ptr())
+            if this.requiresGrad && len(this.gradF32) < sz * 4 + 128 { this.gradF32 = bytes.alloc(sz * 4 + 128) }
+            this.isF32 = true; this.dtype = "fp32"; this.data = List<float>(); this.grad = List<float>()
+            return
+        }
+        this.isF32 = false; this.data = vals
+        if this.requiresGrad && len(this.grad) != sz { this.grad = listFill(sz, 0.0) }
+    }
+
+    ## Populate tensor gradients from a List<float> into native FP32 storage (or FP64 when pure-up fallback is active).
+    ## @param vals Flat row-major gradient values matching tensor size.
+    func setGradF32(vals: List<float>) -> nil {
+        sz = len(vals); this.gradZeroed = false
+        if this.isF32 && mlNativeIsAvailable() && sz > 0 {
+            if len(this.gradF32) < sz * 4 + 128 { this.gradF32 = bytes.alloc(sz * 4 + 128) }
+            extUpmlF64ToF32(sz, vals.cPtr(), this.gradF32.ptr().offset(128))
+            return
+        }
+        this.grad = vals
+    }
+
+    ## Reset every element of the gradient buffer to 0.0.
+    func zeroGrad() -> nil {
+        this.gradZeroed = true
+        if this.isF32 {
+            if this.size > 0 && len(this.gradF32) >= this.size * 4 + 128 && mlNativeIsAvailable() { extUpmlZeroF32(this.size, this.gradF32.ptr().offset(128)) }
+            return
+        }
+        g = this.grad; n = len(g)
+        if n == 0 { return }
+        if mlNativeIsAvailable() { extUpmlZeroF64(n, g.cPtr()); return }
+        for i in range(n) { g[i] = 0.0 }
+    }
+
+    ## Ensure the gradient buffer is allocated with length matching size.
+    func ensureGrad() -> nil {
+        if this.isF32 {
+            if this.size > 0 && len(this.gradF32) < this.size * 4 + 128 { this.gradF32 = bytes.alloc(this.size * 4 + 128) }
+            return
+        }
+        if len(this.grad) != this.size { this.grad = listFill(this.size, 0.0) }
+    }
+
+    ## Return the number of dimensions (rank) of the tensor.
+    ## @return Tensor rank.
+    func ndim() -> int {
+        return len(this.shape)
+    }
+
+    ## Return the total number of scalar elements in the tensor.
+    ## @return Element count.
+    func numel() -> int {
+        return this.size
+    }
+
+    ## Return the first scalar element of the tensor (or 0.0 if empty).
+    ## @return Scalar float value.
+    func item() -> float {
+        if this.size == 0 { return 0.0 }
+        if this.isF32 && mlNativeIsAvailable() {
+            return extUpmlReadF32Elem(this.dataF32.ptr(), 0)
+        }
+        return this.data[0]
+    }
+
+    ## Return the FP64-accumulated sum of all elements in the tensor (works in both FP32 and FP64 modes).
+    ## @return Scalar sum of all tensor elements.
+    func sumValue() -> float {
+        if this.size == 0 { return 0.0 }
+        if this.isF32 && mlNativeIsAvailable() {
+            return extUpmlSumF32(this.size, this.dataF32.ptr())
+        }
+        acc = 0.0
+        td = this.data
+        for i in range(this.size) { acc += td[i] }
+        return acc
+    }
+
+    ## Clone the tensor and its gradient buffer onto a target compute device.
+    ## @param dev Destination Device descriptor.
+    ## @return New Tensor placed on dev.
+    func to(dev: Device) -> Tensor {
+        t = Tensor(this.id, this.shape, this.data.clone(), this.requiresGrad, dev)
+        t.grad = this.grad.clone()
+        t.dtype = this.dtype
+        return t
+    }
+
+    ## Return a cloned Tensor detached from the autograd graph with requiresGrad set to false.
+    ## @return Detached Tensor copy.
+    func detach() -> Tensor {
+        t = Tensor(-1, this.shape, this.data.clone(), false, this.device)
+        t.dtype = this.dtype
+        return t
+    }
+
+    ## Return the size of dimension 0 (or 0 for empty shapes).
+    ## @return Row count.
+    func rows() -> int {
+        if len(this.shape) < 1 { return 0 }
+        return this.shape[0]
+    }
+
+    ## Return the size of dimension 1 (or 1 for 1D tensors).
+    ## @return Column count.
+    func cols() -> int {
+        if len(this.shape) < 2 { return 1 }
+        return this.shape[1]
+    }
+}
+
+## Single recorded forward operation on the reverse-mode autograd tape.
+class TapeNode {
+    op: int
+    inA: int
+    inB: int
+    outId: int
+    scalar: float
+    auxInts: List<int>
+    auxFloats: List<float>
+
+    ## Construct a TapeNode capturing input IDs, output ID, and auxiliary backward metadata.
+    ## @param op OpKind enum value.
+    ## @param a First input tensor ID.
+    ## @param b Second input tensor ID (or -1 if unary).
+    ## @param outId Output tensor ID.
+    ## @param sc Auxiliary scalar constant.
+    ## @param ints Auxiliary integer metadata (shapes, indices).
+    ## @param floats Auxiliary float metadata (cached activations or stats).
+    func init(op: int, a: int, b: int, outId: int, sc: float, ints: List<int>, floats: List<float>) {
+        this.op = op
+        this.inA = a
+        this.inB = b
+        this.outId = outId
+        this.scalar = sc
+        this.auxInts = ints
+        this.auxFloats = floats
+    }
+}

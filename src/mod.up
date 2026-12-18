@@ -2,6 +2,10 @@
 
 import device
 import native_backend
+import tensor_core
+import tensor_io
+import tensor_index
+import tensor_bwd
 import tensor
 import context
 import autograd_core
@@ -9,6 +13,7 @@ import autograd_ops
 import autograd_reduce
 import autograd_bwd_nn
 import autograd_bwd
+import attention
 import functional
 import lazy
 import nn
@@ -16,11 +21,15 @@ import nn_modules
 import nn_conv
 import nn_transformer
 import losses_v2
+import dataloader
+import amp
+import quant
 import regression
 import optim
 import optim_v2
 import serving
 import finetune
+import rl_envs
 import rl
 import weights
 import llm
@@ -34,9 +43,13 @@ import graph_ir
 import graph_codec
 import graph_opt
 import onnx_codec
+import onnx
 import checkpoint
 import tracking
 import artifacts
+import web_demos_classical
+import web_demos_nn
+import web_demos_llm
 import web_demos
 import hub.mod
 

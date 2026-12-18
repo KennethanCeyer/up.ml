@@ -2,8 +2,8 @@
 
 import math
 import mlClamp from device
-import Tensor, AutogradEngine from tensor
-
+import Tensor from tensor_core
+import AutogradEngine from tensor
 ## Collective communication group for multi-rank data, tensor, pipeline, context, and expert parallel training.
 class ProcessGroup {
     worldSize: int

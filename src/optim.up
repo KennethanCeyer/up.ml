@@ -2,7 +2,7 @@
 
 import bytes
 import math
-import Tensor from tensor
+import Tensor from tensor_core
 import extUpmlAdamwStepF32, extUpmlAdamwStepF64Mv32, extUpmlSgdStepF64, mlNativeIsAvailable from native_backend
 
 ## Clip the global L2 norm of parameter gradients in place when it exceeds maxNorm, sanitizing NaN/Inf and avoiding float64 square overflow.

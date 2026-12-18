@@ -5,8 +5,7 @@ import file
 import math
 import { GraphNode, GraphSubgraph, GraphWeight, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrInts, graphAttrStr, graphDTypeFromTag, graphDTypeTag, weightEncodingFromTag, weightEncodingTag } from graph_ir
 import bf16BitsToFloat, f16BitsToFloat from weights
-import mlFormatShape from tensor
-
+import mlFormatShape from tensor_io
 ## Compute a deterministic FNV-1a 64 bit integrity hash split into [lo32, hi30] limbs for exact parity across native 64-bit and JS/Web runtimes.
 ## @param data Raw binary buffer.
 ## @return Two-element list [lo32, hi30] representing the masked 62 bit FNV-1a digest.

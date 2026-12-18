@@ -1,0 +1,228 @@
+# up.ml: N-dimensional broadcasting, coordinate indexing, strided views, contiguous materialization, gather, and scatter
+
+import Tensor, mlComputeSize, mlComputeStrides, mlIsContiguousStrides from tensor_core
+import mlFormatShape, mlShapeDiagnostic from tensor_io
+
+## Compute the NumPy/PyTorch-compatible broadcast shape for two input shapes.
+## @param shapeA First tensor shape.
+## @param shapeB Second tensor shape.
+## @return Broadcast output shape.
+func tensorBroadcastShapes(shapeA: List<int>, shapeB: List<int>) -> List<int> {
+    na = len(shapeA)
+    nb = len(shapeB)
+    nr = na > nb ? na : nb
+    out = listFill(nr, 1)
+    for i in range(nr) {
+        da = i < nr - na ? 1 : shapeA[i - (nr - na)]
+        db = i < nr - nb ? 1 : shapeB[i - (nr - nb)]
+        if da != db && da != 1 && db != 1 {
+            throw Error("tensorBroadcastShapes: incompatible shapes " + mlFormatShape(shapeA) + " and " + mlFormatShape(shapeB))
+        }
+        out[i] = da > db ? da : db
+    }
+    return out
+}
+
+## Compute broadcast-adjusted strides aligning a source shape to a target broadcast shape.
+## @param srcShape Original tensor shape.
+## @param targetShape Target broadcast shape of rank >= len(srcShape).
+## @return Stride list of length len(targetShape) with 0 along broadcast axes.
+func tensorBroadcastStrides(srcShape: List<int>, targetShape: List<int>) -> List<int> {
+    ns = len(srcShape)
+    nt = len(targetShape)
+    srcSt = mlComputeStrides(srcShape)
+    out = listFill(nt, 0)
+    off = nt - ns
+    for i in range(ns) {
+        if srcShape[i] == targetShape[off + i] {
+            out[off + i] = srcSt[i]
+        } else {
+            out[off + i] = 0
+        }
+    }
+    return out
+}
+
+## Convert a flat row-major index into multi-dimensional coordinates for shape.
+## @param flatIdx Non-negative flat index.
+## @param shape Tensor shape dimensions.
+## @return Coordinate list matching len(shape).
+func mlFlatToCoords(flatIdx: int, shape: List<int>) -> List<int> {
+    n = len(shape)
+    coords = listFill(n, 0)
+    rem = flatIdx
+    i = n - 1
+    while i >= 0 {
+        d = max(1, shape[i])
+        coords[i] = rem % d
+        rem = rem / d
+        i -= 1
+    }
+    return coords
+}
+
+## Convert multi-dimensional coordinates to a flat buffer offset using arbitrary strides.
+## @param coords Per-axis indices.
+## @param strides Per-axis strides.
+## @return Linear element offset.
+func mlCoordsToFlat(coords: List<int>, strides: List<int>) -> int {
+    off = 0
+    for i in range(len(coords)) {
+        off += coords[i] * strides[i]
+    }
+    return off
+}
+
+## Create a zero-copy strided transpose view swapping axes dim0 and dim1 without copying data.
+## @param t Input Tensor.
+## @param dim0 First axis index (supports negative indexing).
+## @param dim1 Second axis index (supports negative indexing).
+## @return Strided (possibly non-contiguous) Tensor view sharing t.data.
+func tensorTransposeView(t: Tensor, dim0: int, dim1: int) -> Tensor {
+    nd = len(t.shape)
+    d0 = dim0 < 0 ? dim0 + nd : dim0
+    d1 = dim1 < 0 ? dim1 + nd : dim1
+    if d0 < 0 || d0 >= nd || d1 < 0 || d1 >= nd {
+        throw Error(mlShapeDiagnostic("tensorTransposeView", "axes in [0, " + str(nd - 1) + "]", [d0, d1]))
+    }
+    newShape = t.shape.clone()
+    newStrides = t.strides.clone()
+    tmpS = newShape[d0]; newShape[d0] = newShape[d1]; newShape[d1] = tmpS
+    tmpSt = newStrides[d0]; newStrides[d0] = newStrides[d1]; newStrides[d1] = tmpSt
+    v = Tensor(-1, newShape, t.data, false, t.device)
+    v.strides = newStrides
+    v.dtype = t.dtype
+    return v
+}
+
+## Materialize any strided or non-contiguous Tensor into a contiguous C-order Tensor copy.
+## @param t Input Tensor (contiguous or strided view).
+## @return Contiguous Tensor with identical logical elements.
+func tensorContiguous(t: Tensor) -> Tensor {
+    if mlIsContiguousStrides(t.shape, t.strides) {
+        return Tensor(-1, t.shape, t.data.clone(), t.requiresGrad, t.device)
+    }
+    sz = t.size
+    out = listFill(sz, 0.0)
+    nd = len(t.shape)
+    outSt = mlComputeStrides(t.shape)
+    for i in range(sz) {
+        rem = i
+        srcOff = 0
+        for d in range(nd) {
+            c = rem / max(1, outSt[d])
+            rem = rem % max(1, outSt[d])
+            srcOff += c * t.strides[d]
+        }
+        out[i] = t.data[srcOff]
+    }
+    res = Tensor(-1, t.shape, out, t.requiresGrad, t.device)
+    res.dtype = t.dtype
+    return res
+}
+
+## Extract a strided slice along axis [start, end) with positive step and materialize a contiguous Tensor.
+## @param t Input Tensor.
+## @param axis Target dimension index (supports negative indexing).
+## @param start Inclusive start index.
+## @param end Exclusive end index.
+## @param step Positive stride step (default 1).
+## @return Contiguous sliced Tensor.
+func tensorSliceView(t: Tensor, axis: int, start: int, end: int, step: int = 1) -> Tensor {
+    nd = len(t.shape)
+    ax = axis < 0 ? axis + nd : axis
+    if ax < 0 || ax >= nd {
+        throw Error(mlShapeDiagnostic("tensorSliceView", "axis in [0, " + str(nd - 1) + "]", [axis]))
+    }
+    st = max(1, step)
+    dimLen = t.shape[ax]
+    s0 = start < 0 ? max(0, dimLen + start) : min(dimLen, start)
+    e0 = end < 0 ? max(0, dimLen + end) : min(dimLen, end)
+    outLen = e0 > s0 ? ((e0 - s0 + st - 1) / st) : 0
+    outShape = t.shape.clone()
+    outShape[ax] = outLen
+    sz = mlComputeSize(outShape)
+    out = listFill(sz, 0.0)
+    outSt = mlComputeStrides(outShape)
+    for i in range(sz) {
+        rem = i
+        srcOff = 0
+        for d in range(nd) {
+            coord = rem / max(1, outSt[d])
+            rem = rem % max(1, outSt[d])
+            srcCoord = d == ax ? (s0 + coord * st) : coord
+            srcOff += srcCoord * t.strides[d]
+        }
+        out[i] = t.data[srcOff]
+    }
+    res = Tensor(-1, outShape, out, false, t.device)
+    res.dtype = t.dtype
+    return res
+}
+
+## Gather rows or slices along axis using integer index list.
+## @param t Source Tensor.
+## @param axis Axis to index along (supports negative indexing).
+## @param indices Non-negative indices along axis.
+## @return Contiguous gathered Tensor.
+func tensorGather(t: Tensor, axis: int, indices: List<int>) -> Tensor {
+    nd = len(t.shape)
+    ax = axis < 0 ? axis + nd : axis
+    if ax < 0 || ax >= nd {
+        throw Error(mlShapeDiagnostic("tensorGather", "axis in [0, " + str(nd - 1) + "]", [axis]))
+    }
+    outShape = t.shape.clone()
+    outShape[ax] = len(indices)
+    sz = mlComputeSize(outShape)
+    out = listFill(sz, 0.0)
+    outSt = mlComputeStrides(outShape)
+    for i in range(sz) {
+        rem = i
+        srcOff = 0
+        for d in range(nd) {
+            coord = rem / max(1, outSt[d])
+            rem = rem % max(1, outSt[d])
+            srcCoord = d == ax ? indices[coord] : coord
+            if srcCoord < 0 || srcCoord >= t.shape[d] {
+                throw Error("tensorGather: index " + str(srcCoord) + " out of bounds for axis " + str(d) + " of size " + str(t.shape[d]))
+            }
+            srcOff += srcCoord * t.strides[d]
+        }
+        out[i] = t.data[srcOff]
+    }
+    res = Tensor(-1, outShape, out, false, t.device)
+    res.dtype = t.dtype
+    return res
+}
+
+## Scatter-add values from src into a cloned copy of dst along axis at specified indices.
+## @param dst Destination base Tensor.
+## @param axis Target scatter axis (supports negative indexing).
+## @param indices Index per slice along axis matching src.shape[axis].
+## @param src Source Tensor to add into dst.
+## @return New Tensor containing dst + scattered src.
+func tensorScatterAdd(dst: Tensor, axis: int, indices: List<int>, src: Tensor) -> Tensor {
+    nd = len(dst.shape)
+    ax = axis < 0 ? axis + nd : axis
+    if ax < 0 || ax >= nd || len(src.shape) != nd {
+        throw Error(mlShapeDiagnostic("tensorScatterAdd", mlFormatShape(dst.shape), src.shape))
+    }
+    out = dst.data.clone()
+    dstSt = mlComputeStrides(dst.shape)
+    srcSt = mlComputeStrides(src.shape)
+    for i in range(src.size) {
+        rem = i
+        dstOff = 0
+        for d in range(nd) {
+            coord = rem / max(1, srcSt[d])
+            rem = rem % max(1, srcSt[d])
+            dstCoord = d == ax ? indices[coord] : coord
+            if dstCoord < 0 || dstCoord >= dst.shape[d] {
+                throw Error("tensorScatterAdd: index " + str(dstCoord) + " out of bounds for axis " + str(d))
+            }
+            dstOff += dstCoord * dstSt[d]
+        }
+        out[dstOff] += src.data[i]
+    }
+    return Tensor(-1, dst.shape, out, false, dst.device)
+}

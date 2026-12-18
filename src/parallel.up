@@ -5,7 +5,8 @@ import math
 import file
 import json
 import bytes
-import Tensor, mlComputeSize, mlFormatShape from tensor
+import Tensor, mlComputeSize from tensor_core
+import mlFormatShape from tensor_io
 import tensor, mlWrapNoGradTensor from autograd_core
 import StateDict from training
 import extUpmlGemmF64, extUpmlMhaHeadsF64, mlNativeIsAvailable from native_backend

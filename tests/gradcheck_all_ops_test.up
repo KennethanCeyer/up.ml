@@ -1,0 +1,373 @@
+# Strict Finite-Difference Gradcheck Suite covering EVERY up.ml autograd operator, NN layer, FlashAttention, Losses (incl. Focal/CTC), Gradient Checkpointing, and AMP
+
+import math
+import {
+    AdaptiveAvgPool2d,
+    AmpGradScaler,
+    AvgPool2d,
+    BCEWithLogitsLoss,
+    BatchNorm1d,
+    BatchNorm2d,
+    CTCLoss,
+    Conv1d,
+    Conv2d,
+    ConvTranspose2d,
+    CosineEmbeddingLoss,
+    CrossEntropyLoss,
+    DynamicGradAccumulator,
+    Embedding,
+    FocalLoss,
+    GroupNorm,
+    HuberLoss,
+    InfoNCELoss,
+    KLDivLoss,
+    L1Loss,
+    LayerNorm,
+    Linear,
+    MSELoss,
+    MaxPool2d,
+    MultiheadAttention,
+    RMSNorm,
+    RoPE,
+    ScaledDotProductAttention,
+    SmoothL1Loss,
+    Tensor,
+    autocastScope,
+    castTensorBf16,
+    castTensorFp16,
+    cat,
+    einsum,
+    flashSdpa,
+    fnConv1d,
+    fnConv2d,
+    fnConvTranspose2d,
+    fnLayerNorm,
+    fnRmsNorm,
+    fnSdpa,
+    gradCheck,
+    gradCheckpoint,
+    gradCheckpointSequential,
+    ones,
+    randn,
+    reluModule,
+    stack,
+    tensor,
+    toTensor,
+    whereTensor,
+    zeros
+} from mod
+
+func checkTightGrad(name: str, fn: (Tensor) -> Tensor, x: Tensor, tol: float = 1e-7) -> nil {
+    rep = gradCheck(fn, x, 1e-6, tol, 1e-5)
+    if !rep.passed || rep.maxAbsError > tol {
+        print("GRADCHECK FAIL:", name, "maxAbs=", rep.maxAbsError, "maxRel=", rep.maxRelError, "tol=", tol)
+    }
+    assertTrue(rep.passed)
+    assertTrue(rep.maxAbsError <= tol)
+}
+
+test "Gradcheck 1/5: All elementwise, activation, broadcast, and reduction ops (f64 < 1e-7)" {
+    x = tensor([0.45, -0.35, 0.85, -0.65, 0.25, 1.15], [2, 3], true)
+    xp = tensor([0.55, 1.25, 0.85, 2.15, 0.45, 1.65], [2, 3], true)
+    w = tensor([0.3, -0.7, 0.5], [1, 3], false)
+
+    # Elementwise arithmetic & scalar ops
+    checkTightGrad("add", (t: Tensor) => t.add(w).mul(t).sum(), x)
+    checkTightGrad("sub", (t: Tensor) => t.sub(w).pow(2.0).sum(), x)
+    checkTightGrad("mul", (t: Tensor) => t.mul(w).sum(), x)
+    checkTightGrad("div", (t: Tensor) => t.div(tensor([1.5, 2.0, 2.5], [1, 3], false)).sum(), x)
+    checkTightGrad("div_denom", (t: Tensor) => tensor([1.0, -2.0, 3.0, 4.0, -5.0, 6.0], [2, 3], false).div(t).sum(), xp)
+    checkTightGrad("pow", (t: Tensor) => t.pow(3.0).sum(), xp)
+    checkTightGrad("neg", (t: Tensor) => t.neg().sum(), x)
+    checkTightGrad("scale_addScalar", (t: Tensor) => t.scale(2.5).addScalar(-0.4).pow(2.0).sum(), x)
+
+    # Transcendental & non-linear activations
+    checkTightGrad("exp", (t: Tensor) => t.exp().sum(), x)
+    checkTightGrad("log", (t: Tensor) => t.log().sum(), xp)
+    checkTightGrad("sqrtVal", (t: Tensor) => t.sqrtVal().sum(), xp)
+    checkTightGrad("rsqrt", (t: Tensor) => t.rsqrt(1e-6).sum(), xp)
+    checkTightGrad("absVal", (t: Tensor) => t.absVal().sum(), x)
+    checkTightGrad("sin", (t: Tensor) => t.sin().sum(), x)
+    checkTightGrad("cos", (t: Tensor) => t.cos().sum(), x)
+    checkTightGrad("relu", (t: Tensor) => t.relu().sum(), x)
+    checkTightGrad("leakyRelu", (t: Tensor) => t.leakyRelu(0.1).sum(), x)
+    repGelu = gradCheck((t: Tensor) => t.gelu().sum(), x, 1e-3, 1e-4, 1e-4)
+    assertTrue(repGelu.passed)
+    assertTrue(repGelu.maxAbsError <= 1e-4)
+    checkTightGrad("silu", (t: Tensor) => t.silu().sum(), x)
+    checkTightGrad("sigmoid", (t: Tensor) => t.sigmoid().sum(), x)
+    checkTightGrad("tanh", (t: Tensor) => t.tanh().sum(), x)
+    checkTightGrad("clamp", (t: Tensor) => t.clamp(-0.5, 0.9).sum(), x)
+    checkTightGrad("where", (t: Tensor) => whereTensor([1, 0, 1, 0, 1, 0], t.scale(2.0), t.scale(-3.0)).sum(), x)
+
+    # Broadcast 1D+2D, 2D+3D, expand
+    b3 = tensor([0.2, -0.4, 0.6, -0.8, 0.3, 0.5, -0.1, 0.7, 0.9, -0.2, 0.4, -0.5], [2, 2, 3], true)
+    bBias = tensor([0.5, -0.3, 0.8], [3], true)
+    checkTightGrad("bcast_3d_rhs", (b: Tensor) => b3.add(b).pow(2.0).sum(), bBias)
+    checkTightGrad("bcast_3d_mul", (b: Tensor) => b3.mul(b).sum(), bBias)
+    checkTightGrad("expand", (b: Tensor) => b.reshape([1, 3]).expand([2, 3]).mul(x).sum(), bBias)
+
+    # Reductions
+    checkTightGrad("sum_all", (t: Tensor) => t.pow(2.0).sum(), x)
+    checkTightGrad("sum_axis", (t: Tensor) => t.pow(2.0).sum(1, false).sum(), x)
+    checkTightGrad("mean_all", (t: Tensor) => t.pow(2.0).mean(), x)
+    checkTightGrad("mean_axis", (t: Tensor) => t.mean(0, true).pow(2.0).sum(), x)
+    checkTightGrad("var_all", (t: Tensor) => t.variance(-999, false, false), x)
+    checkTightGrad("var_axis", (t: Tensor) => t.variance(1, true, false).sum(), x)
+    checkTightGrad("std_axis", (t: Tensor) => t.std(1, false, false).sum(), x)
+    checkTightGrad("norm", (t: Tensor) => t.norm(2.0, 1, false).sum(), xp)
+    checkTightGrad("logsumexp", (t: Tensor) => t.exp().sum(1, false).log().sum(), x)
+}
+
+test "Gradcheck 2/5: MatMul, BMM, Einsum, Shape/Index ops, Conv1d, Conv2d, ConvTranspose2d, Pooling (f64 < 1e-7)" {
+    # MatMul 1D, 2D, 3D batched, 4D broadcast, BMM, Einsum
+    v1 = tensor([0.3, -0.5, 0.8, 0.2], [4], true)
+    v2 = tensor([0.6, 0.1, -0.4, 0.9], [4], false)
+    checkTightGrad("dot_1d", (t: Tensor) => t.matmul(v2), v1)
+
+    a2 = tensor([0.2, -0.4, 0.6, 0.1, 0.5, -0.3], [2, 3], true)
+    b2 = tensor([0.4, -0.2, 0.7, 0.3, -0.5, 0.8], [3, 2], true)
+    checkTightGrad("mm_lhs", (t: Tensor) => t.matmul(b2).pow(2.0).sum(), a2)
+    checkTightGrad("mm_rhs", (t: Tensor) => a2.matmul(t).pow(2.0).sum(), b2)
+
+    a3 = randn([2, 2, 3], 11, 0.5, true)
+    b3 = randn([2, 3, 2], 12, 0.5, true)
+    checkTightGrad("bmm_lhs", (t: Tensor) => t.bmm(b3).sum(), a3)
+    checkTightGrad("bmm_rhs", (t: Tensor) => a3.bmm(t).sum(), b3)
+
+    a4 = randn([2, 2, 2, 3], 13, 0.4, true)
+    b4 = randn([1, 2, 3, 2], 14, 0.4, true)
+    checkTightGrad("mm_4d_bcast", (t: Tensor) => a4.matmul(t).sum(), b4)
+    checkTightGrad("einsum_outer", (t: Tensor) => einsum("i,j->ij", t, v2).pow(2.0).sum(), v1)
+
+    # Shape & indexing ops
+    checkTightGrad("transpose", (t: Tensor) => t.transpose(0, 1).mul(tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2], false)).sum(), a2)
+    checkTightGrad("permute", (t: Tensor) => t.permute([0, 2, 1]).pow(2.0).sum(), a3)
+    checkTightGrad("sliceAxis", (t: Tensor) => t.sliceAxis(1, 1, 3).pow(2.0).sum(), a2)
+    checkTightGrad("cat", (t: Tensor) => cat([t, a2], 0).pow(2.0).sum(), a2)
+    checkTightGrad("stack", (t: Tensor) => stack([t, a2], 0).pow(2.0).sum(), a2)
+    checkTightGrad("maskedFill", (t: Tensor) => t.maskedFill([0, 1, 0, 1, 0, 0], 0.0).pow(2.0).sum(), a2)
+    checkTightGrad("unsqueeze_squeeze", (t: Tensor) => t.unsqueeze(0).squeeze(0).pow(2.0).sum(), a2)
+    checkTightGrad("indexSelect", (t: Tensor) => t.indexSelect(0, [1, 0, 1]).pow(2.0).sum(), a2)
+    checkTightGrad("repeatTensor", (t: Tensor) => t.repeatTensor([2, 1]).pow(2.0).sum(), a2)
+
+    # Embedding gradcheck (use functional indexSelect on detached weight copy)
+    emb = Embedding(5, 3, 19)
+    embW0 = emb.weight.detach()
+    checkTightGrad("embedding", (w: Tensor) => w.indexSelect(0, [1, 3, 1, 0]).pow(2.0).sum(), embW0)
+
+    # Conv1d x, weight, bias
+    c1 = Conv1d(2, 3, 3, 1, 1, true, 21)
+    x1d = randn([2, 2, 5], 22, 0.5, true)
+    c1W = c1.weight.detach(); c1B = c1.bias.detach()
+    checkTightGrad("conv1d_x", (t: Tensor) => c1.forward(t).pow(2.0).sum(), x1d)
+    checkTightGrad("conv1d_w", (w: Tensor) => fnConv1d(x1d, w, c1B, true, 1, 1).pow(2.0).sum(), c1W)
+    checkTightGrad("conv1d_b", (b: Tensor) => fnConv1d(x1d, c1W, b, true, 1, 1).pow(2.0).sum(), c1B)
+
+    # Conv2d x, weight, bias
+    c2 = Conv2d(2, 2, 3, 1, 1, true, 23)
+    x2d = randn([1, 2, 4, 4], 24, 0.5, true)
+    c2W = c2.weight.detach(); c2B = c2.bias.detach()
+    checkTightGrad("conv2d_x", (t: Tensor) => c2.forward(t).pow(2.0).sum(), x2d)
+    checkTightGrad("conv2d_w", (w: Tensor) => fnConv2d(x2d, w, c2B, true, 1, 1).pow(2.0).sum(), c2W)
+    checkTightGrad("conv2d_b", (b: Tensor) => fnConv2d(x2d, c2W, b, true, 1, 1).pow(2.0).sum(), c2B)
+
+    # ConvTranspose2d x, weight, bias
+    ct2 = ConvTranspose2d(2, 2, 2, 2, 0, true, 25)
+    xct = randn([1, 2, 2, 2], 26, 0.5, true)
+    ctW = ct2.weight.detach(); ctB = ct2.bias.detach()
+    checkTightGrad("convT2d_x", (t: Tensor) => ct2.forward(t).pow(2.0).sum(), xct)
+    checkTightGrad("convT2d_w", (w: Tensor) => fnConvTranspose2d(xct, w, ctB, true, 2, 0).pow(2.0).sum(), ctW)
+    checkTightGrad("convT2d_b", (b: Tensor) => fnConvTranspose2d(xct, ctW, b, true, 2, 0).pow(2.0).sum(), ctB)
+
+    # Pooling
+    mp = MaxPool2d(2, 2)
+    ap = AvgPool2d(2, 2)
+    aap = AdaptiveAvgPool2d(2, 2)
+    # Use distinct values for MaxPool2d to stay away from tie kinks
+    xpool = tensor([0.1, 0.9, -0.2, 0.4, 0.3, -0.5, 0.8, 0.2, 0.7, -0.1, 0.6, 0.5, -0.4, 1.1, -0.3, 0.25], [1, 1, 4, 4], true)
+    checkTightGrad("maxPool2d", (t: Tensor) => mp.forward(t).pow(2.0).sum(), xpool)
+    checkTightGrad("avgPool2d", (t: Tensor) => ap.forward(t).pow(2.0).sum(), xpool)
+    checkTightGrad("adaptiveAvgPool2d", (t: Tensor) => aap.forward(t).pow(2.0).sum(), xpool)
+}
+
+test "Gradcheck 3/5: FlashAttention SDPA (causal, GQA, sliding-window), MultiheadAttention, RoPE, and Norms (f64 < 1e-7)" {
+    # FlashAttention SDPA vs Standard SDPA exact forward + backward parity
+    q4 = randn([1, 4, 5, 4], 31, 0.4, true)
+    k4 = randn([1, 4, 5, 4], 32, 0.4, true)
+    v4 = randn([1, 4, 5, 4], 33, 0.4, true)
+    sdpa = ScaledDotProductAttention(true, 2, 0.0)
+    yStd = sdpa.forward(q4, k4, v4)
+    yFlash = flashSdpa(q4, k4, v4, true, 2, 0)
+    assertEq(len(yStd.data), len(yFlash.data))
+    for i in range(yStd.size) {
+        assertTrue(abs(yStd.data[i] - yFlash.data[i]) < 1e-12)
+    }
+
+    # Finite-difference gradcheck on FlashSDPA Q, K, V (causal, non-causal, GQA 4q:2kv, and sliding window=3)
+    kGqa = randn([1, 2, 5, 4], 34, 0.4, true)
+    vGqa = randn([1, 2, 5, 4], 35, 0.4, true)
+    checkTightGrad("flash_causal_q", (t: Tensor) => flashSdpa(t, k4, v4, true, 2, 0).pow(2.0).sum(), q4)
+    checkTightGrad("flash_causal_k", (t: Tensor) => flashSdpa(q4, t, v4, true, 2, 0).pow(2.0).sum(), k4)
+    checkTightGrad("flash_causal_v", (t: Tensor) => flashSdpa(q4, k4, t, true, 2, 0).pow(2.0).sum(), v4)
+    checkTightGrad("flash_gqa_win_q", (t: Tensor) => fnSdpa(t, kGqa, vGqa, true, 2, 3).pow(2.0).sum(), q4)
+    checkTightGrad("flash_gqa_win_k", (t: Tensor) => fnSdpa(q4, t, vGqa, true, 2, 3).pow(2.0).sum(), kGqa)
+    checkTightGrad("flash_gqa_win_v", (t: Tensor) => fnSdpa(q4, kGqa, t, true, 2, 3).pow(2.0).sum(), vGqa)
+    checkTightGrad("flash_bidir_win_q", (t: Tensor) => flashSdpa(t, kGqa, vGqa, false, 2, 3).pow(2.0).sum(), q4)
+
+    # MultiheadAttention + RoPE gradchecks
+    mha = MultiheadAttention(8, 2, 0.0, true, 36)
+    xm = randn([2, 3, 8], 37, 0.4, true)
+    checkTightGrad("mha_x", (t: Tensor) => mha.forward(t).pow(2.0).sum(), xm)
+
+    rope = RoPE(4, 16, 10000.0)
+    xr = randn([2, 4, 4], 38, 0.5, true)
+    checkTightGrad("rope_x", (t: Tensor) => rope.forward(t, 2).pow(2.0).sum(), xr)
+
+    # LayerNorm, RMSNorm, GroupNorm, BatchNorm1d, BatchNorm2d
+    xn = randn([2, 4], 39, 0.6, true)
+    ln = LayerNorm(4, 1e-5)
+    rn = RMSNorm(4, 1e-5)
+    checkTightGrad("ln_x", (t: Tensor) => fnLayerNorm(t, ln.weight, ln.bias, 1e-5).pow(2.0).sum(), xn)
+    checkTightGrad("ln_w", (w: Tensor) => fnLayerNorm(xn, w, ln.bias, 1e-5).pow(2.0).sum(), ln.weight)
+    checkTightGrad("ln_b", (b: Tensor) => fnLayerNorm(xn, ln.weight, b, 1e-5).pow(2.0).sum(), ln.bias)
+    checkTightGrad("rms_x", (t: Tensor) => fnRmsNorm(t, rn.weight, 1e-5).pow(2.0).sum(), xn)
+    checkTightGrad("rms_w", (w: Tensor) => fnRmsNorm(xn, w, 1e-5).pow(2.0).sum(), rn.weight)
+
+    gn = GroupNorm(2, 4, 1e-5)
+    xgn = randn([2, 4, 2, 2], 40, 0.5, true)
+    checkTightGrad("gn_x", (t: Tensor) => gn.forward(t).pow(2.0).sum(), xgn)
+    checkTightGrad("gn_w", (w: Tensor) => { gn.weight = w; return gn.forward(xgn).pow(2.0).sum() }, gn.weight)
+    checkTightGrad("gn_b", (b: Tensor) => { gn.bias = b; return gn.forward(xgn).pow(2.0).sum() }, gn.bias)
+
+    bn1 = BatchNorm1d(4, 1e-5, 0.1)
+    xbn1 = randn([3, 4], 41, 0.6, true)
+    checkTightGrad("bn1_x", (t: Tensor) => bn1.forward(t).pow(2.0).sum(), xbn1)
+
+    bn2 = BatchNorm2d(2, 1e-5, 0.1)
+    xbn2 = randn([2, 2, 2, 2], 42, 0.6, true)
+    checkTightGrad("bn2_x", (t: Tensor) => bn2.forward(t).pow(2.0).sum(), xbn2)
+}
+
+test "Gradcheck 4/5: All Losses (Softmax, LogSoftmax, CrossEntropy, BCE, MSE, L1, SmoothL1, Huber, KLDiv, Focal, CTC, Cosine, InfoNCE)" {
+    logits = tensor([0.6, -0.3, 0.9, 0.1, -0.5, 0.8, 0.2, 0.4, -0.2, 0.7, -0.4, 0.3], [3, 4], true)
+    tgtIdx = [2, 1, 0]
+    tgtF = tensor([0.2, -0.4, 0.7, 0.1, -0.3, 0.5, 0.4, 0.2, -0.1, 0.6, -0.2, 0.3], [3, 4], false)
+    tgtBin = tensor([1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0], [3, 4], false)
+
+    checkTightGrad("softmax", (t: Tensor) => t.softmax(-1).pow(2.0).sum(), logits)
+    checkTightGrad("logSoftmax", (t: Tensor) => t.logSoftmax(-1).pow(2.0).sum(), logits)
+    checkTightGrad("crossEntropy", (t: Tensor) => CrossEntropyLoss(0.0, -100).forward(t, tgtIdx), logits)
+    checkTightGrad("crossEntropy_smooth", (t: Tensor) => CrossEntropyLoss(0.1, -100).forward(t, tgtIdx), logits)
+    checkTightGrad("crossEntropy_ignore", (t: Tensor) => CrossEntropyLoss(0.0, 1).forward(t, tgtIdx), logits)
+    checkTightGrad("bceWithLogits", (t: Tensor) => BCEWithLogitsLoss().forward(t, tgtBin), logits)
+    checkTightGrad("mseLoss", (t: Tensor) => MSELoss().forward(t, tgtF), logits)
+    checkTightGrad("l1Loss", (t: Tensor) => L1Loss().forward(t, tgtF), logits)
+    checkTightGrad("smoothL1Loss", (t: Tensor) => SmoothL1Loss(0.5).forward(t, tgtF), logits)
+    checkTightGrad("huberLoss", (t: Tensor) => HuberLoss(0.5).forward(t, tgtF), logits)
+
+    tgtProbs = tensor([0.1, 0.2, 0.5, 0.2, 0.3, 0.4, 0.2, 0.1, 0.6, 0.1, 0.2, 0.1], [3, 4], false)
+    checkTightGrad("klDivLoss", (t: Tensor) => KLDivLoss().forward(t.logSoftmax(-1), tgtProbs), logits)
+
+    # FocalLoss (gamma=0 matches CE, gamma=2.0 full focal modulation)
+    ceVal = CrossEntropyLoss().forward(logits, tgtIdx).item()
+    fl0Val = FocalLoss(1.0, 0.0).forward(logits, tgtIdx).item()
+    assertTrue(abs(ceVal - fl0Val) < 1e-12)
+    checkTightGrad("focal_g0", (t: Tensor) => FocalLoss(1.0, 0.0).forward(t, tgtIdx), logits)
+    checkTightGrad("focal_g2", (t: Tensor) => FocalLoss(0.75, 2.0).forward(t, tgtIdx), logits)
+
+    # CTCLoss (repeated adjacent tokens + multi-batch [T=5, B=2, C=4])
+    ctcLogits = randn([5, 2, 4], 47, 0.5, true)
+    ctc = CTCLoss(0, true)
+    ctcTargets = [[1, 1, 2], [2, 3]]
+    checkTightGrad("ctc_logprobs", (t: Tensor) => ctc.forward(t.logSoftmax(-1), ctcTargets), ctcLogits)
+
+    # CosineEmbeddingLoss & InfoNCELoss
+    e1 = randn([3, 4], 48, 0.6, true)
+    e2 = randn([3, 4], 49, 0.6, false)
+    checkTightGrad("cosineEmb", (t: Tensor) => CosineEmbeddingLoss(0.1).forward(t, e2, [1, -1, 1]), e1)
+    checkTightGrad("infoNCE", (t: Tensor) => InfoNCELoss(0.2).forward(t, e2), e1)
+}
+
+test "Gradcheck 5/5: Gradient Checkpointing exact parity, AMP FP16/BF16, AmpGradScaler overflow skip, and DynamicGradAccumulator" {
+    # 1. Gradient Checkpointing: exact bit-level parity vs uncheckpointed forward+backward on BOTH x and internal layer weights
+    l1a = Linear(4, 6, true, 51)
+    l2a = Linear(6, 3, true, 52)
+    l1b = Linear(4, 6, true, 51)
+    l2b = Linear(6, 3, true, 52)
+    xA = randn([2, 4], 53, 0.5, true)
+    xB = Tensor(-1, xA.shape, xA.data.clone(), true, xA.device)
+
+    yA = l2a.forward(l1a.forward(xA).gelu()).pow(2.0).mean()
+    yA.backward()
+
+    yB = gradCheckpoint((inp: Tensor) => l2b.forward(l1b.forward(inp).gelu()), xB).pow(2.0).mean()
+    yB.backward()
+
+    assertTrue(abs(yA.item() - yB.item()) < 1e-12)
+    for i in range(xA.size) { assertTrue(abs(xA.grad[i] - xB.grad[i]) < 1e-12) }
+    for i in range(l1a.weight.size) { assertTrue(abs(l1a.weight.grad[i] - l1b.weight.grad[i]) < 1e-12) }
+    for i in range(l2a.weight.size) { assertTrue(abs(l2a.weight.grad[i] - l2b.weight.grad[i]) < 1e-12) }
+    for i in range(l2a.bias.size) { assertTrue(abs(l2a.bias.grad[i] - l2b.bias.grad[i]) < 1e-12) }
+
+    # Sequential checkpointing across 3 module stages + tight finite-difference gradcheck
+    sL1 = Linear(4, 4, true, 54)
+    sL2 = Linear(4, 2, true, 55)
+    mods = [sL1.asModule(), reluModule(), sL2.asModule()]
+    xSeq = tensor([0.4, -0.3, 0.7, -0.5, -0.2, 0.6, 0.3, -0.8], [2, 4], true)
+    checkTightGrad("gradCheckpointSequential", (t: Tensor) => gradCheckpointSequential(mods, t, 2).pow(2.0).sum(), xSeq)
+
+    # 2. AMP FP16 / BF16 casting & autocastScope
+    xAmp = tensor([0.123456789, -3.14159265, 42.5, 0.001], [4], true)
+    x16 = castTensorFp16(xAmp)
+    xBf = castTensorBf16(xAmp)
+    assertEq(x16.dtype, "fp16")
+    assertEq(xBf.dtype, "bf16")
+    assertTrue(abs(x16.data[1] - (-3.14159265)) < 2e-3)
+    assertTrue(abs(xBf.data[1] - (-3.14159265)) < 2e-2)
+    x16.sum().backward()
+    for i in range(4) { assertTrue(abs(xAmp.grad[i] - 1.0) < 1e-12) }
+
+    # 3. AmpGradScaler: finite step, NaN/Inf overflow skip + backoff, and growth
+    scaler = AmpGradScaler(1024.0, 2.0, 0.5, 2, true)
+    p = tensor([1.0, -2.0], [2], true)
+    loss = p.pow(2.0).sum()
+    scaled = scaler.scaleLoss(loss)
+    assertTrue(abs(scaled.item() - loss.item() * 1024.0) < 1e-6)
+    scaled.backward()
+    stepped = [0]
+    ok1 = scaler.step([p], () => { stepped[0] = stepped[0] + 1 })
+    assertTrue(ok1)
+    assertEq(stepped[0], 1)
+    assertTrue(abs(p.grad[0] - 2.0) < 1e-9)
+    assertTrue(abs(p.grad[1] - (-4.0)) < 1e-9)
+    # Second clean step triggers scale growth (1024 -> 2048)
+    p.zeroGrad()
+    scaler.scaleLoss(p.pow(2.0).sum()).backward()
+    ok2 = scaler.step([p], () => { stepped[0] = stepped[0] + 1 })
+    assertTrue(ok2)
+    assertTrue(abs(scaler.scale - 2048.0) < 1e-6)
+    # Inject Inf/NaN overflow -> step MUST be skipped and scale backed off (2048 -> 1024)
+    p.grad[0] = 0.0 / 0.0
+    ok3 = scaler.step([p], () => { stepped[0] = stepped[0] + 1 })
+    assertFalse(ok3)
+    assertEq(stepped[0], 2)
+    assertEq(scaler.skippedSteps, 1)
+    assertTrue(abs(scaler.scale - 1024.0) < 1e-6)
+
+    # 4. DynamicGradAccumulator exact equivalence vs full-batch gradient
+    wFull = tensor([0.3, -0.4, 0.5, 0.2], [2, 2], true)
+    wAcc = tensor([0.3, -0.4, 0.5, 0.2], [2, 2], true)
+    xb1 = tensor([1.0, 2.0], [1, 2], false)
+    xb2 = tensor([-1.5, 0.5], [1, 2], false)
+    xbAll = cat([xb1, xb2], 0)
+    xbAll.matmul(wFull).pow(2.0).mean().backward()
+
+    acc = DynamicGradAccumulator([wAcc], 2)
+    wAcc.zeroGrad(); xb1.matmul(wAcc).pow(2.0).mean().backward()
+    assertFalse(acc.accumulate([wAcc]))
+    wAcc.zeroGrad(); xb2.matmul(wAcc).pow(2.0).mean().backward()
+    assertTrue(acc.accumulate([wAcc]))
+    for i in range(4) { assertTrue(abs(wFull.grad[i] - wAcc.grad[i]) < 1e-12) }
+    acc.zeroBuffers()
+}

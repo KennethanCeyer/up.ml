@@ -293,6 +293,257 @@ class GraphInferenceSession {
         }
     }
 
+    ## Execute MatMul, Gemm, or FusedLinearBiasAct node against live tensors.
+    ## @param nd GraphNode to execute.
+    ## @param tensors Mutable tensor activation map.
+    func evalLinearNode(nd: GraphNode, tensors: Map<str, List<float>>) -> nil {
+        op = nd.opType
+        x = tensors[nd.inputs[0]]
+        w = tensors[nd.inputs[1]]
+        transB = nd.getIntAttr("transB", 0)
+        inDim = nd.getIntAttr("inDim", 0)
+        outDim = nd.getIntAttr("outDim", 0)
+        if this.weightShapes.has(nd.inputs[1]) {
+            wShape = this.weightShapes[nd.inputs[1]]
+            inDim = transB == 1 ? wShape[1] : wShape[0]
+            outDim = transB == 1 ? wShape[0] : wShape[1]
+        }
+        rows = len(x) / max(1, inDim)
+        hasBias = len(nd.inputs) >= 3 && len(nd.inputs[2]) > 0
+        b = hasBias ? tensors[nd.inputs[2]] : List<float>()
+        act = op == "FusedLinearBiasAct" ? nd.getStrAttr("activation", "") : ""
+        yGemm = listFill(rows * outDim, 0.0)
+        actTag = act == "Relu" ? 1 : (act == "Gelu" ? 2 : (act == "Silu" ? 3 : (act == "Tanh" ? 4 : (act == "Sigmoid" ? 5 : 0))))
+        if mlNativeIsAvailable() && transB == 0 && rows > 0 && outDim > 0 && inDim > 0 {
+            pB = hasBias ? b.cPtr() : c.null()
+            extUpmlLinearBiasActF64(rows, outDim, inDim, x.cPtr(), w.cPtr(), pB, hasBias ? 1 : 0, actTag, yGemm.cPtr())
+        } else {
+            for r in range(rows) {
+                rOff = r * inDim; yOff = r * outDim
+                for col in range(outDim) {
+                    acc = hasBias ? b[col] : 0.0
+                    if transB == 1 {
+                        wRow = col * inDim
+                        for k in range(inDim) { acc += x[rOff + k] * w[wRow + k] }
+                    } else {
+                        for k in range(inDim) { acc += x[rOff + k] * w[k * outDim + col] }
+                    }
+                    if len(act) > 0 { acc = graphApplyAct(acc, act) }
+                    yGemm[yOff + col] = acc
+                }
+            }
+        }
+        tensors[nd.outputs[0]] = yGemm
+    }
+
+    ## Execute elementwise arithmetic, activation, clip, and softmax/normalization nodes.
+    ## @param nd GraphNode to execute.
+    ## @param tensors Mutable tensor activation map.
+    ## @return True if op was handled.
+    func evalElemNormNode(nd: GraphNode, tensors: Map<str, List<float>>) -> bool {
+        op = nd.opType
+        if op == "Add" || op == "Sub" || op == "Mul" || op == "Div" {
+            a = tensors[nd.inputs[0]]; b = tensors[nd.inputs[1]]; na = len(a); nb = len(b)
+            yBin = listFill(na, 0.0)
+            for k in range(na) {
+                bv = b[k % nb]
+                if op == "Add" { yBin[k] = a[k] + bv }
+                else if op == "Sub" { yBin[k] = a[k] - bv }
+                else if op == "Mul" { yBin[k] = a[k] * bv }
+                else { yBin[k] = a[k] / (abs(bv) < 1e-12 ? 1e-12 : bv) }
+            }
+            tensors[nd.outputs[0]] = yBin
+            return true
+        }
+        if op == "Relu" || op == "Gelu" || op == "Silu" || op == "Sigmoid" || op == "Tanh" {
+            a = tensors[nd.inputs[0]]; yAct = listFill(len(a), 0.0)
+            for k in range(len(a)) { yAct[k] = graphApplyAct(a[k], op) }
+            tensors[nd.outputs[0]] = yAct
+            return true
+        }
+        if op == "LeakyRelu" || op == "Clip" {
+            a = tensors[nd.inputs[0]]; yOut = listFill(len(a), 0.0)
+            if op == "LeakyRelu" {
+                alpha = nd.getFloatAttr("alpha", 0.01)
+                for k in range(len(a)) { yOut[k] = a[k] >= 0.0 ? a[k] : alpha * a[k] }
+            } else {
+                lo = nd.getFloatAttr("min", -1e30); hi = nd.getFloatAttr("max", 1e30)
+                for k in range(len(a)) { v = a[k]; if v < lo { v = lo }; if v > hi { v = hi }; yOut[k] = v }
+            }
+            tensors[nd.outputs[0]] = yOut
+            return true
+        }
+        if op == "LayerNorm" || op == "LayerNormalization" {
+            x = tensors[nd.inputs[0]]; gScale = tensors[nd.inputs[1]]
+            hasBeta = len(nd.inputs) >= 3 && len(nd.inputs[2]) > 0
+            dim = len(gScale); eps = nd.getFloatAttr("epsilon", nd.getFloatAttr("eps", 1e-5))
+            rows = len(x) / max(1, dim); yLn = listFill(len(x), 0.0)
+            for r in range(rows) {
+                off = r * dim; mu = 0.0
+                for k in range(dim) { mu += x[off + k] }
+                mu /= float(max(1, dim)); vv = 0.0
+                for k in range(dim) { d = x[off + k] - mu; vv += d * d }
+                invS = 1.0 / sqrt(vv / float(max(1, dim)) + eps)
+                if hasBeta {
+                    gBeta = tensors[nd.inputs[2]]
+                    for k in range(dim) { yLn[off + k] = (x[off + k] - mu) * invS * gScale[k] + gBeta[k] }
+                } else {
+                    for k in range(dim) { yLn[off + k] = (x[off + k] - mu) * invS * gScale[k] }
+                }
+            }
+            tensors[nd.outputs[0]] = yLn
+            return true
+        }
+        if op == "RMSNorm" || op == "RMSNormalization" || op == "FusedResidualRMSNorm" {
+            x = tensors[nd.inputs[0]]; scaleIdx = op == "FusedResidualRMSNorm" ? 2 : 1
+            work = listFill(len(x), 0.0)
+            if op == "FusedResidualRMSNorm" {
+                res = tensors[nd.inputs[1]]
+                for k in range(len(x)) { work[k] = x[k] + res[k % len(res)] }
+            } else { for k in range(len(x)) { work[k] = x[k] } }
+            gScale = tensors[nd.inputs[scaleIdx]]; dim = len(gScale)
+            eps = nd.getFloatAttr("epsilon", nd.getFloatAttr("eps", 1e-5))
+            rows = len(work) / max(1, dim); yNorm = listFill(len(work), 0.0)
+            for r in range(rows) {
+                off = r * dim; ss = 0.0
+                for k in range(dim) { ss += work[off + k] * work[off + k] }
+                invRms = 1.0 / sqrt(ss / float(max(1, dim)) + eps)
+                for k in range(dim) { yNorm[off + k] = work[off + k] * invRms * gScale[k] }
+            }
+            tensors[nd.outputs[0]] = yNorm
+            return true
+        }
+        if op == "Softmax" {
+            a = tensors[nd.inputs[0]]; dim = nd.getIntAttr("cols", len(a)); rows = len(a) / max(1, dim)
+            ySm = listFill(len(a), 0.0)
+            for r in range(rows) {
+                off = r * dim; mx = a[off]
+                for k in range(1, dim) { if a[off + k] > mx { mx = a[off + k] } }
+                sm = 0.0
+                for k in range(dim) { e = math.exp(a[off + k] - mx); ySm[off + k] = e; sm += e }
+                for k in range(dim) { ySm[off + k] /= sm }
+            }
+            tensors[nd.outputs[0]] = ySm
+            return true
+        }
+        return false
+    }
+
+    ## Execute Conv, Reshape, Transpose, Concat, Slice, RoPE, and Attention ONNX OpSet 18 nodes.
+    ## @param nd GraphNode to execute.
+    ## @param tensors Mutable tensor activation map.
+    ## @return True if op was handled.
+    func evalSpatialAttnNode(nd: GraphNode, tensors: Map<str, List<float>>) -> bool {
+        op = nd.opType
+        if op == "Reshape" || op == "Identity" {
+            tensors[nd.outputs[0]] = tensors[nd.inputs[0]].clone()
+            return true
+        }
+        if op == "Transpose" {
+            a = tensors[nd.inputs[0]]; rows = nd.getIntAttr("rows", 1); cols = nd.getIntAttr("cols", len(a) / max(1, rows))
+            yTr = listFill(len(a), 0.0)
+            for r in range(rows) { for col in range(cols) { yTr[col * rows + r] = a[r * cols + col] } }
+            tensors[nd.outputs[0]] = yTr
+            return true
+        }
+        if op == "Concat" {
+            out = List<float>()
+            for k in range(len(nd.inputs)) {
+                inp = tensors[nd.inputs[k]]
+                for j in range(len(inp)) { out.push(inp[j]) }
+            }
+            tensors[nd.outputs[0]] = out
+            return true
+        }
+        if op == "Slice" {
+            a = tensors[nd.inputs[0]]
+            st = max(0, nd.getIntAttr("start", 0))
+            en = min(len(a), nd.getIntAttr("end", len(a)))
+            out = List<float>()
+            for k in range(st, en) { out.push(a[k]) }
+            tensors[nd.outputs[0]] = out
+            return true
+        }
+        if op == "Conv" {
+            x = tensors[nd.inputs[0]]; w = tensors[nd.inputs[1]]
+            hasBias = len(nd.inputs) >= 3 && len(nd.inputs[2]) > 0
+            b = hasBias ? tensors[nd.inputs[2]] : List<float>()
+            cin = nd.getIntAttr("inChannels", 1); h = nd.getIntAttr("height", 1); wd = nd.getIntAttr("width", 1)
+            cout = nd.getIntAttr("outChannels", 1); kh = nd.getIntAttr("kernelH", 1); kw = nd.getIntAttr("kernelW", 1)
+            st = max(1, nd.getIntAttr("stride", 1)); pd = max(0, nd.getIntAttr("pad", 0))
+            oh = (h + 2 * pd - kh) / st + 1; ow = (wd + 2 * pd - kw) / st + 1
+            out = listFill(cout * oh * ow, 0.0)
+            for oc in range(cout) {
+                for oy in range(oh) {
+                    for ox in range(ow) {
+                        acc = hasBias ? b[oc] : 0.0
+                        for ic in range(cin) {
+                            for ky in range(kh) {
+                                iy = oy * st + ky - pd
+                                if iy < 0 || iy >= h { continue }
+                                for kx in range(kw) {
+                                    ix = ox * st + kx - pd
+                                    if ix < 0 || ix >= wd { continue }
+                                    acc += x[(ic * h + iy) * wd + ix] * w[((oc * cin + ic) * kh + ky) * kw + kx]
+                                }
+                            }
+                        }
+                        out[(oc * oh + oy) * ow + ox] = acc
+                    }
+                }
+            }
+            tensors[nd.outputs[0]] = out
+            return true
+        }
+        if op == "RoPE" {
+            x = tensors[nd.inputs[0]]
+            seqLen = max(1, nd.getIntAttr("seqLen", 1))
+            hd = max(2, nd.getIntAttr("headDim", len(x) / seqLen))
+            half = hd / 2; theta = nd.getFloatAttr("theta", 10000.0); posOff = nd.getIntAttr("offset", 0)
+            out = listFill(len(x), 0.0)
+            for t in range(seqLen) {
+                base = t * hd
+                for i in range(half) {
+                    ang = float(posOff + t) / math.pow(theta, float(2 * i) / float(hd))
+                    ca = math.cos(ang); sa = math.sin(ang)
+                    x1 = x[base + i]; x2 = x[base + half + i]
+                    out[base + i] = x1 * ca - x2 * sa
+                    out[base + half + i] = x1 * sa + x2 * ca
+                }
+            }
+            tensors[nd.outputs[0]] = out
+            return true
+        }
+        if op == "Attention" {
+            q = tensors[nd.inputs[0]]; k = tensors[nd.inputs[1]]; v = tensors[nd.inputs[2]]
+            tq = max(1, nd.getIntAttr("seqLen", 1))
+            d = max(1, nd.getIntAttr("headDim", len(q) / tq))
+            tk = len(k) / d; causal = nd.getIntAttr("causal", 0) != 0
+            invScale = 1.0 / sqrt(float(d))
+            out = listFill(tq * d, 0.0)
+            for i in range(tq) {
+                scores = listFill(tk, -1e30); mx = -1e30
+                for j in range(tk) {
+                    if causal && j > i { continue }
+                    dot = 0.0
+                    for c in range(d) { dot += q[i * d + c] * k[j * d + c] }
+                    sc = dot * invScale; scores[j] = sc
+                    if sc > mx { mx = sc }
+                }
+                s = 0.0
+                for j in range(tk) { if scores[j] > -1e29 { scores[j] = math.exp(scores[j] - mx); s += scores[j] } else { scores[j] = 0.0 } }
+                invS = s > 1e-12 ? (1.0 / s) : 0.0
+                for j in range(tk) {
+                    w = scores[j] * invS
+                    for c in range(d) { out[i * d + c] += w * v[j * d + c] }
+                }
+            }
+            tensors[nd.outputs[0]] = out
+            return true
+        }
+        return false
+    }
+
     ## Execute a list of GraphNodes against a live tensor map.
     ## @param nodes Nodes in topological order.
     ## @param tensors Mutable tensor activation map.
@@ -301,180 +552,20 @@ class GraphInferenceSession {
             nd = nodes[i]
             op = nd.opType
             if op == "MatMul" || op == "Gemm" || op == "FusedLinearBiasAct" {
-                x = tensors[nd.inputs[0]]
-                w = tensors[nd.inputs[1]]
-                wShape = this.weightShapes[nd.inputs[1]]
-                transB = nd.getIntAttr("transB", 0)
-                inDim = wShape[0]
-                outDim = wShape[1]
-                if transB == 1 {
-                    outDim = wShape[0]
-                    inDim = wShape[1]
-                }
-                rows = len(x) / max(1, inDim)
-                hasBias = len(nd.inputs) >= 3 && len(nd.inputs[2]) > 0
-                b = List<float>()
-                if hasBias { b = tensors[nd.inputs[2]] }
-                act = ""
-                if op == "FusedLinearBiasAct" { act = nd.getStrAttr("activation", "") }
-                yGemm = listFill(rows * outDim, 0.0)
-                actTag = 0
-                if act == "Relu" { actTag = 1 }
-                else if act == "Gelu" { actTag = 2 }
-                else if act == "Silu" { actTag = 3 }
-                else if act == "Tanh" { actTag = 4 }
-                else if act == "Sigmoid" { actTag = 5 }
-                if mlNativeIsAvailable() && transB == 0 && rows > 0 && outDim > 0 && inDim > 0 {
-                    pB = hasBias ? b.cPtr() : c.null()
-                    extUpmlLinearBiasActF64(rows, outDim, inDim, x.cPtr(), w.cPtr(), pB, hasBias ? 1 : 0, actTag, yGemm.cPtr())
-                } else {
-                    for r in range(rows) {
-                        rOff = r * inDim
-                        yOff = r * outDim
-                        for col in range(outDim) {
-                            acc = 0.0
-                            if hasBias { acc = b[col] }
-                            if transB == 1 {
-                                wRow = col * inDim
-                                for k in range(inDim) { acc += x[rOff + k] * w[wRow + k] }
-                            } else {
-                                for k in range(inDim) { acc += x[rOff + k] * w[k * outDim + col] }
-                            }
-                            if len(act) > 0 { acc = graphApplyAct(acc, act) }
-                            yGemm[yOff + col] = acc
-                        }
-                    }
-                }
-                tensors[nd.outputs[0]] = yGemm
-            } else if op == "Add" || op == "Sub" || op == "Mul" || op == "Div" {
-                a = tensors[nd.inputs[0]]
-                b = tensors[nd.inputs[1]]
-                na = len(a)
-                nb = len(b)
-                yBin = listFill(na, 0.0)
-                for k in range(na) {
-                    bv = b[k % nb]
-                    if op == "Add" { yBin[k] = a[k] + bv }
-                    else if op == "Sub" { yBin[k] = a[k] - bv }
-                    else if op == "Mul" { yBin[k] = a[k] * bv }
-                    else { yBin[k] = a[k] / (abs(bv) < 1e-12 ? 1e-12 : bv) }
-                }
-                tensors[nd.outputs[0]] = yBin
-            } else if op == "Relu" || op == "Gelu" || op == "Silu" || op == "Sigmoid" || op == "Tanh" {
-                a = tensors[nd.inputs[0]]
-                yAct = listFill(len(a), 0.0)
-                for k in range(len(a)) { yAct[k] = graphApplyAct(a[k], op) }
-                tensors[nd.outputs[0]] = yAct
-            } else if op == "LeakyRelu" {
-                a = tensors[nd.inputs[0]]
-                alpha = nd.getFloatAttr("alpha", 0.01)
-                yLr = listFill(len(a), 0.0)
-                for k in range(len(a)) {
-                    v = a[k]
-                    yLr[k] = v >= 0.0 ? v : alpha * v
-                }
-                tensors[nd.outputs[0]] = yLr
-            } else if op == "Clip" {
-                a = tensors[nd.inputs[0]]
-                lo = nd.getFloatAttr("min", -1e30)
-                hi = nd.getFloatAttr("max", 1e30)
-                yCl = listFill(len(a), 0.0)
-                for k in range(len(a)) {
-                    v = a[k]
-                    if v < lo { v = lo }
-                    if v > hi { v = hi }
-                    yCl[k] = v
-                }
-                tensors[nd.outputs[0]] = yCl
-            } else if op == "Transpose" {
-                a = tensors[nd.inputs[0]]
-                rows = nd.getIntAttr("rows", 1)
-                cols = nd.getIntAttr("cols", len(a) / max(1, rows))
-                yTr = listFill(len(a), 0.0)
-                for r in range(rows) {
-                    for col in range(cols) {
-                        yTr[col * rows + r] = a[r * cols + col]
-                    }
-                }
-                tensors[nd.outputs[0]] = yTr
-            } else if op == "LayerNorm" || op == "LayerNormalization" {
-                x = tensors[nd.inputs[0]]
-                gScale = tensors[nd.inputs[1]]
-                hasBeta = len(nd.inputs) >= 3 && len(nd.inputs[2]) > 0
-                dim = len(gScale)
-                eps = nd.getFloatAttr("epsilon", nd.getFloatAttr("eps", 1e-5))
-                rows = len(x) / max(1, dim)
-                yLn = listFill(len(x), 0.0)
-                for r in range(rows) {
-                    off = r * dim
-                    mu = 0.0
-                    for k in range(dim) { mu += x[off + k] }
-                    mu /= float(max(1, dim))
-                    vv = 0.0
-                    for k in range(dim) { d = x[off + k] - mu; vv += d * d }
-                    invS = 1.0 / sqrt(vv / float(max(1, dim)) + eps)
-                    if hasBeta {
-                        gBeta = tensors[nd.inputs[2]]
-                        for k in range(dim) { yLn[off + k] = (x[off + k] - mu) * invS * gScale[k] + gBeta[k] }
-                    } else {
-                        for k in range(dim) { yLn[off + k] = (x[off + k] - mu) * invS * gScale[k] }
-                    }
-                }
-                tensors[nd.outputs[0]] = yLn
-            } else if op == "RMSNorm" || op == "FusedResidualRMSNorm" {
-                x = tensors[nd.inputs[0]]
-                scaleIdx = 1
-                work = listFill(len(x), 0.0)
-                if op == "FusedResidualRMSNorm" {
-                    res = tensors[nd.inputs[1]]
-                    scaleIdx = 2
-                    for k in range(len(x)) { work[k] = x[k] + res[k % len(res)] }
-                } else {
-                    for k in range(len(x)) { work[k] = x[k] }
-                }
-                gScale = tensors[nd.inputs[scaleIdx]]
-                dim = len(gScale)
-                eps = nd.getFloatAttr("eps", 1e-5)
-                rows = len(work) / max(1, dim)
-                yNorm = listFill(len(work), 0.0)
-                for r in range(rows) {
-                    off = r * dim
-                    ss = 0.0
-                    for k in range(dim) { ss += work[off + k] * work[off + k] }
-                    invRms = 1.0 / sqrt(ss / float(dim) + eps)
-                    for k in range(dim) { yNorm[off + k] = work[off + k] * invRms * gScale[k] }
-                }
-                tensors[nd.outputs[0]] = yNorm
-            } else if op == "Softmax" {
-                a = tensors[nd.inputs[0]]
-                n = len(a)
-                mx = a[0]
-                for k in range(1, n) {
-                    if a[k] > mx { mx = a[k] }
-                }
-                ySm = listFill(n, 0.0)
-                sm = 0.0
-                for k in range(n) {
-                    e = math.exp(a[k] - mx)
-                    ySm[k] = e
-                    sm += e
-                }
-                for k in range(n) { ySm[k] = ySm[k] / sm }
-                tensors[nd.outputs[0]] = ySm
+                this.evalLinearNode(nd, tensors)
+            } else if this.evalElemNormNode(nd, tensors) {
+                continue
+            } else if this.evalSpatialAttnNode(nd, tensors) {
+                continue
             } else if op == "If" {
                 cond = tensors[nd.inputs[0]]
-                branchIdx = 0
-                if len(cond) > 0 && cond[0] <= 0.0 && len(nd.subgraphIds) > 1 { branchIdx = 1 }
+                branchIdx = (len(cond) > 0 && cond[0] <= 0.0 && len(nd.subgraphIds) > 1) ? 1 : 0
                 sgIdx = this.graph.findSubgraphIndex(nd.subgraphIds[branchIdx])
                 if sgIdx >= 0 {
                     sg = this.graph.subgraphs[sgIdx]
                     this.evalNodes(sg.nodes, tensors)
-                    if len(sg.outputs) > 0 && len(nd.outputs) > 0 {
-                        tensors[nd.outputs[0]] = tensors[sg.outputs[0]]
-                    }
+                    if len(sg.outputs) > 0 && len(nd.outputs) > 0 { tensors[nd.outputs[0]] = tensors[sg.outputs[0]] }
                 }
-            } else if op == "Identity" {
-                tensors[nd.outputs[0]] = tensors[nd.inputs[0]]
             } else {
                 throw Error("GraphInferenceSession: unsupported operator '" + op + "' on node '" + nd.name + "'")
             }

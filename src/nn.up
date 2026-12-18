@@ -2,8 +2,9 @@
 
 import math
 import mlClamp from device
-import Tensor, AutogradEngine, mlShapeDiagnostic from tensor
-
+import Tensor from tensor_core
+import mlShapeDiagnostic from tensor_io
+import AutogradEngine from tensor
 ## Dense affine projection layer computing x * W + b with Xavier initialization.
 class LinearLayer {
     inDim: int

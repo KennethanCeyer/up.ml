@@ -1,6 +1,6 @@
 # up.ml: Reactive watch / .stream() Training Telemetry, Declarative Early Stopping, NaN Guard & ReactiveTrainer
 
-import Tensor from tensor
+import Tensor from tensor_core
 import StateDict from training
 import saveCheckpointAsync from parallel
 

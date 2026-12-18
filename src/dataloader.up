@@ -1,0 +1,488 @@
+# up.ml: PyTorch-compatible data loading pipeline (Dataset, IterableDataset, DistributedSampler, custom collateFn, and multi-worker upflow BatchDataLoader)
+
+import c
+import Tensor, mlComputeSize from tensor_core
+import mlShapeDiagnostic from tensor_io
+import tensor from autograd_core
+
+## Single indexed training sample pairing feature and target Tensors.
+class DataSample {
+    features: Tensor
+    target: Tensor
+    index: int
+
+    ## Construct a DataSample.
+    ## @param features Per-sample feature Tensor.
+    ## @param target Per-sample target Tensor.
+    ## @param index Original dataset index (-1 for streaming samples).
+    func init(features: Tensor, target: Tensor, index: int = -1) {
+        this.features = features
+        this.target = target
+        this.index = index
+    }
+}
+
+## Collated mini-batch emitted by a BatchDataLoader.
+class DataBatch {
+    features: Tensor
+    targets: Tensor
+    indices: List<int>
+
+    ## Construct a DataBatch.
+    ## @param features Batched feature Tensor [B, ...].
+    ## @param targets Batched target Tensor [B, ...].
+    ## @param indices Sample indices included in this batch.
+    func init(features: Tensor, targets: Tensor, indices: List<int>) {
+        this.features = features
+        this.targets = targets
+        this.indices = indices
+    }
+
+    ## Return the number of samples in this batch.
+    ## @return Batch size B.
+    func batchSize() -> int {
+        return len(this.indices)
+    }
+}
+
+## Map-style Dataset abstraction supporting indexed random access, tensor-backed storage, and subset views.
+class Dataset {
+    numItems: int
+    getter: (int) -> DataSample
+
+    ## Construct a map-style Dataset from item count and random-access getter closure.
+    ## @param numItems Total number of addressable samples.
+    ## @param getter Function returning the DataSample at index i in [0, numItems).
+    func init(numItems: int, getter: (int) -> DataSample) {
+        this.numItems = max(0, numItems)
+        this.getter = getter
+    }
+
+    ## Return total number of samples in this Dataset.
+    ## @return Sample count.
+    func length() -> int {
+        return this.numItems
+    }
+
+    ## Retrieve the sample at index idx.
+    ## @param idx Zero-based sample index in [0, length()).
+    ## @return DataSample at idx.
+    func getItem(idx: int) -> DataSample {
+        if idx < 0 || idx >= this.numItems {
+            throw Error("Dataset.getItem: index " + str(idx) + " out of range [0, " + str(this.numItems) + ")")
+        }
+        fn = this.getter
+        return fn(idx)
+    }
+
+    ## Create a Subset Dataset referencing only the specified sample indices.
+    ## @param indices List of indices into this Dataset.
+    ## @return New Dataset view over indices.
+    func subset(indices: List<int>) -> Dataset {
+        parent = this
+        idxCopy = indices.clone()
+        return Dataset(len(idxCopy), (i: int) => parent.getItem(idxCopy[i]))
+    }
+}
+
+## Construct a map-style Dataset slicing rows along axis 0 of paired feature and target Tensors.
+## @param x Feature Tensor of shape [N, ...].
+## @param y Target Tensor of shape [N, ...].
+## @return Tensor-backed Dataset of length N.
+func datasetFromTensors(x: Tensor, y: Tensor) -> Dataset {
+    if len(x.shape) < 1 || len(y.shape) < 1 || x.shape[0] != y.shape[0] {
+        throw Error(mlShapeDiagnostic("datasetFromTensors", "[" + str(len(x.shape) > 0 ? x.shape[0] : 0) + ", ...]", y.shape))
+    }
+    n = x.shape[0]
+    xRowShape = List<int>()
+    for d in range(1, len(x.shape)) { xRowShape.push(x.shape[d]) }
+    if len(xRowShape) == 0 { xRowShape.push(1) }
+    yRowShape = List<int>()
+    for d in range(1, len(y.shape)) { yRowShape.push(y.shape[d]) }
+    if len(yRowShape) == 0 { yRowShape.push(1) }
+    xStride = mlComputeSize(xRowShape)
+    yStride = mlComputeSize(yRowShape)
+    xRef = x; yRef = y
+    return Dataset(n, (idx: int) => {
+        fx = listFill(xStride, 0.0)
+        for k in range(xStride) { fx[k] = xRef.data[idx * xStride + k] }
+        fy = listFill(yStride, 0.0)
+        for k in range(yStride) { fy[k] = yRef.data[idx * yStride + k] }
+        return DataSample(tensor(fx, xRowShape, false), tensor(fy, yRowShape, false), idx)
+    })
+}
+
+## Streaming IterableDataset generating samples lazily per shard/epoch (e.g. large corpora or online generators).
+class IterableDataset {
+    streamFn: (int, int) -> List<DataSample>
+
+    ## Construct an IterableDataset backed by a shard-aware generator closure (workerId, numWorkers) -> List<DataSample>.
+    ## @param streamFn Generator producing samples for a given (workerId, numWorkers) shard.
+    func init(streamFn: (int, int) -> List<DataSample>) {
+        this.streamFn = streamFn
+    }
+
+    ## Materialize all samples emitted for shard (workerId, numWorkers).
+    ## @param workerId Zero-based worker or rank ID (default 0).
+    ## @param numWorkers Total number of parallel workers/shards (default 1).
+    ## @return Streamed List<DataSample>.
+    func collectShard(workerId: int = 0, numWorkers: int = 1) -> List<DataSample> {
+        fn = this.streamFn
+        return fn(workerId, max(1, numWorkers))
+    }
+}
+
+## DistributedSampler partitioning dataset indices cleanly across DDP ranks with deterministic epoch shuffling.
+class DistributedSampler {
+    numSamples: int
+    worldSize: int
+    rank: int
+    shuffle: bool
+    dropLast: bool
+    seed: int
+    epoch: int
+
+    ## Construct a DistributedSampler for a dataset of size numSamples across worldSize ranks.
+    ## @param numSamples Total dataset length.
+    ## @param worldSize Total number of distributed ranks (>= 1).
+    ## @param rank Zero-based rank index in [0, worldSize).
+    ## @param shuffle Deterministically shuffle before partitioning each epoch (default true).
+    ## @param dropLast Drop tail samples instead of padding to an even multiple of worldSize (default false).
+    ## @param seed Base deterministic PRNG seed (default 42).
+    func init(
+        numSamples: int,
+        worldSize: int,
+        rank: int,
+        shuffle: bool = true,
+        dropLast: bool = false,
+        seed: int = 42
+    ) {
+        this.numSamples = max(0, numSamples)
+        this.worldSize = max(1, worldSize)
+        this.rank = max(0, min(this.worldSize - 1, rank))
+        this.shuffle = shuffle
+        this.dropLast = dropLast
+        this.seed = seed == 0 ? 42 : seed
+        this.epoch = 0
+    }
+
+    ## Set the current epoch number so every rank produces the exact same deterministic permutation before striding.
+    ## @param epoch Non-negative epoch counter.
+    func setEpoch(epoch: int) -> nil {
+        this.epoch = max(0, epoch)
+    }
+
+    ## Compute the ordered list of dataset indices assigned to this rank for the current epoch.
+    ## @return Per-rank sample index list.
+    func indices() -> List<int> {
+        n = this.numSamples
+        if n == 0 { return List<int>() }
+        order = listFill(n, 0)
+        for i in range(n) { order[i] = i }
+        if this.shuffle {
+            st = (this.seed + this.epoch * 1000003) & 2147483647
+            if st == 0 { st = 42 }
+            i = n - 1
+            while i > 0 {
+                st = (st * 1103515245 + 12345) & 2147483647
+                j = st % (i + 1)
+                tmp = order[i]; order[i] = order[j]; order[j] = tmp
+                i -= 1
+            }
+        }
+        perRank = this.dropLast ? (n / this.worldSize) : ((n + this.worldSize - 1) / this.worldSize)
+        total = perRank * this.worldSize
+        if !this.dropLast {
+            padIdx = 0
+            while len(order) < total {
+                order.push(order[padIdx % n])
+                padIdx += 1
+            }
+        }
+        out = List<int>()
+        pos = this.rank
+        while pos < total {
+            out.push(order[pos])
+            pos += this.worldSize
+        }
+        return out
+    }
+}
+
+## Default collate function stacking a list of DataSamples along batch axis 0.
+## @param samples Non-empty list of DataSample items with uniform feature and target shapes.
+## @return Collated DataBatch.
+func defaultCollate(samples: List<DataSample>) -> DataBatch {
+    bs = len(samples)
+    if bs == 0 {
+        return DataBatch(tensor(List<float>(), [0], false), tensor(List<float>(), [0], false), List<int>())
+    }
+    f0 = samples[0].features
+    t0 = samples[0].target
+    fShape = [bs]
+    for d in range(len(f0.shape)) { fShape.push(f0.shape[d]) }
+    tShape = [bs]
+    for d in range(len(t0.shape)) { tShape.push(t0.shape[d]) }
+    fSz = f0.size; tSz = t0.size
+    fFlat = listFill(bs * fSz, 0.0)
+    tFlat = listFill(bs * tSz, 0.0)
+    idxs = listFill(bs, 0)
+    for b in range(bs) {
+        sm = samples[b]
+        idxs[b] = sm.index
+        for k in range(fSz) { fFlat[b * fSz + k] = sm.features.data[k] }
+        for k in range(tSz) { tFlat[b * tSz + k] = sm.target.data[k] }
+    }
+    return DataBatch(tensor(fFlat, fShape, false), tensor(tFlat, tShape, false), idxs)
+}
+
+## Sendable upflow worker copying a mini-batch of sample rows into contiguous staging buffers concurrently.
+## @param pSrcX Sendable pointer to packed feature rows.
+## @param pSrcY Sendable pointer to packed target rows.
+## @param pIdx Sendable pointer to shuffled sample indices (as float64).
+## @param pDstX Sendable destination pointer for this batch's features.
+## @param pDstY Sendable destination pointer for this batch's targets.
+## @param startIdx Starting offset into pIdx.
+## @param count Number of samples in this batch.
+## @param featDim Flattened feature width per sample.
+## @param targetDim Flattened target width per sample.
+## @return Number of samples staged by this worker.
+func mlLoaderStageWorker(
+    pSrcX: Ptr,
+    pSrcY: Ptr,
+    pIdx: Ptr,
+    pDstX: Ptr,
+    pDstY: Ptr,
+    startIdx: int,
+    count: int,
+    featDim: int,
+    targetDim: int
+) -> int {
+    for b in range(count) {
+        srcRow = int(pIdx.readF64((startIdx + b) * 8))
+        for k in range(featDim) {
+            pDstX.writeF64((b * featDim + k) * 8, pSrcX.readF64((srcRow * featDim + k) * 8))
+        }
+        for k in range(targetDim) {
+            pDstY.writeF64((b * targetDim + k) * 8, pSrcY.readF64((srcRow * targetDim + k) * 8))
+        }
+    }
+    return count
+}
+
+## Full-featured PyTorch-style DataLoader supporting Dataset/IterableDataset, seeded shuffle, dropLast, custom collateFn, DistributedSampler, and upflow multi-worker prefetching.
+class BatchDataLoader {
+    dataset: Dataset
+    isIterable: bool
+    iterableDs: IterableDataset
+    batchSize: int
+    shuffle: bool
+    dropLast: bool
+    numWorkers: int
+    seed: int
+    epoch: int
+    hasDistSampler: bool
+    distSampler: DistributedSampler
+    collateFn: (List<DataSample>) -> DataBatch
+    prefetched: List<DataBatch>
+    cursor: int
+
+    ## Construct a BatchDataLoader over a map-style Dataset.
+    ## @param dataset Source map-style Dataset.
+    ## @param batchSize Mini-batch size (>= 1).
+    ## @param shuffle Enable deterministic seeded epoch shuffling (default false).
+    ## @param dropLast Drop trailing partial batch smaller than batchSize when true (default false).
+    ## @param numWorkers Number of concurrent upflow prefetch batches in flight (default 1).
+    ## @param seed Deterministic shuffle PRNG seed (default 42).
+    ## @param collateFn Custom sample collation function (defaults to defaultCollate).
+    func init(
+        dataset: Dataset,
+        batchSize: int = 32,
+        shuffle: bool = false,
+        dropLast: bool = false,
+        numWorkers: int = 1,
+        seed: int = 42,
+        collateFn: (List<DataSample>) -> DataBatch = defaultCollate
+    ) {
+        this.dataset = dataset
+        this.isIterable = false
+        this.iterableDs = IterableDataset((w: int, nw: int) => List<DataSample>())
+        this.batchSize = max(1, batchSize)
+        this.shuffle = shuffle
+        this.dropLast = dropLast
+        this.numWorkers = max(1, numWorkers)
+        this.seed = seed == 0 ? 42 : seed
+        this.epoch = 0
+        this.hasDistSampler = false
+        this.distSampler = DistributedSampler(0, 1, 0, false, false, 42)
+        this.collateFn = collateFn
+        this.prefetched = List<DataBatch>()
+        this.cursor = 0
+        this.prepareEpoch()
+    }
+
+    ## Attach a DistributedSampler to shard batches across distributed ranks and re-prepare the current epoch.
+    ## @param sampler Configured DistributedSampler instance.
+    ## @return This BatchDataLoader (chainable).
+    func withDistributedSampler(sampler: DistributedSampler) -> BatchDataLoader {
+        this.hasDistSampler = true
+        this.distSampler = sampler
+        this.prepareEpoch()
+        return this
+    }
+
+    ## Build the deterministic epoch index plan and stage prefetched batches (concurrently via upflow when numWorkers > 1).
+    func prepareEpoch() -> nil {
+        this.prefetched = List<DataBatch>()
+        this.cursor = 0
+        if this.isIterable {
+            streamed = List<DataSample>()
+            for w in range(this.numWorkers) {
+                shard = this.iterableDs.collectShard(w, this.numWorkers)
+                for i in range(len(shard)) { streamed.push(shard[i]) }
+            }
+            pos = 0
+            while pos < len(streamed) {
+                end = min(len(streamed), pos + this.batchSize)
+                if this.dropLast && (end - pos) < this.batchSize { break }
+                chunk = List<DataSample>()
+                for k in range(pos, end) { chunk.push(streamed[k]) }
+                cfn = this.collateFn
+                this.prefetched.push(cfn(chunk))
+                pos = end
+            }
+            return
+        }
+        order = List<int>()
+        if this.hasDistSampler {
+            this.distSampler.setEpoch(this.epoch)
+            order = this.distSampler.indices()
+        } else {
+            n = this.dataset.length()
+            order = listFill(n, 0)
+            for i in range(n) { order[i] = i }
+            if this.shuffle {
+                st = (this.seed + this.epoch * 1000003) & 2147483647
+                if st == 0 { st = 42 }
+                i = n - 1
+                while i > 0 {
+                    st = (st * 1103515245 + 12345) & 2147483647
+                    j = st % (i + 1)
+                    tmp = order[i]; order[i] = order[j]; order[j] = tmp
+                    i -= 1
+                }
+            }
+        }
+        batchPlans = List<List<int>>()
+        pos = 0
+        while pos < len(order) {
+            end = min(len(order), pos + this.batchSize)
+            if this.dropLast && (end - pos) < this.batchSize { break }
+            bIdxs = List<int>()
+            for k in range(pos, end) { bIdxs.push(order[k]) }
+            batchPlans.push(bIdxs)
+            pos = end
+        }
+        cfn = this.collateFn
+        if this.numWorkers > 1 && len(batchPlans) > 1 && this.dataset.length() > 0 {
+            # Materialize sample table once and stage mini-batches concurrently via Sendable upflow workers
+            nAll = this.dataset.length()
+            s0 = this.dataset.getItem(0)
+            fShape = s0.features.shape.clone(); tShape = s0.target.shape.clone()
+            fDim = max(1, s0.features.size); tDim = max(1, s0.target.size)
+            memSX = c.alloc(nAll * fDim * 8); memSY = c.alloc(nAll * tDim * 8)
+            pSX = memSX.ptr(); pSY = memSY.ptr()
+            for r in range(nAll) {
+                sm = this.dataset.getItem(r)
+                for k in range(sm.features.size) { pSX.writeF64((r * fDim + k) * 8, sm.features.data[k]) }
+                for k in range(sm.target.size) { pSY.writeF64((r * tDim + k) * 8, sm.target.data[k]) }
+            }
+            totalStaged = 0
+            for b in range(len(batchPlans)) { totalStaged += len(batchPlans[b]) }
+            memIdx = c.alloc(totalStaged * 8); memDX = c.alloc(totalStaged * fDim * 8); memDY = c.alloc(totalStaged * tDim * 8)
+            pIdx = memIdx.ptr(); pDX = memDX.ptr(); pDY = memDY.ptr()
+            curOff = 0
+            starts = listFill(len(batchPlans), 0)
+            for b in range(len(batchPlans)) {
+                starts[b] = curOff
+                for k in range(len(batchPlans[b])) { pIdx.writeF64((curOff + k) * 8, float(batchPlans[b][k])) }
+                curOff += len(batchPlans[b])
+            }
+            flows = List<UpFlow<int>>()
+            for b in range(len(batchPlans)) {
+                stB = starts[b]; cntB = len(batchPlans[b])
+                flows.push(up mlLoaderStageWorker(pSX, pSY, pIdx, pDX.offset(stB * fDim * 8), pDY.offset(stB * tDim * 8), stB, cntB, fDim, tDim))
+            }
+            for b in range(len(flows)) { _ = down flows[b] }
+            for b in range(len(batchPlans)) {
+                stB = starts[b]; plan = batchPlans[b]
+                samples = List<DataSample>()
+                for j in range(len(plan)) {
+                    fx = listFill(fDim, 0.0); fy = listFill(tDim, 0.0)
+                    for k in range(fDim) { fx[k] = pDX.readF64(((stB + j) * fDim + k) * 8) }
+                    for k in range(tDim) { fy[k] = pDY.readF64(((stB + j) * tDim + k) * 8) }
+                    samples.push(DataSample(tensor(fx, fShape, false), tensor(fy, tShape, false), plan[j]))
+                }
+                this.prefetched.push(cfn(samples))
+            }
+        } else {
+            for b in range(len(batchPlans)) {
+                plan = batchPlans[b]
+                samples = List<DataSample>()
+                for j in range(len(plan)) { samples.push(this.dataset.getItem(plan[j])) }
+                this.prefetched.push(cfn(samples))
+            }
+        }
+    }
+
+    ## Advance epoch counter and re-shuffle/re-prefetch all batches.
+    func reset() -> nil {
+        this.epoch += 1
+        this.prepareEpoch()
+    }
+
+    ## Return total number of mini-batches scheduled for the current epoch.
+    ## @return Batch count.
+    func numBatches() -> int {
+        return len(this.prefetched)
+    }
+
+    ## Return true when at least one more prefetched mini-batch remains in the current epoch.
+    ## @return True if nextBatch() can be called.
+    func hasNext() -> bool {
+        return this.cursor < len(this.prefetched)
+    }
+
+    ## Consume and return the next prefetched DataBatch.
+    ## @return Next DataBatch.
+    func nextBatch() -> DataBatch {
+        if !this.hasNext() {
+            throw Error("BatchDataLoader.nextBatch: epoch exhausted")
+        }
+        b = this.prefetched[this.cursor]
+        this.cursor += 1
+        return b
+    }
+}
+
+## Construct a BatchDataLoader over a streaming IterableDataset.
+## @param iterableDs Source IterableDataset.
+## @param batchSize Mini-batch size (>= 1).
+## @param dropLast Drop trailing partial batch when true (default false).
+## @param numWorkers Number of stream shards to collect (default 1).
+## @param collateFn Custom sample collation function (defaults to defaultCollate).
+## @return Ready-to-iterate BatchDataLoader.
+func iterableDataLoader(
+    iterableDs: IterableDataset,
+    batchSize: int = 32,
+    dropLast: bool = false,
+    numWorkers: int = 1,
+    collateFn: (List<DataSample>) -> DataBatch = defaultCollate
+) -> BatchDataLoader {
+    emptyDs = Dataset(0, (i: int) => DataSample(tensor(List<float>(), [0], false), tensor(List<float>(), [0], false), i))
+    ldr = BatchDataLoader(emptyDs, batchSize, false, dropLast, numWorkers, 42, collateFn)
+    ldr.isIterable = true
+    ldr.iterableDs = iterableDs
+    ldr.prepareEpoch()
+    return ldr
+}

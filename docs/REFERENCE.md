@@ -1,19 +1,24 @@
 # up.ml API Reference
 
-Complete API reference across all 42 modules in `up.ml`.
+Complete API reference across all 55 modules in `up.ml`.
 
 ## Modules
 
 - [Entry Point (`src/mod.up`)](#mod): Unified module re-exports and package version query.
 - [Devices & Backends (`src/device.up`)](#device): Hardware backend probing (CPU, CUDA, MPS, TPU, ROCm, Vulkan, XPU) and lexical device scopes.
 - [Native SIMD Kernel Backend (`src/native_backend.up`)](#native-backend): Optional runtime C11/AVX-512/AVX2/NEON SIMD kernel accelerator with automatic pure-up fallback and Padé tanh.
-- [Autograd & Tensors (Core Tape) (`src/tensor.up`)](#tensor): N-dimensional Tensor container and legacy reverse-mode tape AutogradEngine.
+- [Tensor Core Storage & Views (`src/tensor_core.up`)](#tensor-core): Core N-dimensional Tensor class, contiguous/strided metadata, FP32/FP64 buffers, OpKind, and TapeNode.
+- [Tensor Diagnostics, Binary & JSON IO (`src/tensor_io.up`)](#tensor-io): Shape diagnostic formatting, OOM element checks, UPTN binary serialization, and JSON export.
+- [Tensor Broadcasting & Strided Indexing (`src/tensor_index.up`)](#tensor-index): N-D broadcast shape/stride calculation, zero-copy transpose views, contiguous materialization, slicing, gather, and scatter.
+- [Tape Autograd Backward Kernels (`src/tensor_bwd.up`)](#tensor-bwd): Modular reverse-mode VJP kernels for tape arithmetic, matmul, activations, norms, spatial ops, and losses.
+- [Autograd & Tensors (Core Tape) (`src/tensor.up`)](#tensor): Reverse-mode tape AutogradEngine and scoped NoGradGuard.
 - [N-D Dynamic Autograd Core (`src/autograd_core.up`)](#autograd-core): Fluent Tensor receiver extensions ([float].toTensor, NdArrayView.toTensor), scoped trailing blocks (noGradScope, autocastScope, withDeviceScope), N-D broadcasting arithmetic, matmul, bmm, and einsum.
 - [N-D Shape, Indexing & Activations (`src/autograd_ops.up`)](#autograd-ops): Differentiable N-D reshape, transpose, permute, squeeze/unsqueeze, sliceAxis, gather, scatter, indexSelect, maskedFill, whereTensor, cat, stack, chunk, splitAxis, expand, repeatTensor, and math/activations.
 - [N-D Softmax, Norms & Reductions (`src/autograd_reduce.up`)](#autograd-reduce): Differentiable N-D softmax, logSoftmax, layerNorm, rmsNorm, sum, mean, variance, std, norm, argmax, argmin, topk, and sortTensor.
 - [Dynamic DAG Backward & gradCheck (`src/autograd_bwd.up`)](#autograd-bwd): Topological reverse-mode Tensor.backward() engine and finite-difference vs analytic gradCheck verifier.
-- [NN & Loss Backward Kernels (`src/autograd_bwd_nn.up`)](#autograd-bwd-nn): Reverse-mode VJP kernels for Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and loss functions.
-- [Functional Transforms & Parameter Trees (`src/functional.up`)](#functional): Stateless PRNGKey (split/foldIn), PyTree (treeMap/treeFlatten/treeUnflatten), grad, valueAndGrad, jacrev, jacfwd, vmap, and scan.
+- [NN & Loss Backward Kernels (`src/autograd_bwd_nn.up`)](#autograd-bwd-nn): Reverse-mode VJP kernels for Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, FlashAttention-2, and loss functions.
+- [FlashAttention SDPA & Paged KV-Cache (`src/attention.up`)](#attention): O(N) block-tiled FlashAttention SDPA with causal masking, GQA/MQA, sliding window, full FlashAttention-2 backward, and vLLM-style PagedKvCache.
+- [Functional Transforms & Neural Dispatch (`src/functional.up`)](#functional): Stateless PRNGKey, PyTree, grad, valueAndGrad, jacrev, jacfwd, vmap, scan, and unified neural functional dispatch (fnLinear, fnConv1d/2d/Transpose2d, fnLayerNorm/RmsNorm/GroupNorm, fnSdpa).
 - [Lazy Fusion Graph & jit (`src/lazy.up`)](#lazy): Zero-intermediate LazyTensor operator fusion (FMA, linear+bias+act, residual+LayerNorm, logSoftmax+NLL), FusedBufferPool, and cached JIT compiler.
 - [upflow Parallelism & Async Pipelines (`src/parallel.up`)](#parallel): Multi-threaded MlFlowPool (parallelMatmul, parallelBatchedMatmul, parallelMultiHeadAttention, parallelGradAccum), MlPipe, AsyncDataLoader, parallel RL rollouts, and async .safetensors checkpointing.
 - [Reactive watch / .stream() Telemetry (`src/reactive.up`)](#reactive): WatchScalar, MetricStream (.filter/.map/.ema/.windowMean/.takeEvery/.onNaN/.subscribe), and ReactiveTrainer.
@@ -21,7 +26,10 @@ Complete API reference across all 42 modules in `up.ml`.
 - [Neural Network Modules (`src/nn_modules.up`)](#nn-modules): Module, Sequential (trailing-block sequential { ... }), ModuleList, Linear, LayerNorm, RMSNorm, GroupNorm, BatchNorm1d, BatchNorm2d, Dropout, Embedding, Flatten, and Residual.
 - [Convolutions & Pooling (`src/nn_conv.up`)](#nn-conv): Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and AdaptiveAvgPool2d with full N-D autograd.
 - [Attention, Transformers & RNNs (`src/nn_transformer.up`)](#nn-transformer): RoPE, ScaledDotProductAttention (standard + tiled FlashAttention path), MultiheadAttention, SwiGLU, TransformerEncoderLayer, TransformerDecoderLayer, LSTM, and GRU.
-- [Loss Functions (`src/losses_v2.up`)](#losses-v2): CrossEntropyLoss (label smoothing + ignoreIndex), BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, and InfoNCELoss.
+- [Loss Functions (`src/losses_v2.up`)](#losses-v2): CrossEntropyLoss (label smoothing + ignoreIndex), BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, FocalLoss, CTCLoss, CosineEmbeddingLoss, and InfoNCELoss.
+- [Data Pipeline & Distributed Sampling (`src/dataloader.up`)](#dataloader): PyTorch-style Dataset, IterableDataset, DistributedSampler, custom collateFn, and multi-worker upflow BatchDataLoader.
+- [Mixed Precision (AMP), Checkpointing & GradAccum (`src/amp.up`)](#amp): FP16/BF16 Tensor casting, AmpGradScaler with dynamic loss scaling and NaN/Inf skip, activation-recomputing gradCheckpoint, and DynamicGradAccumulator.
+- [Post-Training Quantization (INT8 / Q4_0) (`src/quant.up`)](#quant): INT8 per-tensor/per-channel PTQ, packed INT4/Q4_0 block quantization (group 32/128), dynamic activation quantization, GGUF/Safetensors integration, cosine similarity, SQNR, and perplexity metrics.
 - [Optimizers, Schedulers & Initializers (`src/optim_v2.up`)](#optim-v2): SGD (momentum/nesterov), Adam, AdamW, RMSprop, Lion, Adafactor, StepLR, CosineAnnealingLR, WarmupCosineLR, OneCycleLR, ReduceLROnPlateau, and Xavier/Kaiming/Orthogonal initializers.
 - [Legacy Tape Neural Networks (`src/nn.up`)](#nn): Tape-engine LinearLayer, LayerNormLayer, RmsNormLayer, EmbeddingLayer, Conv1d/2d, CNN, RNN, LSTM, GRU, MultiHeadAttentionLayer, SwiGluLayer, and TransformerBlock.
 - [Legacy Optimizers & Schedules (`src/optim.up`)](#optim): Tape-engine SgdOptimizer, RmsPropOptimizer, AdamWOptimizer, clipGradNorm/clipGradValue, and schedulers.
@@ -33,7 +41,8 @@ Complete API reference across all 42 modules in `up.ml`.
 - [Kaggle Models Hub (`src/hub/kaggle.up`)](#hub-kaggle): External Kaggle Models handle parser, kaggle.json/env credential loader, archive extractor, and LLM loaders.
 - [Fine-Tuning & LLM Alignment (`src/finetune.up`)](#finetune): LoRA, DoRA, QLoRA, SFT masking, Reward Models, RLHF/PPO KL control, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, DAPO, and Best-of-N.
 - [Classical ML (`src/regression.up`)](#regression): StandardScaler, PCA, KNN, Ridge/Lasso LinearRegression, LogisticRegression, KMeans, DataLoader, and metrics.
-- [Reinforcement Learning (`src/rl.up`)](#rl): Bandit, CartPole, GridWorld, Pendulum, PER/Replay, Q-Learning, SARSA, REINFORCE, A2C, DQN, Double DQN, PPO, TD3, SAC, and GRPO.
+- [RL Environments, Replay & Advantage Estimators (`src/rl_envs.up`)](#rl-envs): BanditEnv, CartPoleEnv, GridWorldEnv, ContinuousPendulumEnv, ReplayBuffer, PrioritizedReplayBuffer, GAE, PPO/GRPO losses, and exploration schedules.
+- [Reinforcement Learning Agents (`src/rl.up`)](#rl): Q-Learning, SARSA, DQN, Double DQN, REINFORCE, A2C, PPO, TD3, and SAC agents.
 - [Distributed & Parallel Training (`src/distributed.up`)](#distributed): ProcessGroup collectives (AllReduce, ReduceScatter, AllGather, AllToAll, P2P), DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, and 3D DeviceMesh.
 - [Hyperparameter Optimization (HPO) (`src/hpo.up`)](#hpo): SearchSpace, Grid, Random, TPE Bayesian, GP-UCB/EI, MedianPruner, Successive Halving/ASHA, Hyperband, and PBT.
 - [Visualization & Live Progress (`src/viz.up`)](#viz): In-place animated for-loop ProgressBar, Unicode sparklines, terminal ASCII line charts, confusion matrices, SVG/CSV exporters, and up.num interop.
@@ -42,10 +51,14 @@ Complete API reference across all 42 modules in `up.ml`.
 - [High-Compression .upgraph Codec (`src/graph_codec.up`)](#graph-codec): Binary UPGR v1 container with string interning, varint encoding, FP16/BF16/INT8/INT4/SparseCSR/DeltaRLE adaptive compression, and FNV-64a integrity verification.
 - [Graph Optimizer & InferenceSession (`src/graph_opt.up`)](#graph-opt): Dead-node elimination, operator fusion (FusedLinearBiasAct, FusedResidualRMSNorm), adaptive weight compression, and standalone zero-tape GraphInferenceSession.
 - [Bidirectional ONNX Protobuf Codec (`src/onnx_codec.up`)](#onnx-codec): Pure-up ONNX IR v9 / Opset 18 binary Protobuf encoder and decoder with automatic fused-op lowering and cross-format compression benchmarks.
+- [ONNX OpSet 18 Interoperability Facade (`src/onnx.up`)](#onnx): High-level ONNX OpSet 18 model exporters (MLP/LayerNorm, Conv2d, RoPE/Attention/Slice/Concat/Reshape/Transpose), operator catalog, and numerical equivalence verifier.
 - [Production Checkpointing Manager (`src/checkpoint.up`)](#checkpoint): Atomic safetensors+JSON checkpoint bundles (model weights, optimizer moments, LR, RNG seed), FNV-64a integrity checks, best-metric tracking, and keep-last-K rotation.
 - [Experiment Tracking & Remote Telemetry (`src/tracking.up`)](#tracking): Structured local JSONL and remote HTTP Webhook / MLflow / W&B-compatible metric, hyperparameter, and system telemetry tracking with offline queue fallback.
 - [Model Artifacts & Web Training Reports (`src/artifacts.up`)](#artifacts): Versioned ModelArtifact registry, ModelCard provenance, FNV-64a file manifests, and self-contained interactive HTML5 monochrome training report dashboards.
-- [Isomorphic Web Inference Demos (`src/web_demos.up`)](#web-demos): All-model live inference demo suite compiling natively via up (LLVM) and to ES2022 browser bundles via uptrans with verified cross-runtime numerical parity.
+- [Web Demos: Classical ML Kernels (`src/web_demos_classical.up`)](#web-demos-classical): Browser & native isomorphic classical ML live demo kernels (LinearRegression, LogisticRegression, KMeans, PCA, KNN).
+- [Web Demos: Neural Network Kernels (`src/web_demos_nn.up`)](#web-demos-nn): Browser & native isomorphic MLP, Sequential, SimpleCnn, and RNN/LSTM/GRU live demo kernels.
+- [Web Demos: LLM, PEFT, RL & Graph Kernels (`src/web_demos_llm.up`)](#web-demos-llm): Browser & native isomorphic Transformer, Llama/Qwen/Gemma, PEFT, RL, Quant Serving, and .upgraph live demo kernels.
+- [Isomorphic Web Inference Demos (`src/web_demos.up`)](#web-demos): Unified live inference demo facade compiling natively via up (LLVM) and to ES2022 browser bundles via uptrans with verified cross-runtime numerical parity.
 
 ## Entry Point {#mod}
 
@@ -570,9 +583,9 @@ Parameters:
 
 Returns: Approximated tanh(x) in [-1.0, 1.0].
 
-## Autograd & Tensors (Core Tape) {#tensor}
+## Tensor Core Storage & Views {#tensor-core}
 
-Source: `src/tensor.up`. N-dimensional Tensor container and legacy reverse-mode tape AutogradEngine.
+Source: `src/tensor_core.up`. Core N-dimensional Tensor class, contiguous/strided metadata, FP32/FP64 buffers, OpKind, and TapeNode.
 
 ### `enum OpKind`
 
@@ -590,28 +603,6 @@ Parameters:
 
 Returns: Product of all dimension sizes.
 
-### `func mlFormatShape(shape: List<int>) -> str`
-
-Format a tensor shape list as a human-readable string such as "[2, 3]".
-
-Parameters:
-
-- `shape`: Dimension sizes along each axis.
-
-Returns: Formatted shape string.
-
-### `func mlShapeDiagnostic(layerName: str, expected: str, actual: List<int>) -> str`
-
-Format a standardized diagnostic message containing the layer/op name, expected shape, and actual shape.
-
-Parameters:
-
-- `layerName`: Name of the layer or tensor operator.
-- `expected`: Human-readable expected shape specification (for example "[B, 16] (B > 0)").
-- `actual`: Actual runtime tensor shape.
-
-Returns: Formatted diagnostic error message string.
-
 ### `func mlComputeStrides(shape: List<int>) -> List<int>`
 
 Compute contiguous row-major strides for a given tensor shape.
@@ -621,6 +612,27 @@ Parameters:
 - `shape`: Dimension sizes along each axis.
 
 Returns: Stride list matching the rank of shape.
+
+### `func mlIsContiguousStrides(shape: List<int>, strides: List<int>) -> bool`
+
+Return true when a stride list matches standard contiguous row-major layout for shape.
+
+Parameters:
+
+- `shape`: Tensor shape dimensions.
+- `strides`: Strides along each dimension.
+
+Returns: True if contiguous in C-order.
+
+### `func mlIdentityTensor(t: Tensor) -> Tensor`
+
+Stateless identity helper used as default no-op checkpoint callback on normal Tensor instances.
+
+Parameters:
+
+- `t`: Input Tensor.
+
+Returns: Same Tensor unchanged.
 
 ### `class Tensor`
 
@@ -643,6 +655,12 @@ Parameters:
 Return the 128-byte staggered native pointer to the FP32 gradient buffer (avoids 4KB L1D aliasing with dataF32).
 
 Returns: Native pointer to the first float32 gradient element.
+
+#### `Tensor.isContiguous() -> bool`
+
+Return true when this tensor has contiguous row-major strides.
+
+Returns: Contiguity flag.
 
 #### `Tensor.toF32() -> Tensor`
 
@@ -749,6 +767,266 @@ Parameters:
 - `sc`: Auxiliary scalar constant.
 - `ints`: Auxiliary integer metadata (shapes, indices).
 - `floats`: Auxiliary float metadata (cached activations or stats).
+
+## Tensor Diagnostics, Binary & JSON IO {#tensor-io}
+
+Source: `src/tensor_io.up`. Shape diagnostic formatting, OOM element checks, UPTN binary serialization, and JSON export.
+
+### `func mlFormatShape(shape: List<int>) -> str`
+
+Format a tensor shape list as a human-readable string such as "[2, 3]".
+
+Parameters:
+
+- `shape`: Dimension sizes along each axis.
+
+Returns: Formatted shape string.
+
+### `func mlShapeDiagnostic(layerName: str, expected: str, actual: List<int>) -> str`
+
+Format a standardized diagnostic message containing the layer/op name, expected shape, and actual shape.
+
+Parameters:
+
+- `layerName`: Name of the layer or tensor operator.
+- `expected`: Human-readable expected shape specification (for example "[B, 16] (B > 0)").
+- `actual`: Actual runtime tensor shape.
+
+Returns: Formatted diagnostic error message string.
+
+### `func mlCheckedElementCount(layerName: str, shape: List<int>, maxElements: int = 268435456) -> int`
+
+Validate an allocation element count against a safety upper bound to produce a clear OOM diagnostic.
+
+Parameters:
+
+- `layerName`: Operator or allocator name.
+- `shape`: Requested tensor shape.
+- `maxElements`: Maximum permitted element count (default 268435456).
+
+Returns: Validated total element count.
+
+### `func tensorFormatSummary(t: Tensor) -> str`
+
+Format a compact one-line summary of a Tensor including shape, dtype, device, and min/max/mean statistics.
+
+Parameters:
+
+- `t`: Input Tensor.
+
+Returns: Human-readable summary string.
+
+### `func tensorSerializeBytes(t: Tensor) -> Bytes`
+
+Serialize a Tensor (magic "UPTN", version, rank, shape dims, F64 payload) into a compact binary Bytes buffer.
+
+Parameters:
+
+- `t`: Source Tensor (F64 or F32).
+
+Returns: Binary Bytes payload.
+
+### `func tensorDeserializeBytes(raw: Bytes, requiresGrad: bool = false, dev: Device = deviceCpu()) -> Tensor`
+
+Deserialize a Tensor from binary Bytes produced by tensorSerializeBytes.
+
+Parameters:
+
+- `raw`: Serialized UPTN Bytes buffer.
+- `requiresGrad`: Whether the reconstructed tensor should track gradients.
+- `dev`: Target Device (default CPU).
+
+Returns: Reconstructed Tensor.
+
+### `func tensorToJson(t: Tensor) -> str`
+
+Serialize a Tensor's metadata and flat values into a JSON string.
+
+Parameters:
+
+- `t`: Source Tensor.
+
+Returns: JSON string representation.
+
+## Tensor Broadcasting & Strided Indexing {#tensor-index}
+
+Source: `src/tensor_index.up`. N-D broadcast shape/stride calculation, zero-copy transpose views, contiguous materialization, slicing, gather, and scatter.
+
+### `func tensorBroadcastShapes(shapeA: List<int>, shapeB: List<int>) -> List<int>`
+
+Compute the NumPy/PyTorch-compatible broadcast shape for two input shapes.
+
+Parameters:
+
+- `shapeA`: First tensor shape.
+- `shapeB`: Second tensor shape.
+
+Returns: Broadcast output shape.
+
+### `func tensorBroadcastStrides(srcShape: List<int>, targetShape: List<int>) -> List<int>`
+
+Compute broadcast-adjusted strides aligning a source shape to a target broadcast shape.
+
+Parameters:
+
+- `srcShape`: Original tensor shape.
+- `targetShape`: Target broadcast shape of rank >= len(srcShape).
+
+Returns: Stride list of length len(targetShape) with 0 along broadcast axes.
+
+### `func mlFlatToCoords(flatIdx: int, shape: List<int>) -> List<int>`
+
+Convert a flat row-major index into multi-dimensional coordinates for shape.
+
+Parameters:
+
+- `flatIdx`: Non-negative flat index.
+- `shape`: Tensor shape dimensions.
+
+Returns: Coordinate list matching len(shape).
+
+### `func mlCoordsToFlat(coords: List<int>, strides: List<int>) -> int`
+
+Convert multi-dimensional coordinates to a flat buffer offset using arbitrary strides.
+
+Parameters:
+
+- `coords`: Per-axis indices.
+- `strides`: Per-axis strides.
+
+Returns: Linear element offset.
+
+### `func tensorTransposeView(t: Tensor, dim0: int, dim1: int) -> Tensor`
+
+Create a zero-copy strided transpose view swapping axes dim0 and dim1 without copying data.
+
+Parameters:
+
+- `t`: Input Tensor.
+- `dim0`: First axis index (supports negative indexing).
+- `dim1`: Second axis index (supports negative indexing).
+
+Returns: Strided (possibly non-contiguous) Tensor view sharing t.data.
+
+### `func tensorContiguous(t: Tensor) -> Tensor`
+
+Materialize any strided or non-contiguous Tensor into a contiguous C-order Tensor copy.
+
+Parameters:
+
+- `t`: Input Tensor (contiguous or strided view).
+
+Returns: Contiguous Tensor with identical logical elements.
+
+### `func tensorSliceView(t: Tensor, axis: int, start: int, end: int, step: int = 1) -> Tensor`
+
+Extract a strided slice along axis [start, end) with positive step and materialize a contiguous Tensor.
+
+Parameters:
+
+- `t`: Input Tensor.
+- `axis`: Target dimension index (supports negative indexing).
+- `start`: Inclusive start index.
+- `end`: Exclusive end index.
+- `step`: Positive stride step (default 1).
+
+Returns: Contiguous sliced Tensor.
+
+### `func tensorGather(t: Tensor, axis: int, indices: List<int>) -> Tensor`
+
+Gather rows or slices along axis using integer index list.
+
+Parameters:
+
+- `t`: Source Tensor.
+- `axis`: Axis to index along (supports negative indexing).
+- `indices`: Non-negative indices along axis.
+
+Returns: Contiguous gathered Tensor.
+
+### `func tensorScatterAdd(dst: Tensor, axis: int, indices: List<int>, src: Tensor) -> Tensor`
+
+Scatter-add values from src into a cloned copy of dst along axis at specified indices.
+
+Parameters:
+
+- `dst`: Destination base Tensor.
+- `axis`: Target scatter axis (supports negative indexing).
+- `indices`: Index per slice along axis matching src.shape[axis].
+- `src`: Source Tensor to add into dst.
+
+Returns: New Tensor containing dst + scattered src.
+
+## Tape Autograd Backward Kernels {#tensor-bwd}
+
+Source: `src/tensor_bwd.up`. Modular reverse-mode VJP kernels for tape arithmetic, matmul, activations, norms, spatial ops, and losses.
+
+### `func mlConv2dFwdKernel(x: Tensor, w: Tensor, stride: int, pad: int, oh: int, ow: int) -> List<float>`
+
+Pure-up + native SIMD 2D spatial convolution forward kernel for [C_in, H, W] x [C_out, C_in, KH, KW].
+
+Parameters:
+
+- `x`: Input feature map tensor.
+- `w`: Kernel weight tensor.
+- `stride`: Convolution stride.
+- `pad`: Symmetric zero-padding.
+- `oh`: Output height.
+- `ow`: Output width.
+
+Returns: Flat output buffer of length C_out * oh * ow.
+
+### `func mlTapeBackwardArith(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> bool`
+
+Backward VJP helper for tape arithmetic, matmul, linear, transpose, reshape, and concat ops.
+
+Parameters:
+
+- `tensors`: Engine tensor registry list.
+- `nd`: Recorded TapeNode being differentiated.
+- `out`: Output tensor of nd.
+- `a`: Primary input tensor of nd.
+
+Returns: True if op was handled.
+
+### `func mlTapeBackwardLinear(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> nil`
+
+Backward VJP kernel for Matmul and fused Linear ops (both FP32/FP64 native SIMD and pure-up fallback).
+
+Parameters:
+
+- `tensors`: Engine tensor registry list.
+- `nd`: Recorded TapeNode.
+- `out`: Output tensor.
+- `a`: Left matrix input tensor.
+
+### `func mlTapeBackwardActNorm(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> bool`
+
+Backward VJP helper for tape activations, reductions, softmax, and normalization ops.
+
+Parameters:
+
+- `tensors`: Engine tensor registry list.
+- `nd`: Recorded TapeNode.
+- `out`: Output tensor.
+- `a`: Primary input tensor.
+
+Returns: True if op was handled.
+
+### `func mlTapeBackwardSpatialLoss(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> nil`
+
+Backward VJP helper for tape embedding, spatial conv/pool, and loss ops.
+
+Parameters:
+
+- `tensors`: Engine tensor registry list.
+- `nd`: Recorded TapeNode.
+- `out`: Output tensor.
+- `a`: Primary input tensor.
+
+## Autograd & Tensors (Core Tape) {#tensor}
+
+Source: `src/tensor.up`. Reverse-mode tape AutogradEngine and scoped NoGradGuard.
 
 ### `class AutogradEngine`
 
@@ -1239,7 +1517,7 @@ Returns: Scalar [1] batch-mean KL divergence tensor.
 
 #### `AutogradEngine.backward(loss: Tensor) -> nil`
 
-Run reverse-mode automatic differentiation from loss across the recorded tape.
+Run reverse-mode automatic differentiation from loss across the recorded tape. Run reverse-mode automatic differentiation from loss across the recorded tape.
 
 Parameters:
 
@@ -1279,7 +1557,7 @@ Source: `src/autograd_core.up`. Fluent Tensor receiver extensions ([float].toTen
 
 Dynamic autograd graph operation tags stored on Tensor.opTag.
 
-Variants: `Leaf`, `Add`, `AddScalar`, `Sub`, `Mul`, `Scale`, `Div`, `Pow`, `Neg`, `Matmul`, `Bmm`, `Einsum`, `Reshape`, `Transpose`, `Permute`, `Slice`, `Gather`, `Scatter`, `IndexSelect`, `MaskedFill`, `Where`, `Cat`, `Expand`, `Repeat`, `Clamp`, `Abs`, `Exp`, `Log`, `Sqrt`, `Rsqrt`, `Sin`, `Cos`, `Tanh`, `Sigmoid`, `Relu`, `LeakyRelu`, `Gelu`, `Silu`, `Dropout`, `Softmax`, `LogSoftmax`, `LayerNorm`, `RmsNorm`, `Sum`, `Mean`, `Var`, `Norm`, `Conv1d`, `Conv2d`, `ConvTranspose2d`, `MaxPool2d`, `AvgPool2d`, `CrossEntropy`, `BceWithLogits`, `MseLoss`, `L1Loss`, `SmoothL1Loss`, `KlDivLoss`
+Variants: `Leaf`, `Add`, `AddScalar`, `Sub`, `Mul`, `Scale`, `Div`, `Pow`, `Neg`, `Matmul`, `Bmm`, `Einsum`, `Reshape`, `Transpose`, `Permute`, `Slice`, `Gather`, `Scatter`, `IndexSelect`, `MaskedFill`, `Where`, `Cat`, `Expand`, `Repeat`, `Clamp`, `Abs`, `Exp`, `Log`, `Sqrt`, `Rsqrt`, `Sin`, `Cos`, `Tanh`, `Sigmoid`, `Relu`, `LeakyRelu`, `Gelu`, `Silu`, `Dropout`, `Softmax`, `LogSoftmax`, `LayerNorm`, `RmsNorm`, `Sum`, `Mean`, `Var`, `Norm`, `Conv1d`, `Conv2d`, `ConvTranspose2d`, `MaxPool2d`, `AvgPool2d`, `CrossEntropy`, `BceWithLogits`, `MseLoss`, `L1Loss`, `SmoothL1Loss`, `KlDivLoss`, `FocalLoss`, `CtcLoss`, `FlashSdpa`, `Checkpoint`
 
 ### `func mlIsGradEnabled() -> bool`
 
@@ -2193,9 +2471,9 @@ Parameters:
 - `node`: Current tensor node.
 - `topo`: Output list populated in topological order (parents before children).
 
-### `func mlDynBackwardArithShape(nd: Tensor) -> bool`
+### `func mlDynBwdArithMatmul(nd: Tensor) -> bool`
 
-Accumulate reverse-mode VJP gradients for binary arithmetic, matmul, einsum, and shape/index ops.
+Accumulate reverse-mode VJP gradients for binary arithmetic, matmul, and einsum ops.
 
 Parameters:
 
@@ -2203,9 +2481,29 @@ Parameters:
 
 Returns: True if op was handled, false otherwise.
 
-### `func mlDynBackwardElemReduce(nd: Tensor) -> bool`
+### `func mlDynBwdShapeIndex(nd: Tensor) -> bool`
 
-Accumulate reverse-mode VJP gradients for elementwise math, activations, normalization, and reductions.
+Accumulate reverse-mode VJP gradients for transpose, permute, slice, gather, scatter, mask, where, cat, and expand.
+
+Parameters:
+
+- `nd`: Output tensor node with populated nd.grad.
+
+Returns: True if op was handled, false otherwise.
+
+### `func mlDynBwdElemAct(nd: Tensor) -> bool`
+
+Accumulate reverse-mode VJP gradients for elementwise math and activation ops.
+
+Parameters:
+
+- `nd`: Output tensor node with populated nd.grad.
+
+Returns: True if op was handled, false otherwise.
+
+### `func mlDynBwdNormReduce(nd: Tensor) -> bool`
+
+Accumulate reverse-mode VJP gradients for softmax, normalization, and reduction ops.
 
 Parameters:
 
@@ -2237,19 +2535,176 @@ Returns: GradCheckReport summarizing maxAbsError, maxRelError, and pass/fail sta
 
 ## NN & Loss Backward Kernels {#autograd-bwd-nn}
 
-Source: `src/autograd_bwd_nn.up`. Reverse-mode VJP kernels for Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, and loss functions.
+Source: `src/autograd_bwd_nn.up`. Reverse-mode VJP kernels for Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, FlashAttention-2, and loss functions.
+
+### `func mlDynBwdConvPool(nd: Tensor) -> bool`
+
+Backward VJP for Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, and AvgPool2d.
+
+Parameters:
+
+- `nd`: Output tensor node with populated nd.grad.
+
+Returns: True if op was handled.
+
+### `func mlDynBwdFlashSdpa(nd: Tensor) -> nil`
+
+Memory-efficient O(N) block-tiled FlashAttention-2 recomputation backward supporting causal masks, GQA/MQA, and sliding window.
+
+Parameters:
+
+- `nd`: Output tensor node with opTag == DynOp.FlashSdpa and O(B*H*Tq) cached logsumexp in auxFloats.
+
+### `func mlDynBwdLosses(nd: Tensor) -> nil`
+
+Backward VJP for CrossEntropy, BCEWithLogits, MSE, L1, SmoothL1, KLDiv, FocalLoss, and CTCLoss.
+
+Parameters:
+
+- `nd`: Output tensor node with populated nd.grad.
 
 ### `func mlDynBackwardNn(nd: Tensor) -> nil`
 
-Accumulate analytic reverse-mode gradients for dynamic NN/loss ops (Conv1d/2d/Transpose2d, Pool2d, Losses).
+Accumulate analytic reverse-mode gradients for dynamic NN/attention/loss ops.
 
 Parameters:
 
 - `nd`: Output tensor node whose upstream grad is populated.
 
-## Functional Transforms & Parameter Trees {#functional}
+## FlashAttention SDPA & Paged KV-Cache {#attention}
 
-Source: `src/functional.up`. Stateless PRNGKey (split/foldIn), PyTree (treeMap/treeFlatten/treeUnflatten), grad, valueAndGrad, jacrev, jacfwd, vmap, and scan.
+Source: `src/attention.up`. O(N) block-tiled FlashAttention SDPA with causal masking, GQA/MQA, sliding window, full FlashAttention-2 backward, and vLLM-style PagedKvCache.
+
+### `func mlNormAttnShape4D(shape: List<int>) -> List<int>`
+
+Normalize 2D [T, D], 3D [H, T, D], or 4D [B, H, T, D] Q/K/V shapes into 4D [B, H, T, D] descriptor [B, H, T, D].
+
+Parameters:
+
+- `shape`: Input tensor shape.
+
+Returns: Four-element list [B, H, T, D].
+
+### `func flashSdpa(`
+
+Memory-efficient O(N) block-tiled FlashAttention Scaled Dot-Product Attention supporting causal masks, GQA/MQA, sliding windows, and full FlashAttention-2 recomputation autograd.
+
+Parameters:
+
+- `q`: Query Tensor of shape [B, H_q, Tq, D] (or [H_q, Tq, D] / [Tq, D]).
+- `k`: Key Tensor of shape [B, H_kv, Tk, D] where H_q is divisible by H_kv (GQA/MQA supported).
+- `v`: Value Tensor of shape [B, H_kv, Tk, D] matching k.
+- `causal`: Apply causal lower-triangular mask (j <= i) when true (default false).
+- `blockSize`: Key/value tile block size for online softmax (default 16).
+- `windowSize`: Sliding-window attention span (0 disables windowing; > 0 attends to |i - j| < windowSize).
+
+Returns: Context Tensor matching q.shape with full O(N) FlashAttention-2 autograd backward.
+
+### `class PagedKvBlock`
+
+Single physical KV-Cache page storing up to blockSize token key/value slots across numKvHeads * headDim.
+
+#### `PagedKvBlock.init(blockId: int, blockSize: int, kvDim: int)`
+
+Allocate a physical PagedKvBlock.
+
+Parameters:
+
+- `blockId`: Physical block identifier in the pool.
+- `blockSize`: Maximum tokens stored per block.
+- `kvDim`: Total KV width (numKvHeads * headDim).
+
+#### `PagedKvBlock.writeSlot(slot: int, kVec: List<float>, vVec: List<float>) -> nil`
+
+Write a single token's K and V vectors into slot idx within this page.
+
+Parameters:
+
+- `slot`: Local slot index in [0, blockSize).
+- `kVec`: Key vector of length kvDim.
+- `vVec`: Value vector of length kvDim.
+
+### `class PagedKvCache`
+
+vLLM-style Paged & Sliding-Window KV-Cache managing physical page pools, per-sequence block tables, GQA attention, and window eviction.
+
+#### `PagedKvCache.init(numKvHeads: int, headDim: int, blockSize: int = 16, maxBlocks: int = 64, windowSize: int = 0)`
+
+Initialize a PagedKvCache with a fixed physical block pool and optional sliding-window capacity.
+
+Parameters:
+
+- `numKvHeads`: Number of KV attention heads (supports GQA/MQA when query has more heads).
+- `headDim`: Per-head dimension D.
+- `blockSize`: Tokens per physical KV page (default 16).
+- `maxBlocks`: Total physical blocks in the cache pool (default 64).
+- `windowSize`: Sliding-window token limit (0 = unlimited context; > 0 evicts oldest full pages beyond windowSize).
+
+#### `PagedKvCache.freeBlockCount() -> int`
+
+Return number of currently unallocated physical blocks in the pool.
+
+Returns: Available block count.
+
+#### `PagedKvCache.seqLen(seqId: int) -> int`
+
+Return the number of active cached tokens retained for sequence seqId.
+
+Parameters:
+
+- `seqId`: Sequence identifier.
+
+Returns: Cached token count.
+
+#### `PagedKvCache.evictedCount(seqId: int) -> int`
+
+Return total number of tokens evicted by sliding-window page reclamation for seqId.
+
+Parameters:
+
+- `seqId`: Sequence identifier.
+
+Returns: Evicted token count.
+
+#### `PagedKvCache.allocBlock() -> int`
+
+Allocate one physical page from the free list.
+
+Returns: Allocated physical block ID.
+
+#### `PagedKvCache.appendToken(seqId: int, kVec: List<float>, vVec: List<float>) -> nil`
+
+Append one token's K/V vectors (length numKvHeads * headDim) to sequence seqId, allocating new pages and reclaiming stale sliding-window pages as needed.
+
+Parameters:
+
+- `seqId`: Sequence identifier.
+- `kVec`: Key vector of length numKvHeads * headDim.
+- `vVec`: Value vector of length numKvHeads * headDim.
+
+#### `PagedKvCache.freeSequence(seqId: int) -> nil`
+
+Free all physical KV blocks owned by sequence seqId back to the pool.
+
+Parameters:
+
+- `seqId`: Sequence identifier.
+
+#### `PagedKvCache.attendQuery(seqId: int, qVec: List<float>, numQHeads: int) -> List<float>`
+
+Attend a single-token multi-head query vector qVec [numQHeads * headDim] over the paged KV blocks of seqId using GQA online softmax and optional sliding window.
+
+Parameters:
+
+- `seqId`: Sequence identifier.
+- `qVec`: Query vector of length numQHeads * headDim.
+- `numQHeads`: Number of query heads (divisible by numKvHeads).
+
+Returns: Context vector of length numQHeads * headDim.
+
+## Functional Transforms & Neural Dispatch {#functional}
+
+Source: `src/functional.up`. Stateless PRNGKey, PyTree, grad, valueAndGrad, jacrev, jacfwd, vmap, scan, and unified neural functional dispatch (fnLinear, fnConv1d/2d/Transpose2d, fnLayerNorm/RmsNorm/GroupNorm, fnSdpa).
 
 ### `class PRNGKey`
 
@@ -2615,6 +3070,118 @@ Parameters:
 - `xs`: Sequence input Tensor of shape [T, ...].
 
 Returns: ScanResult containing final carry and stacked outputs [T, ...].
+
+### `func fnLinear(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true) -> Tensor`
+
+Stateless functional linear projection y = xW + b supporting arbitrary leading batch dimensions [..., inFeatures].
+
+Parameters:
+
+- `x`: Input Tensor [..., inFeatures].
+- `weight`: Weight Tensor [inFeatures, outFeatures].
+- `bias`: Bias Tensor [outFeatures] (used when hasBias is true).
+- `hasBias`: Whether to add bias.
+
+Returns: Projected Tensor [..., outFeatures].
+
+### `func fnLayerNorm(x: Tensor, weight: Tensor, bias: Tensor, eps: float = 1e-5) -> Tensor`
+
+Stateless functional LayerNorm over the last feature dimension.
+
+Parameters:
+
+- `x`: Input Tensor [..., D].
+- `weight`: Scale gamma [D].
+- `bias`: Shift beta [D].
+- `eps`: Numerical stability epsilon (default 1e-5).
+
+Returns: Normalized Tensor.
+
+### `func fnRmsNorm(x: Tensor, weight: Tensor, eps: float = 1e-5) -> Tensor`
+
+Stateless functional RMSNorm over the last feature dimension.
+
+Parameters:
+
+- `x`: Input Tensor [..., D].
+- `weight`: Scale parameter [D].
+- `eps`: Numerical stability epsilon (default 1e-5).
+
+Returns: RMS-normalized Tensor.
+
+### `func fnGroupNorm(x: Tensor, numGroups: int, weight: Tensor, bias: Tensor, eps: float = 1e-5) -> Tensor`
+
+Stateless functional GroupNorm normalizing across numGroups channel groups for [B, C, ...] tensors.
+
+Parameters:
+
+- `x`: Input Tensor [B, C, ...].
+- `numGroups`: Number of channel groups dividing C.
+- `weight`: Affine weight [C].
+- `bias`: Affine bias [C].
+- `eps`: Stability epsilon (default 1e-5).
+
+Returns: Group-normalized Tensor matching x.shape.
+
+### `func fnConv1d(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true, stride: int = 1, padding: int = 0) -> Tensor`
+
+Stateless functional 1D convolution over [B, C_in, L] (or [C_in, L]) with full reverse-mode autograd.
+
+Parameters:
+
+- `x`: Input feature Tensor.
+- `weight`: Kernel weight [C_out, C_in, K].
+- `bias`: Optional bias [C_out].
+- `hasBias`: Add bias when true.
+- `stride`: Convolution stride (default 1).
+- `padding`: Zero-padding per side (default 0).
+
+Returns: Convolved output Tensor.
+
+### `func fnConv2d(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true, stride: int = 1, padding: int = 0) -> Tensor`
+
+Stateless functional 2D convolution over [B, C_in, H, W] (or [C_in, H, W]) with native SIMD acceleration and full autograd.
+
+Parameters:
+
+- `x`: Input feature map Tensor.
+- `weight`: Kernel weight [C_out, C_in, KH, KW].
+- `bias`: Optional bias [C_out].
+- `hasBias`: Add bias when true.
+- `stride`: Spatial stride (default 1).
+- `padding`: Symmetric zero-padding (default 0).
+
+Returns: Convolved feature map Tensor.
+
+### `func fnConvTranspose2d(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true, stride: int = 1, padding: int = 0) -> Tensor`
+
+Stateless functional 2D transposed convolution over [B, C_in, H, W] (or [C_in, H, W]) with full autograd.
+
+Parameters:
+
+- `x`: Input feature map Tensor.
+- `weight`: Kernel weight [C_in, C_out, KH, KW].
+- `bias`: Optional bias [C_out].
+- `hasBias`: Add bias when true.
+- `stride`: Upsampling stride (default 1).
+- `padding`: Zero-padding (default 0).
+
+Returns: Upsampled output feature map Tensor.
+
+### `func fnSdpa(q: Tensor, k: Tensor, v: Tensor, causal: bool = false, blockSize: int = 16, windowSize: int = 0) -> Tensor`
+
+Stateless functional Scaled Dot-Product Attention delegating to O(N) tiled flashSdpa with causal, GQA/MQA, and sliding-window support.
+
+Parameters:
+
+- `q`: Query Tensor.
+- `k`: Key Tensor.
+- `v`: Value Tensor.
+- `causal`: Apply causal mask when true (default false).
+- `blockSize`: FlashAttention block size (default 16).
+- `windowSize`: Sliding-window span (default 0 = full context).
+
+Returns: Attended context Tensor matching q.shape.
 
 ## Lazy Fusion Graph & jit {#lazy}
 
@@ -4878,7 +5445,7 @@ Returns: Module view.
 
 ## Loss Functions {#losses-v2}
 
-Source: `src/losses_v2.up`. CrossEntropyLoss (label smoothing + ignoreIndex), BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, and InfoNCELoss.
+Source: `src/losses_v2.up`. CrossEntropyLoss (label smoothing + ignoreIndex), BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, FocalLoss, CTCLoss, CosineEmbeddingLoss, and InfoNCELoss.
 
 ### `class CrossEntropyLoss`
 
@@ -5072,6 +5639,694 @@ Parameters:
 - `keys`: Key embeddings [B, D].
 
 Returns: Scalar [1] InfoNCE loss Tensor with full autograd.
+
+### `class FocalLoss`
+
+Multi-class Focal Loss down-weighting easy examples via -(alpha * (1 - pt)^gamma * log(pt)) with full analytic autograd.
+
+#### `FocalLoss.init(alpha: float = 1.0, gamma: float = 2.0)`
+
+Construct a FocalLoss criterion.
+
+Parameters:
+
+- `alpha`: Class balancing multiplier (default 1.0).
+- `gamma`: Focusing parameter >= 0.0 (default 2.0; gamma=0 reduces to CrossEntropyLoss).
+
+#### `FocalLoss.forward(logits: Tensor, targets: List<int>) -> Tensor`
+
+Compute scalar mean Focal Loss from 2D logits [N, C] and integer class targets [N].
+
+Parameters:
+
+- `logits`: Unnormalized logit Tensor [N, C].
+- `targets`: Ground-truth class indices of length N.
+
+Returns: Scalar [1] Focal Loss Tensor.
+
+### `func mlCtcLogAdd(a: float, b: float) -> float`
+
+Numerically stable log-add-exp helper for CTC forward-backward dynamic programming.
+
+Parameters:
+
+- `a`: First log-probability.
+- `b`: Second log-probability.
+
+Returns: log(exp(a) + exp(b)) without overflow or NaN.
+
+### `class CTCLoss`
+
+Connectionist Temporal Classification (CTC) loss over log-probabilities [T, B, C] (or [T, C]) with exact log-space alpha-beta autograd.
+
+#### `CTCLoss.init(blank: int = 0, zeroInfinity: bool = true)`
+
+Construct a CTCLoss criterion.
+
+Parameters:
+
+- `blank`: Index of the blank token class (default 0).
+- `zeroInfinity`: Clamp infinite/unreachable losses and gradients to 0 when true (default true).
+
+#### `CTCLoss.forward(logProbs: Tensor, targetsList: List<List<int>>) -> Tensor`
+
+Compute mean CTC negative log-likelihood over [T, B, C] (or [T, C]) log-probabilities and per-batch target sequences.
+
+Parameters:
+
+- `logProbs`: Log-probability Tensor of shape [T, B, C] or [T, C].
+- `targetsList`: List of target integer sequences (one per batch item).
+
+Returns: Scalar [1] CTC loss Tensor with full exact reverse-mode autograd.
+
+## Data Pipeline & Distributed Sampling {#dataloader}
+
+Source: `src/dataloader.up`. PyTorch-style Dataset, IterableDataset, DistributedSampler, custom collateFn, and multi-worker upflow BatchDataLoader.
+
+### `class DataSample`
+
+Single indexed training sample pairing feature and target Tensors.
+
+#### `DataSample.init(features: Tensor, target: Tensor, index: int = -1)`
+
+Construct a DataSample.
+
+Parameters:
+
+- `features`: Per-sample feature Tensor.
+- `target`: Per-sample target Tensor.
+- `index`: Original dataset index (-1 for streaming samples).
+
+### `class DataBatch`
+
+Collated mini-batch emitted by a BatchDataLoader.
+
+#### `DataBatch.init(features: Tensor, targets: Tensor, indices: List<int>)`
+
+Construct a DataBatch.
+
+Parameters:
+
+- `features`: Batched feature Tensor [B, ...].
+- `targets`: Batched target Tensor [B, ...].
+- `indices`: Sample indices included in this batch.
+
+#### `DataBatch.batchSize() -> int`
+
+Return the number of samples in this batch.
+
+Returns: Batch size B.
+
+### `class Dataset`
+
+Map-style Dataset abstraction supporting indexed random access, tensor-backed storage, and subset views.
+
+#### `Dataset.init(numItems: int, getter: (int) -> DataSample)`
+
+Construct a map-style Dataset from item count and random-access getter closure.
+
+Parameters:
+
+- `numItems`: Total number of addressable samples.
+- `getter`: Function returning the DataSample at index i in [0, numItems).
+
+#### `Dataset.length() -> int`
+
+Return total number of samples in this Dataset.
+
+Returns: Sample count.
+
+#### `Dataset.getItem(idx: int) -> DataSample`
+
+Retrieve the sample at index idx.
+
+Parameters:
+
+- `idx`: Zero-based sample index in [0, length()).
+
+Returns: DataSample at idx.
+
+#### `Dataset.subset(indices: List<int>) -> Dataset`
+
+Create a Subset Dataset referencing only the specified sample indices.
+
+Parameters:
+
+- `indices`: List of indices into this Dataset.
+
+Returns: New Dataset view over indices.
+
+### `func datasetFromTensors(x: Tensor, y: Tensor) -> Dataset`
+
+Construct a map-style Dataset slicing rows along axis 0 of paired feature and target Tensors.
+
+Parameters:
+
+- `x`: Feature Tensor of shape [N, ...].
+- `y`: Target Tensor of shape [N, ...].
+
+Returns: Tensor-backed Dataset of length N.
+
+### `class IterableDataset`
+
+Streaming IterableDataset generating samples lazily per shard/epoch (e.g. large corpora or online generators).
+
+#### `IterableDataset.init(streamFn: (int, int) -> List<DataSample>)`
+
+Construct an IterableDataset backed by a shard-aware generator closure (workerId, numWorkers) -> List<DataSample>.
+
+Parameters:
+
+- `streamFn`: Generator producing samples for a given (workerId, numWorkers) shard.
+
+#### `IterableDataset.collectShard(workerId: int = 0, numWorkers: int = 1) -> List<DataSample>`
+
+Materialize all samples emitted for shard (workerId, numWorkers).
+
+Parameters:
+
+- `workerId`: Zero-based worker or rank ID (default 0).
+- `numWorkers`: Total number of parallel workers/shards (default 1).
+
+Returns: Streamed List<DataSample>.
+
+### `class DistributedSampler`
+
+DistributedSampler partitioning dataset indices cleanly across DDP ranks with deterministic epoch shuffling.
+
+#### `DistributedSampler.init(`
+
+Construct a DistributedSampler for a dataset of size numSamples across worldSize ranks.
+
+Parameters:
+
+- `numSamples`: Total dataset length.
+- `worldSize`: Total number of distributed ranks (>= 1).
+- `rank`: Zero-based rank index in [0, worldSize).
+- `shuffle`: Deterministically shuffle before partitioning each epoch (default true).
+- `dropLast`: Drop tail samples instead of padding to an even multiple of worldSize (default false).
+- `seed`: Base deterministic PRNG seed (default 42).
+
+#### `DistributedSampler.setEpoch(epoch: int) -> nil`
+
+Set the current epoch number so every rank produces the exact same deterministic permutation before striding.
+
+Parameters:
+
+- `epoch`: Non-negative epoch counter.
+
+#### `DistributedSampler.indices() -> List<int>`
+
+Compute the ordered list of dataset indices assigned to this rank for the current epoch.
+
+Returns: Per-rank sample index list.
+
+### `func defaultCollate(samples: List<DataSample>) -> DataBatch`
+
+Default collate function stacking a list of DataSamples along batch axis 0.
+
+Parameters:
+
+- `samples`: Non-empty list of DataSample items with uniform feature and target shapes.
+
+Returns: Collated DataBatch.
+
+### `func mlLoaderStageWorker(`
+
+Sendable upflow worker copying a mini-batch of sample rows into contiguous staging buffers concurrently.
+
+Parameters:
+
+- `pSrcX`: Sendable pointer to packed feature rows.
+- `pSrcY`: Sendable pointer to packed target rows.
+- `pIdx`: Sendable pointer to shuffled sample indices (as float64).
+- `pDstX`: Sendable destination pointer for this batch's features.
+- `pDstY`: Sendable destination pointer for this batch's targets.
+- `startIdx`: Starting offset into pIdx.
+- `count`: Number of samples in this batch.
+- `featDim`: Flattened feature width per sample.
+- `targetDim`: Flattened target width per sample.
+
+Returns: Number of samples staged by this worker.
+
+### `class BatchDataLoader`
+
+Full-featured PyTorch-style DataLoader supporting Dataset/IterableDataset, seeded shuffle, dropLast, custom collateFn, DistributedSampler, and upflow multi-worker prefetching.
+
+#### `BatchDataLoader.init(`
+
+Construct a BatchDataLoader over a map-style Dataset.
+
+Parameters:
+
+- `dataset`: Source map-style Dataset.
+- `batchSize`: Mini-batch size (>= 1).
+- `shuffle`: Enable deterministic seeded epoch shuffling (default false).
+- `dropLast`: Drop trailing partial batch smaller than batchSize when true (default false).
+- `numWorkers`: Number of concurrent upflow prefetch batches in flight (default 1).
+- `seed`: Deterministic shuffle PRNG seed (default 42).
+- `collateFn`: Custom sample collation function (defaults to defaultCollate).
+
+#### `BatchDataLoader.withDistributedSampler(sampler: DistributedSampler) -> BatchDataLoader`
+
+Attach a DistributedSampler to shard batches across distributed ranks and re-prepare the current epoch.
+
+Parameters:
+
+- `sampler`: Configured DistributedSampler instance.
+
+Returns: This BatchDataLoader (chainable).
+
+#### `BatchDataLoader.prepareEpoch() -> nil`
+
+Build the deterministic epoch index plan and stage prefetched batches (concurrently via upflow when numWorkers > 1).
+
+#### `BatchDataLoader.reset() -> nil`
+
+Advance epoch counter and re-shuffle/re-prefetch all batches.
+
+#### `BatchDataLoader.numBatches() -> int`
+
+Return total number of mini-batches scheduled for the current epoch.
+
+Returns: Batch count.
+
+#### `BatchDataLoader.hasNext() -> bool`
+
+Return true when at least one more prefetched mini-batch remains in the current epoch.
+
+Returns: True if nextBatch() can be called.
+
+#### `BatchDataLoader.nextBatch() -> DataBatch`
+
+Consume and return the next prefetched DataBatch.
+
+Returns: Next DataBatch.
+
+### `func iterableDataLoader(`
+
+Construct a BatchDataLoader over a streaming IterableDataset.
+
+Parameters:
+
+- `iterableDs`: Source IterableDataset.
+- `batchSize`: Mini-batch size (>= 1).
+- `dropLast`: Drop trailing partial batch when true (default false).
+- `numWorkers`: Number of stream shards to collect (default 1).
+- `collateFn`: Custom sample collation function (defaults to defaultCollate).
+
+Returns: Ready-to-iterate BatchDataLoader.
+
+## Mixed Precision (AMP), Checkpointing & GradAccum {#amp}
+
+Source: `src/amp.up`. FP16/BF16 Tensor casting, AmpGradScaler with dynamic loss scaling and NaN/Inf skip, activation-recomputing gradCheckpoint, and DynamicGradAccumulator.
+
+### `func castTensorFp16(x: Tensor) -> Tensor`
+
+Round every element of a Tensor to exact IEEE-754 FP16 (half-precision) representable values, preserving autograd via straight-through identity when gradients are enabled.
+
+Parameters:
+
+- `x`: Input Tensor.
+
+Returns: Tensor rounded to FP16 precision with dtype="fp16".
+
+### `func castTensorBf16(x: Tensor) -> Tensor`
+
+Round every element of a Tensor to exact IEEE-754 BF16 (bfloat16) representable values, preserving autograd via straight-through identity when gradients are enabled.
+
+Parameters:
+
+- `x`: Input Tensor.
+
+Returns: Tensor rounded to BF16 precision with dtype="bf16".
+
+### `class AmpGradScaler`
+
+Dynamic AMP GradScaler for dynamic Tensor autograd: scales scalar loss, detects NaN/Inf gradient overflow, skips unsafe steps, and adapts loss scale automatically.
+
+#### `AmpGradScaler.init(`
+
+Construct an AmpGradScaler.
+
+Parameters:
+
+- `initScale`: Starting multiplicative loss scale (default 65536.0).
+- `growthFactor`: Multiplier applied after growthInterval clean steps (default 2.0).
+- `backoffFactor`: Multiplier applied on overflow detection (default 0.5).
+- `growthInterval`: Consecutive overflow-free steps before growing scale (default 2000).
+- `enabled`: Enable scaling when true; acts as pass-through when false (default true).
+
+#### `AmpGradScaler.scaleLoss(loss: Tensor) -> Tensor`
+
+Multiply a dynamic scalar loss Tensor by the active loss scale factor.
+
+Parameters:
+
+- `loss`: Unscaled scalar loss Tensor.
+
+Returns: Scaled scalar loss Tensor ready for .backward().
+
+#### `AmpGradScaler.unscale(params: List<Tensor>) -> bool`
+
+Unscale gradients of params in place by 1/scale and return true iff every gradient element is finite.
+
+Parameters:
+
+- `params`: Trainable parameter tensors after backward().
+
+Returns: True if all unscaled gradients are finite; false if NaN/Inf overflow occurred.
+
+#### `AmpGradScaler.step(params: List<Tensor>, stepFn: () -> nil) -> bool`
+
+Unscale params, run stepFn() only when gradients are finite (skipping on NaN/Inf), and update the dynamic scale factor.
+
+Parameters:
+
+- `params`: Trainable parameter tensors.
+- `stepFn`: Closure invoking optimizer.step().
+
+Returns: True if the optimizer step was applied; false if skipped due to overflow.
+
+#### `AmpGradScaler.update(stepValid: bool) -> nil`
+
+Update dynamic loss scale based on whether the step had finite gradients.
+
+Parameters:
+
+- `stepValid`: True when gradients were finite; false on overflow.
+
+### `func gradCheckpoint(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor`
+
+Memory-saving Gradient Checkpointing: executes fn(x) under noGradScope so intermediate activations are not retained, and recomputes fn(x) during backward() to emit exact gradients for both x and all parameters closed over by fn.
+
+Parameters:
+
+- `fn`: Differentiable forward segment (Tensor) -> Tensor.
+- `x`: Segment boundary input Tensor.
+
+Returns: Output Tensor linked to x via a recomputing DynOp.Checkpoint node.
+
+### `func mlCheckpointModuleRange(modules: List<Module>, startIdx: int, endIdx: int, x: Tensor) -> Tensor`
+
+Checkpoint a single slice [startIdx, endIdx) of a Module list.
+
+Parameters:
+
+- `modules`: Full ordered list of Module stages.
+- `startIdx`: Inclusive starting module index.
+- `endIdx`: Exclusive ending module index.
+- `x`: Segment input Tensor.
+
+Returns: Checkpointed segment output Tensor.
+
+### `func gradCheckpointSequential(modules: List<Module>, x: Tensor, segments: int = 2) -> Tensor`
+
+Apply Gradient Checkpointing across a list of Modules partitioned into segments stages, saving activation memory while preserving exact gradients.
+
+Parameters:
+
+- `modules`: Ordered list of Module stages.
+- `x`: Input Tensor.
+- `segments`: Number of checkpointed segments (default 2).
+
+Returns: Output Tensor after executing all modules with segment-level gradient checkpointing.
+
+### `class DynamicGradAccumulator`
+
+Micro-batch gradient accumulator for dynamic Tensor autograd enabling large effective batch sizes with bounded memory.
+
+#### `DynamicGradAccumulator.init(params: List<Tensor>, accumSteps: int = 4)`
+
+Construct a DynamicGradAccumulator for params over accumSteps micro-batches.
+
+Parameters:
+
+- `params`: Trainable parameter tensors.
+- `accumSteps`: Number of micro-batches to accumulate before stepping (>= 1).
+
+#### `DynamicGradAccumulator.zeroBuffers() -> nil`
+
+Reset internal accumulation buffers and micro-step counter to zero.
+
+#### `DynamicGradAccumulator.accumulate(params: List<Tensor>) -> bool`
+
+Accumulate params[i].grad / accumSteps and return true on the final micro-batch when averaged grads have been written back to params.
+
+Parameters:
+
+- `params`: Trainable parameter tensors matching init order.
+
+Returns: True when an optimizer step should now be performed.
+
+## Post-Training Quantization (INT8 / Q4_0) {#quant}
+
+Source: `src/quant.up`. INT8 per-tensor/per-channel PTQ, packed INT4/Q4_0 block quantization (group 32/128), dynamic activation quantization, GGUF/Safetensors integration, cosine similarity, SQNR, and perplexity metrics.
+
+### `class QuantizedTensorInt8`
+
+Symmetric INT8 quantized tensor supporting both per-tensor and per-channel (axis 0) quantization in packed 1-byte storage.
+
+#### `QuantizedTensorInt8.init(shape: List<int>, perChannel: bool, scales: List<float>, qBytes: Bytes)`
+
+Construct a QuantizedTensorInt8 container.
+
+Parameters:
+
+- `shape`: Logical tensor shape.
+- `perChannel`: True for per-output-channel (axis 0) scales, false for single per-tensor scale.
+- `scales`: Positive dequantization scale factor(s).
+- `qBytes`: Packed signed int8 byte buffer of length mlComputeSize(shape).
+
+#### `QuantizedTensorInt8.dequantize() -> List<float>`
+
+Dequantize back to a flat List<float>.
+
+Returns: Dequantized floating-point values matching this.size.
+
+#### `QuantizedTensorInt8.compressionRatio() -> float`
+
+Return storage compression ratio relative to IEEE-754 FP32 (4 bytes/weight).
+
+Returns: Compression ratio (> 1.0).
+
+### `func quantizeInt8PerTensor(values: List<float>, shape: List<int>) -> QuantizedTensorInt8`
+
+Quantize flat weights using symmetric per-tensor INT8 PTQ (single global scale).
+
+Parameters:
+
+- `values`: Flat floating-point values.
+- `shape`: Logical tensor shape.
+
+Returns: QuantizedTensorInt8 with perChannel=false.
+
+### `func quantizeInt8PerChannel(values: List<float>, outDim: int, inDim: int) -> QuantizedTensorInt8`
+
+Quantize a 2D [outDim, inDim] weight matrix using symmetric per-channel (row-wise) INT8 PTQ.
+
+Parameters:
+
+- `values`: Flat row-major weights of length outDim * inDim.
+- `outDim`: Number of output channels (axis 0).
+- `inDim`: Number of input channels (axis 1).
+
+Returns: QuantizedTensorInt8 with perChannel=true and outDim scales.
+
+### `func int8LinearForward(qw: QuantizedTensorInt8, x: List<float>) -> List<float>`
+
+Compute a quantized matrix-vector product y = W_q8 * x for a 2D QuantizedTensorInt8 weight [outDim, inDim].
+
+Parameters:
+
+- `qw`: Quantized 2D weight tensor [outDim, inDim].
+- `x`: Input activation vector of length inDim.
+
+Returns: Output vector of length outDim.
+
+### `class QuantizedQ4Block`
+
+GGML-style Q4_0 block-quantized INT4 tensor storing true 4-bit packed nibbles (2 weights/byte) and per-block scales (groupSize 32 or 128).
+
+#### `QuantizedQ4Block.init(shape: List<int>, groupSize: int, scales: List<float>, packedNibbles: Bytes)`
+
+Construct a QuantizedQ4Block container.
+
+Parameters:
+
+- `shape`: Logical tensor shape.
+- `groupSize`: Block size (typically 32 for Q4_0 or 128 for GPTQ/AWQ).
+- `scales`: Per-block FP32 scale factors.
+- `packedNibbles`: Packed 4-bit unsigned nibbles (stored as q + 8 in [0, 15], two per byte).
+
+#### `QuantizedQ4Block.dequantize() -> List<float>`
+
+Dequantize all Q4_0 blocks back into a flat List<float>.
+
+Returns: Dequantized floating-point values of length this.size.
+
+#### `QuantizedQ4Block.matvec(x: List<float>) -> List<float>`
+
+Compute a Q4_0 dequantized matrix-vector product y = W_q4 * x for a 2D [outDim, inDim] weight matrix.
+
+Parameters:
+
+- `x`: Input vector of length inDim.
+
+Returns: Output vector of length outDim.
+
+#### `QuantizedQ4Block.compressionRatio() -> float`
+
+Return storage compression ratio of packed 4-bit nibbles + block scales relative to FP32.
+
+Returns: Compression ratio (approaching 7-8x for groupSize 32-128).
+
+### `func quantizeQ40(values: List<float>, shape: List<int>, groupSize: int = 32) -> QuantizedQ4Block`
+
+Quantize flat weights into GGML-compatible Q4_0 packed 4-bit blocks with configurable group size (default 32; supports 32/128).
+
+Parameters:
+
+- `values`: Flat floating-point weight values.
+- `shape`: Logical tensor shape.
+- `groupSize`: Elements per quantization block (default 32).
+
+Returns: Packed QuantizedQ4Block.
+
+### `class DynamicQuantLinear`
+
+Dynamic-activation quantized linear layer (W8A8 or W4A8): dynamically quantizes each activation row to INT8 at runtime.
+
+#### `DynamicQuantLinear.init(weights: List<float>, outDim: int, inDim: int, mode: str = "int8", groupSize: int = 32, bias: List<float> = List<float>())`
+
+Construct a DynamicQuantLinear layer from FP weights in either "int8" (W8A8) or "q4_0" (W4A8) mode.
+
+Parameters:
+
+- `weights`: Flat [outDim, inDim] floating-point weights.
+- `outDim`: Output dimension.
+- `inDim`: Input dimension.
+- `mode`: Weight format: "int8" (per-channel) or "q4_0" (block INT4).
+- `groupSize`: Block size when mode == "q4_0" (default 32).
+- `bias`: Optional bias vector of length outDim.
+
+#### `DynamicQuantLinear.forwardVec(x: List<float>) -> List<float>`
+
+Dynamically quantize input vector x to INT8 per-token and compute integer-accumulated linear output.
+
+Parameters:
+
+- `x`: Input activation vector of length inDim.
+
+Returns: Output vector of length outDim.
+
+### `func quantizeSafetensorsWeightInt8(sf: SafetensorsFile, name: str, perChannel: bool = true) -> QuantizedTensorInt8`
+
+Load a 2D weight tensor directly from a SafetensorsFile and quantize it to INT8 (per-channel or per-tensor).
+
+Parameters:
+
+- `sf`: Opened SafetensorsFile reader.
+- `name`: Tensor key name inside sf.
+- `perChannel`: Use per-channel scales when true (default true).
+
+Returns: QuantizedTensorInt8.
+
+### `func quantizeSafetensorsWeightQ4(sf: SafetensorsFile, name: str, groupSize: int = 32) -> QuantizedQ4Block`
+
+Load a weight tensor directly from a SafetensorsFile and quantize it to packed Q4_0 blocks.
+
+Parameters:
+
+- `sf`: Opened SafetensorsFile reader.
+- `name`: Tensor key name inside sf.
+- `groupSize`: Block size (32 or 128, default 32).
+
+Returns: QuantizedQ4Block.
+
+### `func buildGgufQ4Bytes(shape: List<int>, weights: List<float>, groupSize: int = 32) -> Bytes`
+
+Encode a GGUF v3 binary container carrying a Q4_0 block-quantized weight payload.
+
+Parameters:
+
+- `shape`: Logical tensor shape (1D or 2D).
+- `weights`: Flat FP weights to quantize into Q4_0.
+- `groupSize`: Q4_0 block size (default 32).
+
+Returns: Raw GGUF bytes with valid GGUF magic header + Q4_0 metadata and packed nibbles.
+
+### `func loadGgufQ4Bytes(raw: Bytes) -> QuantizedQ4Block`
+
+Parse a GGUF v3 Q4_0 binary blob produced by buildGgufQ4Bytes back into a QuantizedQ4Block.
+
+Parameters:
+
+- `raw`: Raw GGUF Q4_0 Bytes buffer.
+
+Returns: Reconstructed QuantizedQ4Block ready for matvec or dequantize.
+
+### `func cosineSimilarityVec(a: List<float>, b: List<float>) -> float`
+
+Compute cosine similarity in [-1, 1] between two equal-length vectors.
+
+Parameters:
+
+- `a`: First vector.
+- `b`: Second vector.
+
+Returns: Cosine similarity (1.0 for identical direction).
+
+### `func quantizationSqnrDb(orig: List<float>, quant: List<float>) -> float`
+
+Compute Signal-to-Quantization-Noise Ratio (SQNR) in decibels (higher is better).
+
+Parameters:
+
+- `orig`: Reference floating-point values.
+- `quant`: Quantized/dequantized values.
+
+Returns: SQNR in dB.
+
+### `func computePerplexity(logitsRows: List<List<float>>, targets: List<int>) -> float`
+
+Compute token-level perplexity exp(mean_cross_entropy) over a batch of logit rows and target token IDs.
+
+Parameters:
+
+- `logitsRows`: List of per-position logit vectors [N][V].
+- `targets`: Target token class indices of length N.
+
+Returns: Perplexity scalar (>= 1.0).
+
+### `class QuantEvalReport`
+
+Comprehensive accuracy-degradation report comparing FP reference outputs against quantized inference outputs.
+
+#### `QuantEvalReport.init(cosineSim: float, mse: float, maxAbsError: float, sqnrDb: float, fpPerplexity: float, quantPerplexity: float)`
+
+Construct a QuantEvalReport.
+
+Parameters:
+
+- `cosineSim`: Cosine similarity between flattened FP and quantized logits.
+- `mse`: Mean squared error between FP and quantized logits.
+- `maxAbsError`: Maximum absolute elementwise difference.
+- `sqnrDb`: Signal-to-Quantization-Noise Ratio in dB.
+- `fpPerplexity`: Reference FP perplexity.
+- `quantPerplexity`: Quantized perplexity.
+
+### `func evaluateQuantizationQuality(fpLogits: List<List<float>>, qLogits: List<List<float>>, targets: List<int>) -> QuantEvalReport`
+
+Evaluate post-training quantization quality degradation across logit rows and ground-truth targets.
+
+Parameters:
+
+- `fpLogits`: Reference FP logit rows [N][V].
+- `qLogits`: Quantized logit rows [N][V].
+- `targets`: Ground-truth target token indices of length N.
+
+Returns: QuantEvalReport with cosine similarity, MSE, SQNR, and perplexity delta.
 
 ## Optimizers, Schedulers & Initializers {#optim-v2}
 
@@ -8228,9 +9483,9 @@ Parameters:
 
 Returns: Predicted integer class labels.
 
-## Reinforcement Learning {#rl}
+## RL Environments, Replay & Advantage Estimators {#rl-envs}
 
-Source: `src/rl.up`. Bandit, CartPole, GridWorld, Pendulum, PER/Replay, Q-Learning, SARSA, REINFORCE, A2C, DQN, Double DQN, PPO, TD3, SAC, and GRPO.
+Source: `src/rl_envs.up`. BanditEnv, CartPoleEnv, GridWorldEnv, ContinuousPendulumEnv, ReplayBuffer, PrioritizedReplayBuffer, GAE, PPO/GRPO losses, and exploration schedules.
 
 ### `class BanditEnv`
 
@@ -8416,6 +9671,121 @@ Parameters:
 - `klBeta`: Weight on the reference KL divergence penalty.
 
 Returns: Combined scalar GRPO loss.
+
+### `class ReplayBuffer`
+
+Circular experience replay buffer storing (state, action, reward, nextState, done) transitions.
+
+#### `ReplayBuffer.init(capacity: int, seed: int)`
+
+Initialize a fixed-capacity ReplayBuffer with a deterministic sampling seed.
+
+Parameters:
+
+- `capacity`: Maximum number of transitions retained before overwriting oldest entries.
+- `seed`: PRNG seed for random batch index sampling.
+
+#### `ReplayBuffer.push(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool) -> nil`
+
+Push a single transition into the ring buffer, overwriting the oldest entry when full.
+
+Parameters:
+
+- `state`: Starting observation vector.
+- `action`: Action taken.
+- `reward`: Observed scalar reward.
+- `nextState`: Resulting observation vector.
+- `done`: Whether the episode terminated.
+
+#### `ReplayBuffer.size() -> int`
+
+Return the current number of stored transitions.
+
+Returns: Stored transition count in [0, capacity].
+
+#### `ReplayBuffer.sampleIndices(batchSize: int) -> List<int>`
+
+Sample batchSize transition indices uniformly at random with replacement.
+
+Parameters:
+
+- `batchSize`: Number of indices to draw.
+
+Returns: List of buffer indices in [0, size()).
+
+### `class PrioritizedReplayBuffer`
+
+Proportional Prioritized Experience Replay (PER) buffer sampling transitions weighted by TD-error priority^alpha.
+
+#### `PrioritizedReplayBuffer.init(capacity: int, alpha: float = 0.6, seed: int = 31)`
+
+Initialize a PrioritizedReplayBuffer.
+
+Parameters:
+
+- `capacity`: Maximum number of transitions stored.
+- `alpha`: Priority exponent in [0, 1] (0 = uniform, 1 = full prioritization).
+- `seed`: Deterministic RNG seed.
+
+#### `PrioritizedReplayBuffer.push(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool, priority: float = 1.0) -> nil`
+
+Insert a transition with an explicit initial priority (for example, |td_error| + eps).
+
+Parameters:
+
+- `state`: Starting observation.
+- `action`: Action taken.
+- `reward`: Observed scalar reward.
+- `nextState`: Next observation.
+- `done`: Terminal flag.
+- `priority`: Positive priority score.
+
+#### `PrioritizedReplayBuffer.updatePriority(idx: int, priority: float) -> nil`
+
+Update the stored priority for transition index idx after re-evaluating its TD error.
+
+Parameters:
+
+- `idx`: Transition buffer index.
+- `priority`: New positive priority score.
+
+#### `PrioritizedReplayBuffer.sampleIndices(batchSize: int) -> List<int>`
+
+Sample batchSize transition indices proportionally to their stored priorities.
+
+Parameters:
+
+- `batchSize`: Number of indices to draw.
+
+Returns: List of sampled buffer indices.
+
+### `class EpsilonGreedySchedule`
+
+Linear epsilon-greedy exploration decay schedule for value-based RL agents.
+
+#### `EpsilonGreedySchedule.init(startEps: float, endEps: float, decaySteps: int)`
+
+Initialize an EpsilonGreedySchedule decaying linearly from startEps to endEps.
+
+Parameters:
+
+- `startEps`: Initial exploration probability at step 0.
+- `endEps`: Final minimum exploration probability.
+- `decaySteps`: Number of steps over which epsilon decays linearly.
+
+#### `EpsilonGreedySchedule.valueAt(step: int) -> float`
+
+Return the exploration probability epsilon at a given environment step.
+
+Parameters:
+
+- `step`: Current zero-based environment step.
+
+Returns: Exploration probability clamped to [endEps, startEps].
+
+## Reinforcement Learning Agents {#rl}
+
+Source: `src/rl.up`. Q-Learning, SARSA, DQN, Double DQN, REINFORCE, A2C, PPO, TD3, and SAC agents.
 
 ### `class QLearningAgent`
 
@@ -8835,117 +10205,6 @@ Parameters:
 - `gamma`: Discount factor.
 
 Returns: Twin-critic soft Bellman MSE loss.
-
-### `class ReplayBuffer`
-
-Circular experience replay buffer storing (state, action, reward, nextState, done) transitions.
-
-#### `ReplayBuffer.init(capacity: int, seed: int)`
-
-Initialize a fixed-capacity ReplayBuffer with a deterministic sampling seed.
-
-Parameters:
-
-- `capacity`: Maximum number of transitions retained before overwriting oldest entries.
-- `seed`: PRNG seed for random batch index sampling.
-
-#### `ReplayBuffer.push(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool) -> nil`
-
-Push a single transition into the ring buffer, overwriting the oldest entry when full.
-
-Parameters:
-
-- `state`: Starting observation vector.
-- `action`: Action taken.
-- `reward`: Observed scalar reward.
-- `nextState`: Resulting observation vector.
-- `done`: Whether the episode terminated.
-
-#### `ReplayBuffer.size() -> int`
-
-Return the current number of stored transitions.
-
-Returns: Stored transition count in [0, capacity].
-
-#### `ReplayBuffer.sampleIndices(batchSize: int) -> List<int>`
-
-Sample batchSize transition indices uniformly at random with replacement.
-
-Parameters:
-
-- `batchSize`: Number of indices to draw.
-
-Returns: List of buffer indices in [0, size()).
-
-### `class PrioritizedReplayBuffer`
-
-Proportional Prioritized Experience Replay (PER) buffer sampling transitions weighted by TD-error priority^alpha.
-
-#### `PrioritizedReplayBuffer.init(capacity: int, alpha: float = 0.6, seed: int = 31)`
-
-Initialize a PrioritizedReplayBuffer.
-
-Parameters:
-
-- `capacity`: Maximum number of transitions stored.
-- `alpha`: Priority exponent in [0, 1] (0 = uniform, 1 = full prioritization).
-- `seed`: Deterministic RNG seed.
-
-#### `PrioritizedReplayBuffer.push(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool, priority: float = 1.0) -> nil`
-
-Insert a transition with an explicit initial priority (for example, |td_error| + eps).
-
-Parameters:
-
-- `state`: Starting observation.
-- `action`: Action taken.
-- `reward`: Observed scalar reward.
-- `nextState`: Next observation.
-- `done`: Terminal flag.
-- `priority`: Positive priority score.
-
-#### `PrioritizedReplayBuffer.updatePriority(idx: int, priority: float) -> nil`
-
-Update the stored priority for transition index idx after re-evaluating its TD error.
-
-Parameters:
-
-- `idx`: Transition buffer index.
-- `priority`: New positive priority score.
-
-#### `PrioritizedReplayBuffer.sampleIndices(batchSize: int) -> List<int>`
-
-Sample batchSize transition indices proportionally to their stored priorities.
-
-Parameters:
-
-- `batchSize`: Number of indices to draw.
-
-Returns: List of sampled buffer indices.
-
-### `class EpsilonGreedySchedule`
-
-Linear epsilon-greedy exploration decay schedule for value-based RL agents.
-
-#### `EpsilonGreedySchedule.init(startEps: float, endEps: float, decaySteps: int)`
-
-Initialize an EpsilonGreedySchedule decaying linearly from startEps to endEps.
-
-Parameters:
-
-- `startEps`: Initial exploration probability at step 0.
-- `endEps`: Final minimum exploration probability.
-- `decaySteps`: Number of steps over which epsilon decays linearly.
-
-#### `EpsilonGreedySchedule.valueAt(step: int) -> float`
-
-Return the exploration probability epsilon at a given environment step.
-
-Parameters:
-
-- `step`: Current zero-based environment step.
-
-Returns: Exploration probability clamped to [endEps, startEps].
 
 ## Distributed & Parallel Training {#distributed}
 
@@ -11028,6 +12287,37 @@ Parameters:
 
 - `g`: ModelGraph to execute.
 
+#### `GraphInferenceSession.evalLinearNode(nd: GraphNode, tensors: Map<str, List<float>>) -> nil`
+
+Execute MatMul, Gemm, or FusedLinearBiasAct node against live tensors.
+
+Parameters:
+
+- `nd`: GraphNode to execute.
+- `tensors`: Mutable tensor activation map.
+
+#### `GraphInferenceSession.evalElemNormNode(nd: GraphNode, tensors: Map<str, List<float>>) -> bool`
+
+Execute elementwise arithmetic, activation, clip, and softmax/normalization nodes.
+
+Parameters:
+
+- `nd`: GraphNode to execute.
+- `tensors`: Mutable tensor activation map.
+
+Returns: True if op was handled.
+
+#### `GraphInferenceSession.evalSpatialAttnNode(nd: GraphNode, tensors: Map<str, List<float>>) -> bool`
+
+Execute Conv, Reshape, Transpose, Concat, Slice, RoPE, and Attention ONNX OpSet 18 nodes.
+
+Parameters:
+
+- `nd`: GraphNode to execute.
+- `tensors`: Mutable tensor activation map.
+
+Returns: True if op was handled.
+
 #### `GraphInferenceSession.evalNodes(nodes: List<GraphNode>, tensors: Map<str, List<float>>) -> nil`
 
 Execute a list of GraphNodes against a live tensor map.
@@ -11284,6 +12574,84 @@ Parameters:
 - `g`: ModelGraph to benchmark.
 
 Returns: Populated GraphFormatComparison report.
+
+## ONNX OpSet 18 Interoperability Facade {#onnx}
+
+Source: `src/onnx.up`. High-level ONNX OpSet 18 model exporters (MLP/LayerNorm, Conv2d, RoPE/Attention/Slice/Concat/Reshape/Transpose), operator catalog, and numerical equivalence verifier.
+
+### `func onnxSupportedOps() -> List<str>`
+
+Return the list of standard ONNX OpSet 18 operators supported end-to-end by up.ml export, import, and GraphInferenceSession.
+
+Returns: List of canonical ONNX operator names.
+
+### `class OnnxEquivalenceReport`
+
+Numerical equivalence report comparing eager up.ml Tensor output against exported-and-reimported ONNX execution.
+
+#### `OnnxEquivalenceReport.init(passed: bool, onnxBytes: int, nodeCount: int, maxAbsDiff: float, cosineSim: float)`
+
+Construct an OnnxEquivalenceReport.
+
+Parameters:
+
+- `passed`: True when maxAbsDiff <= tol.
+- `onnxBytes`: Serialized .onnx Protobuf byte size.
+- `nodeCount`: Number of decoded ONNX GraphNodes.
+- `maxAbsDiff`: Maximum absolute elementwise difference between eager and ONNX outputs.
+- `cosineSim`: Cosine similarity between eager and ONNX outputs.
+
+### `func buildOnnxMlpNormGraph(fc1: Linear, norm: LayerNorm, fc2: Linear, batchSize: int = 1) -> ModelGraph`
+
+Export an up.ml Linear + LayerNorm + Gelu + Linear + Softmax block into an ONNX OpSet 18 ModelGraph.
+
+Parameters:
+
+- `fc1`: First Linear layer.
+- `norm`: LayerNorm applied after fc1.
+- `fc2`: Second Linear layer.
+- `batchSize`: Batch size B for static shape metadata.
+
+Returns: ModelGraph ready for exportToOnnxBytes or saveOnnx.
+
+### `func buildOnnxConv2dGraph(conv: Conv2d, height: int, width: int) -> ModelGraph`
+
+Export an up.ml Conv2d layer into an ONNX OpSet 18 ModelGraph.
+
+Parameters:
+
+- `conv`: Conv2d layer instance.
+- `height`: Input spatial height H.
+- `width`: Input spatial width W.
+
+Returns: ModelGraph executing ONNX Conv.
+
+### `func buildOnnxTransformerOpsGraph(seqLen: int, headDim: int, causal: bool = true, theta: float = 10000.0) -> ModelGraph`
+
+Export an ONNX ModelGraph combining RoPE, Attention, Slice, Concat, Transpose, and Reshape.
+
+Parameters:
+
+- `seqLen`: Sequence length T.
+- `headDim`: Per-head dimension D (even integer).
+- `causal`: Enable causal lower-triangular masking when true.
+- `theta`: RoPE frequency base (default 10000.0).
+
+Returns: ModelGraph exercising RoPE, Attention, Slice, Concat, Transpose, and Reshape.
+
+### `func verifyOnnxEquivalence(`
+
+Round-trip a ModelGraph through standards-compliant ONNX Protobuf bytes, execute via GraphInferenceSession, and verify numerical equivalence against eager reference values.
+
+Parameters:
+
+- `g`: ModelGraph to serialize and re-import as ONNX.
+- `feedMap`: Named flat input buffers.
+- `outputName`: Target output tensor name in g.
+- `eagerExpected`: Expected flat output vector computed by eager up.ml execution.
+- `tol`: Maximum absolute tolerance (default 1e-4).
+
+Returns: OnnxEquivalenceReport with pass/fail status, maxAbsDiff, and cosine similarity.
 
 ## Production Checkpointing Manager {#checkpoint}
 
@@ -11774,17 +13142,11 @@ Parameters:
 
 Returns: Complete standalone HTML5 document string.
 
-## Isomorphic Web Inference Demos {#web-demos}
+## Web Demos: Classical ML Kernels {#web-demos-classical}
 
-Source: `src/web_demos.up`. All-model live inference demo suite compiling natively via up (LLVM) and to ES2022 browser bundles via uptrans with verified cross-runtime numerical parity.
+Source: `src/web_demos_classical.up`. Browser & native isomorphic classical ML live demo kernels (LinearRegression, LogisticRegression, KMeans, PCA, KNN).
 
-### `func webDemoCatalog() -> List<str>`
-
-Return the list of all model family identifiers available in the isomorphic up.ml Web Inference Suite.
-
-Returns: List of model family identifier strings.
-
-### `func webDemoLinearRegression(queryX: float, l2Reg: float, epochs: int) -> List<float>`
+### `func mlDemoLinearRegression(queryX: float, l2Reg: float, epochs: int) -> List<float>`
 
 Fit and run live inference with up.ml LinearRegression on a 1D dataset.
 
@@ -11796,7 +13158,21 @@ Parameters:
 
 Returns: List containing [predQuery, weight0, bias, r2Score, y0..y5].
 
-### `func webDemoLogisticRegression(qx: float, qy: float, epochs: int) -> List<float>`
+### `func mlDemoLinearRegressionCustom(xsFlat: List<float>, ys: List<float>, queryX: float, l2Reg: float, epochs: int) -> List<float>`
+
+Fit up.ml LinearRegression on custom user-supplied 1D (x, y) points and predict queryX.
+
+Parameters:
+
+- `xsFlat`: Flat list of 1D x coordinates.
+- `ys`: Corresponding target y values.
+- `queryX`: Query x coordinate to predict.
+- `l2Reg`: L2 Ridge penalty.
+- `epochs`: Number of gradient descent epochs.
+
+Returns: List containing [predQuery, slope, bias, r2Score].
+
+### `func mlDemoLogisticRegression(qx: float, qy: float, epochs: int) -> List<float>`
 
 Fit and run live 2D classification with up.ml LogisticRegression.
 
@@ -11808,7 +13184,21 @@ Parameters:
 
 Returns: List containing [probaQuery, predClass, accuracy, w0, w1, bias, ...36 grid probabilities].
 
-### `func webDemoKMeans(k: int, maxIter: int, qx: float, qy: float) -> List<float>`
+### `func mlDemoLogisticRegressionCustom(xsFlat: List<float>, ys: List<int>, qx: float, qy: float, epochs: int) -> List<float>`
+
+Fit up.ml LogisticRegression on custom user-supplied 2D points and evaluate a live 6x6 probability boundary.
+
+Parameters:
+
+- `xsFlat`: Flat interleaved [x0, y0, x1, y1, ...] coordinates.
+- `ys`: Binary class labels (0 or 1) for each point.
+- `qx`: Query x coordinate.
+- `qy`: Query y coordinate.
+- `epochs`: Gradient descent epochs.
+
+Returns: List containing [qProb, qCls, accuracy, w0, w1, bias, ...36 grid probabilities].
+
+### `func mlDemoKMeans(k: int, maxIter: int, qx: float, qy: float) -> List<float>`
 
 Fit up.ml KMeans clustering and classify a query point against learned centroids.
 
@@ -11821,7 +13211,21 @@ Parameters:
 
 Returns: List containing [queryCluster, k, ...2*k centroid coords, ...12 sample cluster labels].
 
-### `func webDemoPca(q0: float, q1: float, q2: float, q3: float) -> List<float>`
+### `func mlDemoKMeansCustom(ptsFlat: List<float>, k: int, maxIter: int, qx: float, qy: float) -> List<float>`
+
+Fit up.ml KMeans clustering on custom user-supplied 2D points and classify a live query point.
+
+Parameters:
+
+- `ptsFlat`: Flat interleaved [x0, y0, x1, y1, ...] point coordinates.
+- `k`: Number of clusters (clamped to [2, 4]).
+- `maxIter`: Maximum Lloyd iterations.
+- `qx`: Query x coordinate.
+- `qy`: Query y coordinate.
+
+Returns: List containing [queryCluster, k, ...2*k centroid coords, ...n sample labels].
+
+### `func mlDemoPca(q0: float, q1: float, q2: float, q3: float) -> List<float>`
 
 Fit up.ml PCA to reduce 4D feature vectors to 2D and project a live query vector.
 
@@ -11834,7 +13238,7 @@ Parameters:
 
 Returns: List containing [projQ0, projQ1, ...16 projected 2D coordinates for 8 samples].
 
-### `func webDemoKnn(k: int, qx: float, qy: float) -> List<float>`
+### `func mlDemoKnn(k: int, qx: float, qy: float) -> List<float>`
 
 Fit up.ml KnnClassifier on a 3-class 2D dataset and classify a live query point.
 
@@ -11846,7 +13250,23 @@ Parameters:
 
 Returns: List containing [predClass, k, dClass0, dClass1, dClass2].
 
-### `func webDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float>`
+### `func mlDemoKnnDetailed(k: int, qx: float, qy: float) -> List<float>`
+
+Run up.ml KnnClassifier and return per-sample distances for interactive k-NN neighborhood visualization.
+
+Parameters:
+
+- `k`: Number of nearest neighbors (clamped to [1, 7]).
+- `qx`: Query x coordinate.
+- `qy`: Query y coordinate.
+
+Returns: List containing [predClass, k, dClass0, dClass1, dClass2, ...9 distances to each training sample].
+
+## Web Demos: Neural Network Kernels {#web-demos-nn}
+
+Source: `src/web_demos_nn.up`. Browser & native isomorphic MLP, Sequential, SimpleCnn, and RNN/LSTM/GRU live demo kernels.
+
+### `func mlDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float>`
 
 Train a real up.ml AutogradEngine 2-layer MLP on XOR and run separated eng.inference on a query point and 6x6 grid.
 
@@ -11859,7 +13279,7 @@ Parameters:
 
 Returns: List containing [queryProb, finalLoss, accuracy, corner00, corner01, corner10, corner11, ...36 grid probs, ...lossCurve(10)].
 
-### `func webDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float>`
+### `func mlDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float>`
 
 Train a real up.ml AutogradEngine MLP on y = sin(pi * x) and evaluate in separated inference mode.
 
@@ -11871,7 +13291,7 @@ Parameters:
 
 Returns: List containing [queryPred, trueSin, finalLoss, ...17 predicted curve values, ...10 loss curve samples].
 
-### `func webDemoSequentialInfer(x0: float, x1: float, x2: float, x3: float) -> List<float>`
+### `func mlDemoSequentialInfer(x0: float, x1: float, x2: float, x3: float) -> List<float>`
 
 Run separated Module.infer() vs train() on a Sequential(Linear + BatchNorm1d + Dropout + Linear) model.
 
@@ -11884,7 +13304,22 @@ Parameters:
 
 Returns: List containing [infer0, infer1, infer2, train0, train1, train2, maxDiffEvalVsInfer].
 
-### `func webDemoCnnPreset(patternIdx: int) -> List<float>`
+### `func mlDemoSequentialInferLive(x0: float, x1: float, x2: float, x3: float, dropoutRate: float, seed: int) -> List<float>`
+
+Run Sequential(Linear + BatchNorm1d + Dropout + Linear) with interactive dropout rate and RNG seed to contrast stochastic train() vs deterministic infer().
+
+Parameters:
+
+- `x0`: Input feature 0.
+- `x1`: Input feature 1.
+- `x2`: Input feature 2.
+- `x3`: Input feature 3.
+- `dropoutRate`: Dropout probability in [0.0, 0.75].
+- `seed`: Dropout RNG seed.
+
+Returns: List containing [infer0..2, train0..2, maxDiffEvalVsInfer].
+
+### `func mlDemoCnnPreset(patternIdx: int) -> List<float>`
 
 Generate a canonical 8x8 binary pixel pattern for the SimpleCnn vision demo (0=Horizontal, 1=Vertical, 2=Cross, 3=Ring).
 
@@ -11894,7 +13329,7 @@ Parameters:
 
 Returns: Flat 64-element float list representing the 8x8 image.
 
-### `func webDemoSimpleCnn(pixels: List<float>) -> List<float>`
+### `func mlDemoSimpleCnn(pixels: List<float>) -> List<float>`
 
 Train a real up.ml SimpleCnn (Conv2d + ReLU + MaxPool2d + Linear) on 4 geometric 8x8 patterns and classify an arbitrary 8x8 image.
 
@@ -11904,7 +13339,7 @@ Parameters:
 
 Returns: List containing [predClass, prob0, prob1, prob2, prob3, logit0, logit1, logit2, logit3].
 
-### `func webDemoSequenceModels(s0: float, s1: float, s2: float, s3: float) -> List<float>`
+### `func mlDemoSequenceModels(s0: float, s1: float, s2: float, s3: float) -> List<float>`
 
 Run live sequence inference across up.ml RnnLayer, LstmLayer, and GruLayer on a 4-step input waveform.
 
@@ -11917,7 +13352,24 @@ Parameters:
 
 Returns: List containing [rnnMean, rnnH0, rnnH1, lstmMean, lstmH0, lstmH1, gruMean, gruH0, gruH1].
 
-### `func webDemoTransformerAttention(seqLen: int, causalInt: int, inputScale: float) -> List<float>`
+### `func mlDemoSequenceModelsTraj(s0: float, s1: float, s2: float, s3: float) -> List<float>`
+
+Run RnnLayer, LstmLayer, and GruLayer across prefix steps t=1..4 and return per-step mean hidden trajectories plus final hidden units.
+
+Parameters:
+
+- `s0`: Step 0 scalar input.
+- `s1`: Step 1 scalar input.
+- `s2`: Step 2 scalar input.
+- `s3`: Step 3 scalar input.
+
+Returns: List containing [rnnMean0..3, lstmMean0..3, gruMean0..3, rnnH0, rnnH1, lstmH0, lstmH1, gruH0, gruH1].
+
+## Web Demos: LLM, PEFT, RL & Graph Kernels {#web-demos-llm}
+
+Source: `src/web_demos_llm.up`. Browser & native isomorphic Transformer, Llama/Qwen/Gemma, PEFT, RL, Quant Serving, and .upgraph live demo kernels.
+
+### `func mlDemoTransformerAttention(seqLen: int, causalInt: int, inputScale: float) -> List<float>`
 
 Run live MultiheadAttention (Flash Attention), RoPE, SwiGLU, and TransformerBlock inference with attention weight heatmap.
 
@@ -11929,7 +13381,7 @@ Parameters:
 
 Returns: List containing [seqLen, mhaL2, tbL2, swigluL2, flashVsManualDiff, ...seqLen*seqLen head-0 attention weights].
 
-### `func webDemoLlmGenerate(familyIdx: int, promptTokens: List<int>, maxNew: int, temperature: float, topK: int, topP: float, seed: int) -> List<float>`
+### `func mlDemoLlmGenerate(familyIdx: int, promptTokens: List<int>, maxNew: int, temperature: float, topK: int, topP: float, seed: int) -> List<float>`
 
 Run real up.ml LlmModel KV-cache inference & token sampling for Llama 3 (0), Qwen 3 (1), or Gemma 3 (2).
 
@@ -11945,7 +13397,7 @@ Parameters:
 
 Returns: List containing [numGenerated, ...generatedTokens, ...top8 (tokenId, prob, logit) triples].
 
-### `func webDemoPeftAdapters(rank: int, alpha: float, x0: float, x1: float, x2: float, x3: float) -> List<float>`
+### `func mlDemoPeftAdapters(rank: int, alpha: float, x0: float, x1: float, x2: float, x3: float) -> List<float>`
 
 Run live PEFT adapter inference comparing Base Linear, LoRALinear, DoRALinear, QLoRALinear, RewardModelHead, and DPO loss.
 
@@ -11960,7 +13412,21 @@ Parameters:
 
 Returns: List containing [baseOut0, loraOut0, doraOut0, qloraOut0, rewardScore, dpoLoss, trainablePct].
 
-### `func webDemoRlGridWorld(algoIdx: int, episodes: int) -> List<float>`
+### `func mlDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: float, x0: float) -> List<float>`
+
+Train LoRALinear, DoRALinear, and QLoRALinear live for a user-selected number of AdamW steps toward targetVal and compare convergence.
+
+Parameters:
+
+- `rank`: Adapter bottleneck rank (clamped to [1, 8]).
+- `alpha`: LoRA scaling alpha.
+- `steps`: Number of AdamW fine-tuning steps (clamped to [0, 20]).
+- `targetVal`: Target output scalar for adaptation.
+- `x0`: Input feature 0.
+
+Returns: List containing [baseOut0, loraOut0, doraOut0, qloraOut0, loraLoss, doraLoss, qloraLoss, rewardScore, dpoLoss, trainablePct, qloraCompression].
+
+### `func mlDemoRlGridWorld(algoIdx: int, episodes: int) -> List<float>`
 
 Train QLearningAgent (0) or SarsaAgent (1) on GridWorldEnv(4x4) and return learned policy, value map, and greedy rollout.
 
@@ -11971,7 +13437,7 @@ Parameters:
 
 Returns: List containing [algoIdx, rolloutSteps, reachedGoal, ...16 greedy actions, ...16 max-Q values].
 
-### `func webDemoRlControl(envIdx: int, steps: int) -> List<float>`
+### `func mlDemoRlControl(envIdx: int, steps: int) -> List<float>`
 
 Run live RL rollout across CartPoleEnv + DQN/PPO (0), ContinuousPendulumEnv + SAC (1), or BanditEnv (2).
 
@@ -11982,7 +13448,7 @@ Parameters:
 
 Returns: List containing [envIdx, totalReward, nSteps, ...step trajectory metric values].
 
-### `func webDemoQuantServing(x0: float, x1: float, x2: float, x3: float) -> List<float>`
+### `func mlDemoQuantServing(x0: float, x1: float, x2: float, x3: float) -> List<float>`
 
 Compare FP64 dense matvec vs up.ml QuantizedLinearInt8 and QuantizedLinearInt4 on live inputs with EdgeServingEngine.
 
@@ -11995,7 +13461,44 @@ Parameters:
 
 Returns: List containing [fp64_0, int8_0, int4_0, int8Mse, int4Mse, int8Ratio, int4Ratio, int8MaxErr, int4MaxErr].
 
-### `func webDemoUpGraphRuntime(x0: float, x1: float, x2: float, x3: float, actIdx: int) -> List<float>`
+### `func mlDemoQuantServingLive(groupSize: int, x0: float, x1: float, x2: float, x3: float) -> List<float>`
+
+Compare FP64 dense matvec vs QuantizedLinearInt8 and QuantizedLinearInt4 with configurable INT4 groupSize and per-channel samples.
+
+Parameters:
+
+- `groupSize`: INT4 quantization group size (clamped to [4, 64]).
+- `x0`: Input element 0.
+- `x1`: Input element 1.
+- `x2`: Input element 2.
+- `x3`: Input element 3.
+
+Returns: List containing [fp0, y8_0, y4_0, mse8, mse4, ratio8, ratio4, err8, err4, ...8*(fp, y8, y4) channel samples].
+
+### `func mlDemoEdgeCompletionJson(modelName: str, content: str, promptTokens: int, compTokens: int) -> str`
+
+Format a live OpenAI-compatible chat completion JSON payload via up.ml EdgeServingEngine.
+
+Parameters:
+
+- `modelName`: Serving model identifier.
+- `content`: Assistant response content.
+- `promptTokens`: Prompt token count.
+- `compTokens`: Completion token count.
+
+Returns: Serialized JSON string.
+
+### `func mlDemoUpGraphHex(actIdx: int) -> str`
+
+Encode the fused .upgraph binary for the selected activation and return the first 24 bytes in uppercase hex.
+
+Parameters:
+
+- `actIdx`: Activation index: 0=Gelu, 1=Relu, 2=Silu.
+
+Returns: Space-separated uppercase hex string of the .upgraph binary header.
+
+### `func mlDemoUpGraphRuntime(x0: float, x1: float, x2: float, x3: float, actIdx: int) -> List<float>`
 
 Build, fuse (optimizeGraph), serialize (.upgraph & ONNX), decode, and run GraphInferenceSession + LazyTensor fusion live.
 
@@ -12009,59 +13512,74 @@ Parameters:
 
 Returns: List containing [out0, out1, origNodes, optNodes, upgraphBytes, onnxBytes, eagerVsLazyDiff].
 
-### `func webDemoLinearRegressionCustom(xsFlat: List<float>, ys: List<float>, queryX: float, l2Reg: float, epochs: int) -> List<float>`
+### `func mlDemoRlPpoLive(eng: AutogradEngine, nEp: int, nS: int) -> List<float>`
 
-Fit up.ml LinearRegression on custom user-supplied 1D (x, y) points and predict queryX.
-
-Parameters:
-
-- `xsFlat`: Flat list of 1D x coordinates.
-- `ys`: Corresponding target y values.
-- `queryX`: Query x coordinate to predict.
-- `l2Reg`: L2 Ridge penalty.
-- `epochs`: Number of gradient descent epochs.
-
-Returns: List containing [predQuery, slope, bias, r2Score].
-
-### `func webDemoLogisticRegressionCustom(xsFlat: List<float>, ys: List<int>, qx: float, qy: float, epochs: int) -> List<float>`
-
-Fit up.ml LogisticRegression on custom user-supplied 2D points and evaluate a live 6x6 probability boundary.
+Run CartPole PPO live multi-episode training and evaluation rollout.
 
 Parameters:
 
-- `xsFlat`: Flat interleaved [x0, y0, x1, y1, ...] coordinates.
-- `ys`: Binary class labels (0 or 1) for each point.
-- `qx`: Query x coordinate.
-- `qy`: Query y coordinate.
-- `epochs`: Gradient descent epochs.
+- `eng`: AutogradEngine instance.
+- `nEp`: Training episodes.
+- `nS`: Evaluation rollout steps.
 
-Returns: List containing [qProb, qCls, accuracy, w0, w1, bias, ...36 grid probabilities].
+Returns: List containing [1.0, evalReward, nSteps, firstTrainReward, lastTrainReward, ...rolloutTrajectory].
 
-### `func webDemoKMeansCustom(ptsFlat: List<float>, k: int, maxIter: int, qx: float, qy: float) -> List<float>`
+### `func mlDemoRlSacLive(eng: AutogradEngine, nEp: int, nS: int) -> List<float>`
 
-Fit up.ml KMeans clustering on custom user-supplied 2D points and classify a live query point.
+Run ContinuousPendulum SAC live twin-critic training and evaluation rollout.
 
 Parameters:
 
-- `ptsFlat`: Flat interleaved [x0, y0, x1, y1, ...] point coordinates.
-- `k`: Number of clusters (clamped to [2, 4]).
-- `maxIter`: Maximum Lloyd iterations.
-- `qx`: Query x coordinate.
-- `qy`: Query y coordinate.
+- `eng`: AutogradEngine instance.
+- `nEp`: Training episodes.
+- `nS`: Evaluation rollout steps.
 
-Returns: List containing [queryCluster, k, ...2*k centroid coords, ...n sample labels].
+Returns: List containing [2.0, evalReward, nSteps, firstTrainReward, lastTrainReward, ...rolloutTrajectory].
 
-### `func webDemoKnnDetailed(k: int, qx: float, qy: float) -> List<float>`
+### `func mlDemoRlBanditLive(nEp: int, nS: int) -> List<float>`
 
-Run up.ml KnnClassifier and return per-sample distances for interactive k-NN neighborhood visualization.
+Run Multi-Armed Bandit epsilon-greedy live training and evaluation rollout.
 
 Parameters:
 
-- `k`: Number of nearest neighbors (clamped to [1, 7]).
-- `qx`: Query x coordinate.
-- `qy`: Query y coordinate.
+- `nEp`: Warmup episodes.
+- `nS`: Evaluation rollout steps.
 
-Returns: List containing [predClass, k, dClass0, dClass1, dClass2, ...9 distances to each training sample].
+Returns: List containing [3.0, evalReward, nSteps, firstTrainReward, lastTrainReward, ...rolloutTrajectory].
+
+### `func mlDemoRlDqnLive(eng: AutogradEngine, nEp: int, nS: int) -> List<float>`
+
+Run CartPole DQN live TD training and evaluation rollout.
+
+Parameters:
+
+- `eng`: AutogradEngine instance.
+- `nEp`: Training episodes.
+- `nS`: Evaluation rollout steps.
+
+Returns: List containing [0.0, evalReward, nSteps, firstTrainReward, lastTrainReward, ...rolloutTrajectory].
+
+### `func mlDemoRlControlLive(algoIdx: int, trainEpisodes: int, rolloutSteps: int) -> List<float>`
+
+Train and evaluate RL control agents live: 0=CartPole DQN, 1=CartPole PPO, 2=Pendulum SAC, 3=Multi-Armed Bandit.
+
+Parameters:
+
+- `algoIdx`: Algorithm selector (0=DQN, 1=PPO, 2=SAC, 3=Bandit).
+- `trainEpisodes`: Number of live training episodes before evaluation (clamped to [0, 12]).
+- `rolloutSteps`: Evaluation rollout length (clamped to [6, 30]).
+
+Returns: List containing [algoIdx, evalReward, nSteps, firstTrainReward, lastTrainReward, ...rolloutTrajectory].
+
+## Isomorphic Web Inference Demos {#web-demos}
+
+Source: `src/web_demos.up`. Unified live inference demo facade compiling natively via up (LLVM) and to ES2022 browser bundles via uptrans with verified cross-runtime numerical parity.
+
+### `func webDemoCatalog() -> List<str>`
+
+Return the list of all model family identifiers available in the isomorphic up.ml Web Inference Suite.
+
+Returns: List of model family identifier strings.
 
 ### `class WebCnnSession`
 
@@ -12095,9 +13613,150 @@ Parameters:
 
 Returns: List containing [predClass, prob0..prob3, logit0..logit3].
 
-### `func webDemoSequentialInferLive(x0: float, x1: float, x2: float, x3: float, dropoutRate: float, seed: int) -> List<float>`
+### `func webDemoLinearRegression(queryX: float, l2Reg: float, epochs: int) -> List<float> { return mlDemoLinearRegression(queryX, l2Reg, epochs) }`
 
-Run Sequential(Linear + BatchNorm1d + Dropout + Linear) with interactive dropout rate and RNG seed to contrast stochastic train() vs deterministic infer().
+Train a real LinearRegression model with configurable L2 penalty and epochs, returning fitted slope, intercept, R2, query prediction, and 6 curve points.
+
+Parameters:
+
+- `queryX`: Input x value to predict with the trained model.
+- `l2Reg`: Non-negative L2 ridge regularization penalty.
+- `epochs`: Number of gradient descent epochs (clamped to [10, 600]).
+
+Returns: List containing [predQuery, slope, intercept, r2, y(0), y(2), y(4), y(6), y(8), y(10)].
+
+### `func webDemoLinearRegressionCustom(xsFlat: List<float>, ys: List<float>, queryX: float, l2Reg: float, epochs: int) -> List<float> { return mlDemoLinearRegressionCustom(xsFlat, ys, queryX, l2Reg, epochs) }`
+
+Fit a LinearRegression model on caller-supplied (x, y) points so interactive chart clicks retrain live.
+
+Parameters:
+
+- `xsFlat`: 1D list of training x values.
+- `ys`: 1D list of training y values matching xsFlat.
+- `queryX`: Input x value to predict with the fitted model.
+- `l2Reg`: Non-negative L2 ridge regularization penalty.
+- `epochs`: Number of gradient descent epochs (clamped to [10, 600]).
+
+Returns: List containing [predQuery, slope, intercept, r2, y(0), y(2), y(4), y(6), y(8), y(10)].
+
+### `func webDemoLogisticRegression(qx: float, qy: float, epochs: int) -> List<float> { return mlDemoLogisticRegression(qx, qy, epochs) }`
+
+Train a real LogisticRegression binary classifier on two 2D clusters and evaluate a query point (qx, qy) plus a 5x5 probability grid.
+
+Parameters:
+
+- `qx`: Query x-coordinate in [-3, 3].
+- `qy`: Query y-coordinate in [-3, 3].
+- `epochs`: Training epochs (clamped to [20, 400]).
+
+Returns: List containing [queryProb, w0, w1, bias, trainAcc, ...25 probability grid values].
+
+### `func webDemoLogisticRegressionCustom(xsFlat: List<float>, ys: List<int>, qx: float, qy: float, epochs: int) -> List<float> { return mlDemoLogisticRegressionCustom(xsFlat, ys, qx, qy, epochs) }`
+
+Fit LogisticRegression on caller-supplied 2D labeled points so interactive point placement shifts the live decision boundary.
+
+Parameters:
+
+- `xsFlat`: Flattened [x0, y0, x1, y1, ...] 2D coordinates.
+- `ys`: Binary labels (0 or 1) for each point.
+- `qx`: Query x-coordinate.
+- `qy`: Query y-coordinate.
+- `epochs`: Training epochs (clamped to [20, 400]).
+
+Returns: List containing [queryProb, w0, w1, bias, trainAcc, ...25 probability grid values].
+
+### `func webDemoKMeans(k: int, maxIter: int, qx: float, qy: float) -> List<float> { return mlDemoKMeans(k, maxIter, qx, qy) }`
+
+Fit a real KMeans clustering model on a 16-point 2D dataset and classify a query point (qx, qy).
+
+Parameters:
+
+- `k`: Number of clusters (clamped to [2, 4]).
+- `maxIter`: Maximum Lloyd iterations (clamped to [1, 50]).
+- `qx`: Query x-coordinate.
+- `qy`: Query y-coordinate.
+
+Returns: List containing [assignedCluster, k, c0x, c0y, ..., c(k-1)x, c(k-1)y, ...16 point cluster labels].
+
+### `func webDemoKMeansCustom(ptsFlat: List<float>, k: int, maxIter: int, qx: float, qy: float) -> List<float> { return mlDemoKMeansCustom(ptsFlat, k, maxIter, qx, qy) }`
+
+Fit KMeans on caller-supplied 2D points so users can click to add data points and watch centroids move live.
+
+Parameters:
+
+- `ptsFlat`: Flattened [x0, y0, x1, y1, ...] 2D coordinates.
+- `k`: Number of clusters (clamped to [2, 4]).
+- `maxIter`: Maximum Lloyd iterations (clamped to [1, 50]).
+- `qx`: Query x-coordinate.
+- `qy`: Query y-coordinate.
+
+Returns: List containing [assignedCluster, k, c0x, c0y, ..., c(k-1)x, c(k-1)y, ...N point labels].
+
+### `func webDemoPca(q0: float, q1: float, q2: float, q3: float) -> List<float> { return mlDemoPca(q0, q1, q2, q3) }`
+
+Fit a real 2-component PCA model on 4D structured vectors and project a custom 4D query vector into 2D principal space.
+
+Parameters:
+
+- `q0`: Feature 0 of query vector.
+- `q1`: Feature 1 of query vector.
+- `q2`: Feature 2 of query vector.
+- `q3`: Feature 3 of query vector.
+
+Returns: List containing [projX, projY, ...16 projected 2D coordinates of the 8 training samples].
+
+### `func webDemoKnn(k: int, qx: float, qy: float) -> List<float> { return mlDemoKnn(k, qx, qy) }`
+
+Fit a real KnnClassifier on a 3-class 2D dataset and classify a query point (qx, qy) with k neighbors.
+
+Parameters:
+
+- `k`: Number of nearest neighbors (clamped to [1, 7]).
+- `qx`: Query x-coordinate.
+- `qy`: Query y-coordinate.
+
+Returns: List containing [predictedClass, vote0, vote1, vote2, nearestDist].
+
+### `func webDemoKnnDetailed(k: int, qx: float, qy: float) -> List<float> { return mlDemoKnnDetailed(k, qx, qy) }`
+
+Run KnnClassifier and also return the indices and coordinates of the k nearest neighbors for interactive 2D visualization.
+
+Parameters:
+
+- `k`: Number of nearest neighbors (clamped to [1, 7]).
+- `qx`: Query x-coordinate.
+- `qy`: Query y-coordinate.
+
+Returns: List containing [predictedClass, vote0, vote1, vote2, nearestDist, kActual, ...k*(idx, x, y, cls, dist)].
+
+### `func webDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float> { return mlDemoMlpXor(epochs, lr, qx0, qx1) }`
+
+Train a real 2-layer Autograd MLP with AdamW on the non-linear XOR problem and evaluate a query point (qx0, qx1).
+
+Parameters:
+
+- `epochs`: Training epochs (clamped to [5, 160]).
+- `lr`: AdamW learning rate (clamped to [0.005, 0.2]).
+- `qx0`: Query feature 0 in [-1, 1].
+- `qx1`: Query feature 1 in [-1, 1].
+
+Returns: List containing [initialLoss, finalLoss, queryPred, p(-1,-1), p(-1,1), p(1,-1), p(1,1), ...10 loss curve samples].
+
+### `func webDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float> { return mlDemoMlpSine(epochs, lr, qx) }`
+
+Train a real Autograd MLP with AdamW to approximate sin(x) across [-pi, pi] and evaluate a query x plus 11 curve points.
+
+Parameters:
+
+- `epochs`: Training epochs (clamped to [5, 160]).
+- `lr`: AdamW learning rate (clamped to [0.005, 0.15]).
+- `qx`: Query x in [-3.14, 3.14].
+
+Returns: List containing [initialLoss, finalLoss, predQuery, trueQuery, ...11 predicted curve points across [-3, 3]].
+
+### `func webDemoSequentialInfer(x0: float, x1: float, x2: float, x3: float) -> List<float> { return mlDemoSequentialInfer(x0, x1, x2, x3) }`
+
+Run a real Sequential(Linear -> BatchNorm1d -> Dropout -> Linear) pipeline comparing train() vs deterministic folded infer() with O(1) inferenceScope.
 
 Parameters:
 
@@ -12105,39 +13764,150 @@ Parameters:
 - `x1`: Input feature 1.
 - `x2`: Input feature 2.
 - `x3`: Input feature 3.
-- `dropoutRate`: Dropout probability in [0.0, 0.75].
-- `seed`: Dropout RNG seed.
 
-Returns: List containing [infer0..2, train0..2, maxDiffEvalVsInfer].
+Returns: List containing [trainOut0, trainOut1, inferOut0, inferOut1, inferRepeatDiff, trainingFlagAfterInfer].
 
-### `func webDemoSequenceModelsTraj(s0: float, s1: float, s2: float, s3: float) -> List<float>`
+### `func webDemoSequentialInferLive(x0: float, x1: float, x2: float, x3: float, dropoutRate: float, seed: int) -> List<float> { return mlDemoSequentialInferLive(x0, x1, x2, x3, dropoutRate, seed) }`
 
-Run RnnLayer, LstmLayer, and GruLayer across prefix steps t=1..4 and return per-step mean hidden trajectories plus final hidden units.
+Run Sequential(Linear -> BatchNorm1d -> Dropout -> Linear) with configurable dropout rate and resample seed so train() stochasticity vs deterministic infer() is observable live.
 
 Parameters:
 
-- `s0`: Step 0 scalar input.
-- `s1`: Step 1 scalar input.
-- `s2`: Step 2 scalar input.
-- `s3`: Step 3 scalar input.
+- `x0`: Input feature 0.
+- `x1`: Input feature 1.
+- `x2`: Input feature 2.
+- `x3`: Input feature 3.
+- `dropoutRate`: Dropout probability in [0.0, 0.8].
+- `seed`: Random seed for stochastic training dropout mask.
 
-Returns: List containing [rnnMean0..3, lstmMean0..3, gruMean0..3, rnnH0, rnnH1, lstmH0, lstmH1, gruH0, gruH1].
+Returns: List containing [trainOut0, trainOut1, inferOut0, inferOut1, inferRepeatDiff, trainingFlagAfterInfer].
 
-### `func webDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: float, x0: float) -> List<float>`
+### `func webDemoCnnPreset(patternIdx: int) -> List<float> { return mlDemoCnnPreset(patternIdx) }`
 
-Train LoRALinear, DoRALinear, and QLoRALinear live for a user-selected number of AdamW steps toward targetVal and compare convergence.
+Build one of four 8x8 synthetic grayscale pattern presets (0=Horizontal, 1=Vertical, 2=Cross, 3=Box) for SimpleCnn.
 
 Parameters:
 
-- `rank`: Adapter bottleneck rank (clamped to [1, 8]).
+- `patternIdx`: Pattern index in [0, 3].
+
+Returns: Flat 64-element pixel list in [0.0, 1.0].
+
+### `func webDemoSimpleCnn(pixels: List<float>) -> List<float> { return mlDemoSimpleCnn(pixels) }`
+
+Train a real SimpleCnn (Conv2d -> ReLU -> MaxPool2d -> Linear) on 8x8 synthetic shapes and classify caller-provided 64 pixels.
+
+Parameters:
+
+- `pixels`: 64-element flattened 8x8 grayscale drawing in [0, 1].
+
+Returns: List containing [predictedClass, prob0, prob1, prob2, prob3, initialLoss, finalLoss].
+
+### `func webDemoSequenceModels(s0: float, s1: float, s2: float, s3: float) -> List<float> { return mlDemoSequenceModels(s0, s1, s2, s3) }`
+
+Run real RnnLayer, LstmLayer, and GruLayer forward passes on a 4-step sequence and return final hidden state summaries.
+
+Parameters:
+
+- `s0`: Sequence step 0 scalar value.
+- `s1`: Sequence step 1 scalar value.
+- `s2`: Sequence step 2 scalar value.
+- `s3`: Sequence step 3 scalar value.
+
+Returns: List containing [rnnH0, rnnH1, rnnNorm, lstmH0, lstmH1, lstmNorm, gruH0, gruH1, gruNorm].
+
+### `func webDemoSequenceModelsTraj(s0: float, s1: float, s2: float, s3: float) -> List<float> { return mlDemoSequenceModelsTraj(s0, s1, s2, s3) }`
+
+Run RnnLayer, LstmLayer, and GruLayer across all 4 timesteps returning per-step hidden norms plus final hidden summaries.
+
+Parameters:
+
+- `s0`: Sequence step 0 scalar value.
+- `s1`: Sequence step 1 scalar value.
+- `s2`: Sequence step 2 scalar value.
+- `s3`: Sequence step 3 scalar value.
+
+Returns: List containing 9 final summary floats followed by 4 RNN norms, 4 LSTM norms, and 4 GRU norms (21 floats total).
+
+### `func webDemoTransformerAttention(seqLen: int, causalInt: int, inputScale: float) -> List<float> { return mlDemoTransformerAttention(seqLen, causalInt, inputScale) }`
+
+Run real MultiheadAttention, RoPE, SwiGLU, TransformerBlock, and FlashAttention-style tiled attention and return attention weights plus exactness parity diff.
+
+Parameters:
+
+- `seqLen`: Sequence length (clamped to [2, 6]).
+- `causalInt`: 1 to apply causal lower-triangular mask, 0 for bidirectional.
+- `inputScale`: Input signal amplitude multiplier.
+
+Returns: List containing [seqLen, flashMaxDiff, mhaNorm, ropeNorm, swigluNorm, blockNorm, ...seqLen*seqLen attention weights].
+
+### `func webDemoLlmGenerate(familyIdx: int, promptTokens: List<int>, maxNew: int, temperature: float, topK: int, topP: float, seed: int) -> List<float> { return mlDemoLlmGenerate(familyIdx, promptTokens, maxNew, temperature, topK, topP, seed) }`
+
+Run real autoregressive LLM generation with KV-Cache across Llama 3 (0), Qwen 3 (1), and Gemma 3 (2) architectures.
+
+Parameters:
+
+- `familyIdx`: Model family selector (0=Llama, 1=Qwen3, 2=Gemma3).
+- `promptTokens`: Prompt token IDs in [0, 31].
+- `maxNew`: Maximum number of new tokens to decode (clamped to [1, 12]).
+- `temperature`: Sampling temperature (>0).
+- `topK`: Top-K shortlist size.
+- `topP`: Nucleus cumulative probability cutoff.
+- `seed`: Deterministic PRNG seed.
+
+Returns: List containing [familyIdx, vocabSize, kvLen, generatedCount, ...generatedTokenIds, ...8 top logit scores].
+
+### `func webDemoPeftAdapters(rank: int, alpha: float, x0: float, x1: float, x2: float, x3: float) -> List<float> { return mlDemoPeftAdapters(rank, alpha, x0, x1, x2, x3) }`
+
+Compare real LoRALinear, DoRALinear, and QLoRALinear forward/adaptation outputs plus RewardModelHead and DPO preference loss.
+
+Parameters:
+
+- `rank`: Adapter rank r (clamped to [1, 4]).
 - `alpha`: LoRA scaling alpha.
-- `steps`: Number of AdamW fine-tuning steps (clamped to [0, 20]).
-- `targetVal`: Target output scalar for adaptation.
+- `x0`: Input feature 0.
+- `x1`: Input feature 1.
+- `x2`: Input feature 2.
+- `x3`: Input feature 3.
+
+Returns: List containing [loraInitLoss, loraFinalLoss, loraOut0, doraOut0, qloraOut0, rewardDiff, dpoLoss].
+
+### `func webDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: float, x0: float) -> List<float> { return mlDemoPeftAdaptersLive(rank, alpha, steps, targetVal, x0) }`
+
+Run real multi-step AdamW adaptation on LoRA, DoRA, and QLoRA adapters toward targetVal and return per-adapter loss convergence.
+
+Parameters:
+
+- `rank`: Adapter rank r (clamped to [1, 4]).
+- `alpha`: LoRA scaling alpha.
+- `steps`: Adaptation optimizer steps (clamped to [1, 20]).
+- `targetVal`: Target output value for channel 0.
 - `x0`: Input feature 0.
 
-Returns: List containing [baseOut0, loraOut0, doraOut0, qloraOut0, loraLoss, doraLoss, qloraLoss, rewardScore, dpoLoss, trainablePct, qloraCompression].
+Returns: List containing [loraInit, loraFinal, doraInit, doraFinal, qloraInit, qloraFinal, loraOut0, doraOut0, qloraOut0, rewardDiff, dpoLoss].
 
-### `func webDemoRlControlLive(algoIdx: int, trainEpisodes: int, rolloutSteps: int) -> List<float>`
+### `func webDemoRlGridWorld(algoIdx: int, episodes: int) -> List<float> { return mlDemoRlGridWorld(algoIdx, episodes) }`
+
+Train a real Q-Learning (0) or SARSA (1) tabular agent on a 4x4 GridWorldEnv and return the learned 16-cell value map and greedy path.
+
+Parameters:
+
+- `algoIdx`: 0 for QLearningAgent, 1 for SarsaAgent.
+- `episodes`: Number of training episodes (clamped to [10, 200]).
+
+Returns: List containing [algoIdx, episodes, reachedGoal, pathSteps, ...16 state max-Q values, ...up to 16 visited cell indices].
+
+### `func webDemoRlControl(envIdx: int, steps: int) -> List<float> { return mlDemoRlControl(envIdx, steps) }`
+
+Run live RL environment rollouts across CartPole DQN (0), ContinuousPendulum SAC (1), and Multi-Armed Bandit (2).
+
+Parameters:
+
+- `envIdx`: Environment selector (0=CartPole DQN, 1=Pendulum SAC, 2=Bandit).
+- `steps`: Rollout length (clamped to [5, 25]).
+
+Returns: List containing [envIdx, totalReward, nSteps, ...rollout trajectory values].
+
+### `func webDemoRlControlLive(algoIdx: int, trainEpisodes: int, rolloutSteps: int) -> List<float> { return mlDemoRlControlLive(algoIdx, trainEpisodes, rolloutSteps) }`
 
 Train and evaluate RL control agents live: 0=CartPole DQN, 1=CartPole PPO, 2=Pendulum SAC, 3=Multi-Armed Bandit.
 
@@ -12149,7 +13919,20 @@ Parameters:
 
 Returns: List containing [algoIdx, evalReward, nSteps, firstTrainReward, lastTrainReward, ...rolloutTrajectory].
 
-### `func webDemoQuantServingLive(groupSize: int, x0: float, x1: float, x2: float, x3: float) -> List<float>`
+### `func webDemoQuantServing(x0: float, x1: float, x2: float, x3: float) -> List<float> { return mlDemoQuantServing(x0, x1, x2, x3) }`
+
+Compare real FP64 dense matvec vs QuantizedLinearInt8 and QuantizedLinearInt4 on a 32x32 weight matrix plus EdgeServingEngine JSON formatting.
+
+Parameters:
+
+- `x0`: Input element 0.
+- `x1`: Input element 1.
+- `x2`: Input element 2.
+- `x3`: Input element 3.
+
+Returns: List containing [fp0, y8_0, y4_0, mse8, mse4, ratio8, ratio4, err8, err4, jsonLen].
+
+### `func webDemoQuantServingLive(groupSize: int, x0: float, x1: float, x2: float, x3: float) -> List<float> { return mlDemoQuantServingLive(groupSize, x0, x1, x2, x3) }`
 
 Compare FP64 dense matvec vs QuantizedLinearInt8 and QuantizedLinearInt4 with configurable INT4 groupSize and per-channel samples.
 
@@ -12163,25 +13946,39 @@ Parameters:
 
 Returns: List containing [fp0, y8_0, y4_0, mse8, mse4, ratio8, ratio4, err8, err4, ...8*(fp, y8, y4) channel samples].
 
-### `func webDemoEdgeCompletionJson(modelName: str, content: str, promptTokens: int, compTokens: int) -> str`
+### `func webDemoEdgeCompletionJson(modelName: str, content: str, promptTokens: int, compTokens: int) -> str { return mlDemoEdgeCompletionJson(modelName, content, promptTokens, compTokens) }`
 
-Format a live OpenAI-compatible chat completion JSON payload via up.ml EdgeServingEngine.
+Format a live OpenAI-compatible chat.completion JSON payload via EdgeServingEngine for browser inspection.
 
 Parameters:
 
-- `modelName`: Serving model identifier.
-- `content`: Assistant response content.
+- `modelName`: Model identifier string.
+- `content`: Generated completion text.
 - `promptTokens`: Prompt token count.
 - `compTokens`: Completion token count.
 
-Returns: Serialized JSON string.
+Returns: Live serialized OpenAI JSON string.
 
-### `func webDemoUpGraphHex(actIdx: int) -> str`
+### `func webDemoUpGraphHex(actIdx: int) -> str { return mlDemoUpGraphHex(actIdx) }`
 
-Encode the fused .upgraph binary for the selected activation and return the first 24 bytes in uppercase hex.
+Encode an optimized .upgraph binary archive and return its first 24 bytes formatted as uppercase hex for live inspection.
 
 Parameters:
 
-- `actIdx`: Activation index: 0=Gelu, 1=Relu, 2=Silu.
+- `actIdx`: Activation selector (0=Relu, 1=Gelu, 2=Silu).
 
-Returns: Space-separated uppercase hex string of the .upgraph binary header.
+Returns: Space-separated uppercase hex string starting with the UPGR magic header ("55 50 47 52 ...").
+
+### `func webDemoUpGraphRuntime(x0: float, x1: float, x2: float, x3: float, actIdx: int) -> List<float> { return mlDemoUpGraphRuntime(x0, x1, x2, x3, actIdx) }`
+
+Build a real ModelGraph, optimize and fuse it, encode/decode .upgraph binary bytes, export ONNX Protobuf bytes, and verify LazyTensor plus GraphInferenceSession numerical parity.
+
+Parameters:
+
+- `x0`: Input feature 0.
+- `x1`: Input feature 1.
+- `x2`: Input feature 2.
+- `x3`: Input feature 3.
+- `actIdx`: Activation selector (0=Relu, 1=Gelu, 2=Silu).
+
+Returns: List containing [origNodes, optNodes, upgraphBytes, onnxBytes, compressionRatio, sessionOut0, sessionOut1, lazyOut0, lazyOut1, parityDiff].

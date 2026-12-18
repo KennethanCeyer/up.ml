@@ -8,8 +8,7 @@ import time
 import { GraphAttr, GraphDType, GraphNode, GraphTensorSpec, GraphWeight, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrInts, graphAttrStr } from graph_ir
 import { UpBinReader, UpBinWriter, decodeUpGraph, encodeUpGraph } from graph_codec
 import { optimizeModelGraph } from graph_opt
-import mlFormatShape from tensor
-
+import mlFormatShape from tensor_io
 ## Convert a GraphDType to its official ONNX TensorProto.DataType integer code.
 ## @param dt GraphDType variant.
 ## @return ONNX TensorProto DataType enum integer (1=FLOAT, 11=DOUBLE, 10=FLOAT16, 16=BFLOAT16, 7=INT64, 6=INT32, 3=INT8, 9=BOOL).

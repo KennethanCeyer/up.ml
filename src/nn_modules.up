@@ -2,13 +2,15 @@
 
 import math
 import Device, deviceCpu from device
-import Tensor, mlComputeSize, mlShapeDiagnostic from tensor
+import Tensor, mlComputeSize from tensor_core
+import mlShapeDiagnostic from tensor_io
 import StateDict from training
 import tensor, zeros, ones, randn, mlDynTensor, mlIsGradEnabled, mlWrapNoGradTensor, inferenceScope, DynOp from autograd_core
 import extUpmlLinearBiasActF64, mlNativeIsAvailable from native_backend
 import autograd_ops
 import autograd_reduce
 import autograd_bwd
+import fnLinear, fnGroupNorm from functional
 
 ## Named parameter pair returned by Module.namedParameters().
 class NamedParam {
@@ -408,39 +410,7 @@ class Linear {
     ## @param x Input Tensor.
     ## @return Projected Tensor [..., outFeatures].
     func forward(x: Tensor) -> Tensor {
-        if len(x.shape) < 1 || x.shape[0] <= 0 || x.shape[len(x.shape) - 1] != this.inFeatures {
-            throw Error(mlShapeDiagnostic("Linear", "[B>0, ..., " + str(this.inFeatures) + "]", x.shape))
-        }
-        if len(x.shape) == 2 {
-            needGrad = mlIsGradEnabled() && (x.requiresGrad || this.weight.requiresGrad || (this.hasBias && this.bias.requiresGrad))
-            if !needGrad && this.hasBias {
-                m = x.shape[0]; k = x.shape[1]; n = this.outFeatures
-                out = listFill(m * n, 0.0)
-                if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
-                    extUpmlLinearBiasActF64(m, n, k, x.data.cPtr(), this.weight.data.cPtr(), this.bias.data.cPtr(), 1, 0, out.cPtr())
-                    return mlWrapNoGradTensor([m, n], out)
-                }
-                xd = x.data; wd = this.weight.data; bd = this.bias.data
-                for r in range(m) {
-                    aBase = r * k; cBase = r * n
-                    for j in range(n) { out[cBase + j] = bd[j] }
-                    for p in range(k) {
-                        av = xd[aBase + p]; wBase = p * n
-                        for j in range(n) { out[cBase + j] += av * wd[wBase + j] }
-                    }
-                }
-                return mlWrapNoGradTensor([m, n], out)
-            }
-            out = x.matmul(this.weight)
-            return this.hasBias ? out.add(this.bias) : out
-        }
-        orig = x.shape.clone()
-        rows = x.size / max(1, this.inFeatures)
-        flat = x.reshape([rows, this.inFeatures])
-        needGrad3 = mlIsGradEnabled() && (x.requiresGrad || this.weight.requiresGrad || (this.hasBias && this.bias.requiresGrad))
-        out2 = (!needGrad3 && this.hasBias) ? this.forward(flat) : (this.hasBias ? flat.matmul(this.weight).add(this.bias) : flat.matmul(this.weight))
-        outShape = orig.clone(); outShape[len(outShape) - 1] = this.outFeatures
-        return out2.reshape(outShape)
+        return fnLinear(x, this.weight, this.bias, this.hasBias)
     }
 
     ## Return trainable parameter list [weight] or [weight, bias].
@@ -576,16 +546,7 @@ class GroupNorm {
     ## @param x Input Tensor.
     ## @return Group-normalized Tensor matching x.shape.
     func forward(x: Tensor) -> Tensor {
-        bSz = x.shape[0]; ch = this.numChannels
-        spatial = x.size / max(1, bSz * ch)
-        gSize = (ch / this.numGroups) * spatial
-        grouped = x.reshape([bSz * this.numGroups, gSize])
-        mu = grouped.mean(-1, true)
-        vr = grouped.variance(-1, false, true)
-        normed = grouped.sub(mu).mul(vr.addScalar(this.eps).rsqrt(0.0)).reshape(x.shape)
-        # Broadcast affine [1, C, 1, ...]
-        affShape = listFill(len(x.shape), 1); affShape[1] = ch
-        return normed.mul(this.weight.reshape(affShape)).add(this.bias.reshape(affShape))
+        return fnGroupNorm(x, this.numGroups, this.weight, this.bias, this.eps)
     }
 
     ## Return trainable parameters [weight, bias].

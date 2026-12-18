@@ -4,7 +4,8 @@ import c
 import os
 import math
 import Device, deviceCpu, deviceCuda, deviceMps, deviceTpu, deviceRocm, deviceVulkan, deviceXpu, mlClamp from device
-import Tensor, mlComputeSize, mlComputeStrides, mlFormatShape from tensor
+import Tensor, mlComputeSize, mlComputeStrides from tensor_core
+import mlFormatShape from tensor_io
 import NdArrayView, quantizeAutocast from context
 import extUpmlAddBias2dF64, extUpmlGemmF64, mlNativeIsAvailable from native_backend
 
@@ -68,6 +69,10 @@ enum DynOp {
     L1Loss
     SmoothL1Loss
     KlDivLoss
+    FocalLoss
+    CtcLoss
+    FlashSdpa
+    Checkpoint
 }
 
 ## Return true when dynamic autograd graph recording is currently enabled.

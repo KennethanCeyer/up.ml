@@ -1,0 +1,459 @@
+# up.ml: Reinforcement learning environments (Bandit, CartPole, GridWorld, Pendulum), returns/GAE/PPO/GRPO losses, replay buffers, and exploration schedules
+
+import math
+import mlClamp from device
+import Tensor from tensor_core
+
+## Stochastic multi-armed bandit environment with deterministic PRNG noise.
+class BanditEnv {
+    means: List<float>
+    rng: int
+
+    ## Initialize a multi-armed bandit with per-arm expected rewards and RNG seed.
+    ## @param means Expected reward for each arm.
+    ## @param seed Initial PRNG state.
+    func init(means: List<float>, seed: int) {
+        this.means = means.clone()
+        this.rng = seed
+    }
+
+    ## Pull the specified arm and return a noisy scalar reward.
+    ## @param action Zero-based arm index.
+    ## @return Observed scalar reward.
+    func step(action: int) -> float {
+        this.rng = (this.rng * 1103515245 + 12345) & 2147483647
+        noise = (float(this.rng) / 2147483648.0 - 0.5) * 0.2
+        return this.means[action] + noise
+    }
+}
+
+## Classic CartPole continuous-state control environment with 2 discrete actions.
+class CartPoleEnv {
+    x: float
+    xDot: float
+    theta: float
+    thetaDot: float
+    steps: int
+
+    ## Initialize CartPole in its default near-upright starting state.
+    func init() {
+        this.x = 0.0; this.xDot = 0.0; this.theta = 0.02; this.thetaDot = 0.0; this.steps = 0
+    }
+
+    ## Reset the cart and pole state and return the initial 4 element observation vector.
+    ## @return Initial state [x, xDot, theta, thetaDot].
+    func reset() -> List<float> {
+        this.x = 0.0; this.xDot = 0.0; this.theta = 0.02; this.thetaDot = 0.0; this.steps = 0
+        return [this.x, this.xDot, this.theta, this.thetaDot]
+    }
+
+    ## Advance physics by a 20ms step using action 0 (left) or 1 (right).
+    ## @param action Discrete control action (0 pushes left, 1 pushes right).
+    ## @return 6 element list [x, xDot, theta, thetaDot, reward, done].
+    func step(action: int) -> List<float> {
+        force = -10.0
+        if action == 1 { force = 10.0 }
+        cosT = math.cos(this.theta)
+        sinT = math.sin(this.theta)
+        totalMass = 1.1
+        poleMassLen = 0.05
+        temp = (force + poleMassLen * this.thetaDot * this.thetaDot * sinT) / totalMass
+        thetaAcc = (9.8 * sinT - cosT * temp) / (0.5 * (4.0 / 3.0 - 0.1 * cosT * cosT / totalMass))
+        xAcc = temp - poleMassLen * thetaAcc * cosT / totalMass
+        tau = 0.02
+        this.x += tau * this.xDot
+        this.xDot += tau * xAcc
+        this.theta += tau * this.thetaDot
+        this.thetaDot += tau * thetaAcc
+        this.steps += 1
+        done = 0.0
+        if abs(this.x) > 2.4 || abs(this.theta) > 0.2094 || this.steps >= 200 { done = 1.0 }
+        return [this.x, this.xDot, this.theta, this.thetaDot, 1.0, done]
+    }
+}
+
+## Deterministic 2D GridWorld navigation environment for tabular Q-Learning, SARSA, and policy gradient benchmarks.
+class GridWorldEnv {
+    width: int
+    height: int
+    row: int
+    col: int
+    steps: int
+    maxSteps: int
+
+    ## Construct a width x height GridWorld with start at (0, 0) and goal at (height-1, width-1).
+    ## @param width Number of grid columns.
+    ## @param height Number of grid rows.
+    ## @param maxSteps Maximum episode horizon before truncation.
+    func init(width: int = 4, height: int = 4, maxSteps: int = 40) {
+        this.width = max(2, width)
+        this.height = max(2, height)
+        this.row = 0
+        this.col = 0
+        this.steps = 0
+        this.maxSteps = max(1, maxSteps)
+    }
+
+    ## Reset agent position to (0, 0) and return the flattened integer state index.
+    ## @return State index 0.
+    func reset() -> int {
+        this.row = 0
+        this.col = 0
+        this.steps = 0
+        return 0
+    }
+
+    ## Return total discrete state count (width * height).
+    ## @return Number of states.
+    func numStates() -> int {
+        return this.width * this.height
+    }
+
+    ## Apply action (0=up, 1=right, 2=down, 3=left) and return [nextState, reward, done].
+    ## @param action Discrete directional action in {0, 1, 2, 3}.
+    ## @return 3 element float list [float(nextState), reward, done].
+    func step(action: int) -> List<float> {
+        if action == 0 && this.row > 0 { this.row -= 1 }
+        else if action == 1 && this.col + 1 < this.width { this.col += 1 }
+        else if action == 2 && this.row + 1 < this.height { this.row += 1 }
+        else if action == 3 && this.col > 0 { this.col -= 1 }
+        this.steps += 1
+        stateId = this.row * this.width + this.col
+        reached = (this.row == this.height - 1) && (this.col == this.width - 1)
+        reward = reached ? 10.0 : -0.1
+        done = (reached || this.steps >= this.maxSteps) ? 1.0 : 0.0
+        return [float(stateId), reward, done]
+    }
+}
+
+## Continuous-action inverted pendulum swing-up environment for DDPG, TD3, and SAC agents.
+class ContinuousPendulumEnv {
+    theta: float
+    thetaDot: float
+    steps: int
+    maxSteps: int
+
+    ## Construct a ContinuousPendulumEnv with continuous torque in [-2.0, 2.0].
+    ## @param maxSteps Maximum steps per episode.
+    func init(maxSteps: int = 100) {
+        this.theta = 0.5
+        this.thetaDot = 0.0
+        this.steps = 0
+        this.maxSteps = max(1, maxSteps)
+    }
+
+    ## Reset angle and angular velocity and return [cos(theta), sin(theta), thetaDot].
+    ## @return 3 element continuous observation vector.
+    func reset() -> List<float> {
+        this.theta = 0.5
+        this.thetaDot = 0.0
+        this.steps = 0
+        return [math.cos(this.theta), math.sin(this.theta), this.thetaDot]
+    }
+
+    ## Apply continuous torque clamped to [-2.0, 2.0] and return [cosT, sinT, thetaDot, reward, done].
+    ## @param torque Continuous scalar control action.
+    ## @return 5 element float list [cos(theta), sin(theta), thetaDot, reward, done].
+    func step(torque: float) -> List<float> {
+        u = mlClamp(torque, -2.0, 2.0)
+        dt = 0.05
+        # Wrap theta to [-pi, pi]
+        pi = 3.141592653589793
+        normT = this.theta
+        while normT > pi { normT -= 2.0 * pi }
+        while normT < -pi { normT += 2.0 * pi }
+        cost = normT * normT + 0.1 * this.thetaDot * this.thetaDot + 0.001 * u * u
+        newDot = mlClamp(this.thetaDot + (3.0 * 9.8 / 2.0 * math.sin(this.theta) + 3.0 * u) * dt, -8.0, 8.0)
+        this.theta += newDot * dt
+        this.thetaDot = newDot
+        this.steps += 1
+        done = this.steps >= this.maxSteps ? 1.0 : 0.0
+        return [math.cos(this.theta), math.sin(this.theta), this.thetaDot, -cost, done]
+    }
+}
+
+## Compute Monte Carlo discounted returns G_t = sum_{k>=0} gamma^k * r_{t+k} over a trajectory.
+## @param rewards Per-step rewards.
+## @param dones Per-step terminal flags (1.0 when terminal, 0.0 otherwise).
+## @param gamma Discount factor in (0, 1].
+## @return Per-step discounted return list.
+func computeDiscountedReturns(rewards: List<float>, dones: List<float>, gamma: float) -> List<float> {
+    n = len(rewards)
+    out = listFill(n, 0.0)
+    ret = 0.0
+    i = n - 1
+    while i >= 0 {
+        mask = 1.0 - dones[i]
+        ret = rewards[i] + gamma * ret * mask
+        out[i] = ret
+        i -= 1
+    }
+    return out
+}
+
+## Compute Generalized Advantage Estimation (GAE) over a rollout trajectory.
+## @param rewards Per-step rewards.
+## @param values Per-step value function estimates.
+## @param dones Per-step terminal flags (1.0 when terminal, 0.0 otherwise).
+## @param gamma Discount factor in (0, 1].
+## @param lam GAE lambda smoothing factor in [0, 1].
+## @return Per-step advantage estimates.
+func computeGae(rewards: List<float>, values: List<float>, dones: List<float>, gamma: float, lam: float) -> List<float> {
+    n = len(rewards)
+    adv = listFill(n, 0.0)
+    gae = 0.0
+    i = n - 1
+    while i >= 0 {
+        nextVal = 0.0
+        if i + 1 < n { nextVal = values[i + 1] }
+        mask = 1.0 - dones[i]
+        delta = rewards[i] + gamma * nextVal * mask - values[i]
+        gae = delta + gamma * lam * mask * gae
+        adv[i] = gae
+        i -= 1
+    }
+    return adv
+}
+
+## Soft-update target network parameters toward online parameters via Polyak averaging: target = (1 - tau) * target + tau * online.
+## @param targetParams Target network parameter tensors updated in place.
+## @param onlineParams Online network parameter tensors.
+## @param tau Interpolation weight in (0, 1].
+func polyakUpdate(targetParams: List<Tensor>, onlineParams: List<Tensor>, tau: float) -> nil {
+    t = mlClamp(tau, 0.0, 1.0)
+    oneMinus = 1.0 - t
+    m = min(len(targetParams), len(onlineParams))
+    for p in range(m) {
+        dst = targetParams[p].data
+        src = onlineParams[p].data
+        n = min(len(dst), len(src))
+        for i in range(n) {
+            dst[i] = oneMinus * dst[i] + t * src[i]
+        }
+    }
+}
+
+## Compute the Proximal Policy Optimization clipped surrogate objective loss.
+## @param newLogps Log-probabilities under the updated policy.
+## @param oldLogps Log-probabilities under the behavior policy.
+## @param advantages Advantage estimates for each transition.
+## @param clipEps Symmetric ratio clipping epsilon (for example, 0.2).
+## @return Mean clipped PPO surrogate loss.
+func ppoClippedLoss(newLogps: List<float>, oldLogps: List<float>, advantages: List<float>, clipEps: float) -> float {
+    n = len(newLogps)
+    if n == 0 { return 0.0 }
+    acc = 0.0
+    for i in range(n) {
+        ratio = math.exp(mlClamp(newLogps[i] - oldLogps[i], -10.0, 10.0))
+        adv = advantages[i]
+        surr1 = ratio * adv
+        clipped = mlClamp(ratio, 1.0 - clipEps, 1.0 + clipEps) * adv
+        acc -= min(surr1, clipped)
+    }
+    return acc / float(n)
+}
+
+## Normalize rewards within a sampled group to compute GRPO relative advantages.
+## @param groupRewards Scalar rewards for each completion in the group.
+## @return Zero-mean unit-variance relative advantages.
+func grpoGroupAdvantages(groupRewards: List<float>) -> List<float> {
+    n = len(groupRewards)
+    if n == 0 { return List<float>() }
+    mu = 0.0
+    for i in range(n) { mu += groupRewards[i] }
+    mu /= float(n)
+    v = 0.0
+    for i in range(n) { d = groupRewards[i] - mu; v += d * d }
+    sd = sqrt(v / float(n)) + 1e-8
+    out = listFill(n, 0.0)
+    for i in range(n) { out[i] = (groupRewards[i] - mu) / sd }
+    return out
+}
+
+## Compute Group Relative Policy Optimization loss with PPO clipping and KL regularization.
+## @param newLogps Log-probabilities under the current policy.
+## @param oldLogps Log-probabilities under the sampling policy.
+## @param refLogps Log-probabilities under the frozen reference policy.
+## @param groupRewards Scalar rewards for each sample in the group.
+## @param clipEps PPO ratio clipping bound.
+## @param klBeta Weight on the reference KL divergence penalty.
+## @return Combined scalar GRPO loss.
+func grpoLoss(newLogps: List<float>, oldLogps: List<float>, refLogps: List<float>, groupRewards: List<float>, clipEps: float, klBeta: float) -> float {
+    advs = grpoGroupAdvantages(groupRewards)
+    ppo = ppoClippedLoss(newLogps, oldLogps, advs, clipEps)
+    n = len(newLogps)
+    if n == 0 { return ppo }
+    kl = 0.0
+    for i in range(n) {
+        diff = mlClamp(refLogps[i] - newLogps[i], -10.0, 10.0)
+        kl += math.exp(diff) - diff - 1.0
+    }
+    return ppo + klBeta * (kl / float(n))
+}
+
+
+## Circular experience replay buffer storing (state, action, reward, nextState, done) transitions.
+class ReplayBuffer {
+    capacity: int
+    count: int
+    cursor: int
+    rng: int
+    states: List<List<float>>
+    actions: List<int>
+    rewards: List<float>
+    nextStates: List<List<float>>
+    dones: List<bool>
+
+    ## Initialize a fixed-capacity ReplayBuffer with a deterministic sampling seed.
+    ## @param capacity Maximum number of transitions retained before overwriting oldest entries.
+    ## @param seed PRNG seed for random batch index sampling.
+    func init(capacity: int, seed: int) {
+        this.capacity = max(1, capacity)
+        this.count = 0
+        this.cursor = 0
+        this.rng = seed
+        this.states = List<List<float>>()
+        this.actions = List<int>()
+        this.rewards = List<float>()
+        this.nextStates = List<List<float>>()
+        this.dones = List<bool>()
+    }
+
+    ## Push a single transition into the ring buffer, overwriting the oldest entry when full.
+    ## @param state Starting observation vector.
+    ## @param action Action taken.
+    ## @param reward Observed scalar reward.
+    ## @param nextState Resulting observation vector.
+    ## @param done Whether the episode terminated.
+    func push(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool) -> nil {
+        if this.count < this.capacity {
+            this.states.push(state.clone())
+            this.actions.push(action)
+            this.rewards.push(reward)
+            this.nextStates.push(nextState.clone())
+            this.dones.push(done)
+            this.count += 1
+        } else {
+            this.states[this.cursor] = state.clone()
+            this.actions[this.cursor] = action
+            this.rewards[this.cursor] = reward
+            this.nextStates[this.cursor] = nextState.clone()
+            this.dones[this.cursor] = done
+        }
+        this.cursor = (this.cursor + 1) % this.capacity
+    }
+
+    ## Return the current number of stored transitions.
+    ## @return Stored transition count in [0, capacity].
+    func size() -> int {
+        return this.count
+    }
+
+    ## Sample batchSize transition indices uniformly at random with replacement.
+    ## @param batchSize Number of indices to draw.
+    ## @return List of buffer indices in [0, size()).
+    func sampleIndices(batchSize: int) -> List<int> {
+        out = List<int>()
+        if this.count == 0 { return out }
+        for i in range(batchSize) {
+            this.rng = (this.rng * 1103515245 + 12345) & 2147483647
+            out.push(this.rng % this.count)
+        }
+        return out
+    }
+}
+
+## Proportional Prioritized Experience Replay (PER) buffer sampling transitions weighted by TD-error priority^alpha.
+class PrioritizedReplayBuffer {
+    base: ReplayBuffer
+    priorities: List<float>
+    alpha: float
+
+    ## Initialize a PrioritizedReplayBuffer.
+    ## @param capacity Maximum number of transitions stored.
+    ## @param alpha Priority exponent in [0, 1] (0 = uniform, 1 = full prioritization).
+    ## @param seed Deterministic RNG seed.
+    func init(capacity: int, alpha: float = 0.6, seed: int = 31) {
+        this.base = ReplayBuffer(capacity, seed)
+        this.priorities = List<float>()
+        this.alpha = mlClamp(alpha, 0.0, 1.0)
+    }
+
+    ## Insert a transition with an explicit initial priority (for example, |td_error| + eps).
+    ## @param state Starting observation.
+    ## @param action Action taken.
+    ## @param reward Observed scalar reward.
+    ## @param nextState Next observation.
+    ## @param done Terminal flag.
+    ## @param priority Positive priority score.
+    func push(state: List<float>, action: int, reward: float, nextState: List<float>, done: bool, priority: float = 1.0) -> nil {
+        idx = this.base.cursor
+        wasFull = this.base.count >= this.base.capacity
+        this.base.push(state, action, reward, nextState, done)
+        p = pow(max(1e-6, priority), this.alpha)
+        if !wasFull {
+            this.priorities.push(p)
+        } else {
+            this.priorities[idx] = p
+        }
+    }
+
+    ## Update the stored priority for transition index idx after re-evaluating its TD error.
+    ## @param idx Transition buffer index.
+    ## @param priority New positive priority score.
+    func updatePriority(idx: int, priority: float) -> nil {
+        if idx >= 0 && idx < len(this.priorities) {
+            this.priorities[idx] = pow(max(1e-6, priority), this.alpha)
+        }
+    }
+
+    ## Sample batchSize transition indices proportionally to their stored priorities.
+    ## @param batchSize Number of indices to draw.
+    ## @return List of sampled buffer indices.
+    func sampleIndices(batchSize: int) -> List<int> {
+        n = len(this.priorities)
+        out = List<int>()
+        if n == 0 { return out }
+        total = 0.0
+        for i in range(n) { total += this.priorities[i] }
+        for k in range(batchSize) {
+            this.base.rng = (this.base.rng * 1103515245 + 12345) & 2147483647
+            r = (float(this.base.rng) / 2147483648.0) * total
+            cum = 0.0
+            picked = n - 1
+            for i in range(n) {
+                cum += this.priorities[i]
+                if r <= cum { picked = i; break }
+            }
+            out.push(picked)
+        }
+        return out
+    }
+}
+
+## Linear epsilon-greedy exploration decay schedule for value-based RL agents.
+class EpsilonGreedySchedule {
+    startEps: float
+    endEps: float
+    decaySteps: int
+
+    ## Initialize an EpsilonGreedySchedule decaying linearly from startEps to endEps.
+    ## @param startEps Initial exploration probability at step 0.
+    ## @param endEps Final minimum exploration probability.
+    ## @param decaySteps Number of steps over which epsilon decays linearly.
+    func init(startEps: float, endEps: float, decaySteps: int) {
+        this.startEps = startEps
+        this.endEps = endEps
+        this.decaySteps = max(1, decaySteps)
+    }
+
+    ## Return the exploration probability epsilon at a given environment step.
+    ## @param step Current zero-based environment step.
+    ## @return Exploration probability clamped to [endEps, startEps].
+    func valueAt(step: int) -> float {
+        if step <= 0 { return this.startEps }
+        if step >= this.decaySteps { return this.endEps }
+        frac = float(step) / float(this.decaySteps)
+        return this.startEps + frac * (this.endEps - this.startEps)
+    }
+}

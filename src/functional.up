@@ -1,10 +1,14 @@
 # up.ml: Functional Transforms (grad, valueAndGrad, jacrev, jacfwd, vmap, scan), Parameter Trees, and Stateless PRNGKey
 
 import math
-import Tensor, mlComputeSize from tensor
-import tensor, mlNormDim from autograd_core
+import extUpmlConv2dF64, extUpmlLinearBiasActF64, mlNativeIsAvailable from native_backend
+import Tensor, mlComputeSize from tensor_core
+import mlShapeDiagnostic from tensor_io
+import tensor, mlDynTensor, mlIsGradEnabled, mlNormDim, mlWrapNoGradTensor, DynOp from autograd_core
 import cat, stack from autograd_ops
+import autograd_reduce
 import autograd_bwd
+import flashSdpa from attention
 
 ## Stateless splittable PRNG key using SplitMix64 mixing.
 class PRNGKey {
@@ -428,4 +432,240 @@ func scan(stepFn: (Tensor, Tensor) -> ScanStepResult, initCarry: Tensor, xs: Ten
         outs.push(res.output)
     }
     return ScanResult(carries[seqLen], stack(outs, 0))
+}
+
+## Stateless functional linear projection y = xW + b supporting arbitrary leading batch dimensions [..., inFeatures].
+## @param x Input Tensor [..., inFeatures].
+## @param weight Weight Tensor [inFeatures, outFeatures].
+## @param bias Bias Tensor [outFeatures] (used when hasBias is true).
+## @param hasBias Whether to add bias.
+## @return Projected Tensor [..., outFeatures].
+func fnLinear(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true) -> Tensor {
+    inF = weight.shape[0]; outF = weight.shape[1]
+    if len(x.shape) < 1 || x.shape[0] <= 0 || x.shape[len(x.shape) - 1] != inF {
+        throw Error(mlShapeDiagnostic("Linear", "[B>0, ..., " + str(inF) + "]", x.shape))
+    }
+    if len(x.shape) == 2 {
+        needGrad = mlIsGradEnabled() && (x.requiresGrad || weight.requiresGrad || (hasBias && bias.requiresGrad))
+        if !needGrad && hasBias {
+            m = x.shape[0]; k = x.shape[1]; n = outF
+            out = listFill(m * n, 0.0)
+            if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
+                extUpmlLinearBiasActF64(m, n, k, x.data.cPtr(), weight.data.cPtr(), bias.data.cPtr(), 1, 0, out.cPtr())
+                return mlWrapNoGradTensor([m, n], out)
+            }
+            xd = x.data; wd = weight.data; bd = bias.data
+            for r in range(m) {
+                aBase = r * k; cBase = r * n
+                for j in range(n) { out[cBase + j] = bd[j] }
+                for p in range(k) {
+                    av = xd[aBase + p]; wBase = p * n
+                    for j in range(n) { out[cBase + j] += av * wd[wBase + j] }
+                }
+            }
+            return mlWrapNoGradTensor([m, n], out)
+        }
+        out = x.matmul(weight)
+        return hasBias ? out.add(bias) : out
+    }
+    orig = x.shape.clone()
+    rows = x.size / max(1, inF)
+    flat = x.reshape([rows, inF])
+    out2 = fnLinear(flat, weight, bias, hasBias)
+    outShape = orig.clone(); outShape[len(outShape) - 1] = outF
+    return out2.reshape(outShape)
+}
+
+## Stateless functional LayerNorm over the last feature dimension.
+## @param x Input Tensor [..., D].
+## @param weight Scale gamma [D].
+## @param bias Shift beta [D].
+## @param eps Numerical stability epsilon (default 1e-5).
+## @return Normalized Tensor.
+func fnLayerNorm(x: Tensor, weight: Tensor, bias: Tensor, eps: float = 1e-5) -> Tensor {
+    return x.layerNorm(weight, bias, eps)
+}
+
+## Stateless functional RMSNorm over the last feature dimension.
+## @param x Input Tensor [..., D].
+## @param weight Scale parameter [D].
+## @param eps Numerical stability epsilon (default 1e-5).
+## @return RMS-normalized Tensor.
+func fnRmsNorm(x: Tensor, weight: Tensor, eps: float = 1e-5) -> Tensor {
+    return x.rmsNorm(weight, eps)
+}
+
+## Stateless functional GroupNorm normalizing across numGroups channel groups for [B, C, ...] tensors.
+## @param x Input Tensor [B, C, ...].
+## @param numGroups Number of channel groups dividing C.
+## @param weight Affine weight [C].
+## @param bias Affine bias [C].
+## @param eps Stability epsilon (default 1e-5).
+## @return Group-normalized Tensor matching x.shape.
+func fnGroupNorm(x: Tensor, numGroups: int, weight: Tensor, bias: Tensor, eps: float = 1e-5) -> Tensor {
+    bSz = x.shape[0]; ch = weight.shape[0]
+    gCnt = max(1, numGroups)
+    if len(x.shape) < 2 || bSz <= 0 || x.shape[1] != ch || (ch % gCnt) != 0 {
+        throw Error(mlShapeDiagnostic("GroupNorm", "[B>0, " + str(ch) + ", ...] with C % numGroups == 0", x.shape))
+    }
+    spatial = x.size / max(1, bSz * ch)
+    gSize = (ch / gCnt) * spatial
+    grouped = x.reshape([bSz * gCnt, gSize])
+    mu = grouped.mean(-1, true)
+    vr = grouped.variance(-1, false, true)
+    normed = grouped.sub(mu).mul(vr.addScalar(eps).rsqrt(0.0)).reshape(x.shape)
+    affShape = listFill(len(x.shape), 1); affShape[1] = ch
+    return normed.mul(weight.reshape(affShape)).add(bias.reshape(affShape))
+}
+
+## Stateless functional 1D convolution over [B, C_in, L] (or [C_in, L]) with full reverse-mode autograd.
+## @param x Input feature Tensor.
+## @param weight Kernel weight [C_out, C_in, K].
+## @param bias Optional bias [C_out].
+## @param hasBias Add bias when true.
+## @param stride Convolution stride (default 1).
+## @param padding Zero-padding per side (default 0).
+## @return Convolved output Tensor.
+func fnConv1d(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true, stride: int = 1, padding: int = 0) -> Tensor {
+    outCh = weight.shape[0]; inCh = weight.shape[1]; kSz = weight.shape[2]
+    if len(x.shape) != 2 && len(x.shape) != 3 {
+        throw Error(mlShapeDiagnostic("Conv1d", "[B>0, " + str(inCh) + ", L]", x.shape))
+    }
+    was2d = len(x.shape) == 2
+    inp = was2d ? x.unsqueeze(0) : x
+    bSz = inp.shape[0]; cin = inp.shape[1]; inL = inp.shape[2]
+    if bSz <= 0 || cin != inCh || inL + 2 * padding < kSz {
+        throw Error(mlShapeDiagnostic("Conv1d", "[B>0, " + str(inCh) + ", L>=" + str(kSz - 2 * padding) + "]", x.shape))
+    }
+    outL = (inL + 2 * padding - kSz) / stride + 1
+    out = listFill(bSz * outCh * outL, 0.0)
+    for b in range(bSz) {
+        for oc in range(outCh) {
+            for ox in range(outL) {
+                acc = 0.0
+                for ic in range(cin) {
+                    for k in range(kSz) {
+                        ix = ox * stride + k - padding
+                        if ix < 0 || ix >= inL { continue }
+                        acc += inp.data[(b * cin + ic) * inL + ix] * weight.data[(oc * cin + ic) * kSz + k]
+                    }
+                }
+                out[(b * outCh + oc) * outL + ox] = acc
+            }
+        }
+    }
+    needGrad = inp.requiresGrad || weight.requiresGrad
+    y = mlDynTensor([bSz, outCh, outL], out, needGrad, DynOp.Conv1d, [inp, weight], [bSz, cin, inL, outCh, kSz, outL, stride, padding], List<float>())
+    if hasBias { y = y.add(bias.reshape([1, outCh, 1])) }
+    return was2d ? y.squeeze(0) : y
+}
+
+## Stateless functional 2D convolution over [B, C_in, H, W] (or [C_in, H, W]) with native SIMD acceleration and full autograd.
+## @param x Input feature map Tensor.
+## @param weight Kernel weight [C_out, C_in, KH, KW].
+## @param bias Optional bias [C_out].
+## @param hasBias Add bias when true.
+## @param stride Spatial stride (default 1).
+## @param padding Symmetric zero-padding (default 0).
+## @return Convolved feature map Tensor.
+func fnConv2d(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true, stride: int = 1, padding: int = 0) -> Tensor {
+    outCh = weight.shape[0]; inCh = weight.shape[1]; kh = weight.shape[2]; kw = weight.shape[3]
+    if len(x.shape) != 3 && len(x.shape) != 4 {
+        throw Error(mlShapeDiagnostic("Conv2d", "[B>0, " + str(inCh) + ", H, W]", x.shape))
+    }
+    was3d = len(x.shape) == 3
+    inp = was3d ? x.unsqueeze(0) : x
+    bSz = inp.shape[0]; cin = inp.shape[1]; h = inp.shape[2]; wd = inp.shape[3]
+    if bSz <= 0 || cin != inCh || h + 2 * padding < kh || wd + 2 * padding < kw {
+        throw Error(mlShapeDiagnostic("Conv2d", "[B>0, " + str(inCh) + ", H>=" + str(kh - 2 * padding) + ", W>=" + str(kw - 2 * padding) + "]", x.shape))
+    }
+    oh = (h + 2 * padding - kh) / stride + 1
+    ow = (wd + 2 * padding - kw) / stride + 1
+    out = listFill(bSz * outCh * oh * ow, 0.0)
+    if mlNativeIsAvailable() && bSz > 0 && oh > 0 && ow > 0 {
+        extUpmlConv2dF64(bSz, cin, h, wd, outCh, kh, kw, stride, padding, inp.data.cPtr(), weight.data.cPtr(), out.cPtr())
+    } else {
+        for b in range(bSz) {
+            for oc in range(outCh) {
+                for oy in range(oh) {
+                    for ox in range(ow) {
+                        acc = 0.0
+                        for ic in range(cin) {
+                            for ky in range(kh) {
+                                iy = oy * stride + ky - padding
+                                if iy < 0 || iy >= h { continue }
+                                for kx in range(kw) {
+                                    ix = ox * stride + kx - padding
+                                    if ix < 0 || ix >= wd { continue }
+                                    acc += inp.data[((b * cin + ic) * h + iy) * wd + ix] * weight.data[((oc * cin + ic) * kh + ky) * kw + kx]
+                                }
+                            }
+                        }
+                        out[((b * outCh + oc) * oh + oy) * ow + ox] = acc
+                    }
+                }
+            }
+        }
+    }
+    needGrad = inp.requiresGrad || weight.requiresGrad
+    y = mlDynTensor([bSz, outCh, oh, ow], out, needGrad, DynOp.Conv2d, [inp, weight], [bSz, cin, h, wd, outCh, kh, kw, oh, ow, stride, padding], List<float>())
+    if hasBias { y = y.add(bias.reshape([1, outCh, 1, 1])) }
+    return was3d ? y.squeeze(0) : y
+}
+
+## Stateless functional 2D transposed convolution over [B, C_in, H, W] (or [C_in, H, W]) with full autograd.
+## @param x Input feature map Tensor.
+## @param weight Kernel weight [C_in, C_out, KH, KW].
+## @param bias Optional bias [C_out].
+## @param hasBias Add bias when true.
+## @param stride Upsampling stride (default 1).
+## @param padding Zero-padding (default 0).
+## @return Upsampled output feature map Tensor.
+func fnConvTranspose2d(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true, stride: int = 1, padding: int = 0) -> Tensor {
+    inCh = weight.shape[0]; outCh = weight.shape[1]; kh = weight.shape[2]; kw = weight.shape[3]
+    was3d = len(x.shape) == 3
+    inp = was3d ? x.unsqueeze(0) : x
+    bSz = inp.shape[0]; cin = inp.shape[1]; h = inp.shape[2]; wd = inp.shape[3]
+    if bSz <= 0 || cin != inCh {
+        throw Error(mlShapeDiagnostic("ConvTranspose2d", "[B>0, " + str(inCh) + ", H, W]", x.shape))
+    }
+    oh = (h - 1) * stride - 2 * padding + kh
+    ow = (wd - 1) * stride - 2 * padding + kw
+    out = listFill(bSz * outCh * oh * ow, 0.0)
+    for b in range(bSz) {
+        for ic in range(cin) {
+            for iy in range(h) {
+                for ix in range(wd) {
+                    xv = inp.data[((b * cin + ic) * h + iy) * wd + ix]
+                    for oc in range(outCh) {
+                        for ky in range(kh) {
+                            oy = iy * stride + ky - padding
+                            if oy < 0 || oy >= oh { continue }
+                            for kx in range(kw) {
+                                ox = ix * stride + kx - padding
+                                if ox < 0 || ox >= ow { continue }
+                                out[((b * outCh + oc) * oh + oy) * ow + ox] += xv * weight.data[((ic * outCh + oc) * kh + ky) * kw + kx]
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    needGrad = inp.requiresGrad || weight.requiresGrad
+    y = mlDynTensor([bSz, outCh, oh, ow], out, needGrad, DynOp.ConvTranspose2d, [inp, weight], [bSz, cin, h, wd, outCh, kh, kw, oh, ow, stride, padding], List<float>())
+    if hasBias { y = y.add(bias.reshape([1, outCh, 1, 1])) }
+    return was3d ? y.squeeze(0) : y
+}
+
+## Stateless functional Scaled Dot-Product Attention delegating to O(N) tiled flashSdpa with causal, GQA/MQA, and sliding-window support.
+## @param q Query Tensor.
+## @param k Key Tensor.
+## @param v Value Tensor.
+## @param causal Apply causal mask when true (default false).
+## @param blockSize FlashAttention block size (default 16).
+## @param windowSize Sliding-window span (default 0 = full context).
+## @return Attended context Tensor matching q.shape.
+func fnSdpa(q: Tensor, k: Tensor, v: Tensor, causal: bool = false, blockSize: int = 16, windowSize: int = 0) -> Tensor {
+    return flashSdpa(q, k, v, causal, blockSize, windowSize)
 }

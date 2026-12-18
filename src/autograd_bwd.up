@@ -2,9 +2,9 @@
 
 import math
 import mlClamp from device
-import Tensor, mlComputeSize, mlComputeStrides from tensor
+import Tensor, mlComputeSize, mlComputeStrides from tensor_core
 import GradCheckReport from training
-import DynOp, mlBroadcastStrides, mlAccumBroadcastGrad from autograd_core
+import DynOp, enableGradScope, mlBroadcastStrides, mlAccumBroadcastGrad from autograd_core
 import mlDynBackwardNn from autograd_bwd_nn
 
 ## Recursive post-order DFS to collect a topological ordering of dynamic autograd nodes.
@@ -19,10 +19,10 @@ func mlTopoDfs(node: Tensor, topo: List<Tensor>) -> nil {
     topo.push(node)
 }
 
-## Accumulate reverse-mode VJP gradients for binary arithmetic, matmul, einsum, and shape/index ops.
+## Accumulate reverse-mode VJP gradients for binary arithmetic, matmul, and einsum ops.
 ## @param nd Output tensor node with populated nd.grad.
 ## @return True if op was handled, false otherwise.
-func mlDynBackwardArithShape(nd: Tensor) -> bool {
+func mlDynBwdArithMatmul(nd: Tensor) -> bool {
     op = nd.opTag
     if op == DynOp.Add {
         mlAccumBroadcastGrad(nd.parents[0], nd.grad, nd.shape)
@@ -42,31 +42,17 @@ func mlDynBackwardArithShape(nd: Tensor) -> bool {
         return true
     }
     if op == DynOp.Mul || op == DynOp.Div {
-        a = nd.parents[0]; b = nd.parents[1]
-        outNd = len(nd.shape)
-        stO = mlComputeStrides(nd.shape)
-        stA = mlBroadcastStrides(a.shape, outNd)
-        stB = mlBroadcastStrides(b.shape, outNd)
-        ga = listFill(nd.size, 0.0)
-        gb = listFill(nd.size, 0.0)
+        a = nd.parents[0]; b = nd.parents[1]; outNd = len(nd.shape)
+        stO = mlComputeStrides(nd.shape); stA = mlBroadcastStrides(a.shape, outNd); stB = mlBroadcastStrides(b.shape, outNd)
+        ga = listFill(nd.size, 0.0); gb = listFill(nd.size, 0.0)
         for flat in range(nd.size) {
             rem = flat; ia = 0; ib = 0
-            for d in range(outNd) {
-                coord = rem / stO[d]; rem -= coord * stO[d]
-                ia += coord * stA[d]; ib += coord * stB[d]
-            }
+            for d in range(outNd) { coord = rem / stO[d]; rem -= coord * stO[d]; ia += coord * stA[d]; ib += coord * stB[d] }
             g = nd.grad[flat]
-            if op == DynOp.Mul {
-                ga[flat] = g * b.data[ib]
-                gb[flat] = g * a.data[ia]
-            } else {
-                bv = b.data[ib]
-                ga[flat] = g / bv
-                gb[flat] = -g * a.data[ia] / (bv * bv)
-            }
+            if op == DynOp.Mul { ga[flat] = g * b.data[ib]; gb[flat] = g * a.data[ia] }
+            else { bv = b.data[ib]; ga[flat] = g / bv; gb[flat] = -g * a.data[ia] / (bv * bv) }
         }
-        mlAccumBroadcastGrad(a, ga, nd.shape)
-        mlAccumBroadcastGrad(b, gb, nd.shape)
+        mlAccumBroadcastGrad(a, ga, nd.shape); mlAccumBroadcastGrad(b, gb, nd.shape)
         return true
     }
     if op == DynOp.Scale {
@@ -76,10 +62,7 @@ func mlDynBackwardArithShape(nd: Tensor) -> bool {
     }
     if op == DynOp.Pow {
         a = nd.parents[0]; p = nd.auxFloats[0]
-        if a.requiresGrad {
-            a.ensureGrad()
-            for i in range(nd.size) { a.grad[i] += nd.grad[i] * p * math.pow(a.data[i], p - 1.0) }
-        }
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { a.grad[i] += nd.grad[i] * p * math.pow(a.data[i], p - 1.0) } }
         return true
     }
     if op == DynOp.Neg {
@@ -112,19 +95,13 @@ func mlDynBackwardArithShape(nd: Tensor) -> bool {
             }
         } else {
             bCount = nd.auxInts[4]; bNd = nd.auxInts[5]
-            batchShape = List<int>()
-            for d in range(bNd) { batchShape.push(nd.auxInts[6 + d]) }
+            batchShape = List<int>(); for d in range(bNd) { batchShape.push(nd.auxInts[6 + d]) }
             aBatch = List<int>(); for d in range(len(a.shape) - 2) { aBatch.push(a.shape[d]) }
             bBatch = List<int>(); for d in range(len(b.shape) - 2) { bBatch.push(b.shape[d]) }
-            stOutB = mlComputeStrides(batchShape)
-            stAB = mlBroadcastStrides(aBatch, bNd)
-            stBB = mlBroadcastStrides(bBatch, bNd)
+            stOutB = mlComputeStrides(batchShape); stAB = mlBroadcastStrides(aBatch, bNd); stBB = mlBroadcastStrides(bBatch, bNd)
             for bc in range(bCount) {
                 rem = bc; ia = 0; ib = 0
-                for d in range(bNd) {
-                    coord = rem / stOutB[d]; rem -= coord * stOutB[d]
-                    ia += coord * stAB[d]; ib += coord * stBB[d]
-                }
+                for d in range(bNd) { coord = rem / stOutB[d]; rem -= coord * stOutB[d]; ia += coord * stAB[d]; ib += coord * stBB[d] }
                 aOff = ia * m * k; bOff = ib * k * n; cOff = bc * m * n
                 for i in range(m) {
                     for p in range(k) {
@@ -142,8 +119,7 @@ func mlDynBackwardArithShape(nd: Tensor) -> bool {
         return true
     }
     if op == DynOp.Einsum {
-        a = nd.parents[0]; b = nd.parents[1]
-        m = nd.auxInts[1]; n = nd.auxInts[2]
+        a = nd.parents[0]; b = nd.parents[1]; m = nd.auxInts[1]; n = nd.auxInts[2]
         if a.requiresGrad { a.ensureGrad() }
         if b.requiresGrad { b.ensureGrad() }
         for i in range(m) {
@@ -155,20 +131,24 @@ func mlDynBackwardArithShape(nd: Tensor) -> bool {
         }
         return true
     }
+    return false
+}
+
+## Accumulate reverse-mode VJP gradients for transpose, permute, slice, gather, scatter, mask, where, cat, and expand.
+## @param nd Output tensor node with populated nd.grad.
+## @return True if op was handled, false otherwise.
+func mlDynBwdShapeIndex(nd: Tensor) -> bool {
+    op = nd.opTag
     if op == DynOp.Transpose {
         a = nd.parents[0]
         if a.requiresGrad {
-            a.ensureGrad()
-            d0 = nd.auxInts[0]; d1 = nd.auxInts[1]
-            ndims = len(a.shape)
-            stIn = mlComputeStrides(a.shape)
-            stOut = mlComputeStrides(nd.shape)
+            a.ensureGrad(); d0 = nd.auxInts[0]; d1 = nd.auxInts[1]; ndims = len(a.shape)
+            stIn = mlComputeStrides(a.shape); stOut = mlComputeStrides(nd.shape)
             for flat in range(nd.size) {
                 rem = flat; inFlat = 0
                 for d in range(ndims) {
                     coord = rem / stOut[d]; rem -= coord * stOut[d]
-                    srcAxis = d == d0 ? d1 : (d == d1 ? d0 : d)
-                    inFlat += coord * stIn[srcAxis]
+                    inFlat += coord * stIn[d == d0 ? d1 : (d == d1 ? d0 : d)]
                 }
                 a.grad[inFlat] += nd.grad[flat]
             }
@@ -178,16 +158,11 @@ func mlDynBackwardArithShape(nd: Tensor) -> bool {
     if op == DynOp.Permute {
         a = nd.parents[0]
         if a.requiresGrad {
-            a.ensureGrad()
-            ndims = len(a.shape)
-            stIn = mlComputeStrides(a.shape)
-            stOut = mlComputeStrides(nd.shape)
+            a.ensureGrad(); ndims = len(a.shape)
+            stIn = mlComputeStrides(a.shape); stOut = mlComputeStrides(nd.shape)
             for flat in range(nd.size) {
                 rem = flat; inFlat = 0
-                for d in range(ndims) {
-                    coord = rem / stOut[d]; rem -= coord * stOut[d]
-                    inFlat += coord * stIn[nd.auxInts[d]]
-                }
+                for d in range(ndims) { coord = rem / stOut[d]; rem -= coord * stOut[d]; inFlat += coord * stIn[nd.auxInts[d]] }
                 a.grad[inFlat] += nd.grad[flat]
             }
         }
@@ -196,17 +171,13 @@ func mlDynBackwardArithShape(nd: Tensor) -> bool {
     if op == DynOp.Slice {
         a = nd.parents[0]
         if a.requiresGrad {
-            a.ensureGrad()
-            d = nd.auxInts[0]; s = nd.auxInts[1]
-            ndims = len(a.shape)
-            stIn = mlComputeStrides(a.shape)
-            stOut = mlComputeStrides(nd.shape)
+            a.ensureGrad(); d = nd.auxInts[0]; s = nd.auxInts[1]; ndims = len(a.shape)
+            stIn = mlComputeStrides(a.shape); stOut = mlComputeStrides(nd.shape)
             for flat in range(nd.size) {
                 rem = flat; inFlat = 0
                 for ax in range(ndims) {
                     coord = rem / stOut[ax]; rem -= coord * stOut[ax]
-                    inCoord = ax == d ? coord + s : coord
-                    inFlat += inCoord * stIn[ax]
+                    inFlat += (ax == d ? coord + s : coord) * stIn[ax]
                 }
                 a.grad[inFlat] += nd.grad[flat]
             }
@@ -215,42 +186,25 @@ func mlDynBackwardArithShape(nd: Tensor) -> bool {
     }
     if op == DynOp.Gather || op == DynOp.IndexSelect || op == DynOp.Repeat {
         a = nd.parents[0]
-        if a.requiresGrad {
-            a.ensureGrad()
-            for flat in range(nd.size) { a.grad[nd.auxInts[flat]] += nd.grad[flat] }
-        }
+        if a.requiresGrad { a.ensureGrad(); for flat in range(nd.size) { a.grad[nd.auxInts[flat]] += nd.grad[flat] } }
         return true
     }
     if op == DynOp.Scatter {
-        a = nd.parents[0]; src = nd.parents[1]
-        masked = listFill(a.size, 0)
+        a = nd.parents[0]; src = nd.parents[1]; masked = listFill(a.size, 0)
         for i in range(len(nd.auxInts)) { masked[nd.auxInts[i]] = 1 }
-        if a.requiresGrad {
-            a.ensureGrad()
-            for i in range(a.size) { if masked[i] == 0 { a.grad[i] += nd.grad[i] } }
-        }
-        if src.requiresGrad {
-            src.ensureGrad()
-            for i in range(len(nd.auxInts)) { src.grad[i] += nd.grad[nd.auxInts[i]] }
-        }
+        if a.requiresGrad { a.ensureGrad(); for i in range(a.size) { if masked[i] == 0 { a.grad[i] += nd.grad[i] } } }
+        if src.requiresGrad { src.ensureGrad(); for i in range(len(nd.auxInts)) { src.grad[i] += nd.grad[nd.auxInts[i]] } }
         return true
     }
     if op == DynOp.MaskedFill {
         a = nd.parents[0]
-        if a.requiresGrad {
-            a.ensureGrad()
-            for i in range(nd.size) { if nd.auxInts[i] == 0 { a.grad[i] += nd.grad[i] } }
-        }
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { if nd.auxInts[i] == 0 { a.grad[i] += nd.grad[i] } } }
         return true
     }
     if op == DynOp.Where {
-        x = nd.parents[0]; y = nd.parents[1]
-        gx = listFill(nd.size, 0.0); gy = listFill(nd.size, 0.0)
-        for i in range(nd.size) {
-            if nd.auxInts[i] != 0 { gx[i] = nd.grad[i] } else { gy[i] = nd.grad[i] }
-        }
-        mlAccumBroadcastGrad(x, gx, nd.shape)
-        mlAccumBroadcastGrad(y, gy, nd.shape)
+        x = nd.parents[0]; y = nd.parents[1]; gx = listFill(nd.size, 0.0); gy = listFill(nd.size, 0.0)
+        for i in range(nd.size) { if nd.auxInts[i] != 0 { gx[i] = nd.grad[i] } else { gy[i] = nd.grad[i] } }
+        mlAccumBroadcastGrad(x, gx, nd.shape); mlAccumBroadcastGrad(y, gy, nd.shape)
         return true
     }
     if op == DynOp.Cat {
@@ -261,8 +215,7 @@ func mlDynBackwardArithShape(nd: Tensor) -> bool {
             if tk.requiresGrad {
                 tk.ensureGrad()
                 for o in range(outer) {
-                    dstBase = o * dk * inner
-                    srcBase = (o * totalDim + dimOff) * inner
+                    dstBase = o * dk * inner; srcBase = (o * totalDim + dimOff) * inner
                     for j in range(dk * inner) { tk.grad[dstBase + j] += nd.grad[srcBase + j] }
                 }
             }
@@ -277,27 +230,21 @@ func mlDynBackwardArithShape(nd: Tensor) -> bool {
     return false
 }
 
-## Accumulate reverse-mode VJP gradients for elementwise math, activations, normalization, and reductions.
+## Accumulate reverse-mode VJP gradients for elementwise math and activation ops.
 ## @param nd Output tensor node with populated nd.grad.
 ## @return True if op was handled, false otherwise.
-func mlDynBackwardElemReduce(nd: Tensor) -> bool {
+func mlDynBwdElemAct(nd: Tensor) -> bool {
     op = nd.opTag
     if op == DynOp.Clamp {
         a = nd.parents[0]; lo = nd.auxFloats[0]; hi = nd.auxFloats[1]
-        if a.requiresGrad {
-            a.ensureGrad()
-            for i in range(nd.size) { if a.data[i] >= lo && a.data[i] <= hi { a.grad[i] += nd.grad[i] } }
-        }
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { if a.data[i] >= lo && a.data[i] <= hi { a.grad[i] += nd.grad[i] } } }
         return true
     }
     if op == DynOp.Abs {
         a = nd.parents[0]
         if a.requiresGrad {
             a.ensureGrad()
-            for i in range(nd.size) {
-                v = a.data[i]
-                if v > 0.0 { a.grad[i] += nd.grad[i] } else if v < 0.0 { a.grad[i] -= nd.grad[i] }
-            }
+            for i in range(nd.size) { v = a.data[i]; if v > 0.0 { a.grad[i] += nd.grad[i] } else if v < 0.0 { a.grad[i] -= nd.grad[i] } }
         }
         return true
     }
@@ -308,26 +255,17 @@ func mlDynBackwardElemReduce(nd: Tensor) -> bool {
     }
     if op == DynOp.Log {
         a = nd.parents[0]
-        if a.requiresGrad {
-            a.ensureGrad()
-            for i in range(nd.size) { v = a.data[i] > 1e-12 ? a.data[i] : 1e-12; a.grad[i] += nd.grad[i] / v }
-        }
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { v = a.data[i] > 1e-12 ? a.data[i] : 1e-12; a.grad[i] += nd.grad[i] / v } }
         return true
     }
     if op == DynOp.Sqrt {
         a = nd.parents[0]
-        if a.requiresGrad {
-            a.ensureGrad()
-            for i in range(nd.size) { y = nd.data[i] > 1e-12 ? nd.data[i] : 1e-12; a.grad[i] += nd.grad[i] * (0.5 / y) }
-        }
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { y = nd.data[i] > 1e-12 ? nd.data[i] : 1e-12; a.grad[i] += nd.grad[i] * (0.5 / y) } }
         return true
     }
     if op == DynOp.Rsqrt {
         a = nd.parents[0]
-        if a.requiresGrad {
-            a.ensureGrad()
-            for i in range(nd.size) { y = nd.data[i]; a.grad[i] += nd.grad[i] * (-0.5 * y * y * y) }
-        }
+        if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { y = nd.data[i]; a.grad[i] += nd.grad[i] * (-0.5 * y * y * y) } }
         return true
     }
     if op == DynOp.Sin {
@@ -363,13 +301,10 @@ func mlDynBackwardElemReduce(nd: Tensor) -> bool {
     if op == DynOp.Gelu {
         a = nd.parents[0]
         if a.requiresGrad {
-            a.ensureGrad()
-            c0 = sqrt(2.0 / 3.14159265358979323846)
+            a.ensureGrad(); c0 = sqrt(2.0 / 3.14159265358979323846)
             for i in range(nd.size) {
-                x = a.data[i]
-                u = c0 * (x + 0.044715 * x * x * x)
-                e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0))
-                th = (e2 - 1.0) / (e2 + 1.0)
+                x = a.data[i]; u = c0 * (x + 0.044715 * x * x * x)
+                e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0)); th = (e2 - 1.0) / (e2 + 1.0)
                 a.grad[i] += nd.grad[i] * (0.5 * (1.0 + th) + 0.5 * x * (1.0 - th * th) * c0 * (1.0 + 3.0 * 0.044715 * x * x))
             }
         }
@@ -380,8 +315,7 @@ func mlDynBackwardElemReduce(nd: Tensor) -> bool {
         if a.requiresGrad {
             a.ensureGrad()
             for i in range(nd.size) {
-                x = a.data[i]
-                s = 1.0 / (1.0 + math.exp(-mlClamp(x, -30.0, 30.0)))
+                x = a.data[i]; s = 1.0 / (1.0 + math.exp(-mlClamp(x, -30.0, 30.0)))
                 a.grad[i] += nd.grad[i] * (s + x * s * (1.0 - s))
             }
         }
@@ -392,6 +326,14 @@ func mlDynBackwardElemReduce(nd: Tensor) -> bool {
         if a.requiresGrad { a.ensureGrad(); for i in range(nd.size) { a.grad[i] += nd.grad[i] * nd.auxFloats[i] } }
         return true
     }
+    return false
+}
+
+## Accumulate reverse-mode VJP gradients for softmax, normalization, and reduction ops.
+## @param nd Output tensor node with populated nd.grad.
+## @return True if op was handled, false otherwise.
+func mlDynBwdNormReduce(nd: Tensor) -> bool {
+    op = nd.opTag
     if op == DynOp.Softmax || op == DynOp.LogSoftmax {
         a = nd.parents[0]
         if a.requiresGrad {
@@ -407,10 +349,7 @@ func mlDynBackwardElemReduce(nd: Tensor) -> bool {
                     } else {
                         sumG = 0.0
                         for k in range(axisLen) { sumG += nd.grad[base + k * inner] }
-                        for k in range(axisLen) {
-                            p = math.exp(nd.data[base + k * inner])
-                            a.grad[base + k * inner] += nd.grad[base + k * inner] - p * sumG
-                        }
+                        for k in range(axisLen) { a.grad[base + k * inner] += nd.grad[base + k * inner] - math.exp(nd.data[base + k * inner]) * sumG }
                     }
                 }
             }
@@ -424,8 +363,7 @@ func mlDynBackwardElemReduce(nd: Tensor) -> bool {
         if gamma.requiresGrad { gamma.ensureGrad() }
         if beta.requiresGrad { beta.ensureGrad() }
         for r in range(rows) {
-            base = r * cols
-            mu = nd.auxFloats[r * 2]; invS = nd.auxFloats[r * 2 + 1]
+            base = r * cols; mu = nd.auxFloats[r * 2]; invS = nd.auxFloats[r * 2 + 1]
             sumDy = 0.0; sumDyXn = 0.0
             for c in range(cols) {
                 xn = (a.data[base + c] - mu) * invS; dy = nd.grad[base + c]
@@ -444,8 +382,7 @@ func mlDynBackwardElemReduce(nd: Tensor) -> bool {
         return true
     }
     if op == DynOp.RmsNorm {
-        a = nd.parents[0]; w = nd.parents[1]
-        rows = nd.auxInts[0]; cols = nd.auxInts[1]
+        a = nd.parents[0]; w = nd.parents[1]; rows = nd.auxInts[0]; cols = nd.auxInts[1]
         if a.requiresGrad { a.ensureGrad() }
         if w.requiresGrad { w.ensureGrad() }
         for r in range(rows) {
@@ -457,10 +394,7 @@ func mlDynBackwardElemReduce(nd: Tensor) -> bool {
             }
             if a.requiresGrad {
                 dot /= float(cols)
-                for c in range(cols) {
-                    xn = a.data[base + c] * ir
-                    a.grad[base + c] += ir * (nd.grad[base + c] * w.data[c] - xn * dot)
-                }
+                for c in range(cols) { xn = a.data[base + c] * ir; a.grad[base + c] += ir * (nd.grad[base + c] * w.data[c] - xn * dot) }
             }
         }
         return true
@@ -477,8 +411,7 @@ func mlDynBackwardElemReduce(nd: Tensor) -> bool {
             } else {
                 for o in range(outer) {
                     for inn in range(inner) {
-                        go = nd.grad[o * inner + inn] * scale
-                        base = o * axisLen * inner + inn
+                        go = nd.grad[o * inner + inn] * scale; base = o * axisLen * inner + inn
                         for k in range(axisLen) { a.grad[base + k * inner] += go }
                     }
                 }
@@ -498,8 +431,7 @@ func mlDynBackwardElemReduce(nd: Tensor) -> bool {
             } else {
                 for o in range(outer) {
                     for inn in range(inner) {
-                        mu = nd.auxFloats[o * inner + inn]
-                        sc = 2.0 * nd.grad[o * inner + inn] / denom
+                        mu = nd.auxFloats[o * inner + inn]; sc = 2.0 * nd.grad[o * inner + inn] / denom
                         base = o * axisLen * inner + inn
                         for k in range(axisLen) { a.grad[base + k * inner] += sc * (a.data[base + k * inner] - mu) }
                     }
@@ -527,10 +459,27 @@ func Tensor.backward(gradOut: List<float> = List<float>()) -> nil {
     idx = len(topo) - 1
     while idx >= 0 {
         nd = topo[idx]
-        if nd.opTag != DynOp.Leaf {
-            if !mlDynBackwardArithShape(nd) {
-                if !mlDynBackwardElemReduce(nd) {
-                    mlDynBackwardNn(nd)
+        if nd.opTag == DynOp.Checkpoint {
+            x = nd.parents[0]
+            fn = nd.ckptFn
+            xLocal = Tensor(-1, x.shape, x.data.clone(), true, x.device)
+            gradIn = nd.grad.clone()
+            enableGradScope { _ =>
+                yLocal = fn(xLocal)
+                yLocal.backward(gradIn)
+            }
+            if x.requiresGrad {
+                x.ensureGrad()
+                for i in range(x.size) { x.grad[i] += xLocal.grad[i] }
+            }
+        } else if nd.opTag != DynOp.Leaf {
+            if !mlDynBwdArithMatmul(nd) {
+                if !mlDynBwdShapeIndex(nd) {
+                    if !mlDynBwdElemAct(nd) {
+                        if !mlDynBwdNormReduce(nd) {
+                            mlDynBackwardNn(nd)
+                        }
+                    }
                 }
             }
         }

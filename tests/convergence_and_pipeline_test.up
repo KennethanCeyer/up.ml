@@ -1,0 +1,613 @@
+# Real Model Convergence E2E (XOR MLP, Synthetic CNN, Causal Mini-GPT, LoRA), PTQ Quantization (INT8/Q4_0/Dynamic/GGUF/Safetensors), Checkpoint+Optimizer Resume, DataLoader, PagedKvCache, ONNX OpSet 18, and Extreme Stability/Boundary Tests
+
+import bytes
+import file
+import math
+import {
+    AdamW,
+    AdamWOptimizer,
+    AutogradEngine,
+    BCEWithLogitsLoss,
+    BatchDataLoader,
+    CTCLoss,
+    CheckpointBundle,
+    CheckpointManager,
+    CheckpointMeta,
+    Conv2d,
+    CrossEntropyLoss,
+    DataBatch,
+    DataSample,
+    Dataset,
+    DistributedSampler,
+    DynamicQuantLinear,
+    Embedding,
+    FocalLoss,
+    IterableDataset,
+    LayerNorm,
+    Linear,
+    LoRALinear,
+    MSELoss,
+    MaxPool2d,
+    OneCycleLR,
+    PagedKvCache,
+    RMSNorm,
+    ReduceLROnPlateau,
+    RoPE,
+    SafetensorsFile,
+    ScaledDotProductAttention,
+    Sequential,
+    SwiGLU,
+    Tensor,
+    buildGgufQ4Bytes,
+    buildOnnxConv2dGraph,
+    buildOnnxMlpNormGraph,
+    buildOnnxTransformerOpsGraph,
+    computePerplexity,
+    cosineSimilarityVec,
+    datasetFromTensors,
+    defaultCollate,
+    deviceCpu,
+    evaluateQuantizationQuality,
+    flashSdpa,
+    int8LinearForward,
+    iterableDataLoader,
+    loadGgufQ4Bytes,
+    mlCheckedElementCount,
+    mlCoordsToFlat,
+    mlFlatToCoords,
+    mlIsContiguousStrides,
+    onnxSupportedOps,
+    quantizationSqnrDb,
+    quantizeInt8PerChannel,
+    quantizeInt8PerTensor,
+    quantizeQ40,
+    quantizeSafetensorsWeightInt8,
+    quantizeSafetensorsWeightQ4,
+    randn,
+    reluModule,
+    saveSafetensorsF32,
+    sequential,
+    tanhModule,
+    tensor,
+    tensorBroadcastShapes,
+    tensorBroadcastStrides,
+    tensorContiguous,
+    tensorDeserializeBytes,
+    tensorFormatSummary,
+    tensorGather,
+    tensorScatterAdd,
+    tensorSerializeBytes,
+    tensorSliceView,
+    tensorToJson,
+    tensorTransposeView,
+    verifyOnnxEquivalence,
+    zeros
+} from mod
+
+test "Convergence E2E 1/6: XOR MLP, Synthetic Shape CNN, Causal Mini-GPT (copy/reverse), and LoRA fine-tuning" {
+    # 1. XOR MLP convergence (4/4 = 100% accuracy, loss < 0.02)
+    xXor = tensor([-1.0, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0, 1.0], [4, 2], false)
+    yXor = tensor([0.0, 1.0, 1.0, 0.0], [4, 1], false)
+    l1 = Linear(2, 10, true, 101)
+    l2 = Linear(10, 1, true, 102)
+    mlp = sequential { s =>
+        _ = s.add(l1.asModule()).add(tanhModule()).add(l2.asModule())
+    }
+    optXor = AdamW(mlp.parameters(), 0.08, 0.9, 0.999, 1e-8, 0.0)
+    schedXor = OneCycleLR(0.08, 120, 0.2, 5.0, 20.0)
+    mse = MSELoss()
+    xorInit = mse.forward(mlp.forward(xXor).sigmoid(), yXor).item()
+    xorLast = xorInit
+    for ep in range(120) {
+        optXor.setLr(schedXor.step())
+        optXor.zeroGrad()
+        loss = mse.forward(mlp.forward(xXor).sigmoid(), yXor)
+        xorLast = loss.item()
+        loss.backward()
+        optXor.step()
+    }
+    assertTrue(xorLast < xorInit * 0.1)
+    assertTrue(xorLast < 0.03)
+    pXor = mlp.forward(xXor).sigmoid()
+    assertTrue(pXor.data[0] < 0.25)
+    assertTrue(pXor.data[1] > 0.75)
+    assertTrue(pXor.data[2] > 0.75)
+    assertTrue(pXor.data[3] < 0.25)
+
+    # 2. Small CNN synthetic shape classifier (horizontal bar vs vertical bar vs cross vs frame on 6x6)
+    imgFlat = listFill(4 * 36, 0.0)
+    for c in range(6) { imgFlat[0 * 36 + 2 * 6 + c] = 1.0; imgFlat[0 * 36 + 3 * 6 + c] = 1.0 }
+    for r in range(6) { imgFlat[1 * 36 + r * 6 + 2] = 1.0; imgFlat[1 * 36 + r * 6 + 3] = 1.0 }
+    for i in range(6) { imgFlat[2 * 36 + 3 * 6 + i] = 1.0; imgFlat[2 * 36 + i * 6 + 3] = 1.0 }
+    for i in range(6) {
+        imgFlat[3 * 36 + 0 * 6 + i] = 1.0; imgFlat[3 * 36 + 5 * 6 + i] = 1.0
+        imgFlat[3 * 36 + i * 6 + 0] = 1.0; imgFlat[3 * 36 + i * 6 + 5] = 1.0
+    }
+    xCnn = tensor(imgFlat, [4, 1, 6, 6], false)
+    yCnn = [0, 1, 2, 3]
+    conv = Conv2d(1, 4, 3, 1, 1, true, 103)
+    pool = MaxPool2d(2, 2)
+    head = Linear(4 * 3 * 3, 4, true, 104)
+    cnnParams = List<Tensor>()
+    p1 = conv.parameters(); p2 = head.parameters()
+    for i in range(len(p1)) { cnnParams.push(p1[i]) }
+    for i in range(len(p2)) { cnnParams.push(p2[i]) }
+    optCnn = AdamW(cnnParams, 0.05, 0.9, 0.999, 1e-8, 0.0)
+    ce = CrossEntropyLoss()
+    cnnInit = ce.forward(head.forward(pool.forward(conv.forward(xCnn).relu()).reshape([4, 36])), yCnn).item()
+    cnnLast = cnnInit
+    for _ in range(45) {
+        optCnn.zeroGrad()
+        h = pool.forward(conv.forward(xCnn).relu()).reshape([4, 36])
+        loss = ce.forward(head.forward(h), yCnn)
+        cnnLast = loss.item()
+        loss.backward()
+        optCnn.step()
+    }
+    assertTrue(cnnLast < cnnInit * 0.25)
+    cnnLogits = head.forward(pool.forward(conv.forward(xCnn).relu()).reshape([4, 36]))
+    cnnPreds = cnnLogits.argmax(-1)
+    for cls in range(4) { assertEq(cnnPreds[cls], cls) }
+
+    # 3. Small Causal Mini-GPT (Embedding + RoPE + FlashAttention causal + RMSNorm + SwiGLU + LM Head)
+    # Task: next-token shift/sort sequence [0, 2, 1, 3] -> [1, 2, 3, 0]
+    vocab = 4; dModel = 8; seqT = 4
+    emb = Embedding(vocab, dModel, 105)
+    rope = RoPE(4, 16, 10000.0)
+    wq = Linear(dModel, dModel, false, 106)
+    wk = Linear(dModel, dModel, false, 107)
+    wv = Linear(dModel, dModel, false, 108)
+    wo = Linear(dModel, dModel, false, 109)
+    rn1 = RMSNorm(dModel, 1e-5)
+    rn2 = RMSNorm(dModel, 1e-5)
+    ffn = SwiGLU(dModel, 16, 110)
+    lmHead = Linear(dModel, vocab, true, 111)
+    gptParams = List<Tensor>()
+    groups = [emb.parameters(), wq.parameters(), wk.parameters(), wv.parameters(), wo.parameters(), rn1.parameters(), rn2.parameters(), ffn.parameters(), lmHead.parameters()]
+    for g in range(len(groups)) { for j in range(len(groups[g])) { gptParams.push(groups[g][j]) } }
+    optGpt = AdamW(gptParams, 0.04, 0.9, 0.999, 1e-8, 0.0)
+    plat = ReduceLROnPlateau(0.04, 0.8, 15, 1e-4)
+    inToks = [0, 2, 1, 3]
+    tgtToks = [1, 2, 3, 0]
+    gptInit = 0.0; gptLast = 0.0
+    for ep in range(70) {
+        optGpt.zeroGrad()
+        h0 = emb.forwardIds(inToks)
+        hn = rn1.forward(h0)
+        q = rope.forward(wq.forward(hn).reshape([seqT, 2, 4]).permute([1, 0, 2]))
+        k = rope.forward(wk.forward(hn).reshape([seqT, 2, 4]).permute([1, 0, 2]))
+        v = wv.forward(hn).reshape([seqT, 2, 4]).permute([1, 0, 2])
+        ctx = flashSdpa(q, k, v, true, 2, 0).permute([1, 0, 2]).reshape([seqT, dModel])
+        h1 = h0.add(wo.forward(ctx))
+        h2 = h1.add(ffn.forward(rn2.forward(h1)))
+        logits = lmHead.forward(h2)
+        loss = ce.forward(logits, tgtToks)
+        if ep == 0 { gptInit = loss.item() }
+        gptLast = loss.item()
+        loss.backward()
+        optGpt.step()
+        optGpt.setLr(plat.step(gptLast))
+    }
+    assertTrue(gptLast < gptInit * 0.15)
+    # Verify greedy decode reproduces exact target tokens
+    h0f = emb.forwardIds(inToks)
+    hnf = rn1.forward(h0f)
+    qf = rope.forward(wq.forward(hnf).reshape([seqT, 2, 4]).permute([1, 0, 2]))
+    kf = rope.forward(wk.forward(hnf).reshape([seqT, 2, 4]).permute([1, 0, 2]))
+    vf = wv.forward(hnf).reshape([seqT, 2, 4]).permute([1, 0, 2])
+    ctxf = flashSdpa(qf, kf, vf, true, 2, 0).permute([1, 0, 2]).reshape([seqT, dModel])
+    h2f = h0f.add(wo.forward(ctxf))
+    h2f = h2f.add(ffn.forward(rn2.forward(h2f)))
+    gptPreds = lmHead.forward(h2f).argmax(-1)
+    for t in range(seqT) { assertEq(gptPreds[t], tgtToks[t]) }
+
+    # 4. LoRA fine-tuning convergence with frozen base weights
+    eng = AutogradEngine(deviceCpu(), 112)
+    baseW = eng.randnTensor([4, 3], 0.3, false)
+    lora = LoRALinear(eng, baseW, 2, 4.0)
+    baseBefore = lora.baseWeight.data.clone()
+    optLora = AdamWOptimizer(lora.trainableParams(), 0.08, 0.9, 0.999, 1e-8, 0.0)
+    xL = eng.makeTensor([2, 4], [0.5, -0.3, 0.8, 0.2, -0.4, 0.7, -0.2, 0.6], false)
+    yL = eng.makeTensor([2, 3], [1.0, -0.5, 0.3, -0.6, 0.9, -0.2], false)
+    loraInit = 0.0; loraLast = 0.0
+    for ep in range(60) {
+        eng.clearTape()
+        optLora.zeroGrad()
+        pred = lora.forward(eng, xL)
+        loss = eng.mseLoss(pred, yL)
+        if ep == 0 { loraInit = loss.item() }
+        loraLast = loss.item()
+        eng.backward(loss)
+        optLora.step()
+    }
+    assertTrue(loraLast < loraInit * 0.05)
+    for i in range(len(baseBefore)) { assertTrue(abs(baseBefore[i] - lora.baseWeight.data[i]) < 1e-12) }
+}
+
+test "Quantization PTQ 2/6: INT8 per-tensor/per-channel, Q4_0 (group 32 & 128), DynamicQuantLinear, Safetensors/GGUF, Cosine > 0.99 & Perplexity" {
+    outD = 32; inD = 128
+    w = listFill(outD * inD, 0.0)
+    st = 97
+    for o in range(outD) {
+        chScale = 0.2 + 0.05 * float(o % 7)
+        for i in range(inD) {
+            st = (st * 1103515245 + 12345) & 2147483647
+            w[o * inD + i] = ((float(st % 2000) / 1000.0) - 1.0) * chScale
+        }
+    }
+    x = listFill(inD, 0.0)
+    for i in range(inD) { x[i] = math.sin(float(i) * 0.17) * 0.8 }
+    fpOut = listFill(outD, 0.0)
+    for o in range(outD) {
+        acc = 0.0
+        for i in range(inD) { acc += w[o * inD + i] * x[i] }
+        fpOut[o] = acc
+    }
+
+    # INT8 per-tensor & per-channel
+    q8t = quantizeInt8PerTensor(w, [outD, inD])
+    q8c = quantizeInt8PerChannel(w, outD, inD)
+    y8t = int8LinearForward(q8t, x)
+    y8c = int8LinearForward(q8c, x)
+    assertTrue(q8t.compressionRatio() > 3.8)
+    assertTrue(q8c.compressionRatio() > 3.8)
+    assertTrue(cosineSimilarityVec(fpOut, y8t) > 0.999)
+    assertTrue(cosineSimilarityVec(fpOut, y8c) > 0.9995)
+    assertTrue(quantizationSqnrDb(w, q8c.dequantize()) > 35.0)
+    assertTrue(quantizationSqnrDb(w, q8t.dequantize()) > 30.0)
+
+    # INT4 / Q4_0 block quantization (groupSize 32 and 128)
+    q4g32 = quantizeQ40(w, [outD, inD], 32)
+    q4g128 = quantizeQ40(w, [outD, inD], 128)
+    y4g32 = q4g32.matvec(x)
+    y4g128 = q4g128.matvec(x)
+    assertTrue(q4g32.compressionRatio() > 6.0)
+    assertTrue(q4g128.compressionRatio() > 7.0)
+    assertTrue(cosineSimilarityVec(fpOut, y4g32) > 0.99)
+    assertTrue(cosineSimilarityVec(fpOut, y4g128) > 0.99)
+    assertTrue(quantizationSqnrDb(w, q4g32.dequantize()) > 17.0)
+
+    # Dynamic activation quantization (W8A8 & W4A8)
+    bias = listFill(outD, 0.1)
+    fpBias = listFill(outD, 0.0)
+    for o in range(outD) { fpBias[o] = fpOut[o] + bias[o] }
+    dyn8 = DynamicQuantLinear(w, outD, inD, "int8", 32, bias)
+    dyn4 = DynamicQuantLinear(w, outD, inD, "q4_0", 32, bias)
+    assertTrue(cosineSimilarityVec(fpBias, dyn8.forwardVec(x)) > 0.998)
+    assertTrue(cosineSimilarityVec(fpBias, dyn4.forwardVec(x)) > 0.99)
+
+    # Safetensors & GGUF v3 Q4_0 weight loader round-trip
+    sfPath = file.tempDir() + "/upml_quant_ptq_test.safetensors"
+    _ = saveSafetensorsF32(sfPath, ["proj.weight"], [[outD, inD]], [w])
+    sf = SafetensorsFile(sfPath)
+    sfQ8 = quantizeSafetensorsWeightInt8(sf, "proj.weight", true)
+    sfQ4 = quantizeSafetensorsWeightQ4(sf, "proj.weight", 32)
+    assertTrue(cosineSimilarityVec(fpOut, int8LinearForward(sfQ8, x)) > 0.999)
+    assertTrue(cosineSimilarityVec(fpOut, sfQ4.matvec(x)) > 0.99)
+
+    ggufBytes = buildGgufQ4Bytes([outD, inD], w, 32)
+    ggufQ4 = loadGgufQ4Bytes(ggufBytes)
+    assertEq(ggufQ4.groupSize, 32)
+    assertTrue(cosineSimilarityVec(fpOut, ggufQ4.matvec(x)) > 0.99)
+
+    # Perplexity & QuantEvalReport degradation check
+    fpRows = List<List<float>>(); q8Rows = List<List<float>>(); q4Rows = List<List<float>>()
+    tgts = [3, 7, 12, 19]
+    for r in range(4) {
+        xr = listFill(inD, 0.0)
+        for i in range(inD) { xr[i] = math.cos(float(i + r * 5) * 0.21) * 0.7 }
+        fpR = listFill(outD, 0.0)
+        for o in range(outD) {
+            s = 0.0
+            for i in range(inD) { s += w[o * inD + i] * xr[i] }
+            fpR[o] = s
+        }
+        fpRows.push(fpR)
+        q8Rows.push(int8LinearForward(q8c, xr))
+        q4Rows.push(q4g32.matvec(xr))
+    }
+    rep8 = evaluateQuantizationQuality(fpRows, q8Rows, tgts)
+    rep4 = evaluateQuantizationQuality(fpRows, q4Rows, tgts)
+    assertTrue(rep8.cosineSim > 0.999)
+    assertTrue(abs(rep8.perplexityDelta) / rep8.fpPerplexity < 0.01)
+    assertTrue(rep4.cosineSim > 0.99)
+    assertTrue(computePerplexity(fpRows, tgts) >= 1.0)
+}
+
+test "Checkpoint Resume 3/6: Exact optimizer state (AdamW m/v/step) save -> resume loss continuity" {
+    # Reference continuous 20-step run vs 10 steps -> checkpoint save (weights + AdamW moments) -> fresh restore -> 10 more steps
+    ckptDir = file.tempDir() + "/upml_resume_opt_continuity"
+    mgr = CheckpointManager(ckptDir, 2, true)
+    xData = [0.5, -0.3, 0.8, -0.4, 0.6, 0.2, -0.7, 0.9]
+    yData = [0.9, -0.2, -0.6, 0.7]
+    mse = MSELoss()
+
+    # Run A: uninterrupted 20 steps
+    wA = tensor([0.3, -0.2, 0.4, 0.1, -0.5, 0.6, 0.2, -0.3], [4, 2], true)
+    optA = AdamW([wA], 0.05, 0.9, 0.999, 1e-8, 0.01)
+    xA = tensor(xData, [2, 4], false)
+    yA = tensor(yData, [2, 2], false)
+    lossA10 = 0.0; lossA20 = 0.0
+    for st in range(20) {
+        optA.zeroGrad()
+        loss = mse.forward(xA.matmul(wA), yA)
+        if st == 9 { lossA10 = loss.item() }
+        if st == 19 { lossA20 = loss.item() }
+        loss.backward(); optA.step()
+    }
+
+    # Run B part 1: 10 steps then save weights AND optimizer m/v/t into CheckpointBundle
+    wB = tensor([0.3, -0.2, 0.4, 0.1, -0.5, 0.6, 0.2, -0.3], [4, 2], true)
+    optB = AdamW([wB], 0.05, 0.9, 0.999, 1e-8, 0.01)
+    xB = tensor(xData, [2, 4], false)
+    yB = tensor(yData, [2, 2], false)
+    lossB10 = 0.0
+    for st in range(10) {
+        optB.zeroGrad()
+        loss = mse.forward(xB.matmul(wB), yB)
+        lossB10 = loss.item()
+        loss.backward(); optB.step()
+    }
+    assertTrue(abs(lossA10 - lossB10) < 1e-12)
+
+    bundle = CheckpointBundle(CheckpointMeta(optB.t, 1, "loss", lossB10, optB.lr, 201))
+    bundle.addModelTensor("w", wB)
+    bundle.addOptimState("w.m", [wB.size], optB.m[0])
+    bundle.addOptimState("w.v", [wB.size], optB.v[0])
+    _ = mgr.save(bundle)
+
+    # Run B part 2: brand new weights and AdamW restored from checkpoint
+    loaded = mgr.loadLatest()
+    wC = tensor(listFill(8, 0.0), [4, 2], true)
+    _ = loaded.restoreModelTensor("w", wC)
+    optC = AdamW([wC], loaded.meta.learningRate, 0.9, 0.999, 1e-8, 0.01)
+    optC.t = loaded.meta.step
+    mRestored = loaded.getOptimState("w.m")
+    vRestored = loaded.getOptimState("w.v")
+    for i in range(8) { optC.m[0][i] = mRestored[i]; optC.v[0][i] = vRestored[i] }
+    lossC20 = 0.0
+    for _ in range(10) {
+        optC.zeroGrad()
+        loss = mse.forward(xB.matmul(wC), yB)
+        lossC20 = loss.item()
+        loss.backward(); optC.step()
+    }
+    assertTrue(abs(lossA20 - lossC20) < 1e-6)
+    for i in range(8) { assertTrue(abs(wA.data[i] - wC.data[i]) < 1e-6) }
+}
+
+test "DataLoader & PagedKvCache 4/6: Dataset, IterableDataset, DistributedSampler, custom collateFn, upflow prefetch, and Paged/Sliding-Window KV-Cache" {
+    # 1. Tensor Dataset + subset + seeded shuffle + dropLast + multi-worker upflow prefetch
+    xAll = randn([10, 3], 301, 1.0, false)
+    yAll = randn([10, 1], 302, 1.0, false)
+    ds = datasetFromTensors(xAll, yAll)
+    assertEq(ds.length(), 10)
+    sub = ds.subset([0, 2, 4, 6])
+    assertEq(sub.length(), 4)
+    assertEq(sub.getItem(2).index, 4)
+
+    ldr1 = BatchDataLoader(ds, 3, true, true, 2, 77)
+    ldr2 = BatchDataLoader(ds, 3, true, true, 1, 77)
+    assertEq(ldr1.numBatches(), 3) # dropLast drops trailing 1 sample
+    assertEq(ldr2.numBatches(), 3)
+    while ldr1.hasNext() {
+        b1 = ldr1.nextBatch()
+        b2 = ldr2.nextBatch()
+        assertEq(b1.batchSize(), 3)
+        for i in range(3) { assertEq(b1.indices[i], b2.indices[i]) }
+        for k in range(b1.features.size) { assertTrue(abs(b1.features.data[k] - b2.features.data[k]) < 1e-12) }
+    }
+    # Epoch reset reshuffles deterministically
+    ldr1.reset()
+    assertEq(ldr1.numBatches(), 3)
+
+    # Custom collateFn (scales features by 2.0)
+    customLdr = BatchDataLoader(sub, 2, false, false, 1, 42, (samples: List<DataSample>) => {
+        base = defaultCollate(samples)
+        return DataBatch(base.features.scale(2.0), base.targets, base.indices)
+    })
+    cb = customLdr.nextBatch()
+    assertEq(cb.batchSize(), 2)
+    assertTrue(abs(cb.features.data[0] - xAll.data[0] * 2.0) < 1e-12)
+
+    # DistributedSampler across worldSize=2 ranks -> disjoint full coverage
+    sR0 = DistributedSampler(10, 2, 0, true, false, 99)
+    sR1 = DistributedSampler(10, 2, 1, true, false, 99)
+    dlR0 = BatchDataLoader(ds, 2, false, false, 1, 42).withDistributedSampler(sR0)
+    dlR1 = BatchDataLoader(ds, 2, false, false, 1, 42).withDistributedSampler(sR1)
+    seen = listFill(10, 0)
+    while dlR0.hasNext() {
+        b = dlR0.nextBatch()
+        for i in range(len(b.indices)) { seen[b.indices[i]] = seen[b.indices[i]] + 1 }
+    }
+    while dlR1.hasNext() {
+        b = dlR1.nextBatch()
+        for i in range(len(b.indices)) { seen[b.indices[i]] = seen[b.indices[i]] + 1 }
+    }
+    for i in range(10) { assertEq(seen[i], 1) }
+
+    # IterableDataset with 2 shards
+    iterDs = IterableDataset((workerId: int, numWorkers: int) => {
+        out = List<DataSample>()
+        for k in range(3) {
+            val = float(workerId * 10 + k)
+            out.push(DataSample(tensor([val, val + 1.0], [2], false), tensor([val], [1], false), workerId * 10 + k))
+        }
+        return out
+    })
+    iterLdr = iterableDataLoader(iterDs, 4, false, 2)
+    assertEq(iterLdr.numBatches(), 2)
+    ib0 = iterLdr.nextBatch(); ib1 = iterLdr.nextBatch()
+    assertEq(ib0.batchSize(), 4); assertEq(ib1.batchSize(), 2)
+
+    # 2. PagedKvCache: GQA attention exactness + sliding-window eviction + block reclamation
+    cache = PagedKvCache(2, 4, 2, 12, 4)
+    assertEq(cache.freeBlockCount(), 12)
+    kAll = List<List<float>>(); vAll = List<List<float>>()
+    for t in range(7) {
+        kv = listFill(8, 0.0); vv = listFill(8, 0.0)
+        for j in range(8) {
+            kv[j] = math.sin(float(t * 7 + j) * 0.31)
+            vv[j] = math.cos(float(t * 5 + j) * 0.27)
+        }
+        kAll.push(kv); vAll.push(vv)
+        cache.appendToken(1, kv, vv)
+    }
+    assertTrue(cache.evictedCount(1) >= 2)
+    assertTrue(cache.seqLen(1) <= 5)
+    # Verify exact match against flashSdpa over the last windowSize=4 tokens (tokens 3,4,5,6)
+    qVec = [0.4, -0.2, 0.7, 0.1, -0.5, 0.6, 0.3, -0.8, 0.2, 0.5, -0.3, 0.4, 0.8, -0.1, 0.2, -0.6]
+    pagedOut = cache.attendQuery(1, qVec, 4)
+    qTen = tensor(qVec, [1, 4, 1, 4], false)
+    kWinFlat = List<float>(); vWinFlat = List<float>()
+    for h in range(2) {
+        for t in range(3, 7) {
+            for d in range(4) {
+                kWinFlat.push(kAll[t][h * 4 + d])
+                vWinFlat.push(vAll[t][h * 4 + d])
+            }
+        }
+    }
+    kTen = tensor(kWinFlat, [1, 2, 4, 4], false)
+    vTen = tensor(vWinFlat, [1, 2, 4, 4], false)
+    refOut = flashSdpa(qTen, kTen, vTen, false, 2, 0)
+    for i in range(16) { assertTrue(abs(pagedOut[i] - refOut.data[i]) < 1e-12) }
+    cache.freeSequence(1)
+    assertEq(cache.freeBlockCount(), 12)
+}
+
+test "ONNX OpSet 18 Interop 5/6: Export/Import/Execute Conv, MatMul, Gemm, LayerNorm, Softmax, Gelu, RoPE, Reshape, Transpose, Concat, Slice, Attention" {
+    ops = onnxSupportedOps()
+    assertTrue(len(ops) >= 20)
+
+    # 1. MLP + LayerNorm + Gelu + Gemm + Softmax
+    fc1 = Linear(4, 6, true, 401)
+    ln = LayerNorm(6, 1e-5)
+    fc2 = Linear(6, 3, true, 402)
+    xMlp = tensor([0.4, -0.3, 0.7, 0.2, -0.5, 0.6, 0.1, -0.8], [2, 4], false)
+    eagerMlp = fc2.forward(ln.forward(fc1.forward(xMlp)).gelu()).softmax(-1)
+    gMlp = buildOnnxMlpNormGraph(fc1, ln, fc2, 2)
+    feedMlp = Map<str, List<float>>(); feedMlp["x"] = xMlp.data
+    repMlp = verifyOnnxEquivalence(gMlp, feedMlp, "probs", eagerMlp.data, 1e-4)
+    assertTrue(repMlp.passed)
+    assertTrue(repMlp.cosineSim > 0.9999)
+    assertTrue(repMlp.onnxBytes > 64)
+
+    # 2. Conv2d ONNX round-trip
+    conv = Conv2d(2, 3, 3, 1, 1, true, 403)
+    xConv = randn([1, 2, 4, 4], 404, 0.5, false)
+    eagerConv = conv.forward(xConv)
+    gConv = buildOnnxConv2dGraph(conv, 4, 4)
+    feedConv = Map<str, List<float>>(); feedConv["x"] = xConv.data
+    repConv = verifyOnnxEquivalence(gConv, feedConv, "y", eagerConv.data, 1e-4)
+    assertTrue(repConv.passed)
+    assertTrue(repConv.cosineSim > 0.9999)
+
+    # 3. RoPE + Attention + Slice + Concat + Reshape + Transpose ONNX round-trip
+    q = randn([4, 4], 405, 0.5, false)
+    k = randn([4, 4], 406, 0.5, false)
+    v = randn([4, 4], 407, 0.5, false)
+    rp = RoPE(4, 16, 10000.0)
+    sdpa = ScaledDotProductAttention(true, 2, 0.0)
+    eagerAttn = sdpa.forward(rp.forward(q), rp.forward(k), v).transpose(0, 1)
+    gAttn = buildOnnxTransformerOpsGraph(4, 4, true, 10000.0)
+    feedAttn = Map<str, List<float>>(); feedAttn["q"] = q.data; feedAttn["k"] = k.data; feedAttn["v"] = v.data
+    repAttn = verifyOnnxEquivalence(gAttn, feedAttn, "y", eagerAttn.data, 1e-4)
+    assertTrue(repAttn.passed)
+    assertTrue(repAttn.cosineSim > 0.9999)
+    assertEq(repAttn.nodeCount, 8)
+}
+
+test "Stability & Boundary 6/6: Extreme logits (+-1000) NaN-free, 0-batch/1-elem tensors, non-contiguous views, tensor_io & OOM diagnostics" {
+    # 1. Extreme logits (+-1000.0) in Softmax, LogSoftmax, CrossEntropy, BCEWithLogits, FocalLoss, CTCLoss -> ZERO NaN/Inf
+    extLogits = tensor([1000.0, -1000.0, 0.0, -1000.0, 1000.0, -500.0], [2, 3], true)
+    sm = extLogits.softmax(-1)
+    lsm = extLogits.logSoftmax(-1)
+    for i in range(sm.size) {
+        assertTrue(sm.data[i] == sm.data[i] && sm.data[i] >= 0.0 && sm.data[i] <= 1.0)
+        assertTrue(lsm.data[i] == lsm.data[i] && lsm.data[i] <= 1e-9)
+    }
+    ceExt = CrossEntropyLoss().forward(extLogits, [0, 1])
+    assertTrue(ceExt.item() == ceExt.item() && abs(ceExt.item()) < 1e-6)
+    ceExt.backward()
+    for i in range(extLogits.size) { assertTrue(extLogits.grad[i] == extLogits.grad[i] && abs(extLogits.grad[i]) < 1e6) }
+
+    extLogits.zeroGrad()
+    flExt = FocalLoss(1.0, 2.0).forward(extLogits, [1, 0])
+    assertTrue(flExt.item() == flExt.item() && flExt.item() >= 0.0)
+    flExt.backward()
+    for i in range(extLogits.size) { assertTrue(extLogits.grad[i] == extLogits.grad[i] && abs(extLogits.grad[i]) < 1e6) }
+
+    bceL = tensor([1000.0, -1000.0, 500.0, -500.0], [4], true)
+    bceT = tensor([1.0, 0.0, 0.0, 1.0], [4], false)
+    bceVal = BCEWithLogitsLoss().forward(bceL, bceT)
+    assertTrue(bceVal.item() == bceVal.item() && bceVal.item() >= 0.0 && bceVal.item() < 1e6)
+    bceVal.backward()
+    for i in range(4) { assertTrue(bceL.grad[i] == bceL.grad[i] && abs(bceL.grad[i]) <= 1.0) }
+
+    ctcExt = tensor([1000.0, -1000.0, -1000.0, -1000.0, 1000.0, -1000.0, -1000.0, -1000.0, 1000.0], [3, 1, 3], true)
+    ctcVal = CTCLoss(0, true).forward(ctcExt.logSoftmax(-1), [[1, 2]])
+    assertTrue(ctcVal.item() == ctcVal.item() && abs(ctcVal.item()) < 1e-6)
+    ctcVal.backward()
+    for i in range(ctcExt.size) { assertTrue(ctcExt.grad[i] == ctcExt.grad[i]) }
+
+    # 2. Single-element [1] & [1, 1] and 0-batch tensor handling
+    t1 = tensor([2.5], [1], true)
+    t1.mul(t1).sum().backward()
+    assertTrue(abs(t1.grad[0] - 5.0) < 1e-12)
+    t11 = tensor([3.0], [1, 1], true)
+    t11.matmul(tensor([4.0], [1, 1], false)).sum().backward()
+    assertTrue(abs(t11.grad[0] - 4.0) < 1e-12)
+    tEmpty = zeros([0, 4], false)
+    assertEq(tEmpty.numel(), 0)
+    assertTrue(tensorFormatSummary(tEmpty).contains("numel=0"))
+
+    # 3. Non-contiguous strided views, broadcast/index helpers, and tensor_io round-trip
+    bSh = tensorBroadcastShapes([2, 1, 4], [3, 4])
+    assertEq(bSh[0], 2); assertEq(bSh[1], 3); assertEq(bSh[2], 4)
+    bSt = tensorBroadcastStrides([1, 4], bSh)
+    assertEq(bSt[0], 0); assertEq(bSt[1], 0); assertEq(bSt[2], 1)
+    coords = mlFlatToCoords(7, [2, 3, 2])
+    assertEq(mlCoordsToFlat(coords, [6, 2, 1]), 7)
+
+    mat = tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3], false)
+    assertTrue(mat.isContiguous())
+    trView = tensorTransposeView(mat, 0, 1)
+    assertFalse(trView.isContiguous())
+    assertFalse(mlIsContiguousStrides(trView.shape, trView.strides))
+    trCont = tensorContiguous(trView)
+    assertTrue(trCont.isContiguous())
+    assertTrue(abs(trCont.data[1] - 4.0) < 1e-12)
+    assertTrue(abs(trCont.data[2] - 2.0) < 1e-12)
+    sl = tensorSliceView(trView, 0, 0, 3, 2)
+    assertEq(sl.shape[0], 2); assertEq(sl.shape[1], 2)
+    assertTrue(abs(sl.data[2] - 3.0) < 1e-12)
+    gth = tensorGather(mat, 1, [2, 0])
+    assertEq(gth.shape[0], 2); assertEq(gth.shape[1], 2)
+    assertTrue(abs(gth.data[0] - 3.0) < 1e-12); assertTrue(abs(gth.data[1] - 1.0) < 1e-12)
+    sct = tensorScatterAdd(zeros([2, 3], false), 1, [2, 0], gth)
+    assertTrue(abs(sct.data[0] - 1.0) < 1e-12); assertTrue(abs(sct.data[2] - 3.0) < 1e-12)
+
+    # Non-contiguous transposed/sliced autograd ops
+    xNc = tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3], true)
+    yNc = xNc.transpose(0, 1).sliceAxis(0, 0, 2).matmul(tensor([1.0, -1.0], [2, 1], false)).sum()
+    yNc.backward()
+    assertTrue(abs(xNc.grad[0] - 1.0) < 1e-12)
+    assertTrue(abs(xNc.grad[3] - (-1.0)) < 1e-12)
+
+    # tensor_io binary roundtrip + JSON + summary + OOM diagnostic
+    rawBin = tensorSerializeBytes(mat)
+    mat2 = tensorDeserializeBytes(rawBin, false)
+    assertEq(mat2.shape[0], 2); assertEq(mat2.shape[1], 3)
+    for i in range(6) { assertTrue(abs(mat2.data[i] - mat.data[i]) < 1e-12) }
+    assertTrue(tensorToJson(mat).contains("\"shape\""))
+    assertTrue(tensorFormatSummary(mat).contains("mean="))
+    assertEq(mlCheckedElementCount("alloc", [4, 8]), 32)
+    oomCaught = false
+    try {
+        _ = mlCheckedElementCount("hugeAlloc", [100000, 100000], 1000000)
+    } catch err {
+        oomCaught = err.message().contains("OOM") && err.message().contains("hugeAlloc")
+    }
+    assertTrue(oomCaught)
+}

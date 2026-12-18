@@ -1,26 +1,13 @@
-# up.ml: Isomorphic Web & Native live inference demo suite covering all model families.
-# The exact same .up source code compiles natively via `up` (LLVM) and to ES2022 Web bundles via `uptrans`,
-# guaranteeing identical model execution and numerical parity between CLI/server and browser inference.
+# up.ml: Isomorphic Web & Native Live Model Demo Suite (facade over web_demos_classical, web_demos_nn, web_demos_llm)
 
 import math
-import deviceCpu, mlClamp from device
-import Tensor, AutogradEngine from tensor
-import randn, inferenceScope from autograd_core
-import LinearLayer, SimpleCnn, RnnLayer, LstmLayer, GruLayer, TransformerBlock from nn
-import Linear, BatchNorm1d, Dropout, Sequential from nn_modules
-import MultiheadAttention, RoPE, SwiGLU from nn_transformer
-import LinearRegression, LogisticRegression, KMeans, Pca, KnnClassifier from regression
+import deviceCpu from device
+import AutogradEngine from tensor
+import SimpleCnn from nn
 import AdamWOptimizer from optim
-import LlmModel, KvCache, llamaConfig, qwenConfig, gemmaConfig, llmInitWeights, llmGenerateSampled from llm
-import LoRALinear, DoRALinear, QLoRALinear, RewardModelHead, dpoLossScalar from finetune
-import BanditEnv, CartPoleEnv, GridWorldEnv, ContinuousPendulumEnv, QLearningAgent, SarsaAgent, DqnAgent, PpoAgent, SacAgent from rl
-import QuantizedLinearInt8, QuantizedLinearInt4, EdgeServingEngine from serving
-import GraphDType, WeightEncoding, GraphNode, ModelGraph from graph_ir
-import encodeUpGraph, decodeUpGraph from graph_codec
-import optimizeModelGraph, GraphInferenceSession from graph_opt
-import exportToOnnxBytes from onnx_codec
-import flashMultiHeadAttention from parallel
-import LazyTensor from lazy
+import mlDemoLinearRegression, mlDemoLinearRegressionCustom, mlDemoLogisticRegression, mlDemoLogisticRegressionCustom, mlDemoKMeans, mlDemoKMeansCustom, mlDemoPca, mlDemoKnn, mlDemoKnnDetailed from web_demos_classical
+import mlDemoMlpXor, mlDemoMlpSine, mlDemoSequentialInfer, mlDemoSequentialInferLive, mlDemoCnnPreset, mlDemoSimpleCnn, mlDemoSequenceModels, mlDemoSequenceModelsTraj from web_demos_nn
+import mlDemoTransformerAttention, mlDemoLlmGenerate, mlDemoPeftAdapters, mlDemoPeftAdaptersLive, mlDemoRlGridWorld, mlDemoRlControl, mlDemoRlControlLive, mlDemoQuantServing, mlDemoQuantServingLive, mlDemoEdgeCompletionJson, mlDemoUpGraphHex, mlDemoUpGraphRuntime from web_demos_llm
 
 ## Return the list of all model family identifiers available in the isomorphic up.ml Web Inference Suite.
 ## @return List of model family identifier strings.
@@ -46,1023 +33,6 @@ func webDemoCatalog() -> List<str> {
     ]
 }
 
-## Fit and run live inference with up.ml LinearRegression on a 1D dataset.
-## @param queryX Query x coordinate to predict.
-## @param l2Reg L2 Ridge regularization strength.
-## @param epochs Number of gradient descent epochs.
-## @return List containing [predQuery, weight0, bias, r2Score, y0..y5].
-func webDemoLinearRegression(queryX: float, l2Reg: float, epochs: int) -> List<float> {
-    xs = [[0.0], [1.0], [2.0], [3.0], [4.0], [5.0]]
-    ys = [0.9, 2.8, 5.1, 7.0, 9.2, 11.1]
-    model = LinearRegression(l2Reg, 0.0)
-    ep = max(20, min(600, epochs))
-    model.fit(xs, ys, 0.04, ep)
-    preds = model.predict(xs)
-    qPred = model.predict([[queryX]])[0]
-    meanY = 0.0
-    for i in range(len(ys)) { meanY += ys[i] }
-    meanY = meanY / float(len(ys))
-    ssTot = 0.0
-    ssRes = 0.0
-    for i in range(len(ys)) {
-        d1 = ys[i] - meanY
-        d2 = ys[i] - preds[i]
-        ssTot += d1 * d1
-        ssRes += d2 * d2
-    }
-    r2 = 1.0 - ssRes / max(1e-9, ssTot)
-    out = [qPred, model.weights[0], model.bias, r2]
-    for i in range(len(preds)) { out.push(preds[i]) }
-    return out
-}
-
-## Fit and run live 2D classification with up.ml LogisticRegression.
-## @param qx Query x coordinate in [-2, 2].
-## @param qy Query y coordinate in [-2, 2].
-## @param epochs Number of gradient descent epochs.
-## @return List containing [probaQuery, predClass, accuracy, w0, w1, bias, ...36 grid probabilities].
-func webDemoLogisticRegression(qx: float, qy: float, epochs: int) -> List<float> {
-    xs = [
-        [-1.3, -1.1], [-1.0, -0.6], [-0.7, -1.2], [-1.4, -0.3], [-0.5, -0.8], [-0.9, -0.2],
-        [1.2, 1.1], [0.8, 1.3], [1.4, 0.5], [0.6, 0.9], [1.0, 0.2], [0.4, 1.2]
-    ]
-    ys = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]
-    model = LogisticRegression(0.01)
-    model.fit(xs, ys, 0.35, max(20, min(400, epochs)))
-    qProb = model.predictProba([[qx, qy]])[0]
-    qCls = float(model.predict([[qx, qy]])[0])
-    preds = model.predict(xs)
-    ok = 0
-    for i in range(len(ys)) {
-        if preds[i] == ys[i] { ok += 1 }
-    }
-    acc = float(ok) / float(len(ys))
-    out = [qProb, qCls, acc, model.weights[0], model.weights[1], model.bias]
-    for gy in range(6) {
-        for gx in range(6) {
-            px = -1.6 + (float(gx) + 0.5) * (3.2 / 6.0)
-            py = 1.6 - (float(gy) + 0.5) * (3.2 / 6.0)
-            out.push(model.predictProba([[px, py]])[0])
-        }
-    }
-    return out
-}
-
-## Fit up.ml KMeans clustering and classify a query point against learned centroids.
-## @param k Number of clusters (clamped to [2, 4]).
-## @param maxIter Maximum Lloyd iterations.
-## @param qx Query x coordinate.
-## @param qy Query y coordinate.
-## @return List containing [queryCluster, k, ...2*k centroid coords, ...12 sample cluster labels].
-func webDemoKMeans(k: int, maxIter: int, qx: float, qy: float) -> List<float> {
-    pts = [
-        [-1.4, -1.2], [-1.1, -1.5], [-1.3, -0.8],
-        [1.3, 1.2], [1.5, 0.9], [1.0, 1.4],
-        [-1.2, 1.3], [-0.9, 1.1], [-1.4, 0.9],
-        [1.2, -1.1], [1.4, -1.4], [0.9, -1.0]
-    ]
-    kk = max(2, min(4, k))
-    km = KMeans(kk)
-    labels = km.fit(pts, max(5, min(60, maxIter)))
-    bestC = 0
-    bestD = 1e18
-    for cIdx in range(len(km.centroids)) {
-        dx = qx - km.centroids[cIdx][0]
-        dy = qy - km.centroids[cIdx][1]
-        d = dx * dx + dy * dy
-        if d < bestD {
-            bestD = d
-            bestC = cIdx
-        }
-    }
-    out = [float(bestC), float(len(km.centroids))]
-    for cIdx in range(len(km.centroids)) {
-        out.push(km.centroids[cIdx][0])
-        out.push(km.centroids[cIdx][1])
-    }
-    for i in range(len(labels)) { out.push(float(labels[i])) }
-    return out
-}
-
-## Fit up.ml PCA to reduce 4D feature vectors to 2D and project a live query vector.
-## @param q0 Query feature 0.
-## @param q1 Query feature 1.
-## @param q2 Query feature 2.
-## @param q3 Query feature 3.
-## @return List containing [projQ0, projQ1, ...16 projected 2D coordinates for 8 samples].
-func webDemoPca(q0: float, q1: float, q2: float, q3: float) -> List<float> {
-    xs = [
-        [1.0, 2.0, 0.5, -1.0],
-        [1.5, 2.8, 0.8, -1.4],
-        [2.0, 3.9, 1.1, -1.9],
-        [2.5, 4.7, 1.4, -2.5],
-        [-1.0, -1.8, -0.4, 1.1],
-        [-1.6, -3.1, -0.9, 1.6],
-        [-2.1, -4.0, -1.2, 2.2],
-        [-0.4, -0.7, 0.2, 0.5]
-    ]
-    pca = Pca(2)
-    pca.fit(xs, 30)
-    qProj = pca.transform([[q0, q1, q2, q3]])[0]
-    dsProj = pca.transform(xs)
-    out = [qProj[0], qProj[1]]
-    for i in range(len(dsProj)) {
-        out.push(dsProj[i][0])
-        out.push(dsProj[i][1])
-    }
-    return out
-}
-
-## Fit up.ml KnnClassifier on a 3-class 2D dataset and classify a live query point.
-## @param k Number of nearest neighbors (clamped to [1, 7]).
-## @param qx Query x coordinate.
-## @param qy Query y coordinate.
-## @return List containing [predClass, k, dClass0, dClass1, dClass2].
-func webDemoKnn(k: int, qx: float, qy: float) -> List<float> {
-    xs = [
-        [-1.2, -1.0], [-0.9, -1.3], [-1.4, -0.7],
-        [1.2, -0.9], [0.9, -1.2], [1.4, -0.6],
-        [0.0, 1.3], [-0.3, 1.0], [0.3, 1.1]
-    ]
-    ys = [0, 0, 0, 1, 1, 1, 2, 2, 2]
-    kk = max(1, min(7, k))
-    knn = KnnClassifier(kk)
-    knn.fit(xs, ys)
-    pred = knn.predict([[qx, qy]])[0]
-    minD = [1e9, 1e9, 1e9]
-    for i in range(len(xs)) {
-        dx = qx - xs[i][0]
-        dy = qy - xs[i][1]
-        d = sqrt(dx * dx + dy * dy)
-        cls = ys[i]
-        if d < minD[cls] { minD[cls] = d }
-    }
-    return [float(pred), float(kk), minD[0], minD[1], minD[2]]
-}
-
-## Train a real up.ml AutogradEngine 2-layer MLP on XOR and run separated eng.inference on a query point and 6x6 grid.
-## @param epochs Number of AdamW training epochs (clamped to [5, 120]).
-## @param lr Learning rate.
-## @param qx0 Query x0 coordinate in [-1, 1].
-## @param qx1 Query x1 coordinate in [-1, 1].
-## @return List containing [queryProb, finalLoss, accuracy, corner00, corner01, corner10, corner11, ...36 grid probs, ...lossCurve(10)].
-func webDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float> {
-    eng = AutogradEngine(deviceCpu(), 42)
-    fc1 = LinearLayer(eng, 2, 8)
-    fc2 = LinearLayer(eng, 8, 1)
-    ps = List<Tensor>()
-    ps.extend(fc1.params())
-    ps.extend(fc2.params())
-    opt = AdamWOptimizer(ps, mlClamp(lr, 0.005, 0.2), 0.9, 0.999, 1e-8, 0.01)
-    xs = eng.makeTensor([4, 2], [-0.8, -0.8, -0.8, 0.8, 0.8, -0.8, 0.8, 0.8], false)
-    ys = eng.makeTensor([4, 1], [0.0, 1.0, 1.0, 0.0], false)
-    ep = max(5, min(120, epochs))
-    stride = max(1, ep / 10)
-    lossHist = List<float>()
-    lastLoss = 0.0
-    for e in range(ep) {
-        eng.clearTape()
-        opt.zeroGrad()
-        h = eng.tanhAct(fc1.forward(eng, xs))
-        pred = eng.sigmoid(fc2.forward(eng, h))
-        loss = eng.mseLoss(pred, ys)
-        lastLoss = loss.item()
-        eng.backward(loss)
-        opt.step()
-        if (e % stride) == 0 && len(lossHist) < 10 { lossHist.push(lastLoss) }
-    }
-    while len(lossHist) < 10 { lossHist.push(lastLoss) }
-
-    # Separated zero-overhead inference mode (0 tape growth, 0 grad allocation)
-    qHolder = [0.0]
-    corners = listFill(4, 0.0)
-    grid = listFill(36, 0.0)
-    eng.inference { inf =>
-        qIn = inf.makeTensor([1, 2], [qx0, qx1], false)
-        qHolder[0] = inf.sigmoid(fc2.forward(inf, inf.tanhAct(fc1.forward(inf, qIn)))).item()
-        cOut = inf.sigmoid(fc2.forward(inf, inf.tanhAct(fc1.forward(inf, xs))))
-        for i in range(4) { corners[i] = cOut.data[i] }
-        gData = List<float>()
-        for gy in range(6) {
-            for gx in range(6) {
-                gData.push(-1.0 + (float(gx) + 0.5) * (2.0 / 6.0))
-                gData.push(1.0 - (float(gy) + 0.5) * (2.0 / 6.0))
-            }
-        }
-        gOut = inf.sigmoid(fc2.forward(inf, inf.tanhAct(fc1.forward(inf, inf.makeTensor([36, 2], gData, false)))))
-        for i in range(36) { grid[i] = gOut.data[i] }
-    }
-    ok = 0
-    targets = [0, 1, 1, 0]
-    for i in range(4) {
-        cls = 0
-        if corners[i] >= 0.5 { cls = 1 }
-        if cls == targets[i] { ok += 1 }
-    }
-    out = [qHolder[0], lastLoss, float(ok) / 4.0, corners[0], corners[1], corners[2], corners[3]]
-    for i in range(36) { out.push(grid[i]) }
-    for i in range(10) { out.push(lossHist[i]) }
-    return out
-}
-
-## Train a real up.ml AutogradEngine MLP on y = sin(pi * x) and evaluate in separated inference mode.
-## @param epochs Number of AdamW training epochs (clamped to [5, 120]).
-## @param lr Learning rate.
-## @param qx Query x in [-1, 1].
-## @return List containing [queryPred, trueSin, finalLoss, ...17 predicted curve values, ...10 loss curve samples].
-func webDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float> {
-    eng = AutogradEngine(deviceCpu(), 77)
-    fc1 = LinearLayer(eng, 1, 10)
-    fc2 = LinearLayer(eng, 10, 1)
-    ps = List<Tensor>()
-    ps.extend(fc1.params())
-    ps.extend(fc2.params())
-    opt = AdamWOptimizer(ps, mlClamp(lr, 0.005, 0.15), 0.9, 0.999, 1e-8, 0.005)
-    xVals = List<float>()
-    yVals = List<float>()
-    for i in range(17) {
-        xv = -0.92 + 1.92 * float(i) / 16.0
-        xVals.push(xv)
-        yVals.push(math.sin(3.141592653589793 * xv))
-    }
-    xs = eng.makeTensor([17, 1], xVals, false)
-    ys = eng.makeTensor([17, 1], yVals, false)
-    ep = max(5, min(120, epochs))
-    stride = max(1, ep / 10)
-    lossHist = List<float>()
-    lastLoss = 0.0
-    for e in range(ep) {
-        eng.clearTape()
-        opt.zeroGrad()
-        pred = fc2.forward(eng, eng.tanhAct(fc1.forward(eng, xs)))
-        loss = eng.mseLoss(pred, ys)
-        lastLoss = loss.item()
-        eng.backward(loss)
-        opt.step()
-        if (e % stride) == 0 && len(lossHist) < 10 { lossHist.push(lastLoss) }
-    }
-    while len(lossHist) < 10 { lossHist.push(lastLoss) }
-    qHolder = [0.0]
-    curve = listFill(17, 0.0)
-    eng.inference { inf =>
-        qHolder[0] = fc2.forward(inf, inf.tanhAct(fc1.forward(inf, inf.makeTensor([1, 1], [qx], false)))).item()
-        cOut = fc2.forward(inf, inf.tanhAct(fc1.forward(inf, xs)))
-        for i in range(17) { curve[i] = cOut.data[i] }
-    }
-    out = [qHolder[0], math.sin(3.141592653589793 * qx), lastLoss]
-    for i in range(17) { out.push(curve[i]) }
-    for i in range(10) { out.push(lossHist[i]) }
-    return out
-}
-
-## Run separated Module.infer() vs train() on a Sequential(Linear + BatchNorm1d + Dropout + Linear) model.
-## @param x0 Input feature 0.
-## @param x1 Input feature 1.
-## @param x2 Input feature 2.
-## @param x3 Input feature 3.
-## @return List containing [infer0, infer1, infer2, train0, train1, train2, maxDiffEvalVsInfer].
-func webDemoSequentialInfer(x0: float, x1: float, x2: float, x3: float) -> List<float> {
-    l1 = Linear(4, 8, true, 17)
-    bn = BatchNorm1d(8, 1e-5, 0.1)
-    dp = Dropout(0.25, 29)
-    l2 = Linear(8, 3, true, 31)
-    seq = Sequential()
-    _ = seq.add(l1.asModule()).add(bn.asModule()).add(dp.asModule()).add(l2.asModule())
-    # Warm up BatchNorm running statistics with a mini-batch in training mode
-    calib = Tensor(-1, [4, 4], [
-        0.5, -0.3, 0.8, -0.1,
-        -0.4, 0.9, -0.2, 0.6,
-        0.2, 0.1, -0.7, 0.4,
-        -0.8, -0.5, 0.3, -0.9
-    ], false, deviceCpu())
-    seq.train()
-    _ = seq.forward(calib)
-    x = Tensor(-1, [1, 4], [x0, x1, x2, x3], false, deviceCpu())
-    trOut = seq.forward(x)
-    infOut = seq.infer(x)
-    # Verify eval() + inferenceScope matches infer() bit-for-bit
-    seq.eval()
-    infOut2 = seq.infer(x)
-    maxDiff = 0.0
-    for i in range(3) {
-        d = abs(infOut.data[i] - infOut2.data[i])
-        if d > maxDiff { maxDiff = d }
-    }
-    return [infOut.data[0], infOut.data[1], infOut.data[2], trOut.data[0], trOut.data[1], trOut.data[2], maxDiff]
-}
-
-## Generate a canonical 8x8 binary pixel pattern for the SimpleCnn vision demo (0=Horizontal, 1=Vertical, 2=Cross, 3=Ring).
-## @param patternIdx Pattern index in [0, 3].
-## @return Flat 64-element float list representing the 8x8 image.
-func webDemoCnnPreset(patternIdx: int) -> List<float> {
-    img = listFill(64, 0.0)
-    for r in range(8) {
-        for cIdx in range(8) {
-            on = false
-            if patternIdx == 0 {
-                on = (r == 2 || r == 5) && cIdx >= 1 && cIdx <= 6
-            } else if patternIdx == 1 {
-                on = (cIdx == 2 || cIdx == 5) && r >= 1 && r <= 6
-            } else if patternIdx == 2 {
-                on = ((r == 3 || r == 4) && cIdx >= 1 && cIdx <= 6) || ((cIdx == 3 || cIdx == 4) && r >= 1 && r <= 6)
-            } else {
-                on = ((r == 1 || r == 6) && cIdx >= 1 && cIdx <= 6) || ((cIdx == 1 || cIdx == 6) && r >= 1 && r <= 6)
-            }
-            if on { img[r * 8 + cIdx] = 1.0 }
-        }
-    }
-    return img
-}
-
-## Train a real up.ml SimpleCnn (Conv2d + ReLU + MaxPool2d + Linear) on 4 geometric 8x8 patterns and classify an arbitrary 8x8 image.
-## @param pixels Flat 64-element 8x8 grayscale image in [0, 1].
-## @return List containing [predClass, prob0, prob1, prob2, prob3, logit0, logit1, logit2, logit3].
-func webDemoSimpleCnn(pixels: List<float>) -> List<float> {
-    eng = AutogradEngine(deviceCpu(), 101)
-    cnn = SimpleCnn(eng, 1, 8, 8, 4)
-    opt = AdamWOptimizer(cnn.params(), 0.04, 0.9, 0.999, 1e-8, 0.001)
-    p0 = eng.makeTensor([1, 8, 8], webDemoCnnPreset(0), false)
-    p1 = eng.makeTensor([1, 8, 8], webDemoCnnPreset(1), false)
-    p2 = eng.makeTensor([1, 8, 8], webDemoCnnPreset(2), false)
-    p3 = eng.makeTensor([1, 8, 8], webDemoCnnPreset(3), false)
-    imgs = [p0, p1, p2, p3]
-    for _ in range(14) {
-        for cls in range(4) {
-            eng.clearTape()
-            opt.zeroGrad()
-            logits = cnn.forward(eng, imgs[cls])
-            loss = eng.crossEntropyLoss(logits, [cls])
-            eng.backward(loss)
-            opt.step()
-        }
-    }
-    qBuf = listFill(64, 0.0)
-    lim = min(64, len(pixels))
-    for i in range(lim) { qBuf[i] = pixels[i] }
-    logitsOut = listFill(4, 0.0)
-    eng.inference { inf =>
-        qT = inf.makeTensor([1, 8, 8], qBuf, false)
-        lg = cnn.forward(inf, qT)
-        for i in range(4) { logitsOut[i] = lg.data[i] }
-    }
-    maxL = logitsOut[0]
-    for i in range(1, 4) { if logitsOut[i] > maxL { maxL = logitsOut[i] } }
-    exps = listFill(4, 0.0)
-    sumE = 0.0
-    for i in range(4) {
-        exps[i] = math.exp(logitsOut[i] - maxL)
-        sumE += exps[i]
-    }
-    bestCls = 0
-    for i in range(1, 4) {
-        if logitsOut[i] > logitsOut[bestCls] { bestCls = i }
-    }
-    return [
-        float(bestCls),
-        exps[0] / sumE, exps[1] / sumE, exps[2] / sumE, exps[3] / sumE,
-        logitsOut[0], logitsOut[1], logitsOut[2], logitsOut[3]
-    ]
-}
-
-## Run live sequence inference across up.ml RnnLayer, LstmLayer, and GruLayer on a 4-step input waveform.
-## @param s0 Step 0 scalar input.
-## @param s1 Step 1 scalar input.
-## @param s2 Step 2 scalar input.
-## @param s3 Step 3 scalar input.
-## @return List containing [rnnMean, rnnH0, rnnH1, lstmMean, lstmH0, lstmH1, gruMean, gruH0, gruH1].
-func webDemoSequenceModels(s0: float, s1: float, s2: float, s3: float) -> List<float> {
-    eng = AutogradEngine(deviceCpu(), 55)
-    rnn = RnnLayer(eng, 2, 4)
-    lstm = LstmLayer(eng, 2, 4)
-    gru = GruLayer(eng, 2, 4)
-    vals = [s0, s1, s2, s3]
-    rnnOut = listFill(4, 0.0)
-    lstmOut = listFill(4, 0.0)
-    gruOut = listFill(4, 0.0)
-    eng.inference { inf =>
-        steps = List<Tensor>()
-        for i in range(4) {
-            v = vals[i]
-            steps.push(inf.makeTensor([1, 2], [v, v * v], false))
-        }
-        rH = rnn.forwardSeq(inf, steps)
-        lH = lstm.forwardSeq(inf, steps)
-        gH = gru.forwardSeq(inf, steps)
-        for j in range(4) {
-            rnnOut[j] = rH.data[j]
-            lstmOut[j] = lH.data[j]
-            gruOut[j] = gH.data[j]
-        }
-    }
-    rMean = (rnnOut[0] + rnnOut[1] + rnnOut[2] + rnnOut[3]) * 0.25
-    lMean = (lstmOut[0] + lstmOut[1] + lstmOut[2] + lstmOut[3]) * 0.25
-    gMean = (gruOut[0] + gruOut[1] + gruOut[2] + gruOut[3]) * 0.25
-    return [rMean, rnnOut[0], rnnOut[1], lMean, lstmOut[0], lstmOut[1], gMean, gruOut[0], gruOut[1]]
-}
-
-## Run live MultiheadAttention (Flash Attention), RoPE, SwiGLU, and TransformerBlock inference with attention weight heatmap.
-## @param seqLen Sequence length (clamped to [2, 6]).
-## @param causalInt Non-zero to enable causal masking.
-## @param inputScale Input signal scale.
-## @return List containing [seqLen, mhaL2, tbL2, swigluL2, flashVsManualDiff, ...seqLen*seqLen head-0 attention weights].
-func webDemoTransformerAttention(seqLen: int, causalInt: int, inputScale: float) -> List<float> {
-    tLen = max(2, min(6, seqLen))
-    causal = causalInt != 0
-    dModel = 8
-    nHeads = 2
-    headDim = 4
-    x = randn([tLen, dModel], 19, mlClamp(inputScale, 0.1, 2.0), false)
-    rope = RoPE(headDim, 16, 10000.0)
-    mha = MultiheadAttention(dModel, nHeads, 0.0, causal, 23)
-    mha.sdpa.training = false
-    swiglu = SwiGLU(dModel, 16, 31)
-    mhaOutBuf = listFill(tLen * dModel, 0.0)
-    swigluOutBuf = listFill(tLen * dModel, 0.0)
-    flashOutBuf = listFill(tLen * dModel, 0.0)
-    inferenceScope {
-        mo = mha.forward(x)
-        so = swiglu.forward(mo)
-        q4 = mha.wq.forward(x).reshape([1, tLen, nHeads, headDim]).permute([0, 2, 1, 3])
-        _ = rope.forward(q4, 0)
-        q2 = mha.wq.forward(x)
-        k2 = mha.wk.forward(x)
-        v2 = mha.wv.forward(x)
-        fo = flashMultiHeadAttention(q2, k2, v2, nHeads, causal, 4)
-        for i in range(len(mo.data)) {
-            mhaOutBuf[i] = mo.data[i]
-            swigluOutBuf[i] = so.data[i]
-            flashOutBuf[i] = fo.data[i]
-        }
-    }
-    eng = AutogradEngine(deviceCpu(), 29)
-    tb = TransformerBlock(eng, dModel, 16)
-    tbOut = listFill(tLen * dModel, 0.0)
-    eng.inference { inf =>
-        tx = inf.makeTensor([tLen, dModel], x.data.clone(), false)
-        ty = tb.forward(inf, tx)
-        for i in range(ty.size) { tbOut[i] = ty.data[i] }
-    }
-    # Compute explicit head-0 attention probabilities for heatmap visualization & flash parity check
-    qProj = mha.wq.forward(x)
-    kProj = mha.wk.forward(x)
-    vProj = mha.wv.forward(x)
-    invScale = 1.0 / sqrt(float(headDim))
-    attnMap = listFill(tLen * tLen, 0.0)
-    maxDiff = 0.0
-    for qi in range(tLen) {
-        limit = tLen
-        if causal { limit = qi + 1 }
-        scores = listFill(tLen, -1e9)
-        maxS = -1e9
-        for ki in range(limit) {
-            dot = 0.0
-            for d in range(headDim) {
-                dot += qProj.data[qi * dModel + d] * kProj.data[ki * dModel + d]
-            }
-            sc = dot * invScale
-            scores[ki] = sc
-            if sc > maxS { maxS = sc }
-        }
-        sumE = 0.0
-        for ki in range(limit) {
-            w = math.exp(scores[ki] - maxS)
-            attnMap[qi * tLen + ki] = w
-            sumE += w
-        }
-        for ki in range(limit) {
-            attnMap[qi * tLen + ki] = attnMap[qi * tLen + ki] / sumE
-        }
-        for d in range(headDim) {
-            acc = 0.0
-            for ki in range(limit) {
-                acc += attnMap[qi * tLen + ki] * vProj.data[ki * dModel + d]
-            }
-            diff = abs(acc - flashOutBuf[qi * dModel + d])
-            if diff > maxDiff { maxDiff = diff }
-        }
-    }
-    mhaL2 = 0.0
-    tbL2 = 0.0
-    sgL2 = 0.0
-    for i in range(len(mhaOutBuf)) {
-        mhaL2 += mhaOutBuf[i] * mhaOutBuf[i]
-        tbL2 += tbOut[i] * tbOut[i]
-        sgL2 += swigluOutBuf[i] * swigluOutBuf[i]
-    }
-    out = [float(tLen), sqrt(mhaL2), sqrt(tbL2), sqrt(sgL2), maxDiff]
-    for i in range(len(attnMap)) { out.push(attnMap[i]) }
-    return out
-}
-
-## Run real up.ml LlmModel KV-cache inference & token sampling for Llama 3 (0), Qwen 3 (1), or Gemma 3 (2).
-## @param familyIdx Architecture index: 0=Llama 3, 1=Qwen 3 (QK-Norm), 2=Gemma 3 (GeGLU + Post-Norms).
-## @param promptTokens Input token IDs in [0, 31].
-## @param maxNew Number of new tokens to decode (clamped to [1, 10]).
-## @param temperature Sampling temperature.
-## @param topK Top-K cutoff.
-## @param topP Nucleus Top-P cutoff.
-## @param seed Deterministic RNG seed.
-## @return List containing [numGenerated, ...generatedTokens, ...top8 (tokenId, prob, logit) triples].
-func webDemoLlmGenerate(familyIdx: int, promptTokens: List<int>, maxNew: int, temperature: float, topK: int, topP: float, seed: int) -> List<float> {
-    vocab = 32
-    cfg = llamaConfig(vocab, 16, 32, 2, 4, 2)
-    if familyIdx == 1 {
-        cfg = qwenConfig(vocab, 16, 32, 2, 4, 2, true)
-    } else if familyIdx == 2 {
-        cfg = gemmaConfig(vocab, 16, 32, 2, 4, 2)
-    }
-    model = LlmModel(cfg, deviceCpu(), 42)
-    pToks = List<int>()
-    for i in range(len(promptTokens)) {
-        tid = promptTokens[i] % vocab
-        if tid < 0 { tid = -tid }
-        pToks.push(tid)
-    }
-    if len(pToks) == 0 { pToks.push(0); pToks.push(1) }
-    nNew = max(1, min(10, maxNew))
-    temp = mlClamp(temperature, 0.1, 2.5)
-    tk = max(1, min(vocab, topK))
-    tp = mlClamp(topP, 0.1, 1.0)
-    gen = llmGenerateSampled(model, pToks, nNew, temp, tk, tp, seed)
-
-    # Also compute exact next-token logit distribution on the prompt via KvCache
-    cache = KvCache(cfg.numLayers)
-    logits = listFill(vocab, 0.0)
-    for i in range(len(pToks)) {
-        logits = model.forwardToken(pToks[i], i, cache)
-    }
-    maxL = logits[0]
-    for i in range(1, vocab) { if logits[i] > maxL { maxL = logits[i] } }
-    probs = listFill(vocab, 0.0)
-    sumP = 0.0
-    for i in range(vocab) {
-        probs[i] = math.exp((logits[i] - maxL) / temp)
-        sumP += probs[i]
-    }
-    for i in range(vocab) { probs[i] = probs[i] / sumP }
-
-    # Pick top 8 tokens by logit
-    used = listFill(vocab, 0)
-    topIds = List<int>()
-    for _ in range(8) {
-        best = -1
-        bestV = -1e18
-        for i in range(vocab) {
-            if used[i] == 0 && logits[i] > bestV {
-                bestV = logits[i]
-                best = i
-            }
-        }
-        if best >= 0 {
-            used[best] = 1
-            topIds.push(best)
-        }
-    }
-
-    out = [float(len(gen))]
-    for i in range(len(gen)) { out.push(float(gen[i])) }
-    for i in range(len(topIds)) {
-        tid = topIds[i]
-        out.push(float(tid))
-        out.push(probs[tid])
-        out.push(logits[tid])
-    }
-    return out
-}
-
-## Run live PEFT adapter inference comparing Base Linear, LoRALinear, DoRALinear, QLoRALinear, RewardModelHead, and DPO loss.
-## @param rank Adapter rank (clamped to [1, 8]).
-## @param alpha LoRA scaling alpha.
-## @param x0 Input feature 0.
-## @param x1 Input feature 1.
-## @param x2 Input feature 2.
-## @param x3 Input feature 3.
-## @return List containing [baseOut0, loraOut0, doraOut0, qloraOut0, rewardScore, dpoLoss, trainablePct].
-func webDemoPeftAdapters(rank: int, alpha: float, x0: float, x1: float, x2: float, x3: float) -> List<float> {
-    eng = AutogradEngine(deviceCpu(), 61)
-    r = max(1, min(8, rank))
-    al = mlClamp(alpha, 1.0, 32.0)
-    dim = 16
-    baseW = eng.randnTensor([dim, dim], 0.15, false)
-    lora = LoRALinear(eng, baseW, r, al)
-    dora = DoRALinear(eng, baseW, r, al)
-    qlora = QLoRALinear(eng, baseW.data.clone(), dim, dim, r, al, 8)
-    rm = RewardModelHead(eng, dim)
-
-    # Run 3 quick LoRA adaptation steps so adapter B is non-zero and shifts output measurably
-    opt = AdamWOptimizer(lora.trainableParams(), 0.05, 0.9, 0.999, 1e-8, 0.0)
-    xFull = listFill(dim, 0.0)
-    xFull[0] = x0; xFull[1] = x1; xFull[2] = x2; xFull[3] = x3
-    for i in range(4, dim) { xFull[i] = xFull[i % 4] * 0.5 }
-    xT = eng.makeTensor([1, dim], xFull, false)
-    tgt = eng.ones([1, dim], false)
-    for _ in range(3) {
-        eng.clearTape()
-        opt.zeroGrad()
-        y = lora.forward(eng, xT)
-        loss = eng.mseLoss(y, tgt)
-        eng.backward(loss)
-        opt.step()
-    }
-    res5 = listFill(5, 0.0)
-    eng.inference { inf =>
-        baseY = inf.matmul(xT, baseW)
-        loraY = lora.forward(inf, xT)
-        doraY = dora.forward(inf, xT)
-        qloraY = qlora.forward(inf, xT)
-        rew = rm.score(inf, loraY)
-        res5[0] = baseY.data[0]
-        res5[1] = loraY.data[0]
-        res5[2] = doraY.data[0]
-        res5[3] = qloraY.data[0]
-        res5[4] = rew.item()
-    }
-    dpo = dpoLossScalar(-1.2 + res5[1] * 0.1, -3.1, -1.5, -3.0, 0.1)
-    trainablePct = 100.0 * float(2 * dim * r) / float(dim * dim)
-    return [res5[0], res5[1], res5[2], res5[3], res5[4], dpo, trainablePct]
-}
-
-## Train QLearningAgent (0) or SarsaAgent (1) on GridWorldEnv(4x4) and return learned policy, value map, and greedy rollout.
-## @param algoIdx 0 for Q-Learning, 1 for SARSA.
-## @param episodes Number of training episodes (clamped to [10, 200]).
-## @return List containing [algoIdx, rolloutSteps, reachedGoal, ...16 greedy actions, ...16 max-Q values].
-func webDemoRlGridWorld(algoIdx: int, episodes: int) -> List<float> {
-    env = GridWorldEnv(4, 4, 40)
-    ep = max(10, min(200, episodes))
-    actions = listFill(16, 0.0)
-    values = listFill(16, 0.0)
-    if algoIdx == 1 {
-        ag = SarsaAgent(16, 4, 0.25, 0.95, 19)
-        for e in range(ep) {
-            eps = max(0.05, 0.6 - 0.55 * float(e) / float(ep))
-            s = env.reset()
-            a = ag.selectAction(s, eps)
-            for _ in range(40) {
-                stepRes = env.step(a)
-                ns = int(stepRes[0])
-                rew = stepRes[1]
-                done = stepRes[2] > 0.5
-                na = ag.selectAction(ns, eps)
-                _ = ag.update(s, a, rew, ns, na, done)
-                s = ns
-                a = na
-                if done { break }
-            }
-        }
-        for s in range(16) {
-            bestA = 0
-            bestQ = ag.qTable[s * 4]
-            for a in range(1, 4) {
-                if ag.qTable[s * 4 + a] > bestQ {
-                    bestQ = ag.qTable[s * 4 + a]
-                    bestA = a
-                }
-            }
-            actions[s] = float(bestA)
-            values[s] = bestQ
-        }
-    } else {
-        ag = QLearningAgent(16, 4, 0.25, 0.95, 11)
-        for e in range(ep) {
-            eps = max(0.05, 0.6 - 0.55 * float(e) / float(ep))
-            s = env.reset()
-            for _ in range(40) {
-                a = ag.selectAction(s, eps)
-                stepRes = env.step(a)
-                ns = int(stepRes[0])
-                rew = stepRes[1]
-                done = stepRes[2] > 0.5
-                _ = ag.update(s, a, rew, ns, done)
-                s = ns
-                if done { break }
-            }
-        }
-        for s in range(16) {
-            bestA = 0
-            bestQ = ag.qTable[s * 4]
-            for a in range(1, 4) {
-                if ag.qTable[s * 4 + a] > bestQ {
-                    bestQ = ag.qTable[s * 4 + a]
-                    bestA = a
-                }
-            }
-            actions[s] = float(bestA)
-            values[s] = bestQ
-        }
-    }
-    # Evaluate greedy rollout
-    curS = env.reset()
-    rSteps = 0
-    reached = 0.0
-    for _ in range(20) {
-        a = int(actions[curS])
-        sr = env.step(a)
-        curS = int(sr[0])
-        rSteps += 1
-        if curS == 15 {
-            reached = 1.0
-            break
-        }
-    }
-    out = [float(algoIdx), float(rSteps), reached]
-    for s in range(16) { out.push(actions[s]) }
-    for s in range(16) { out.push(values[s]) }
-    return out
-}
-
-## Run live RL rollout across CartPoleEnv + DQN/PPO (0), ContinuousPendulumEnv + SAC (1), or BanditEnv (2).
-## @param envIdx Environment selector: 0=CartPole(DQN+PPO), 1=Pendulum(SAC), 2=Multi-Armed Bandit.
-## @param steps Rollout steps (clamped to [5, 30]).
-## @return List containing [envIdx, totalReward, nSteps, ...step trajectory metric values].
-func webDemoRlControl(envIdx: int, steps: int) -> List<float> {
-    nS = max(5, min(30, steps))
-    eng = AutogradEngine(deviceCpu(), 42)
-    traj = List<float>()
-    totalRew = 0.0
-    if envIdx == 1 {
-        env = ContinuousPendulumEnv(nS)
-        sac = SacAgent(eng, 3, 8, 2.0, 0.2, 0.005)
-        st = env.reset()
-        for _ in range(nS) {
-            torque = sac.sampleAction(st, 0.1)
-            res = env.step(torque)
-            st = [res[0], res[1], res[2]]
-            rew = res[3]
-            totalRew += rew
-            traj.push(st[0])
-        }
-    } else if envIdx == 2 {
-        bandit = BanditEnv([0.2, 0.5, 0.85, 0.4], 73)
-        counts = [0, 0, 0, 0]
-        means = [0.0, 0.0, 0.0, 0.0]
-        for t in range(nS) {
-            arm = t % 4
-            if t >= 4 {
-                bestA = 0
-                for a in range(1, 4) { if means[a] > means[bestA] { bestA = a } }
-                arm = bestA
-            }
-            rew = bandit.step(arm)
-            counts[arm] = counts[arm] + 1
-            means[arm] = means[arm] + (rew - means[arm]) / float(counts[arm])
-            totalRew += rew
-            traj.push(rew)
-        }
-    } else {
-        env = CartPoleEnv()
-        dqn = DqnAgent(eng, 4, 8, 2, 0.01)
-        _ = PpoAgent(eng, 4, 8, 2, 0.005, 0.2, 2)
-        st = env.reset()
-        for _ in range(nS) {
-            act = dqn.selectAction(st, 0.05)
-            res = env.step(act)
-            st = [res[0], res[1], res[2], res[3]]
-            rew = res[4]
-            totalRew += rew
-            traj.push(st[2])
-            if res[5] > 0.5 { st = env.reset() }
-        }
-    }
-    out = [float(envIdx), totalRew, float(len(traj))]
-    for i in range(len(traj)) { out.push(traj[i]) }
-    return out
-}
-
-## Compare FP64 dense matvec vs up.ml QuantizedLinearInt8 and QuantizedLinearInt4 on live inputs with EdgeServingEngine.
-## @param x0 Input element 0.
-## @param x1 Input element 1.
-## @param x2 Input element 2.
-## @param x3 Input element 3.
-## @return List containing [fp64_0, int8_0, int4_0, int8Mse, int4Mse, int8Ratio, int4Ratio, int8MaxErr, int4MaxErr].
-func webDemoQuantServing(x0: float, x1: float, x2: float, x3: float) -> List<float> {
-    outDim = 32
-    inDim = 32
-    w = llmInitWeights(outDim * inDim, 33)
-    q8 = QuantizedLinearInt8(w, outDim, inDim)
-    q4 = QuantizedLinearInt4(w, outDim, inDim, 16)
-    srv = EdgeServingEngine("upml-web-int4", 2048)
-    _ = srv.formatCompletionResponse("web-1", "ok", 4, 1)
-    x = listFill(inDim, 0.0)
-    base4 = [x0, x1, x2, x3]
-    for i in range(inDim) { x[i] = base4[i % 4] }
-    fpOut = listFill(outDim, 0.0)
-    for r in range(outDim) {
-        acc = 0.0
-        for col in range(inDim) { acc += w[r * inDim + col] * x[col] }
-        fpOut[r] = acc
-    }
-    y8 = q8.matvec(x)
-    y4 = q4.matvec(x)
-    err8 = 0.0
-    err4 = 0.0
-    for r in range(outDim) {
-        d8 = abs(fpOut[r] - y8[r])
-        d4 = abs(fpOut[r] - y4[r])
-        if d8 > err8 { err8 = d8 }
-        if d4 > err4 { err4 = d4 }
-    }
-    return [
-        fpOut[0], y8[0], y4[0],
-        q8.dequantizeMse(w), q4.dequantizeMse(w),
-        q8.compressionRatio(), q4.compressionRatio(),
-        err8, err4
-    ]
-}
-
-## Build, fuse (optimizeGraph), serialize (.upgraph & ONNX), decode, and run GraphInferenceSession + LazyTensor fusion live.
-## @param x0 Input feature 0.
-## @param x1 Input feature 1.
-## @param x2 Input feature 2.
-## @param x3 Input feature 3.
-## @param actIdx Activation index: 0=Gelu, 1=Relu, 2=Silu.
-## @return List containing [out0, out1, origNodes, optNodes, upgraphBytes, onnxBytes, eagerVsLazyDiff].
-func webDemoUpGraphRuntime(x0: float, x1: float, x2: float, x3: float, actIdx: int) -> List<float> {
-    actOp = "Gelu"
-    if actIdx == 1 { actOp = "Relu" }
-    else if actIdx == 2 { actOp = "Silu" }
-    g = ModelGraph("web_mlp_demo", 1)
-    _ = g.addInput("x", GraphDType.F32, [1, 4])
-    _ = g.addWeight("w", [4, 2], [0.6, -0.4, 0.3, 0.5, -0.2, 0.7, 0.4, -0.3], WeightEncoding.Int4Symmetric)
-    _ = g.addWeight("b", [2], [0.15, -0.10], WeightEncoding.RawF32)
-    _ = g.addNode(GraphNode("mm", "MatMul", ["x", "w"], ["h0"]))
-    _ = g.addNode(GraphNode("ad", "Add", ["h0", "b"], ["h1"]))
-    _ = g.addNode(GraphNode("ac", actOp, ["h1"], ["y"]))
-    _ = g.addOutput("y", GraphDType.F32, [1, 2])
-
-    origNodes = len(g.nodes)
-    optG = optimizeModelGraph(g, "auto")
-    optNodes = len(optG.nodes)
-
-    upBytes = encodeUpGraph(optG)
-    decG = decodeUpGraph(upBytes)
-    onnxBytes = exportToOnnxBytes(g)
-
-    sess = GraphInferenceSession(decG)
-    feeds = Map<str, List<float>>()
-    feeds["x"] = [x0, x1, x2, x3]
-    outs = sess.run(feeds)
-    yVals = outs["y"]
-
-    # Also verify LazyTensor fused evaluation vs eager execution
-    lx = Tensor(-1, [1, 4], [x0, x1, x2, x3], false, deviceCpu())
-    lzOut = LazyTensor(lx).mulScalar(1.5).addScalar(0.25).relu().eval()
-    maxLzDiff = 0.0
-    for i in range(4) {
-        eagerV = lx.data[i] * 1.5 + 0.25
-        if eagerV < 0.0 { eagerV = 0.0 }
-        d = abs(eagerV - lzOut.data[i])
-        if d > maxLzDiff { maxLzDiff = d }
-    }
-    return [yVals[0], yVals[1], float(origNodes), float(optNodes), float(upBytes.len()), float(onnxBytes.len()), maxLzDiff]
-}
-
-## Fit up.ml LinearRegression on custom user-supplied 1D (x, y) points and predict queryX.
-## @param xsFlat Flat list of 1D x coordinates.
-## @param ys Corresponding target y values.
-## @param queryX Query x coordinate to predict.
-## @param l2Reg L2 Ridge penalty.
-## @param epochs Number of gradient descent epochs.
-## @return List containing [predQuery, slope, bias, r2Score].
-func webDemoLinearRegressionCustom(xsFlat: List<float>, ys: List<float>, queryX: float, l2Reg: float, epochs: int) -> List<float> {
-    n = min(len(xsFlat), len(ys))
-    if n < 2 {
-        return webDemoLinearRegression(queryX, l2Reg, epochs)
-    }
-    xs = List<List<float>>()
-    yClean = List<float>()
-    for i in range(n) {
-        xs.push([xsFlat[i]])
-        yClean.push(ys[i])
-    }
-    model = LinearRegression(l2Reg, 0.0)
-    ep = max(40, min(600, epochs))
-    model.fit(xs, yClean, 0.025, ep)
-    preds = model.predict(xs)
-    qPred = model.predict([[queryX]])[0]
-    meanY = 0.0
-    for i in range(n) { meanY += yClean[i] }
-    meanY = meanY / float(n)
-    ssTot = 0.0
-    ssRes = 0.0
-    for i in range(n) {
-        d1 = yClean[i] - meanY
-        d2 = yClean[i] - preds[i]
-        ssTot += d1 * d1
-        ssRes += d2 * d2
-    }
-    r2 = 1.0 - ssRes / max(1e-9, ssTot)
-    return [qPred, model.weights[0], model.bias, r2]
-}
-
-## Fit up.ml LogisticRegression on custom user-supplied 2D points and evaluate a live 6x6 probability boundary.
-## @param xsFlat Flat interleaved [x0, y0, x1, y1, ...] coordinates.
-## @param ys Binary class labels (0 or 1) for each point.
-## @param qx Query x coordinate.
-## @param qy Query y coordinate.
-## @param epochs Gradient descent epochs.
-## @return List containing [qProb, qCls, accuracy, w0, w1, bias, ...36 grid probabilities].
-func webDemoLogisticRegressionCustom(xsFlat: List<float>, ys: List<int>, qx: float, qy: float, epochs: int) -> List<float> {
-    n = min(len(xsFlat) / 2, len(ys))
-    if n < 2 {
-        return webDemoLogisticRegression(qx, qy, epochs)
-    }
-    xs = List<List<float>>()
-    yClean = List<int>()
-    for i in range(n) {
-        xs.push([xsFlat[i * 2], xsFlat[i * 2 + 1]])
-        yClean.push(ys[i] > 0 ? 1 : 0)
-    }
-    model = LogisticRegression(0.01)
-    model.fit(xs, yClean, 0.35, max(20, min(400, epochs)))
-    qProb = model.predictProba([[qx, qy]])[0]
-    qCls = float(model.predict([[qx, qy]])[0])
-    preds = model.predict(xs)
-    ok = 0
-    for i in range(n) {
-        if preds[i] == yClean[i] { ok += 1 }
-    }
-    acc = float(ok) / float(n)
-    out = [qProb, qCls, acc, model.weights[0], model.weights[1], model.bias]
-    for gy in range(6) {
-        for gx in range(6) {
-            px = -1.6 + (float(gx) + 0.5) * (3.2 / 6.0)
-            py = 1.6 - (float(gy) + 0.5) * (3.2 / 6.0)
-            out.push(model.predictProba([[px, py]])[0])
-        }
-    }
-    return out
-}
-
-## Fit up.ml KMeans clustering on custom user-supplied 2D points and classify a live query point.
-## @param ptsFlat Flat interleaved [x0, y0, x1, y1, ...] point coordinates.
-## @param k Number of clusters (clamped to [2, 4]).
-## @param maxIter Maximum Lloyd iterations.
-## @param qx Query x coordinate.
-## @param qy Query y coordinate.
-## @return List containing [queryCluster, k, ...2*k centroid coords, ...n sample labels].
-func webDemoKMeansCustom(ptsFlat: List<float>, k: int, maxIter: int, qx: float, qy: float) -> List<float> {
-    n = len(ptsFlat) / 2
-    kk = max(2, min(4, k))
-    if n < kk {
-        return webDemoKMeans(kk, maxIter, qx, qy)
-    }
-    pts = List<List<float>>()
-    for i in range(n) {
-        pts.push([ptsFlat[i * 2], ptsFlat[i * 2 + 1]])
-    }
-    km = KMeans(kk)
-    labels = km.fit(pts, max(5, min(60, maxIter)))
-    bestC = 0
-    bestD = 1e18
-    for cIdx in range(len(km.centroids)) {
-        dx = qx - km.centroids[cIdx][0]
-        dy = qy - km.centroids[cIdx][1]
-        d = dx * dx + dy * dy
-        if d < bestD {
-            bestD = d
-            bestC = cIdx
-        }
-    }
-    out = [float(bestC), float(len(km.centroids))]
-    for cIdx in range(len(km.centroids)) {
-        out.push(km.centroids[cIdx][0])
-        out.push(km.centroids[cIdx][1])
-    }
-    for i in range(len(labels)) { out.push(float(labels[i])) }
-    return out
-}
-
-## Run up.ml KnnClassifier and return per-sample distances for interactive k-NN neighborhood visualization.
-## @param k Number of nearest neighbors (clamped to [1, 7]).
-## @param qx Query x coordinate.
-## @param qy Query y coordinate.
-## @return List containing [predClass, k, dClass0, dClass1, dClass2, ...9 distances to each training sample].
-func webDemoKnnDetailed(k: int, qx: float, qy: float) -> List<float> {
-    xs = [
-        [-1.2, -1.0], [-0.9, -1.3], [-1.4, -0.7],
-        [1.2, -0.9], [0.9, -1.2], [1.4, -0.6],
-        [0.0, 1.3], [-0.3, 1.0], [0.3, 1.1]
-    ]
-    ys = [0, 0, 0, 1, 1, 1, 2, 2, 2]
-    kk = max(1, min(7, k))
-    knn = KnnClassifier(kk)
-    knn.fit(xs, ys)
-    pred = knn.predict([[qx, qy]])[0]
-    minD = [1e9, 1e9, 1e9]
-    dists = List<float>()
-    for i in range(len(xs)) {
-        dx = qx - xs[i][0]
-        dy = qy - xs[i][1]
-        d = sqrt(dx * dx + dy * dy)
-        dists.push(d)
-        cls = ys[i]
-        if d < minD[cls] { minD[cls] = d }
-    }
-    out = [float(pred), float(kk), minD[0], minD[1], minD[2]]
-    for i in range(len(dists)) { out.push(dists[i]) }
-    return out
-}
-
 ## Stateful browser-ready SimpleCnn session separating one-time training from sub-millisecond eng.inference predictions.
 class WebCnnSession {
     eng: AutogradEngine
@@ -1085,10 +55,10 @@ class WebCnnSession {
     ## @param epochs Number of training epochs to execute (clamped to [1, 30]).
     ## @return List containing [lastLoss, trainAccuracy, totalTrainedEpochs].
     func train(epochs: int) -> List<float> {
-        p0 = this.eng.makeTensor([1, 8, 8], webDemoCnnPreset(0), false)
-        p1 = this.eng.makeTensor([1, 8, 8], webDemoCnnPreset(1), false)
-        p2 = this.eng.makeTensor([1, 8, 8], webDemoCnnPreset(2), false)
-        p3 = this.eng.makeTensor([1, 8, 8], webDemoCnnPreset(3), false)
+        p0 = this.eng.makeTensor([1, 8, 8], mlDemoCnnPreset(0), false)
+        p1 = this.eng.makeTensor([1, 8, 8], mlDemoCnnPreset(1), false)
+        p2 = this.eng.makeTensor([1, 8, 8], mlDemoCnnPreset(2), false)
+        p3 = this.eng.makeTensor([1, 8, 8], mlDemoCnnPreset(3), false)
         imgs = [p0, p1, p2, p3]
         ep = max(1, min(30, epochs))
         for _ in range(ep) {
@@ -1107,7 +77,7 @@ class WebCnnSession {
         }
         ok = 0
         for cls in range(4) {
-            res = this.predict(webDemoCnnPreset(cls))
+            res = this.predict(mlDemoCnnPreset(cls))
             if int(res[0]) == cls { ok += 1 }
         }
         return [this.lastLoss, float(ok) / 4.0, float(this.trainedEpochs)]
@@ -1146,327 +116,199 @@ class WebCnnSession {
     }
 }
 
-## Run Sequential(Linear + BatchNorm1d + Dropout + Linear) with interactive dropout rate and RNG seed to contrast stochastic train() vs deterministic infer().
+## Train a real LinearRegression model with configurable L2 penalty and epochs, returning fitted slope, intercept, R2, query prediction, and 6 curve points.
+## @param queryX Input x value to predict with the trained model.
+## @param l2Reg Non-negative L2 ridge regularization penalty.
+## @param epochs Number of gradient descent epochs (clamped to [10, 600]).
+## @return List containing [predQuery, slope, intercept, r2, y(0), y(2), y(4), y(6), y(8), y(10)].
+func webDemoLinearRegression(queryX: float, l2Reg: float, epochs: int) -> List<float> { return mlDemoLinearRegression(queryX, l2Reg, epochs) }
+
+## Fit a LinearRegression model on caller-supplied (x, y) points so interactive chart clicks retrain live.
+## @param xsFlat 1D list of training x values.
+## @param ys 1D list of training y values matching xsFlat.
+## @param queryX Input x value to predict with the fitted model.
+## @param l2Reg Non-negative L2 ridge regularization penalty.
+## @param epochs Number of gradient descent epochs (clamped to [10, 600]).
+## @return List containing [predQuery, slope, intercept, r2, y(0), y(2), y(4), y(6), y(8), y(10)].
+func webDemoLinearRegressionCustom(xsFlat: List<float>, ys: List<float>, queryX: float, l2Reg: float, epochs: int) -> List<float> { return mlDemoLinearRegressionCustom(xsFlat, ys, queryX, l2Reg, epochs) }
+
+## Train a real LogisticRegression binary classifier on two 2D clusters and evaluate a query point (qx, qy) plus a 5x5 probability grid.
+## @param qx Query x-coordinate in [-3, 3].
+## @param qy Query y-coordinate in [-3, 3].
+## @param epochs Training epochs (clamped to [20, 400]).
+## @return List containing [queryProb, w0, w1, bias, trainAcc, ...25 probability grid values].
+func webDemoLogisticRegression(qx: float, qy: float, epochs: int) -> List<float> { return mlDemoLogisticRegression(qx, qy, epochs) }
+
+## Fit LogisticRegression on caller-supplied 2D labeled points so interactive point placement shifts the live decision boundary.
+## @param xsFlat Flattened [x0, y0, x1, y1, ...] 2D coordinates.
+## @param ys Binary labels (0 or 1) for each point.
+## @param qx Query x-coordinate.
+## @param qy Query y-coordinate.
+## @param epochs Training epochs (clamped to [20, 400]).
+## @return List containing [queryProb, w0, w1, bias, trainAcc, ...25 probability grid values].
+func webDemoLogisticRegressionCustom(xsFlat: List<float>, ys: List<int>, qx: float, qy: float, epochs: int) -> List<float> { return mlDemoLogisticRegressionCustom(xsFlat, ys, qx, qy, epochs) }
+
+## Fit a real KMeans clustering model on a 16-point 2D dataset and classify a query point (qx, qy).
+## @param k Number of clusters (clamped to [2, 4]).
+## @param maxIter Maximum Lloyd iterations (clamped to [1, 50]).
+## @param qx Query x-coordinate.
+## @param qy Query y-coordinate.
+## @return List containing [assignedCluster, k, c0x, c0y, ..., c(k-1)x, c(k-1)y, ...16 point cluster labels].
+func webDemoKMeans(k: int, maxIter: int, qx: float, qy: float) -> List<float> { return mlDemoKMeans(k, maxIter, qx, qy) }
+
+## Fit KMeans on caller-supplied 2D points so users can click to add data points and watch centroids move live.
+## @param ptsFlat Flattened [x0, y0, x1, y1, ...] 2D coordinates.
+## @param k Number of clusters (clamped to [2, 4]).
+## @param maxIter Maximum Lloyd iterations (clamped to [1, 50]).
+## @param qx Query x-coordinate.
+## @param qy Query y-coordinate.
+## @return List containing [assignedCluster, k, c0x, c0y, ..., c(k-1)x, c(k-1)y, ...N point labels].
+func webDemoKMeansCustom(ptsFlat: List<float>, k: int, maxIter: int, qx: float, qy: float) -> List<float> { return mlDemoKMeansCustom(ptsFlat, k, maxIter, qx, qy) }
+
+## Fit a real 2-component PCA model on 4D structured vectors and project a custom 4D query vector into 2D principal space.
+## @param q0 Feature 0 of query vector.
+## @param q1 Feature 1 of query vector.
+## @param q2 Feature 2 of query vector.
+## @param q3 Feature 3 of query vector.
+## @return List containing [projX, projY, ...16 projected 2D coordinates of the 8 training samples].
+func webDemoPca(q0: float, q1: float, q2: float, q3: float) -> List<float> { return mlDemoPca(q0, q1, q2, q3) }
+
+## Fit a real KnnClassifier on a 3-class 2D dataset and classify a query point (qx, qy) with k neighbors.
+## @param k Number of nearest neighbors (clamped to [1, 7]).
+## @param qx Query x-coordinate.
+## @param qy Query y-coordinate.
+## @return List containing [predictedClass, vote0, vote1, vote2, nearestDist].
+func webDemoKnn(k: int, qx: float, qy: float) -> List<float> { return mlDemoKnn(k, qx, qy) }
+
+## Run KnnClassifier and also return the indices and coordinates of the k nearest neighbors for interactive 2D visualization.
+## @param k Number of nearest neighbors (clamped to [1, 7]).
+## @param qx Query x-coordinate.
+## @param qy Query y-coordinate.
+## @return List containing [predictedClass, vote0, vote1, vote2, nearestDist, kActual, ...k*(idx, x, y, cls, dist)].
+func webDemoKnnDetailed(k: int, qx: float, qy: float) -> List<float> { return mlDemoKnnDetailed(k, qx, qy) }
+
+## Train a real 2-layer Autograd MLP with AdamW on the non-linear XOR problem and evaluate a query point (qx0, qx1).
+## @param epochs Training epochs (clamped to [5, 160]).
+## @param lr AdamW learning rate (clamped to [0.005, 0.2]).
+## @param qx0 Query feature 0 in [-1, 1].
+## @param qx1 Query feature 1 in [-1, 1].
+## @return List containing [initialLoss, finalLoss, queryPred, p(-1,-1), p(-1,1), p(1,-1), p(1,1), ...10 loss curve samples].
+func webDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float> { return mlDemoMlpXor(epochs, lr, qx0, qx1) }
+
+## Train a real Autograd MLP with AdamW to approximate sin(x) across [-pi, pi] and evaluate a query x plus 11 curve points.
+## @param epochs Training epochs (clamped to [5, 160]).
+## @param lr AdamW learning rate (clamped to [0.005, 0.15]).
+## @param qx Query x in [-3.14, 3.14].
+## @return List containing [initialLoss, finalLoss, predQuery, trueQuery, ...11 predicted curve points across [-3, 3]].
+func webDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float> { return mlDemoMlpSine(epochs, lr, qx) }
+
+## Run a real Sequential(Linear -> BatchNorm1d -> Dropout -> Linear) pipeline comparing train() vs deterministic folded infer() with O(1) inferenceScope.
 ## @param x0 Input feature 0.
 ## @param x1 Input feature 1.
 ## @param x2 Input feature 2.
 ## @param x3 Input feature 3.
-## @param dropoutRate Dropout probability in [0.0, 0.75].
-## @param seed Dropout RNG seed.
-## @return List containing [infer0..2, train0..2, maxDiffEvalVsInfer].
-func webDemoSequentialInferLive(x0: float, x1: float, x2: float, x3: float, dropoutRate: float, seed: int) -> List<float> {
-    l1 = Linear(4, 8, true, 17)
-    bn = BatchNorm1d(8, 1e-5, 0.1)
-    dp = Dropout(mlClamp(dropoutRate, 0.0, 0.75), max(1, seed))
-    l2 = Linear(8, 3, true, 31)
-    seq = Sequential()
-    _ = seq.add(l1.asModule()).add(bn.asModule()).add(dp.asModule()).add(l2.asModule())
-    calib = Tensor(-1, [4, 4], [
-        0.5, -0.3, 0.8, -0.1,
-        -0.4, 0.9, -0.2, 0.6,
-        0.2, 0.1, -0.7, 0.4,
-        -0.8, -0.5, 0.3, -0.9
-    ], false, deviceCpu())
-    seq.train()
-    _ = seq.forward(calib)
-    xBatch = Tensor(-1, [2, 4], [x0, x1, x2, x3, -0.4, 0.9, -0.2, 0.6], false, deviceCpu())
-    xSingle = Tensor(-1, [1, 4], [x0, x1, x2, x3], false, deviceCpu())
-    trOut = seq.forward(xBatch)
-    infOut = seq.infer(xSingle)
-    seq.eval()
-    infOut2 = seq.infer(xSingle)
-    maxDiff = 0.0
-    for i in range(3) {
-        d = abs(infOut.data[i] - infOut2.data[i])
-        if d > maxDiff { maxDiff = d }
-    }
-    return [infOut.data[0], infOut.data[1], infOut.data[2], trOut.data[0], trOut.data[1], trOut.data[2], maxDiff]
-}
+## @return List containing [trainOut0, trainOut1, inferOut0, inferOut1, inferRepeatDiff, trainingFlagAfterInfer].
+func webDemoSequentialInfer(x0: float, x1: float, x2: float, x3: float) -> List<float> { return mlDemoSequentialInfer(x0, x1, x2, x3) }
 
-## Run RnnLayer, LstmLayer, and GruLayer across prefix steps t=1..4 and return per-step mean hidden trajectories plus final hidden units.
-## @param s0 Step 0 scalar input.
-## @param s1 Step 1 scalar input.
-## @param s2 Step 2 scalar input.
-## @param s3 Step 3 scalar input.
-## @return List containing [rnnMean0..3, lstmMean0..3, gruMean0..3, rnnH0, rnnH1, lstmH0, lstmH1, gruH0, gruH1].
-func webDemoSequenceModelsTraj(s0: float, s1: float, s2: float, s3: float) -> List<float> {
-    eng = AutogradEngine(deviceCpu(), 55)
-    rnn = RnnLayer(eng, 2, 4)
-    lstm = LstmLayer(eng, 2, 4)
-    gru = GruLayer(eng, 2, 4)
-    vals = [s0, s1, s2, s3]
-    rTraj = listFill(4, 0.0)
-    lTraj = listFill(4, 0.0)
-    gTraj = listFill(4, 0.0)
-    rLast = listFill(2, 0.0)
-    lLast = listFill(2, 0.0)
-    gLast = listFill(2, 0.0)
-    eng.inference { inf =>
-        for t in range(1, 5) {
-            steps = List<Tensor>()
-            for i in range(t) {
-                v = vals[i]
-                steps.push(inf.makeTensor([1, 2], [v, v * v], false))
-            }
-            rH = rnn.forwardSeq(inf, steps)
-            lH = lstm.forwardSeq(inf, steps)
-            gH = gru.forwardSeq(inf, steps)
-            rTraj[t - 1] = (rH.data[0] + rH.data[1] + rH.data[2] + rH.data[3]) * 0.25
-            lTraj[t - 1] = (lH.data[0] + lH.data[1] + lH.data[2] + lH.data[3]) * 0.25
-            gTraj[t - 1] = (gH.data[0] + gH.data[1] + gH.data[2] + gH.data[3]) * 0.25
-            if t == 4 {
-                rLast[0] = rH.data[0]; rLast[1] = rH.data[1]
-                lLast[0] = lH.data[0]; lLast[1] = lH.data[1]
-                gLast[0] = gH.data[0]; gLast[1] = gH.data[1]
-            }
-        }
-    }
-    return [
-        rTraj[0], rTraj[1], rTraj[2], rTraj[3],
-        lTraj[0], lTraj[1], lTraj[2], lTraj[3],
-        gTraj[0], gTraj[1], gTraj[2], gTraj[3],
-        rLast[0], rLast[1], lLast[0], lLast[1], gLast[0], gLast[1]
-    ]
-}
-
-## Train LoRALinear, DoRALinear, and QLoRALinear live for a user-selected number of AdamW steps toward targetVal and compare convergence.
-## @param rank Adapter bottleneck rank (clamped to [1, 8]).
-## @param alpha LoRA scaling alpha.
-## @param steps Number of AdamW fine-tuning steps (clamped to [0, 20]).
-## @param targetVal Target output scalar for adaptation.
+## Run Sequential(Linear -> BatchNorm1d -> Dropout -> Linear) with configurable dropout rate and resample seed so train() stochasticity vs deterministic infer() is observable live.
 ## @param x0 Input feature 0.
-## @return List containing [baseOut0, loraOut0, doraOut0, qloraOut0, loraLoss, doraLoss, qloraLoss, rewardScore, dpoLoss, trainablePct, qloraCompression].
-func webDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: float, x0: float) -> List<float> {
-    eng = AutogradEngine(deviceCpu(), 61)
-    r = max(1, min(8, rank))
-    al = mlClamp(alpha, 1.0, 32.0)
-    nSteps = max(0, min(20, steps))
-    dim = 16
-    baseW = eng.randnTensor([dim, dim], 0.15, false)
-    lora = LoRALinear(eng, baseW, r, al)
-    dora = DoRALinear(eng, baseW, r, al)
-    qlora = QLoRALinear(eng, baseW.data.clone(), dim, dim, r, al, 8)
-    rm = RewardModelHead(eng, dim)
+## @param x1 Input feature 1.
+## @param x2 Input feature 2.
+## @param x3 Input feature 3.
+## @param dropoutRate Dropout probability in [0.0, 0.8].
+## @param seed Random seed for stochastic training dropout mask.
+## @return List containing [trainOut0, trainOut1, inferOut0, inferOut1, inferRepeatDiff, trainingFlagAfterInfer].
+func webDemoSequentialInferLive(x0: float, x1: float, x2: float, x3: float, dropoutRate: float, seed: int) -> List<float> { return mlDemoSequentialInferLive(x0, x1, x2, x3, dropoutRate, seed) }
 
-    optLora = AdamWOptimizer(lora.trainableParams(), 0.05, 0.9, 0.999, 1e-8, 0.0)
-    optDora = AdamWOptimizer(dora.trainableParams(), 0.05, 0.9, 0.999, 1e-8, 0.0)
-    optQlora = AdamWOptimizer(qlora.trainableParams(), 0.05, 0.9, 0.999, 1e-8, 0.0)
+## Build one of four 8x8 synthetic grayscale pattern presets (0=Horizontal, 1=Vertical, 2=Cross, 3=Box) for SimpleCnn.
+## @param patternIdx Pattern index in [0, 3].
+## @return Flat 64-element pixel list in [0.0, 1.0].
+func webDemoCnnPreset(patternIdx: int) -> List<float> { return mlDemoCnnPreset(patternIdx) }
 
-    xFull = listFill(dim, 0.0)
-    xFull[0] = x0; xFull[1] = -0.3; xFull[2] = 0.8; xFull[3] = -0.2
-    for i in range(4, dim) { xFull[i] = xFull[i % 4] * 0.5 }
-    xT = eng.makeTensor([1, dim], xFull, false)
-    tgt = eng.makeTensor([1, dim], listFill(dim, targetVal), false)
+## Train a real SimpleCnn (Conv2d -> ReLU -> MaxPool2d -> Linear) on 8x8 synthetic shapes and classify caller-provided 64 pixels.
+## @param pixels 64-element flattened 8x8 grayscale drawing in [0, 1].
+## @return List containing [predictedClass, prob0, prob1, prob2, prob3, initialLoss, finalLoss].
+func webDemoSimpleCnn(pixels: List<float>) -> List<float> { return mlDemoSimpleCnn(pixels) }
 
-    losses = [0.0, 0.0, 0.0]
-    for _ in range(nSteps) {
-        eng.clearTape()
-        optLora.zeroGrad()
-        l1 = eng.mseLoss(lora.forward(eng, xT), tgt)
-        losses[0] = l1.item()
-        eng.backward(l1)
-        optLora.step()
+## Run real RnnLayer, LstmLayer, and GruLayer forward passes on a 4-step sequence and return final hidden state summaries.
+## @param s0 Sequence step 0 scalar value.
+## @param s1 Sequence step 1 scalar value.
+## @param s2 Sequence step 2 scalar value.
+## @param s3 Sequence step 3 scalar value.
+## @return List containing [rnnH0, rnnH1, rnnNorm, lstmH0, lstmH1, lstmNorm, gruH0, gruH1, gruNorm].
+func webDemoSequenceModels(s0: float, s1: float, s2: float, s3: float) -> List<float> { return mlDemoSequenceModels(s0, s1, s2, s3) }
 
-        eng.clearTape()
-        optDora.zeroGrad()
-        l2 = eng.mseLoss(dora.forward(eng, xT), tgt)
-        losses[1] = l2.item()
-        eng.backward(l2)
-        optDora.step()
+## Run RnnLayer, LstmLayer, and GruLayer across all 4 timesteps returning per-step hidden norms plus final hidden summaries.
+## @param s0 Sequence step 0 scalar value.
+## @param s1 Sequence step 1 scalar value.
+## @param s2 Sequence step 2 scalar value.
+## @param s3 Sequence step 3 scalar value.
+## @return List containing 9 final summary floats followed by 4 RNN norms, 4 LSTM norms, and 4 GRU norms (21 floats total).
+func webDemoSequenceModelsTraj(s0: float, s1: float, s2: float, s3: float) -> List<float> { return mlDemoSequenceModelsTraj(s0, s1, s2, s3) }
 
-        eng.clearTape()
-        optQlora.zeroGrad()
-        l3 = eng.mseLoss(qlora.forward(eng, xT), tgt)
-        losses[2] = l3.item()
-        eng.backward(l3)
-        optQlora.step()
-    }
+## Run real MultiheadAttention, RoPE, SwiGLU, TransformerBlock, and FlashAttention-style tiled attention and return attention weights plus exactness parity diff.
+## @param seqLen Sequence length (clamped to [2, 6]).
+## @param causalInt 1 to apply causal lower-triangular mask, 0 for bidirectional.
+## @param inputScale Input signal amplitude multiplier.
+## @return List containing [seqLen, flashMaxDiff, mhaNorm, ropeNorm, swigluNorm, blockNorm, ...seqLen*seqLen attention weights].
+func webDemoTransformerAttention(seqLen: int, causalInt: int, inputScale: float) -> List<float> { return mlDemoTransformerAttention(seqLen, causalInt, inputScale) }
 
-    res5 = listFill(5, 0.0)
-    eng.inference { inf =>
-        baseY = inf.matmul(xT, baseW)
-        loraY = lora.forward(inf, xT)
-        doraY = dora.forward(inf, xT)
-        qloraY = qlora.forward(inf, xT)
-        rew = rm.score(inf, loraY)
-        res5[0] = baseY.data[0]
-        res5[1] = loraY.data[0]
-        res5[2] = doraY.data[0]
-        res5[3] = qloraY.data[0]
-        res5[4] = rew.item()
-        if nSteps == 0 {
-            d0 = loraY.data[0] - targetVal
-            d1 = doraY.data[0] - targetVal
-            d2 = qloraY.data[0] - targetVal
-            losses[0] = d0 * d0
-            losses[1] = d1 * d1
-            losses[2] = d2 * d2
-        }
-    }
-    dpo = dpoLossScalar(-1.2 + res5[1] * 0.15, -3.1, -1.5, -3.0, 0.1)
-    trainablePct = 100.0 * float(2 * dim * r) / float(dim * dim)
-    return [
-        res5[0], res5[1], res5[2], res5[3],
-        losses[0], losses[1], losses[2],
-        res5[4], dpo, trainablePct, qlora.baseCompressionRatio()
-    ]
-}
+## Run real autoregressive LLM generation with KV-Cache across Llama 3 (0), Qwen 3 (1), and Gemma 3 (2) architectures.
+## @param familyIdx Model family selector (0=Llama, 1=Qwen3, 2=Gemma3).
+## @param promptTokens Prompt token IDs in [0, 31].
+## @param maxNew Maximum number of new tokens to decode (clamped to [1, 12]).
+## @param temperature Sampling temperature (>0).
+## @param topK Top-K shortlist size.
+## @param topP Nucleus cumulative probability cutoff.
+## @param seed Deterministic PRNG seed.
+## @return List containing [familyIdx, vocabSize, kvLen, generatedCount, ...generatedTokenIds, ...8 top logit scores].
+func webDemoLlmGenerate(familyIdx: int, promptTokens: List<int>, maxNew: int, temperature: float, topK: int, topP: float, seed: int) -> List<float> { return mlDemoLlmGenerate(familyIdx, promptTokens, maxNew, temperature, topK, topP, seed) }
+
+## Compare real LoRALinear, DoRALinear, and QLoRALinear forward/adaptation outputs plus RewardModelHead and DPO preference loss.
+## @param rank Adapter rank r (clamped to [1, 4]).
+## @param alpha LoRA scaling alpha.
+## @param x0 Input feature 0.
+## @param x1 Input feature 1.
+## @param x2 Input feature 2.
+## @param x3 Input feature 3.
+## @return List containing [loraInitLoss, loraFinalLoss, loraOut0, doraOut0, qloraOut0, rewardDiff, dpoLoss].
+func webDemoPeftAdapters(rank: int, alpha: float, x0: float, x1: float, x2: float, x3: float) -> List<float> { return mlDemoPeftAdapters(rank, alpha, x0, x1, x2, x3) }
+
+## Run real multi-step AdamW adaptation on LoRA, DoRA, and QLoRA adapters toward targetVal and return per-adapter loss convergence.
+## @param rank Adapter rank r (clamped to [1, 4]).
+## @param alpha LoRA scaling alpha.
+## @param steps Adaptation optimizer steps (clamped to [1, 20]).
+## @param targetVal Target output value for channel 0.
+## @param x0 Input feature 0.
+## @return List containing [loraInit, loraFinal, doraInit, doraFinal, qloraInit, qloraFinal, loraOut0, doraOut0, qloraOut0, rewardDiff, dpoLoss].
+func webDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: float, x0: float) -> List<float> { return mlDemoPeftAdaptersLive(rank, alpha, steps, targetVal, x0) }
+
+## Train a real Q-Learning (0) or SARSA (1) tabular agent on a 4x4 GridWorldEnv and return the learned 16-cell value map and greedy path.
+## @param algoIdx 0 for QLearningAgent, 1 for SarsaAgent.
+## @param episodes Number of training episodes (clamped to [10, 200]).
+## @return List containing [algoIdx, episodes, reachedGoal, pathSteps, ...16 state max-Q values, ...up to 16 visited cell indices].
+func webDemoRlGridWorld(algoIdx: int, episodes: int) -> List<float> { return mlDemoRlGridWorld(algoIdx, episodes) }
+
+## Run live RL environment rollouts across CartPole DQN (0), ContinuousPendulum SAC (1), and Multi-Armed Bandit (2).
+## @param envIdx Environment selector (0=CartPole DQN, 1=Pendulum SAC, 2=Bandit).
+## @param steps Rollout length (clamped to [5, 25]).
+## @return List containing [envIdx, totalReward, nSteps, ...rollout trajectory values].
+func webDemoRlControl(envIdx: int, steps: int) -> List<float> { return mlDemoRlControl(envIdx, steps) }
 
 ## Train and evaluate RL control agents live: 0=CartPole DQN, 1=CartPole PPO, 2=Pendulum SAC, 3=Multi-Armed Bandit.
 ## @param algoIdx Algorithm selector (0=DQN, 1=PPO, 2=SAC, 3=Bandit).
 ## @param trainEpisodes Number of live training episodes before evaluation (clamped to [0, 12]).
 ## @param rolloutSteps Evaluation rollout length (clamped to [6, 30]).
 ## @return List containing [algoIdx, evalReward, nSteps, firstTrainReward, lastTrainReward, ...rolloutTrajectory].
-func webDemoRlControlLive(algoIdx: int, trainEpisodes: int, rolloutSteps: int) -> List<float> {
-    nS = max(6, min(30, rolloutSteps))
-    nEp = max(0, min(12, trainEpisodes))
-    eng = AutogradEngine(deviceCpu(), 42)
-    traj = List<float>()
-    evalRew = 0.0
-    firstEpRew = 0.0
-    lastEpRew = 0.0
+func webDemoRlControlLive(algoIdx: int, trainEpisodes: int, rolloutSteps: int) -> List<float> { return mlDemoRlControlLive(algoIdx, trainEpisodes, rolloutSteps) }
 
-    if algoIdx == 1 {
-        # CartPole PPO with real multi-episode rollout updates
-        env = CartPoleEnv()
-        ppo = PpoAgent(eng, 4, 8, 2, 0.015, 0.2, 2)
-        for ep in range(nEp) {
-            st = env.reset()
-            epStates = List<List<float>>()
-            epActs = List<int>()
-            epRews = List<float>()
-            epDones = List<float>()
-            epSum = 0.0
-            for _ in range(18) {
-                lp0 = ppo.a2c.logProb(st, 0)
-                lp1 = ppo.a2c.logProb(st, 1)
-                act = lp1 > lp0 ? 1 : 0
-                if eng.randFloat() < 0.25 { act = 1 - act }
-                res = env.step(act)
-                epStates.push(st.clone())
-                epActs.push(act)
-                epRews.push(res[4])
-                epDones.push(res[5])
-                epSum += res[4]
-                st = [res[0], res[1], res[2], res[3]]
-                if res[5] > 0.5 { break }
-            }
-            _ = ppo.updateRollout(epStates, epActs, epRews, epDones, 0.95, 0.9)
-            if ep == 0 { firstEpRew = epSum }
-            lastEpRew = epSum
-        }
-        st = env.reset()
-        for _ in range(nS) {
-            lp0 = ppo.a2c.logProb(st, 0)
-            lp1 = ppo.a2c.logProb(st, 1)
-            act = lp1 > lp0 ? 1 : 0
-            res = env.step(act)
-            st = [res[0], res[1], res[2], res[3]]
-            evalRew += res[4]
-            traj.push(st[2])
-            if res[5] > 0.5 { st = env.reset() }
-        }
-    } else if algoIdx == 2 {
-        # ContinuousPendulum SAC with real twin-critic soft Bellman updates
-        env = ContinuousPendulumEnv(nS)
-        sac = SacAgent(eng, 3, 8, 2.0, 0.2, 0.01)
-        for ep in range(nEp) {
-            st = env.reset()
-            epSum = 0.0
-            for _ in range(12) {
-                torque = sac.sampleAction(st, 0.2)
-                res = env.step(torque)
-                nst = [res[0], res[1], res[2]]
-                rew = res[3]
-                done = res[4] > 0.5
-                _ = sac.trainStep(st, torque, rew, nst, done, 0.95)
-                st = nst
-                epSum += rew
-                if done { break }
-            }
-            if ep == 0 { firstEpRew = epSum }
-            lastEpRew = epSum
-        }
-        st = env.reset()
-        for _ in range(nS) {
-            torque = sac.sampleAction(st, 0.05)
-            res = env.step(torque)
-            st = [res[0], res[1], res[2]]
-            evalRew += res[3]
-            traj.push(st[0])
-        }
-    } else if algoIdx == 3 {
-        # Multi-Armed Bandit with epsilon-greedy exploration across warmup episodes
-        bandit = BanditEnv([0.2, 0.5, 0.88, 0.4], 73)
-        counts = [0, 0, 0, 0]
-        means = [0.0, 0.0, 0.0, 0.0]
-        for ep in range(nEp) {
-            epSum = 0.0
-            for t in range(8) {
-                arm = (ep * 8 + t) % 4
-                if ep > 0 && t >= 2 {
-                    bestA = 0
-                    for a in range(1, 4) { if means[a] > means[bestA] { bestA = a } }
-                    arm = bestA
-                }
-                rew = bandit.step(arm)
-                counts[arm] = counts[arm] + 1
-                means[arm] = means[arm] + (rew - means[arm]) / float(counts[arm])
-                epSum += rew
-            }
-            if ep == 0 { firstEpRew = epSum }
-            lastEpRew = epSum
-        }
-        for t in range(nS) {
-            arm = t % 4
-            if counts[0] > 0 && counts[1] > 0 && counts[2] > 0 && counts[3] > 0 {
-                bestA = 0
-                for a in range(1, 4) { if means[a] > means[bestA] { bestA = a } }
-                arm = bestA
-            }
-            rew = bandit.step(arm)
-            counts[arm] = counts[arm] + 1
-            means[arm] = means[arm] + (rew - means[arm]) / float(counts[arm])
-            evalRew += rew
-            traj.push(rew)
-        }
-    } else {
-        # CartPole DQN with live TD updates
-        env = CartPoleEnv()
-        dqn = DqnAgent(eng, 4, 8, 2, 0.02)
-        for ep in range(nEp) {
-            st = env.reset()
-            epSum = 0.0
-            eps = max(0.05, 0.5 - 0.04 * float(ep))
-            for _ in range(16) {
-                act = dqn.selectAction(st, eps)
-                res = env.step(act)
-                nst = [res[0], res[1], res[2], res[3]]
-                rew = res[4]
-                done = res[5] > 0.5
-                _ = dqn.trainStep(st, act, rew, nst, done, 0.95)
-                st = nst
-                epSum += rew
-                if done { break }
-            }
-            if ep == 0 { firstEpRew = epSum }
-            lastEpRew = epSum
-        }
-        st = env.reset()
-        for _ in range(nS) {
-            act = dqn.selectAction(st, 0.02)
-            res = env.step(act)
-            st = [res[0], res[1], res[2], res[3]]
-            evalRew += res[4]
-            traj.push(st[2])
-            if res[5] > 0.5 { st = env.reset() }
-        }
-    }
-
-    out = [float(algoIdx), evalRew, float(len(traj)), firstEpRew, lastEpRew]
-    for i in range(len(traj)) { out.push(traj[i]) }
-    return out
-}
+## Compare real FP64 dense matvec vs QuantizedLinearInt8 and QuantizedLinearInt4 on a 32x32 weight matrix plus EdgeServingEngine JSON formatting.
+## @param x0 Input element 0.
+## @param x1 Input element 1.
+## @param x2 Input element 2.
+## @param x3 Input element 3.
+## @return List containing [fp0, y8_0, y4_0, mse8, mse4, ratio8, ratio4, err8, err4, jsonLen].
+func webDemoQuantServing(x0: float, x1: float, x2: float, x3: float) -> List<float> { return mlDemoQuantServing(x0, x1, x2, x3) }
 
 ## Compare FP64 dense matvec vs QuantizedLinearInt8 and QuantizedLinearInt4 with configurable INT4 groupSize and per-channel samples.
 ## @param groupSize INT4 quantization group size (clamped to [4, 64]).
@@ -1475,83 +317,26 @@ func webDemoRlControlLive(algoIdx: int, trainEpisodes: int, rolloutSteps: int) -
 ## @param x2 Input element 2.
 ## @param x3 Input element 3.
 ## @return List containing [fp0, y8_0, y4_0, mse8, mse4, ratio8, ratio4, err8, err4, ...8*(fp, y8, y4) channel samples].
-func webDemoQuantServingLive(groupSize: int, x0: float, x1: float, x2: float, x3: float) -> List<float> {
-    outDim = 32
-    inDim = 32
-    gs = max(4, min(64, groupSize))
-    w = llmInitWeights(outDim * inDim, 33)
-    q8 = QuantizedLinearInt8(w, outDim, inDim)
-    q4 = QuantizedLinearInt4(w, outDim, inDim, gs)
-    x = listFill(inDim, 0.0)
-    base4 = [x0, x1, x2, x3]
-    for i in range(inDim) { x[i] = base4[i % 4] }
-    fpOut = listFill(outDim, 0.0)
-    for r in range(outDim) {
-        acc = 0.0
-        for col in range(inDim) { acc += w[r * inDim + col] * x[col] }
-        fpOut[r] = acc
-    }
-    y8 = q8.matvec(x)
-    y4 = q4.matvec(x)
-    err8 = 0.0
-    err4 = 0.0
-    for r in range(outDim) {
-        d8 = abs(fpOut[r] - y8[r])
-        d4 = abs(fpOut[r] - y4[r])
-        if d8 > err8 { err8 = d8 }
-        if d4 > err4 { err4 = d4 }
-    }
-    out = [
-        fpOut[0], y8[0], y4[0],
-        q8.dequantizeMse(w), q4.dequantizeMse(w),
-        q8.compressionRatio(), q4.compressionRatio(),
-        err8, err4
-    ]
-    for r in range(8) {
-        out.push(fpOut[r])
-        out.push(y8[r])
-        out.push(y4[r])
-    }
-    return out
-}
+func webDemoQuantServingLive(groupSize: int, x0: float, x1: float, x2: float, x3: float) -> List<float> { return mlDemoQuantServingLive(groupSize, x0, x1, x2, x3) }
 
-## Format a live OpenAI-compatible chat completion JSON payload via up.ml EdgeServingEngine.
-## @param modelName Serving model identifier.
-## @param content Assistant response content.
+## Format a live OpenAI-compatible chat.completion JSON payload via EdgeServingEngine for browser inspection.
+## @param modelName Model identifier string.
+## @param content Generated completion text.
 ## @param promptTokens Prompt token count.
 ## @param compTokens Completion token count.
-## @return Serialized JSON string.
-func webDemoEdgeCompletionJson(modelName: str, content: str, promptTokens: int, compTokens: int) -> str {
-    srv = EdgeServingEngine(modelName, 2048)
-    return srv.formatCompletionResponse("chatcmpl-upml-live", content, promptTokens, compTokens)
-}
+## @return Live serialized OpenAI JSON string.
+func webDemoEdgeCompletionJson(modelName: str, content: str, promptTokens: int, compTokens: int) -> str { return mlDemoEdgeCompletionJson(modelName, content, promptTokens, compTokens) }
 
-## Encode the fused .upgraph binary for the selected activation and return the first 24 bytes in uppercase hex.
-## @param actIdx Activation index: 0=Gelu, 1=Relu, 2=Silu.
-## @return Space-separated uppercase hex string of the .upgraph binary header.
-func webDemoUpGraphHex(actIdx: int) -> str {
-    actOp = "Gelu"
-    if actIdx == 1 { actOp = "Relu" }
-    else if actIdx == 2 { actOp = "Silu" }
-    g = ModelGraph("web_mlp_demo", 1)
-    _ = g.addInput("x", GraphDType.F32, [1, 4])
-    _ = g.addWeight("w", [4, 2], [0.6, -0.4, 0.3, 0.5, -0.2, 0.7, 0.4, -0.3], WeightEncoding.Int4Symmetric)
-    _ = g.addWeight("b", [2], [0.15, -0.10], WeightEncoding.RawF32)
-    _ = g.addNode(GraphNode("mm", "MatMul", ["x", "w"], ["h0"]))
-    _ = g.addNode(GraphNode("ad", "Add", ["h0", "b"], ["h1"]))
-    _ = g.addNode(GraphNode("ac", actOp, ["h1"], ["y"]))
-    _ = g.addOutput("y", GraphDType.F32, [1, 2])
-    optG = optimizeModelGraph(g, "auto")
-    upBytes = encodeUpGraph(optG)
-    p = upBytes.ptr()
-    lim = min(24, upBytes.len())
-    hexChars = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
-    sb = StrBuf()
-    for i in range(lim) {
-        if i > 0 { sb.append(" ") }
-        b = p.readU8(i)
-        sb.append(hexChars[(b >> 4) & 15])
-        sb.append(hexChars[b & 15])
-    }
-    return sb.str()
-}
+## Encode an optimized .upgraph binary archive and return its first 24 bytes formatted as uppercase hex for live inspection.
+## @param actIdx Activation selector (0=Relu, 1=Gelu, 2=Silu).
+## @return Space-separated uppercase hex string starting with the UPGR magic header ("55 50 47 52 ...").
+func webDemoUpGraphHex(actIdx: int) -> str { return mlDemoUpGraphHex(actIdx) }
+
+## Build a real ModelGraph, optimize and fuse it, encode/decode .upgraph binary bytes, export ONNX Protobuf bytes, and verify LazyTensor plus GraphInferenceSession numerical parity.
+## @param x0 Input feature 0.
+## @param x1 Input feature 1.
+## @param x2 Input feature 2.
+## @param x3 Input feature 3.
+## @param actIdx Activation selector (0=Relu, 1=Gelu, 2=Silu).
+## @return List containing [origNodes, optNodes, upgraphBytes, onnxBytes, compressionRatio, sessionOut0, sessionOut1, lazyOut0, lazyOut1, parityDiff].
+func webDemoUpGraphRuntime(x0: float, x1: float, x2: float, x3: float, actIdx: int) -> List<float> { return mlDemoUpGraphRuntime(x0, x1, x2, x3, actIdx) }

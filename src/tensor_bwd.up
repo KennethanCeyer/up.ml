@@ -1,0 +1,461 @@
+# up.ml: Tape-based AutogradEngine backward VJP dispatchers (arithmetic/matmul, activations/norms, spatial/losses)
+
+import c
+import math
+import mlClamp from device
+import extUpmlConv2dF64, extUpmlLinearBwdF32, extUpmlLinearBwdF64, extUpmlMseBwdF32, extUpmlMseBwdF64, extUpmlReadF32Elem, extUpmlReluBwdF32, extUpmlReluBwdF64, mlNativeIsAvailable from native_backend
+import OpKind, Tensor, TapeNode from tensor_core
+
+## Pure-up + native SIMD 2D spatial convolution forward kernel for [C_in, H, W] x [C_out, C_in, KH, KW].
+## @param x Input feature map tensor.
+## @param w Kernel weight tensor.
+## @param stride Convolution stride.
+## @param pad Symmetric zero-padding.
+## @param oh Output height.
+## @param ow Output width.
+## @return Flat output buffer of length C_out * oh * ow.
+func mlConv2dFwdKernel(x: Tensor, w: Tensor, stride: int, pad: int, oh: int, ow: int) -> List<float> {
+    cin = x.shape[0]; h = x.shape[1]; wd = x.shape[2]
+    cout = w.shape[0]; kh = w.shape[2]; kw = w.shape[3]
+    out = listFill(cout * oh * ow, 0.0)
+    if mlNativeIsAvailable() && oh > 0 && ow > 0 {
+        extUpmlConv2dF64(1, cin, h, wd, cout, kh, kw, stride, pad, x.data.cPtr(), w.data.cPtr(), out.cPtr())
+        return out
+    }
+    for oc in range(cout) {
+        for oy in range(oh) {
+            for ox in range(ow) {
+                acc = 0.0
+                for ic in range(cin) {
+                    for ky in range(kh) {
+                        iy = oy * stride + ky - pad
+                        if iy < 0 || iy >= h { continue }
+                        for kx in range(kw) {
+                            ix = ox * stride + kx - pad
+                            if ix < 0 || ix >= wd { continue }
+                            acc += x.data[(ic * h + iy) * wd + ix] * w.data[((oc * cin + ic) * kh + ky) * kw + kx]
+                        }
+                    }
+                }
+                out[(oc * oh + oy) * ow + ox] = acc
+            }
+        }
+    }
+    return out
+}
+
+## Backward VJP helper for tape arithmetic, matmul, linear, transpose, reshape, and concat ops.
+## @param tensors Engine tensor registry list.
+## @param nd Recorded TapeNode being differentiated.
+## @param out Output tensor of nd.
+## @param a Primary input tensor of nd.
+## @return True if op was handled.
+func mlTapeBackwardArith(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> bool {
+    op = nd.op
+    if op == OpKind.Add {
+        b = tensors[nd.inB]
+        for i in range(out.size) {
+            if a.requiresGrad { a.grad[i] += out.grad[i] }
+            if b.requiresGrad { b.grad[i] += out.grad[i] }
+        }
+        return true
+    }
+    if op == OpKind.Sub {
+        b = tensors[nd.inB]
+        for i in range(out.size) {
+            if a.requiresGrad { a.grad[i] += out.grad[i] }
+            if b.requiresGrad { b.grad[i] -= out.grad[i] }
+        }
+        return true
+    }
+    if op == OpKind.Mul {
+        b = tensors[nd.inB]
+        for i in range(out.size) {
+            if a.requiresGrad { a.grad[i] += out.grad[i] * b.data[i] }
+            if b.requiresGrad { b.grad[i] += out.grad[i] * a.data[i] }
+        }
+        return true
+    }
+    if op == OpKind.Scale {
+        if a.requiresGrad {
+            for i in range(out.size) { a.grad[i] += out.grad[i] * nd.scalar }
+        }
+        return true
+    }
+    if op == OpKind.AddBias {
+        b = tensors[nd.inB]
+        rows = nd.auxInts[0]; cols = nd.auxInts[1]
+        for r in range(rows) {
+            base = r * cols
+            for col in range(cols) {
+                g = out.grad[base + col]
+                if a.requiresGrad { a.grad[base + col] += g }
+                if b.requiresGrad { b.grad[col] += g }
+            }
+        }
+        return true
+    }
+    if op == OpKind.Matmul || op == OpKind.Linear {
+        mlTapeBackwardLinear(tensors, nd, out, a)
+        return true
+    }
+    if op == OpKind.Transpose2D {
+        m = nd.auxInts[0]; n = nd.auxInts[1]
+        if a.requiresGrad {
+            for i in range(m) {
+                for j in range(n) { a.grad[i * n + j] += out.grad[j * m + i] }
+            }
+        }
+        return true
+    }
+    if op == OpKind.Reshape {
+        if a.requiresGrad {
+            for i in range(out.size) { a.grad[i] += out.grad[i] }
+        }
+        return true
+    }
+    if op == OpKind.ConcatRows {
+        b = tensors[nd.inB]
+        szA = nd.auxInts[0]; szB = nd.auxInts[1]
+        if a.requiresGrad {
+            for i in range(szA) { a.grad[i] += out.grad[i] }
+        }
+        if b.requiresGrad {
+            for i in range(szB) { b.grad[i] += out.grad[szA + i] }
+        }
+        return true
+    }
+    return false
+}
+
+## Backward VJP kernel for Matmul and fused Linear ops (both FP32/FP64 native SIMD and pure-up fallback).
+## @param tensors Engine tensor registry list.
+## @param nd Recorded TapeNode.
+## @param out Output tensor.
+## @param a Left matrix input tensor.
+func mlTapeBackwardLinear(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> nil {
+    b = tensors[nd.inB]
+    m = nd.auxInts[0]; k = nd.auxInts[1]; n = nd.auxInts[2]
+    hasBias = nd.op == OpKind.Linear
+    if out.isF32 && a.isF32 && b.isF32 && mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
+        modeBias = 0; pBias = c.null()
+        if hasBias {
+            bias = tensors[nd.auxInts[3]]
+            if bias.requiresGrad { modeBias = bias.gradZeroed ? 2 : 1; pBias = bias.gradF32Ptr(); bias.gradZeroed = false }
+        }
+        modeDx = a.requiresGrad ? (a.gradZeroed ? 2 : 1) : 0; modeDw = b.requiresGrad ? (b.gradZeroed ? 2 : 1) : 0
+        pAg = a.requiresGrad ? a.gradF32Ptr() : c.null(); pBg = b.requiresGrad ? b.gradF32Ptr() : c.null()
+        if a.requiresGrad { a.gradZeroed = false }; if b.requiresGrad { b.gradZeroed = false }
+        extUpmlLinearBwdF32(m, n, k, a.dataF32.ptr(), b.dataF32.ptr(), out.gradF32Ptr(), modeBias, pBias, modeDx, pAg, modeDw, pBg)
+        return
+    }
+    og = out.grad; ad = a.data; bd = b.data
+    needBias = false; modeBias = 0; pBias = c.null()
+    if hasBias {
+        bias = tensors[nd.auxInts[3]]
+        if bias.requiresGrad {
+            needBias = true; modeBias = bias.gradZeroed ? 2 : 1; pBias = bias.grad.cPtr(); bias.gradZeroed = false
+        }
+    }
+    if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
+        modeDx = a.requiresGrad ? (a.gradZeroed ? 2 : 1) : 0; modeDw = b.requiresGrad ? (b.gradZeroed ? 2 : 1) : 0
+        pAg = a.requiresGrad ? a.grad.cPtr() : c.null(); pBg = b.requiresGrad ? b.grad.cPtr() : c.null()
+        if a.requiresGrad { a.gradZeroed = false }; if b.requiresGrad { b.gradZeroed = false }
+        extUpmlLinearBwdF64(m, n, k, ad.cPtr(), bd.cPtr(), og.cPtr(), modeBias, pBias, modeDx, pAg, modeDw, pBg)
+        return
+    }
+    if a.requiresGrad { a.gradZeroed = false }; if b.requiresGrad { b.gradZeroed = false }
+    if needBias {
+        biasg = tensors[nd.auxInts[3]].grad
+        for i in range(m) {
+            oBase = i * n
+            for j in range(n) { biasg[j] += og[oBase + j] }
+        }
+    }
+    if a.requiresGrad {
+        ag = a.grad
+        for i in range(m) {
+            oBase = i * n; aBase = i * k
+            for p in range(k) {
+                bBase = p * n; s0 = 0.0
+                for j in range(n) { s0 += og[oBase + j] * bd[bBase + j] }
+                ag[aBase + p] += s0
+            }
+        }
+    }
+    if b.requiresGrad {
+        bg = b.grad
+        for p in range(k) {
+            bg0 = p * n
+            for i in range(m) {
+                av = ad[i * k + p]; oBase = i * n
+                for j in range(n) { bg[bg0 + j] += av * og[oBase + j] }
+            }
+        }
+    }
+}
+
+## Backward VJP helper for tape activations, reductions, softmax, and normalization ops.
+## @param tensors Engine tensor registry list.
+## @param nd Recorded TapeNode.
+## @param out Output tensor.
+## @param a Primary input tensor.
+## @return True if op was handled.
+func mlTapeBackwardActNorm(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> bool {
+    op = nd.op
+    if op == OpKind.Relu {
+        if a.requiresGrad {
+            if a.isF32 && out.isF32 && mlNativeIsAvailable() && out.size > 0 {
+                ov = a.gradZeroed ? 1 : 0; a.gradZeroed = false
+                extUpmlReluBwdF32(out.size, a.dataF32.ptr(), out.gradF32Ptr(), a.gradF32Ptr(), ov)
+            } else if mlNativeIsAvailable() && out.size > 0 {
+                a.gradZeroed = false; extUpmlReluBwdF64(out.size, a.data.cPtr(), out.grad.cPtr(), a.grad.cPtr())
+            } else {
+                a.gradZeroed = false; ad2 = a.data; og2 = out.grad; ag2 = a.grad
+                for i in range(out.size) { if ad2[i] > 0.0 { ag2[i] += og2[i] } }
+            }
+        }
+        return true
+    }
+    if op == OpKind.LeakyRelu {
+        if a.requiresGrad {
+            sl = nd.scalar
+            for i in range(out.size) { a.grad[i] += out.grad[i] * (a.data[i] > 0.0 ? 1.0 : sl) }
+        }
+        return true
+    }
+    if op == OpKind.Gelu {
+        if a.requiresGrad {
+            c0 = sqrt(2.0 / 3.14159265358979323846)
+            for i in range(out.size) {
+                x = a.data[i]; u = c0 * (x + 0.044715 * x * x * x)
+                e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0)); th = (e2 - 1.0) / (e2 + 1.0)
+                sech2 = 1.0 - th * th; du = c0 * (1.0 + 3.0 * 0.044715 * x * x)
+                a.grad[i] += out.grad[i] * (0.5 * (1.0 + th) + 0.5 * x * sech2 * du)
+            }
+        }
+        return true
+    }
+    if op == OpKind.Silu {
+        if a.requiresGrad {
+            for i in range(out.size) {
+                x = a.data[i]; s = 1.0 / (1.0 + math.exp(-mlClamp(x, -20.0, 20.0)))
+                a.grad[i] += out.grad[i] * (s + x * s * (1.0 - s))
+            }
+        }
+        return true
+    }
+    if op == OpKind.Sigmoid {
+        if a.requiresGrad {
+            for i in range(out.size) { y = out.data[i]; a.grad[i] += out.grad[i] * y * (1.0 - y) }
+        }
+        return true
+    }
+    if op == OpKind.Tanh {
+        if a.requiresGrad {
+            for i in range(out.size) { y = out.data[i]; a.grad[i] += out.grad[i] * (1.0 - y * y) }
+        }
+        return true
+    }
+    if op == OpKind.Sum {
+        if a.requiresGrad { g0 = out.grad[0]; for i in range(a.size) { a.grad[i] += g0 } }
+        return true
+    }
+    if op == OpKind.Mean {
+        if a.requiresGrad { g0 = out.grad[0] / float(max(1, a.size)); for i in range(a.size) { a.grad[i] += g0 } }
+        return true
+    }
+    if op == OpKind.Softmax {
+        if a.requiresGrad {
+            rows = nd.auxInts[0]; cols = nd.auxInts[1]
+            for r in range(rows) {
+                base = r * cols; dot = 0.0
+                for col in range(cols) { dot += out.grad[base + col] * out.data[base + col] }
+                for col in range(cols) { a.grad[base + col] += out.data[base + col] * (out.grad[base + col] - dot) }
+            }
+        }
+        return true
+    }
+    if op == OpKind.LogSoftmax {
+        if a.requiresGrad {
+            rows = nd.auxInts[0]; cols = nd.auxInts[1]
+            for r in range(rows) {
+                base = r * cols; sumG = 0.0
+                for col in range(cols) { sumG += out.grad[base + col] }
+                for col in range(cols) { a.grad[base + col] += out.grad[base + col] - math.exp(out.data[base + col]) * sumG }
+            }
+        }
+        return true
+    }
+    if op == OpKind.RmsNorm {
+        w = tensors[nd.inB]; rows = nd.auxInts[0]; cols = nd.auxInts[1]
+        for r in range(rows) {
+            base = r * cols; ir = nd.auxFloats[r]; dot = 0.0
+            for col in range(cols) {
+                xn = a.data[base + col] * ir
+                if w.requiresGrad { w.grad[col] += out.grad[base + col] * xn }
+                dot += out.grad[base + col] * w.data[col] * xn
+            }
+            if a.requiresGrad {
+                dot /= float(cols)
+                for col in range(cols) {
+                    xn = a.data[base + col] * ir
+                    a.grad[base + col] += ir * (out.grad[base + col] * w.data[col] - xn * dot)
+                }
+            }
+        }
+        return true
+    }
+    if op == OpKind.LayerNorm {
+        gamma = tensors[nd.inB]; rows = nd.auxInts[0]; cols = nd.auxInts[1]; beta = tensors[nd.auxInts[2]]
+        for r in range(rows) {
+            base = r * cols; mu = nd.auxFloats[r * 2]; invS = nd.auxFloats[r * 2 + 1]
+            sumDy = 0.0; sumDyXn = 0.0
+            for col in range(cols) {
+                xn = (a.data[base + col] - mu) * invS; dy = out.grad[base + col]
+                if gamma.requiresGrad { gamma.grad[col] += dy * xn }
+                if beta.requiresGrad { beta.grad[col] += dy }
+                dyg = dy * gamma.data[col]; sumDy += dyg; sumDyXn += dyg * xn
+            }
+            if a.requiresGrad {
+                invN = 1.0 / float(cols)
+                for col in range(cols) {
+                    xn = (a.data[base + col] - mu) * invS; dyg = out.grad[base + col] * gamma.data[col]
+                    a.grad[base + col] += invS * (dyg - invN * (sumDy + xn * sumDyXn))
+                }
+            }
+        }
+        return true
+    }
+    return false
+}
+
+## Backward VJP helper for tape embedding, spatial conv/pool, and loss ops.
+## @param tensors Engine tensor registry list.
+## @param nd Recorded TapeNode.
+## @param out Output tensor.
+## @param a Primary input tensor.
+func mlTapeBackwardSpatialLoss(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> nil {
+    op = nd.op
+    if op == OpKind.Embedding {
+        if a.requiresGrad {
+            dim = a.shape[1]
+            for i in range(len(nd.auxInts)) {
+                row = nd.auxInts[i]
+                for d in range(dim) { a.grad[row * dim + d] += out.grad[i * dim + d] }
+            }
+        }
+        return
+    }
+    if op == OpKind.Conv2d {
+        w = tensors[nd.inB]
+        cin = nd.auxInts[0]; h = nd.auxInts[1]; wd = nd.auxInts[2]
+        cout = nd.auxInts[3]; kh = nd.auxInts[4]; kw = nd.auxInts[5]
+        oh = nd.auxInts[6]; ow = nd.auxInts[7]; st = nd.auxInts[8]; pd = nd.auxInts[9]
+        for oc in range(cout) {
+            for oy in range(oh) {
+                for ox in range(ow) {
+                    go = out.grad[(oc * oh + oy) * ow + ox]
+                    for ic in range(cin) {
+                        for ky in range(kh) {
+                            iy = oy * st + ky - pd
+                            if iy < 0 || iy >= h { continue }
+                            for kx in range(kw) {
+                                ix = ox * st + kx - pd
+                                if ix < 0 || ix >= wd { continue }
+                                xIdx = (ic * h + iy) * wd + ix
+                                wIdx = ((oc * cin + ic) * kh + ky) * kw + kx
+                                if a.requiresGrad { a.grad[xIdx] += go * w.data[wIdx] }
+                                if w.requiresGrad { w.grad[wIdx] += go * a.data[xIdx] }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    if op == OpKind.MaxPool2d {
+        if a.requiresGrad {
+            for i in range(out.size) { a.grad[nd.auxInts[i]] += out.grad[i] }
+        }
+        return
+    }
+    if op == OpKind.MseLoss {
+        tgt = tensors[nd.inB]
+        if a.requiresGrad {
+            if a.isF32 && tgt.isF32 && out.isF32 && mlNativeIsAvailable() && a.size > 0 {
+                sc = 2.0 * extUpmlReadF32Elem(out.gradF32Ptr(), 0) / float(max(1, a.size))
+                ov = a.gradZeroed ? 1 : 0; a.gradZeroed = false
+                extUpmlMseBwdF32(a.size, a.dataF32.ptr(), tgt.dataF32.ptr(), sc, a.gradF32Ptr(), ov)
+            } else {
+                sc = 2.0 * out.grad[0] / float(max(1, a.size)); a.gradZeroed = false
+                if mlNativeIsAvailable() && a.size > 0 {
+                    extUpmlMseBwdF64(a.size, a.data.cPtr(), tgt.data.cPtr(), sc, a.grad.cPtr())
+                } else {
+                    for i in range(a.size) { a.grad[i] += sc * (a.data[i] - tgt.data[i]) }
+                }
+            }
+        }
+        return
+    }
+    if op == OpKind.HuberLoss {
+        tgt = tensors[nd.inB]
+        if a.requiresGrad {
+            dlt = nd.scalar; sc = out.grad[0] / float(max(1, a.size))
+            for i in range(a.size) {
+                diff = a.data[i] - tgt.data[i]
+                if abs(diff) <= dlt { a.grad[i] += sc * diff }
+                else if diff > 0.0 { a.grad[i] += sc * dlt }
+                else { a.grad[i] -= sc * dlt }
+            }
+        }
+        return
+    }
+    if op == OpKind.CrossEntropy {
+        if a.requiresGrad {
+            rows = nd.auxInts[0]; cols = nd.auxInts[1]; sc = out.grad[0] / float(max(1, rows))
+            for r in range(rows) {
+                base = r * cols; tgt = nd.auxInts[2 + r]
+                for col in range(cols) {
+                    g = nd.auxFloats[base + col]
+                    if col == tgt { g -= 1.0 }
+                    a.grad[base + col] += sc * g
+                }
+            }
+        }
+        return
+    }
+    if op == OpKind.L1Loss {
+        tgt = tensors[nd.inB]
+        if a.requiresGrad {
+            sc = out.grad[0] / float(max(1, a.size))
+            for i in range(a.size) {
+                diff = a.data[i] - tgt.data[i]
+                if diff > 0.0 { a.grad[i] += sc } else if diff < 0.0 { a.grad[i] -= sc }
+            }
+        }
+        return
+    }
+    if op == OpKind.BceWithLogits {
+        tgt = tensors[nd.inB]
+        if a.requiresGrad {
+            sc = out.grad[0] / float(max(1, a.size))
+            for i in range(a.size) {
+                sig = 1.0 / (1.0 + math.exp(-mlClamp(a.data[i], -40.0, 40.0)))
+                a.grad[i] += sc * (sig - tgt.data[i])
+            }
+        }
+        return
+    }
+    if op == OpKind.KlDiv {
+        tgt = tensors[nd.inB]
+        if a.requiresGrad {
+            batch = max(1, nd.auxInts[0]); sc = out.grad[0] / float(batch)
+            for i in range(a.size) {
+                p = tgt.data[i]
+                if p > 1e-12 { a.grad[i] -= sc * p }
+            }
+        }
+    }
+}

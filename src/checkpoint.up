@@ -5,7 +5,8 @@ import file
 import json
 import math
 import time
-import { Tensor, mlFormatShape } from tensor
+import Tensor from tensor_core
+import mlFormatShape from tensor_io
 import { SafetensorsFile, saveSafetensorsF32 } from weights
 import { upGraphChecksum } from graph_codec
 

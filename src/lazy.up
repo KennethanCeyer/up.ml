@@ -2,7 +2,7 @@
 
 import math
 import mlClamp from device
-import Tensor, mlComputeSize from tensor
+import Tensor, mlComputeSize from tensor_core
 import tensor, mlDynTensor, mlWrapNoGradTensor, DynOp from autograd_core
 import extUpmlLinearBiasActF64, extUpmlResidualLayerNormF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 

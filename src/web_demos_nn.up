@@ -1,0 +1,353 @@
+# up.ml: Neural network, CNN, Sequential, and RNN/LSTM/GRU live web demo kernels
+
+import math
+import deviceCpu, mlClamp from device
+import Tensor from tensor_core
+import AutogradEngine from tensor
+import randn, inferenceScope from autograd_core
+import LinearLayer, SimpleCnn, RnnLayer, LstmLayer, GruLayer from nn
+import Linear, BatchNorm1d, Dropout, Sequential from nn_modules
+import AdamWOptimizer from optim
+
+## Train a real up.ml AutogradEngine 2-layer MLP on XOR and run separated eng.inference on a query point and 6x6 grid.
+## @param epochs Number of AdamW training epochs (clamped to [5, 120]).
+## @param lr Learning rate.
+## @param qx0 Query x0 coordinate in [-1, 1].
+## @param qx1 Query x1 coordinate in [-1, 1].
+## @return List containing [queryProb, finalLoss, accuracy, corner00, corner01, corner10, corner11, ...36 grid probs, ...lossCurve(10)].
+func mlDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float> {
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc1 = LinearLayer(eng, 2, 8)
+    fc2 = LinearLayer(eng, 8, 1)
+    ps = List<Tensor>()
+    ps.extend(fc1.params())
+    ps.extend(fc2.params())
+    opt = AdamWOptimizer(ps, mlClamp(lr, 0.005, 0.2), 0.9, 0.999, 1e-8, 0.01)
+    xs = eng.makeTensor([4, 2], [-0.8, -0.8, -0.8, 0.8, 0.8, -0.8, 0.8, 0.8], false)
+    ys = eng.makeTensor([4, 1], [0.0, 1.0, 1.0, 0.0], false)
+    ep = max(5, min(120, epochs))
+    stride = max(1, ep / 10)
+    lossHist = List<float>()
+    lastLoss = 0.0
+    for e in range(ep) {
+        eng.clearTape()
+        opt.zeroGrad()
+        h = eng.tanhAct(fc1.forward(eng, xs))
+        pred = eng.sigmoid(fc2.forward(eng, h))
+        loss = eng.mseLoss(pred, ys)
+        lastLoss = loss.item()
+        eng.backward(loss)
+        opt.step()
+        if (e % stride) == 0 && len(lossHist) < 10 { lossHist.push(lastLoss) }
+    }
+    while len(lossHist) < 10 { lossHist.push(lastLoss) }
+
+    # Separated zero-overhead inference mode (0 tape growth, 0 grad allocation)
+    qHolder = [0.0]
+    corners = listFill(4, 0.0)
+    grid = listFill(36, 0.0)
+    eng.inference { inf =>
+        qIn = inf.makeTensor([1, 2], [qx0, qx1], false)
+        qHolder[0] = inf.sigmoid(fc2.forward(inf, inf.tanhAct(fc1.forward(inf, qIn)))).item()
+        cOut = inf.sigmoid(fc2.forward(inf, inf.tanhAct(fc1.forward(inf, xs))))
+        for i in range(4) { corners[i] = cOut.data[i] }
+        gData = List<float>()
+        for gy in range(6) {
+            for gx in range(6) {
+                gData.push(-1.0 + (float(gx) + 0.5) * (2.0 / 6.0))
+                gData.push(1.0 - (float(gy) + 0.5) * (2.0 / 6.0))
+            }
+        }
+        gOut = inf.sigmoid(fc2.forward(inf, inf.tanhAct(fc1.forward(inf, inf.makeTensor([36, 2], gData, false)))))
+        for i in range(36) { grid[i] = gOut.data[i] }
+    }
+    ok = 0
+    targets = [0, 1, 1, 0]
+    for i in range(4) {
+        cls = 0
+        if corners[i] >= 0.5 { cls = 1 }
+        if cls == targets[i] { ok += 1 }
+    }
+    out = [qHolder[0], lastLoss, float(ok) / 4.0, corners[0], corners[1], corners[2], corners[3]]
+    for i in range(36) { out.push(grid[i]) }
+    for i in range(10) { out.push(lossHist[i]) }
+    return out
+}
+
+## Train a real up.ml AutogradEngine MLP on y = sin(pi * x) and evaluate in separated inference mode.
+## @param epochs Number of AdamW training epochs (clamped to [5, 120]).
+## @param lr Learning rate.
+## @param qx Query x in [-1, 1].
+## @return List containing [queryPred, trueSin, finalLoss, ...17 predicted curve values, ...10 loss curve samples].
+func mlDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float> {
+    eng = AutogradEngine(deviceCpu(), 77)
+    fc1 = LinearLayer(eng, 1, 10)
+    fc2 = LinearLayer(eng, 10, 1)
+    ps = List<Tensor>()
+    ps.extend(fc1.params())
+    ps.extend(fc2.params())
+    opt = AdamWOptimizer(ps, mlClamp(lr, 0.005, 0.15), 0.9, 0.999, 1e-8, 0.005)
+    xVals = List<float>()
+    yVals = List<float>()
+    for i in range(17) {
+        xv = -0.92 + 1.92 * float(i) / 16.0
+        xVals.push(xv)
+        yVals.push(math.sin(3.141592653589793 * xv))
+    }
+    xs = eng.makeTensor([17, 1], xVals, false)
+    ys = eng.makeTensor([17, 1], yVals, false)
+    ep = max(5, min(120, epochs))
+    stride = max(1, ep / 10)
+    lossHist = List<float>()
+    lastLoss = 0.0
+    for e in range(ep) {
+        eng.clearTape()
+        opt.zeroGrad()
+        pred = fc2.forward(eng, eng.tanhAct(fc1.forward(eng, xs)))
+        loss = eng.mseLoss(pred, ys)
+        lastLoss = loss.item()
+        eng.backward(loss)
+        opt.step()
+        if (e % stride) == 0 && len(lossHist) < 10 { lossHist.push(lastLoss) }
+    }
+    while len(lossHist) < 10 { lossHist.push(lastLoss) }
+    qHolder = [0.0]
+    curve = listFill(17, 0.0)
+    eng.inference { inf =>
+        qHolder[0] = fc2.forward(inf, inf.tanhAct(fc1.forward(inf, inf.makeTensor([1, 1], [qx], false)))).item()
+        cOut = fc2.forward(inf, inf.tanhAct(fc1.forward(inf, xs)))
+        for i in range(17) { curve[i] = cOut.data[i] }
+    }
+    out = [qHolder[0], math.sin(3.141592653589793 * qx), lastLoss]
+    for i in range(17) { out.push(curve[i]) }
+    for i in range(10) { out.push(lossHist[i]) }
+    return out
+}
+
+## Run separated Module.infer() vs train() on a Sequential(Linear + BatchNorm1d + Dropout + Linear) model.
+## @param x0 Input feature 0.
+## @param x1 Input feature 1.
+## @param x2 Input feature 2.
+## @param x3 Input feature 3.
+## @return List containing [infer0, infer1, infer2, train0, train1, train2, maxDiffEvalVsInfer].
+func mlDemoSequentialInfer(x0: float, x1: float, x2: float, x3: float) -> List<float> {
+    l1 = Linear(4, 8, true, 17)
+    bn = BatchNorm1d(8, 1e-5, 0.1)
+    dp = Dropout(0.25, 29)
+    l2 = Linear(8, 3, true, 31)
+    seq = Sequential()
+    _ = seq.add(l1.asModule()).add(bn.asModule()).add(dp.asModule()).add(l2.asModule())
+    # Warm up BatchNorm running statistics with a mini-batch in training mode
+    calib = Tensor(-1, [4, 4], [
+        0.5, -0.3, 0.8, -0.1,
+        -0.4, 0.9, -0.2, 0.6,
+        0.2, 0.1, -0.7, 0.4,
+        -0.8, -0.5, 0.3, -0.9
+    ], false, deviceCpu())
+    seq.train()
+    _ = seq.forward(calib)
+    x = Tensor(-1, [1, 4], [x0, x1, x2, x3], false, deviceCpu())
+    trOut = seq.forward(x)
+    infOut = seq.infer(x)
+    # Verify eval() + inferenceScope matches infer() bit-for-bit
+    seq.eval()
+    infOut2 = seq.infer(x)
+    maxDiff = 0.0
+    for i in range(3) {
+        d = abs(infOut.data[i] - infOut2.data[i])
+        if d > maxDiff { maxDiff = d }
+    }
+    return [infOut.data[0], infOut.data[1], infOut.data[2], trOut.data[0], trOut.data[1], trOut.data[2], maxDiff]
+}
+
+## Run Sequential(Linear + BatchNorm1d + Dropout + Linear) with interactive dropout rate and RNG seed to contrast stochastic train() vs deterministic infer().
+## @param x0 Input feature 0.
+## @param x1 Input feature 1.
+## @param x2 Input feature 2.
+## @param x3 Input feature 3.
+## @param dropoutRate Dropout probability in [0.0, 0.75].
+## @param seed Dropout RNG seed.
+## @return List containing [infer0..2, train0..2, maxDiffEvalVsInfer].
+func mlDemoSequentialInferLive(x0: float, x1: float, x2: float, x3: float, dropoutRate: float, seed: int) -> List<float> {
+    l1 = Linear(4, 8, true, 17)
+    bn = BatchNorm1d(8, 1e-5, 0.1)
+    dp = Dropout(mlClamp(dropoutRate, 0.0, 0.75), max(1, seed))
+    l2 = Linear(8, 3, true, 31)
+    seq = Sequential()
+    _ = seq.add(l1.asModule()).add(bn.asModule()).add(dp.asModule()).add(l2.asModule())
+    calib = Tensor(-1, [4, 4], [
+        0.5, -0.3, 0.8, -0.1,
+        -0.4, 0.9, -0.2, 0.6,
+        0.2, 0.1, -0.7, 0.4,
+        -0.8, -0.5, 0.3, -0.9
+    ], false, deviceCpu())
+    seq.train()
+    _ = seq.forward(calib)
+    xBatch = Tensor(-1, [2, 4], [x0, x1, x2, x3, -0.4, 0.9, -0.2, 0.6], false, deviceCpu())
+    xSingle = Tensor(-1, [1, 4], [x0, x1, x2, x3], false, deviceCpu())
+    trOut = seq.forward(xBatch)
+    infOut = seq.infer(xSingle)
+    seq.eval()
+    infOut2 = seq.infer(xSingle)
+    maxDiff = 0.0
+    for i in range(3) {
+        d = abs(infOut.data[i] - infOut2.data[i])
+        if d > maxDiff { maxDiff = d }
+    }
+    return [infOut.data[0], infOut.data[1], infOut.data[2], trOut.data[0], trOut.data[1], trOut.data[2], maxDiff]
+}
+
+## Generate a canonical 8x8 binary pixel pattern for the SimpleCnn vision demo (0=Horizontal, 1=Vertical, 2=Cross, 3=Ring).
+## @param patternIdx Pattern index in [0, 3].
+## @return Flat 64-element float list representing the 8x8 image.
+func mlDemoCnnPreset(patternIdx: int) -> List<float> {
+    img = listFill(64, 0.0)
+    for r in range(8) {
+        for cIdx in range(8) {
+            on = false
+            if patternIdx == 0 {
+                on = (r == 2 || r == 5) && cIdx >= 1 && cIdx <= 6
+            } else if patternIdx == 1 {
+                on = (cIdx == 2 || cIdx == 5) && r >= 1 && r <= 6
+            } else if patternIdx == 2 {
+                on = ((r == 3 || r == 4) && cIdx >= 1 && cIdx <= 6) || ((cIdx == 3 || cIdx == 4) && r >= 1 && r <= 6)
+            } else {
+                on = ((r == 1 || r == 6) && cIdx >= 1 && cIdx <= 6) || ((cIdx == 1 || cIdx == 6) && r >= 1 && r <= 6)
+            }
+            if on { img[r * 8 + cIdx] = 1.0 }
+        }
+    }
+    return img
+}
+
+## Train a real up.ml SimpleCnn (Conv2d + ReLU + MaxPool2d + Linear) on 4 geometric 8x8 patterns and classify an arbitrary 8x8 image.
+## @param pixels Flat 64-element 8x8 grayscale image in [0, 1].
+## @return List containing [predClass, prob0, prob1, prob2, prob3, logit0, logit1, logit2, logit3].
+func mlDemoSimpleCnn(pixels: List<float>) -> List<float> {
+    eng = AutogradEngine(deviceCpu(), 101)
+    cnn = SimpleCnn(eng, 1, 8, 8, 4)
+    opt = AdamWOptimizer(cnn.params(), 0.04, 0.9, 0.999, 1e-8, 0.001)
+    p0 = eng.makeTensor([1, 8, 8], mlDemoCnnPreset(0), false)
+    p1 = eng.makeTensor([1, 8, 8], mlDemoCnnPreset(1), false)
+    p2 = eng.makeTensor([1, 8, 8], mlDemoCnnPreset(2), false)
+    p3 = eng.makeTensor([1, 8, 8], mlDemoCnnPreset(3), false)
+    imgs = [p0, p1, p2, p3]
+    for _ in range(14) {
+        for cls in range(4) {
+            eng.clearTape()
+            opt.zeroGrad()
+            logits = cnn.forward(eng, imgs[cls])
+            loss = eng.crossEntropyLoss(logits, [cls])
+            eng.backward(loss)
+            opt.step()
+        }
+    }
+    qBuf = listFill(64, 0.0)
+    lim = min(64, len(pixels))
+    for i in range(lim) { qBuf[i] = pixels[i] }
+    logitsOut = listFill(4, 0.0)
+    eng.inference { inf =>
+        qT = inf.makeTensor([1, 8, 8], qBuf, false)
+        lg = cnn.forward(inf, qT)
+        for i in range(4) { logitsOut[i] = lg.data[i] }
+    }
+    maxL = logitsOut[0]
+    for i in range(1, 4) { if logitsOut[i] > maxL { maxL = logitsOut[i] } }
+    exps = listFill(4, 0.0)
+    sumE = 0.0
+    for i in range(4) {
+        exps[i] = math.exp(logitsOut[i] - maxL)
+        sumE += exps[i]
+    }
+    bestCls = 0
+    for i in range(1, 4) {
+        if logitsOut[i] > logitsOut[bestCls] { bestCls = i }
+    }
+    return [
+        float(bestCls),
+        exps[0] / sumE, exps[1] / sumE, exps[2] / sumE, exps[3] / sumE,
+        logitsOut[0], logitsOut[1], logitsOut[2], logitsOut[3]
+    ]
+}
+
+## Run live sequence inference across up.ml RnnLayer, LstmLayer, and GruLayer on a 4-step input waveform.
+## @param s0 Step 0 scalar input.
+## @param s1 Step 1 scalar input.
+## @param s2 Step 2 scalar input.
+## @param s3 Step 3 scalar input.
+## @return List containing [rnnMean, rnnH0, rnnH1, lstmMean, lstmH0, lstmH1, gruMean, gruH0, gruH1].
+func mlDemoSequenceModels(s0: float, s1: float, s2: float, s3: float) -> List<float> {
+    eng = AutogradEngine(deviceCpu(), 55)
+    rnn = RnnLayer(eng, 2, 4)
+    lstm = LstmLayer(eng, 2, 4)
+    gru = GruLayer(eng, 2, 4)
+    vals = [s0, s1, s2, s3]
+    rnnOut = listFill(4, 0.0)
+    lstmOut = listFill(4, 0.0)
+    gruOut = listFill(4, 0.0)
+    eng.inference { inf =>
+        steps = List<Tensor>()
+        for i in range(4) {
+            v = vals[i]
+            steps.push(inf.makeTensor([1, 2], [v, v * v], false))
+        }
+        rH = rnn.forwardSeq(inf, steps)
+        lH = lstm.forwardSeq(inf, steps)
+        gH = gru.forwardSeq(inf, steps)
+        for j in range(4) {
+            rnnOut[j] = rH.data[j]
+            lstmOut[j] = lH.data[j]
+            gruOut[j] = gH.data[j]
+        }
+    }
+    rMean = (rnnOut[0] + rnnOut[1] + rnnOut[2] + rnnOut[3]) * 0.25
+    lMean = (lstmOut[0] + lstmOut[1] + lstmOut[2] + lstmOut[3]) * 0.25
+    gMean = (gruOut[0] + gruOut[1] + gruOut[2] + gruOut[3]) * 0.25
+    return [rMean, rnnOut[0], rnnOut[1], lMean, lstmOut[0], lstmOut[1], gMean, gruOut[0], gruOut[1]]
+}
+
+## Run RnnLayer, LstmLayer, and GruLayer across prefix steps t=1..4 and return per-step mean hidden trajectories plus final hidden units.
+## @param s0 Step 0 scalar input.
+## @param s1 Step 1 scalar input.
+## @param s2 Step 2 scalar input.
+## @param s3 Step 3 scalar input.
+## @return List containing [rnnMean0..3, lstmMean0..3, gruMean0..3, rnnH0, rnnH1, lstmH0, lstmH1, gruH0, gruH1].
+func mlDemoSequenceModelsTraj(s0: float, s1: float, s2: float, s3: float) -> List<float> {
+    eng = AutogradEngine(deviceCpu(), 55)
+    rnn = RnnLayer(eng, 2, 4)
+    lstm = LstmLayer(eng, 2, 4)
+    gru = GruLayer(eng, 2, 4)
+    vals = [s0, s1, s2, s3]
+    rTraj = listFill(4, 0.0)
+    lTraj = listFill(4, 0.0)
+    gTraj = listFill(4, 0.0)
+    rLast = listFill(2, 0.0)
+    lLast = listFill(2, 0.0)
+    gLast = listFill(2, 0.0)
+    eng.inference { inf =>
+        for t in range(1, 5) {
+            steps = List<Tensor>()
+            for i in range(t) {
+                v = vals[i]
+                steps.push(inf.makeTensor([1, 2], [v, v * v], false))
+            }
+            rH = rnn.forwardSeq(inf, steps)
+            lH = lstm.forwardSeq(inf, steps)
+            gH = gru.forwardSeq(inf, steps)
+            rTraj[t - 1] = (rH.data[0] + rH.data[1] + rH.data[2] + rH.data[3]) * 0.25
+            lTraj[t - 1] = (lH.data[0] + lH.data[1] + lH.data[2] + lH.data[3]) * 0.25
+            gTraj[t - 1] = (gH.data[0] + gH.data[1] + gH.data[2] + gH.data[3]) * 0.25
+            if t == 4 {
+                rLast[0] = rH.data[0]; rLast[1] = rH.data[1]
+                lLast[0] = lH.data[0]; lLast[1] = lH.data[1]
+                gLast[0] = gH.data[0]; gLast[1] = gH.data[1]
+            }
+        }
+    }
+    return [
+        rTraj[0], rTraj[1], rTraj[2], rTraj[3],
+        lTraj[0], lTraj[1], lTraj[2], lTraj[3],
+        gTraj[0], gTraj[1], gTraj[2], gTraj[3],
+        rLast[0], rLast[1], lLast[0], lLast[1], gLast[0], gLast[1]
+    ]
+}

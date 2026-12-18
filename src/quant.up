@@ -1,0 +1,534 @@
+# up.ml: Post-Training Quantization (INT8 per-tensor/per-channel, INT4/Q4_0 block quantization, dynamic activation quantization, GGUF/Safetensors integration, and quality metrics)
+
+import bytes
+import math
+import Tensor, mlComputeSize from tensor_core
+import mlShapeDiagnostic from tensor_io
+import SafetensorsFile, buildGgufHeaderBytes, parseGgufHeader from weights
+
+## Symmetric INT8 quantized tensor supporting both per-tensor and per-channel (axis 0) quantization in packed 1-byte storage.
+class QuantizedTensorInt8 {
+    shape: List<int>
+    perChannel: bool
+    scales: List<float>
+    qBytes: Bytes
+    size: int
+
+    ## Construct a QuantizedTensorInt8 container.
+    ## @param shape Logical tensor shape.
+    ## @param perChannel True for per-output-channel (axis 0) scales, false for single per-tensor scale.
+    ## @param scales Positive dequantization scale factor(s).
+    ## @param qBytes Packed signed int8 byte buffer of length mlComputeSize(shape).
+    func init(shape: List<int>, perChannel: bool, scales: List<float>, qBytes: Bytes) {
+        this.shape = shape.clone()
+        this.perChannel = perChannel
+        this.scales = scales
+        this.qBytes = qBytes
+        this.size = mlComputeSize(shape)
+    }
+
+    ## Dequantize back to a flat List<float>.
+    ## @return Dequantized floating-point values matching this.size.
+    func dequantize() -> List<float> {
+        n = this.size
+        out = listFill(n, 0.0)
+        if n == 0 { return out }
+        pQ = this.qBytes.ptr()
+        if !this.perChannel {
+            sc = this.scales[0]
+            for i in range(n) {
+                b = pQ.readU8(i)
+                q = b >= 128 ? b - 256 : b
+                out[i] = float(q) * sc
+            }
+            return out
+        }
+        rows = max(1, this.shape[0])
+        cols = n / rows
+        for r in range(rows) {
+            sc = this.scales[r]
+            base = r * cols
+            for c in range(cols) {
+                b = pQ.readU8(base + c)
+                q = b >= 128 ? b - 256 : b
+                out[base + c] = float(q) * sc
+            }
+        }
+        return out
+    }
+
+    ## Return storage compression ratio relative to IEEE-754 FP32 (4 bytes/weight).
+    ## @return Compression ratio (> 1.0).
+    func compressionRatio() -> float {
+        orig = float(this.size * 4)
+        comp = float(this.size + len(this.scales) * 4)
+        return orig / max(1.0, comp)
+    }
+}
+
+## Quantize flat weights using symmetric per-tensor INT8 PTQ (single global scale).
+## @param values Flat floating-point values.
+## @param shape Logical tensor shape.
+## @return QuantizedTensorInt8 with perChannel=false.
+func quantizeInt8PerTensor(values: List<float>, shape: List<int>) -> QuantizedTensorInt8 {
+    n = len(values)
+    mx = 1e-8
+    for i in range(n) {
+        a = abs(values[i])
+        if a > mx { mx = a }
+    }
+    sc = mx / 127.0
+    inv = 1.0 / sc
+    buf = bytes.alloc(max(1, n))
+    p = buf.ptr()
+    for i in range(n) {
+        q = int(round(values[i] * inv))
+        if q > 127 { q = 127 }
+        if q < -127 { q = -127 }
+        p.writeU8(i, q & 255)
+    }
+    return QuantizedTensorInt8(shape, false, [sc], buf)
+}
+
+## Quantize a 2D [outDim, inDim] weight matrix using symmetric per-channel (row-wise) INT8 PTQ.
+## @param values Flat row-major weights of length outDim * inDim.
+## @param outDim Number of output channels (axis 0).
+## @param inDim Number of input channels (axis 1).
+## @return QuantizedTensorInt8 with perChannel=true and outDim scales.
+func quantizeInt8PerChannel(values: List<float>, outDim: int, inDim: int) -> QuantizedTensorInt8 {
+    n = outDim * inDim
+    if len(values) != n {
+        throw Error(mlShapeDiagnostic("quantizeInt8PerChannel", "[" + str(outDim) + ", " + str(inDim) + "]", [len(values)]))
+    }
+    scales = listFill(outDim, 1.0)
+    buf = bytes.alloc(max(1, n))
+    p = buf.ptr()
+    for o in range(outDim) {
+        base = o * inDim
+        mx = 1e-8
+        for i in range(inDim) {
+            a = abs(values[base + i])
+            if a > mx { mx = a }
+        }
+        sc = mx / 127.0
+        scales[o] = sc
+        inv = 1.0 / sc
+        for i in range(inDim) {
+            q = int(round(values[base + i] * inv))
+            if q > 127 { q = 127 }
+            if q < -127 { q = -127 }
+            p.writeU8(base + i, q & 255)
+        }
+    }
+    return QuantizedTensorInt8([outDim, inDim], true, scales, buf)
+}
+
+## Compute a quantized matrix-vector product y = W_q8 * x for a 2D QuantizedTensorInt8 weight [outDim, inDim].
+## @param qw Quantized 2D weight tensor [outDim, inDim].
+## @param x Input activation vector of length inDim.
+## @return Output vector of length outDim.
+func int8LinearForward(qw: QuantizedTensorInt8, x: List<float>) -> List<float> {
+    outDim = qw.shape[0]
+    inDim = qw.shape[1]
+    if len(x) != inDim {
+        throw Error(mlShapeDiagnostic("int8LinearForward", "[" + str(inDim) + "]", [len(x)]))
+    }
+    out = listFill(outDim, 0.0)
+    pQ = qw.qBytes.ptr()
+    for o in range(outDim) {
+        base = o * inDim
+        sc = qw.perChannel ? qw.scales[o] : qw.scales[0]
+        acc = 0.0
+        for i in range(inDim) {
+            b = pQ.readU8(base + i)
+            q = b >= 128 ? b - 256 : b
+            acc += float(q) * x[i]
+        }
+        out[o] = acc * sc
+    }
+    return out
+}
+
+## GGML-style Q4_0 block-quantized INT4 tensor storing true 4-bit packed nibbles (2 weights/byte) and per-block scales (groupSize 32 or 128).
+class QuantizedQ4Block {
+    shape: List<int>
+    groupSize: int
+    numBlocks: int
+    scales: List<float>
+    packedNibbles: Bytes
+    size: int
+
+    ## Construct a QuantizedQ4Block container.
+    ## @param shape Logical tensor shape.
+    ## @param groupSize Block size (typically 32 for Q4_0 or 128 for GPTQ/AWQ).
+    ## @param scales Per-block FP32 scale factors.
+    ## @param packedNibbles Packed 4-bit unsigned nibbles (stored as q + 8 in [0, 15], two per byte).
+    func init(shape: List<int>, groupSize: int, scales: List<float>, packedNibbles: Bytes) {
+        this.shape = shape.clone()
+        this.groupSize = max(1, groupSize)
+        this.scales = scales
+        this.packedNibbles = packedNibbles
+        this.size = mlComputeSize(shape)
+        this.numBlocks = len(scales)
+    }
+
+    ## Dequantize all Q4_0 blocks back into a flat List<float>.
+    ## @return Dequantized floating-point values of length this.size.
+    func dequantize() -> List<float> {
+        n = this.size
+        out = listFill(n, 0.0)
+        if n == 0 { return out }
+        p = this.packedNibbles.ptr()
+        for i in range(n) {
+            byteVal = p.readU8(i / 2)
+            nib = (i & 1) == 0 ? (byteVal & 15) : ((byteVal >> 4) & 15)
+            q = nib - 8
+            sc = this.scales[i / this.groupSize]
+            out[i] = float(q) * sc
+        }
+        return out
+    }
+
+    ## Compute a Q4_0 dequantized matrix-vector product y = W_q4 * x for a 2D [outDim, inDim] weight matrix.
+    ## @param x Input vector of length inDim.
+    ## @return Output vector of length outDim.
+    func matvec(x: List<float>) -> List<float> {
+        outDim = this.shape[0]
+        inDim = this.shape[1]
+        if len(x) != inDim {
+            throw Error(mlShapeDiagnostic("QuantizedQ4Block.matvec", "[" + str(inDim) + "]", [len(x)]))
+        }
+        out = listFill(outDim, 0.0)
+        p = this.packedNibbles.ptr()
+        gs = this.groupSize
+        for o in range(outDim) {
+            base = o * inDim
+            acc = 0.0
+            for i in range(inDim) {
+                idx = base + i
+                byteVal = p.readU8(idx / 2)
+                nib = (idx & 1) == 0 ? (byteVal & 15) : ((byteVal >> 4) & 15)
+                acc += float(nib - 8) * this.scales[idx / gs] * x[i]
+            }
+            out[o] = acc
+        }
+        return out
+    }
+
+    ## Return storage compression ratio of packed 4-bit nibbles + block scales relative to FP32.
+    ## @return Compression ratio (approaching 7-8x for groupSize 32-128).
+    func compressionRatio() -> float {
+        orig = float(this.size * 4)
+        comp = float((this.size + 1) / 2 + len(this.scales) * 4)
+        return orig / max(1.0, comp)
+    }
+}
+
+## Quantize flat weights into GGML-compatible Q4_0 packed 4-bit blocks with configurable group size (default 32; supports 32/128).
+## @param values Flat floating-point weight values.
+## @param shape Logical tensor shape.
+## @param groupSize Elements per quantization block (default 32).
+## @return Packed QuantizedQ4Block.
+func quantizeQ40(values: List<float>, shape: List<int>, groupSize: int = 32) -> QuantizedQ4Block {
+    n = len(values)
+    gs = max(1, groupSize)
+    numBlocks = (n + gs - 1) / gs
+    scales = listFill(max(1, numBlocks), 1.0)
+    nBytes = (n + 1) / 2
+    packed = bytes.alloc(max(1, nBytes))
+    p = packed.ptr()
+    for i in range(nBytes) { p.writeU8(i, 0) }
+    for b in range(numBlocks) {
+        st = b * gs
+        en = min(n, st + gs)
+        mx = 1e-8
+        for i in range(st, en) {
+            a = abs(values[i])
+            if a > mx { mx = a }
+        }
+        sc = mx / 7.0
+        scales[b] = sc
+        inv = 1.0 / sc
+        for i in range(st, en) {
+            q = int(round(values[i] * inv))
+            if q > 7 { q = 7 }
+            if q < -7 { q = -7 }
+            nib = (q + 8) & 15
+            bIdx = i / 2
+            cur = p.readU8(bIdx)
+            if (i & 1) == 0 {
+                p.writeU8(bIdx, (cur & 240) | nib)
+            } else {
+                p.writeU8(bIdx, (cur & 15) | (nib << 4))
+            }
+        }
+    }
+    return QuantizedQ4Block(shape, gs, scales, packed)
+}
+
+## Dynamic-activation quantized linear layer (W8A8 or W4A8): dynamically quantizes each activation row to INT8 at runtime.
+class DynamicQuantLinear {
+    outDim: int
+    inDim: int
+    useQ4: bool
+    wInt8: QuantizedTensorInt8
+    wQ4: QuantizedQ4Block
+    bias: List<float>
+    hasBias: bool
+
+    ## Construct a DynamicQuantLinear layer from FP weights in either "int8" (W8A8) or "q4_0" (W4A8) mode.
+    ## @param weights Flat [outDim, inDim] floating-point weights.
+    ## @param outDim Output dimension.
+    ## @param inDim Input dimension.
+    ## @param mode Weight format: "int8" (per-channel) or "q4_0" (block INT4).
+    ## @param groupSize Block size when mode == "q4_0" (default 32).
+    ## @param bias Optional bias vector of length outDim.
+    func init(weights: List<float>, outDim: int, inDim: int, mode: str = "int8", groupSize: int = 32, bias: List<float> = List<float>()) {
+        this.outDim = outDim
+        this.inDim = inDim
+        this.useQ4 = mode == "q4_0" || mode == "int4"
+        this.bias = bias.clone()
+        this.hasBias = len(bias) == outDim
+        if this.useQ4 {
+            this.wQ4 = quantizeQ40(weights, [outDim, inDim], groupSize)
+            this.wInt8 = QuantizedTensorInt8([0, 0], false, [1.0], bytes.alloc(0))
+        } else {
+            this.wInt8 = quantizeInt8PerChannel(weights, outDim, inDim)
+            this.wQ4 = QuantizedQ4Block([0, 0], 32, [1.0], bytes.alloc(0))
+        }
+    }
+
+    ## Dynamically quantize input vector x to INT8 per-token and compute integer-accumulated linear output.
+    ## @param x Input activation vector of length inDim.
+    ## @return Output vector of length outDim.
+    func forwardVec(x: List<float>) -> List<float> {
+        if len(x) != this.inDim {
+            throw Error(mlShapeDiagnostic("DynamicQuantLinear.forwardVec", "[" + str(this.inDim) + "]", [len(x)]))
+        }
+        qa = quantizeInt8PerTensor(x, [this.inDim])
+        actScale = qa.scales[0]
+        pA = qa.qBytes.ptr()
+        out = listFill(this.outDim, 0.0)
+        if !this.useQ4 {
+            pW = this.wInt8.qBytes.ptr()
+            for o in range(this.outDim) {
+                base = o * this.inDim
+                iAcc = 0
+                for i in range(this.inDim) {
+                    bw = pW.readU8(base + i); qw = bw >= 128 ? bw - 256 : bw
+                    ba = pA.readU8(i); qx = ba >= 128 ? ba - 256 : ba
+                    iAcc += qw * qx
+                }
+                v = float(iAcc) * this.wInt8.scales[o] * actScale
+                if this.hasBias { v += this.bias[o] }
+                out[o] = v
+            }
+            return out
+        }
+        pQ4 = this.wQ4.packedNibbles.ptr()
+        gs = this.wQ4.groupSize
+        for o in range(this.outDim) {
+            base = o * this.inDim
+            acc = 0.0
+            for i in range(this.inDim) {
+                idx = base + i
+                byteVal = pQ4.readU8(idx / 2)
+                nib = (idx & 1) == 0 ? (byteVal & 15) : ((byteVal >> 4) & 15)
+                ba = pA.readU8(i); qx = ba >= 128 ? ba - 256 : ba
+                acc += float((nib - 8) * qx) * this.wQ4.scales[idx / gs]
+            }
+            v = acc * actScale
+            if this.hasBias { v += this.bias[o] }
+            out[o] = v
+        }
+        return out
+    }
+}
+
+## Load a 2D weight tensor directly from a SafetensorsFile and quantize it to INT8 (per-channel or per-tensor).
+## @param sf Opened SafetensorsFile reader.
+## @param name Tensor key name inside sf.
+## @param perChannel Use per-channel scales when true (default true).
+## @return QuantizedTensorInt8.
+func quantizeSafetensorsWeightInt8(sf: SafetensorsFile, name: str, perChannel: bool = true) -> QuantizedTensorInt8 {
+    vals = sf.loadTensorData(name)
+    entry = sf.entries[name]
+    if perChannel && len(entry.shape) >= 2 {
+        outD = entry.shape[0]
+        inD = len(vals) / max(1, outD)
+        return quantizeInt8PerChannel(vals, outD, inD)
+    }
+    return quantizeInt8PerTensor(vals, entry.shape)
+}
+
+## Load a weight tensor directly from a SafetensorsFile and quantize it to packed Q4_0 blocks.
+## @param sf Opened SafetensorsFile reader.
+## @param name Tensor key name inside sf.
+## @param groupSize Block size (32 or 128, default 32).
+## @return QuantizedQ4Block.
+func quantizeSafetensorsWeightQ4(sf: SafetensorsFile, name: str, groupSize: int = 32) -> QuantizedQ4Block {
+    vals = sf.loadTensorData(name)
+    entry = sf.entries[name]
+    return quantizeQ40(vals, entry.shape, groupSize)
+}
+
+## Encode a GGUF v3 binary container carrying a Q4_0 block-quantized weight payload.
+## @param shape Logical tensor shape (1D or 2D).
+## @param weights Flat FP weights to quantize into Q4_0.
+## @param groupSize Q4_0 block size (default 32).
+## @return Raw GGUF bytes with valid GGUF magic header + Q4_0 metadata and packed nibbles.
+func buildGgufQ4Bytes(shape: List<int>, weights: List<float>, groupSize: int = 32) -> Bytes {
+    q4 = quantizeQ40(weights, shape, groupSize)
+    hdr = buildGgufHeaderBytes(3, 1, 0)
+    rank = len(shape)
+    nBlocks = len(q4.scales)
+    nPack = q4.packedNibbles.len()
+    metaLen = 12 + rank * 4
+    total = hdr.len() + metaLen + nBlocks * 4 + nPack
+    out = bytes.alloc(total)
+    p = out.ptr()
+    ph = hdr.ptr()
+    for i in range(hdr.len()) { p.writeU8(i, ph.readU8(i)) }
+    off = hdr.len()
+    p.writeU32(off, rank); p.writeU32(off + 4, q4.groupSize); p.writeU32(off + 8, nBlocks)
+    for i in range(rank) { p.writeU32(off + 12 + i * 4, shape[i]) }
+    off += metaLen
+    for i in range(nBlocks) { p.writeF32(off + i * 4, q4.scales[i]) }
+    off += nBlocks * 4
+    pp = q4.packedNibbles.ptr()
+    for i in range(nPack) { p.writeU8(off + i, pp.readU8(i)) }
+    return out
+}
+
+## Parse a GGUF v3 Q4_0 binary blob produced by buildGgufQ4Bytes back into a QuantizedQ4Block.
+## @param raw Raw GGUF Q4_0 Bytes buffer.
+## @return Reconstructed QuantizedQ4Block ready for matvec or dequantize.
+func loadGgufQ4Bytes(raw: Bytes) -> QuantizedQ4Block {
+    hdr = parseGgufHeader(raw)
+    if hdr.version <= 0 || hdr.tensorCount < 1 || raw.len() < 36 {
+        throw Error("loadGgufQ4Bytes: invalid or truncated GGUF Q4_0 payload")
+    }
+    p = raw.ptr()
+    off = 24
+    rank = p.readU32(off); gs = p.readU32(off + 4); nBlocks = p.readU32(off + 8)
+    shape = listFill(rank, 0)
+    for i in range(rank) { shape[i] = p.readU32(off + 12 + i * 4) }
+    off += 12 + rank * 4
+    scales = listFill(nBlocks, 1.0)
+    for i in range(nBlocks) { scales[i] = p.readF32(off + i * 4) }
+    off += nBlocks * 4
+    nPack = max(0, raw.len() - off)
+    packed = bytes.alloc(max(1, nPack))
+    pp = packed.ptr()
+    for i in range(nPack) { pp.writeU8(i, p.readU8(off + i)) }
+    return QuantizedQ4Block(shape, gs, scales, packed)
+}
+
+## Compute cosine similarity in [-1, 1] between two equal-length vectors.
+## @param a First vector.
+## @param b Second vector.
+## @return Cosine similarity (1.0 for identical direction).
+func cosineSimilarityVec(a: List<float>, b: List<float>) -> float {
+    n = min(len(a), len(b))
+    if n == 0 { return 1.0 }
+    dot = 0.0; na = 0.0; nb = 0.0
+    for i in range(n) {
+        dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]
+    }
+    denom = sqrt(na) * sqrt(nb)
+    if denom < 1e-12 { return 1.0 }
+    return dot / denom
+}
+
+## Compute Signal-to-Quantization-Noise Ratio (SQNR) in decibels (higher is better).
+## @param orig Reference floating-point values.
+## @param quant Quantized/dequantized values.
+## @return SQNR in dB.
+func quantizationSqnrDb(orig: List<float>, quant: List<float>) -> float {
+    n = min(len(orig), len(quant))
+    sig = 0.0; noise = 0.0
+    for i in range(n) {
+        sig += orig[i] * orig[i]
+        d = orig[i] - quant[i]
+        noise += d * d
+    }
+    if noise < 1e-18 { return 120.0 }
+    return 10.0 * math.log(max(1e-18, sig) / noise) / math.log(10.0)
+}
+
+## Compute token-level perplexity exp(mean_cross_entropy) over a batch of logit rows and target token IDs.
+## @param logitsRows List of per-position logit vectors [N][V].
+## @param targets Target token class indices of length N.
+## @return Perplexity scalar (>= 1.0).
+func computePerplexity(logitsRows: List<List<float>>, targets: List<int>) -> float {
+    n = min(len(logitsRows), len(targets))
+    if n == 0 { return 1.0 }
+    nll = 0.0
+    for r in range(n) {
+        row = logitsRows[r]
+        v = len(row)
+        mx = row[0]
+        for c in range(1, v) { if row[c] > mx { mx = row[c] } }
+        s = 0.0
+        for c in range(v) { s += math.exp(row[c] - mx) }
+        logZ = mx + math.log(s)
+        tgt = targets[r]
+        nll += logZ - row[tgt]
+    }
+    return math.exp(nll / float(n))
+}
+
+## Comprehensive accuracy-degradation report comparing FP reference outputs against quantized inference outputs.
+class QuantEvalReport {
+    cosineSim: float
+    mse: float
+    maxAbsError: float
+    sqnrDb: float
+    fpPerplexity: float
+    quantPerplexity: float
+    perplexityDelta: float
+
+    ## Construct a QuantEvalReport.
+    ## @param cosineSim Cosine similarity between flattened FP and quantized logits.
+    ## @param mse Mean squared error between FP and quantized logits.
+    ## @param maxAbsError Maximum absolute elementwise difference.
+    ## @param sqnrDb Signal-to-Quantization-Noise Ratio in dB.
+    ## @param fpPerplexity Reference FP perplexity.
+    ## @param quantPerplexity Quantized perplexity.
+    func init(cosineSim: float, mse: float, maxAbsError: float, sqnrDb: float, fpPerplexity: float, quantPerplexity: float) {
+        this.cosineSim = cosineSim
+        this.mse = mse
+        this.maxAbsError = maxAbsError
+        this.sqnrDb = sqnrDb
+        this.fpPerplexity = fpPerplexity
+        this.quantPerplexity = quantPerplexity
+        this.perplexityDelta = quantPerplexity - fpPerplexity
+    }
+}
+
+## Evaluate post-training quantization quality degradation across logit rows and ground-truth targets.
+## @param fpLogits Reference FP logit rows [N][V].
+## @param qLogits Quantized logit rows [N][V].
+## @param targets Ground-truth target token indices of length N.
+## @return QuantEvalReport with cosine similarity, MSE, SQNR, and perplexity delta.
+func evaluateQuantizationQuality(fpLogits: List<List<float>>, qLogits: List<List<float>>, targets: List<int>) -> QuantEvalReport {
+    flatFp = List<float>(); flatQ = List<float>()
+    mseAcc = 0.0; maxErr = 0.0
+    n = min(len(fpLogits), len(qLogits))
+    for r in range(n) {
+        cols = min(len(fpLogits[r]), len(qLogits[r]))
+        for c in range(cols) {
+            a = fpLogits[r][c]; b = qLogits[r][c]
+            flatFp.push(a); flatQ.push(b)
+            d = abs(a - b)
+            if d > maxErr { maxErr = d }
+            mseAcc += d * d
+        }
+    }
+    mse = len(flatFp) > 0 ? (mseAcc / float(len(flatFp))) : 0.0
+    cosSim = cosineSimilarityVec(flatFp, flatQ)
+    sqnr = quantizationSqnrDb(flatFp, flatQ)
+    fpPpl = computePerplexity(fpLogits, targets)
+    qPpl = computePerplexity(qLogits, targets)
+    return QuantEvalReport(cosSim, mse, maxErr, sqnr, fpPpl, qPpl)
+}

@@ -2,7 +2,7 @@
 
 import math
 import mlClamp from device
-import Tensor from tensor
+import Tensor from tensor_core
 import mlDynTensor, DynOp from autograd_core
 import { whereTensor } from autograd_ops
 import autograd_reduce
@@ -220,5 +220,146 @@ class InfoNCELoss {
         tgts = listFill(b, 0)
         for i in range(b) { tgts[i] = i }
         return CrossEntropyLoss().forward(logits, tgts)
+    }
+}
+
+## Multi-class Focal Loss down-weighting easy examples via -(alpha * (1 - pt)^gamma * log(pt)) with full analytic autograd.
+class FocalLoss {
+    alpha: float
+    gamma: float
+
+    ## Construct a FocalLoss criterion.
+    ## @param alpha Class balancing multiplier (default 1.0).
+    ## @param gamma Focusing parameter >= 0.0 (default 2.0; gamma=0 reduces to CrossEntropyLoss).
+    func init(alpha: float = 1.0, gamma: float = 2.0) {
+        this.alpha = alpha
+        this.gamma = max(0.0, gamma)
+    }
+
+    ## Compute scalar mean Focal Loss from 2D logits [N, C] and integer class targets [N].
+    ## @param logits Unnormalized logit Tensor [N, C].
+    ## @param targets Ground-truth class indices of length N.
+    ## @return Scalar [1] Focal Loss Tensor.
+    func forward(logits: Tensor, targets: List<int>) -> Tensor {
+        rows = logits.shape[0]; cols = logits.shape[1]
+        auxF = listFill(2 + rows * cols, 0.0)
+        auxF[0] = this.alpha; auxF[1] = this.gamma
+        loss = 0.0; valid = 0
+        for r in range(rows) {
+            base = r * cols
+            mx = logits.data[base]
+            for c in range(1, cols) { if logits.data[base + c] > mx { mx = logits.data[base + c] } }
+            s = 0.0
+            for c in range(cols) { e = math.exp(logits.data[base + c] - mx); auxF[2 + base + c] = e; s += e }
+            invS = 1.0 / s
+            for c in range(cols) { auxF[2 + base + c] *= invS }
+            tgt = targets[r]
+            if tgt < 0 || tgt >= cols { continue }
+            valid += 1
+            pt = auxF[2 + base + tgt]
+            ptSafe = pt < 1e-12 ? 1e-12 : pt
+            oneMinusPt = 1.0 - pt
+            if oneMinusPt < 0.0 { oneMinusPt = 0.0 }
+            modW = this.gamma == 0.0 ? 1.0 : math.pow(oneMinusPt, this.gamma)
+            loss -= this.alpha * modW * math.log(ptSafe)
+        }
+        meanLoss = valid > 0 ? (loss / float(valid)) : 0.0
+        meta = [rows, cols, valid]
+        for r in range(rows) { meta.push(targets[r]) }
+        return mlDynTensor([1], [meanLoss], logits.requiresGrad, DynOp.FocalLoss, [logits], meta, auxF)
+    }
+}
+
+## Numerically stable log-add-exp helper for CTC forward-backward dynamic programming.
+## @param a First log-probability.
+## @param b Second log-probability.
+## @return log(exp(a) + exp(b)) without overflow or NaN.
+func mlCtcLogAdd(a: float, b: float) -> float {
+    if a <= -1e29 { return b }
+    if b <= -1e29 { return a }
+    mx = a > b ? a : b
+    return mx + math.log(math.exp(a - mx) + math.exp(b - mx))
+}
+
+## Connectionist Temporal Classification (CTC) loss over log-probabilities [T, B, C] (or [T, C]) with exact log-space alpha-beta autograd.
+class CTCLoss {
+    blank: int
+    zeroInfinity: bool
+
+    ## Construct a CTCLoss criterion.
+    ## @param blank Index of the blank token class (default 0).
+    ## @param zeroInfinity Clamp infinite/unreachable losses and gradients to 0 when true (default true).
+    func init(blank: int = 0, zeroInfinity: bool = true) {
+        this.blank = max(0, blank)
+        this.zeroInfinity = zeroInfinity
+    }
+
+    ## Compute mean CTC negative log-likelihood over [T, B, C] (or [T, C]) log-probabilities and per-batch target sequences.
+    ## @param logProbs Log-probability Tensor of shape [T, B, C] or [T, C].
+    ## @param targetsList List of target integer sequences (one per batch item).
+    ## @return Scalar [1] CTC loss Tensor with full exact reverse-mode autograd.
+    func forward(logProbs: Tensor, targetsList: List<List<int>>) -> Tensor {
+        is2d = len(logProbs.shape) == 2
+        tLen = logProbs.shape[0]
+        bSz = is2d ? 1 : logProbs.shape[1]
+        nCls = is2d ? logProbs.shape[1] : logProbs.shape[2]
+        gradBuf = listFill(logProbs.size, 0.0)
+        totalLoss = 0.0
+        invB = 1.0 / float(max(1, bSz))
+        for b in range(bSz) {
+            tgt = targetsList[b]
+            lLen = len(tgt)
+            sLen = 2 * lLen + 1
+            ext = listFill(sLen, this.blank)
+            for i in range(lLen) { ext[2 * i + 1] = tgt[i] }
+            alpha = listFill(tLen * sLen, -1e30)
+            beta = listFill(tLen * sLen, -1e30)
+            lp0 = is2d ? 0 : (b * nCls)
+            alpha[0] = logProbs.data[lp0 + ext[0]]
+            if sLen > 1 { alpha[1] = logProbs.data[lp0 + ext[1]] }
+            for t in range(1, tLen) {
+                tOff = is2d ? (t * nCls) : ((t * bSz + b) * nCls)
+                for s in range(sLen) {
+                    v = alpha[(t - 1) * sLen + s]
+                    if s >= 1 { v = mlCtcLogAdd(v, alpha[(t - 1) * sLen + s - 1]) }
+                    if s >= 2 && ext[s] != this.blank && ext[s] != ext[s - 2] {
+                        v = mlCtcLogAdd(v, alpha[(t - 1) * sLen + s - 2])
+                    }
+                    alpha[t * sLen + s] = v + logProbs.data[tOff + ext[s]]
+                }
+            }
+            logTot = alpha[(tLen - 1) * sLen + sLen - 1]
+            if sLen > 1 { logTot = mlCtcLogAdd(logTot, alpha[(tLen - 1) * sLen + sLen - 2]) }
+            if logTot <= -1e28 {
+                if !this.zeroInfinity { totalLoss += 1e6 }
+                continue
+            }
+            totalLoss -= logTot
+            beta[(tLen - 1) * sLen + sLen - 1] = 0.0
+            if sLen > 1 { beta[(tLen - 1) * sLen + sLen - 2] = 0.0 }
+            t = tLen - 2
+            while t >= 0 {
+                nxtOff = is2d ? ((t + 1) * nCls) : (((t + 1) * bSz + b) * nCls)
+                for s in range(sLen) {
+                    v = beta[(t + 1) * sLen + s] + logProbs.data[nxtOff + ext[s]]
+                    if s + 1 < sLen { v = mlCtcLogAdd(v, beta[(t + 1) * sLen + s + 1] + logProbs.data[nxtOff + ext[s + 1]]) }
+                    if s + 2 < sLen && ext[s + 2] != this.blank && ext[s + 2] != ext[s] {
+                        v = mlCtcLogAdd(v, beta[(t + 1) * sLen + s + 2] + logProbs.data[nxtOff + ext[s + 2]])
+                    }
+                    beta[t * sLen + s] = v
+                }
+                t -= 1
+            }
+            for tt in range(tLen) {
+                tOff = is2d ? (tt * nCls) : ((tt * bSz + b) * nCls)
+                for s in range(sLen) {
+                    lp = alpha[tt * sLen + s] + beta[tt * sLen + s] - logTot
+                    if lp > -60.0 {
+                        gradBuf[tOff + ext[s]] -= math.exp(lp) * invB
+                    }
+                }
+            }
+        }
+        return mlDynTensor([1], [totalLoss * invB], logProbs.requiresGrad, DynOp.CtcLoss, [logProbs], [tLen, bSz, nCls], gradBuf)
     }
 }

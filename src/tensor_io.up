@@ -1,0 +1,141 @@
+# up.ml: Tensor shape diagnostics, pretty formatting, binary wire serialization, and JSON export
+
+import bytes
+import json
+import Device, deviceCpu from device
+import Tensor, mlComputeSize from tensor_core
+
+## Format a tensor shape list as a human-readable string such as "[2, 3]".
+## @param shape Dimension sizes along each axis.
+## @return Formatted shape string.
+func mlFormatShape(shape: List<int>) -> str {
+    out = "["
+    for i in range(len(shape)) {
+        if i > 0 { out += ", " }
+        out += str(shape[i])
+    }
+    return out + "]"
+}
+
+## Format a standardized diagnostic message containing the layer/op name, expected shape, and actual shape.
+## @param layerName Name of the layer or tensor operator.
+## @param expected Human-readable expected shape specification (for example "[B, 16] (B > 0)").
+## @param actual Actual runtime tensor shape.
+## @return Formatted diagnostic error message string.
+func mlShapeDiagnostic(layerName: str, expected: str, actual: List<int>) -> str {
+    return layerName + ": shape mismatch (expected " + expected + ", actual " + mlFormatShape(actual) + ")"
+}
+
+## Validate an allocation element count against a safety upper bound to produce a clear OOM diagnostic.
+## @param layerName Operator or allocator name.
+## @param shape Requested tensor shape.
+## @param maxElements Maximum permitted element count (default 268435456).
+## @return Validated total element count.
+func mlCheckedElementCount(layerName: str, shape: List<int>, maxElements: int = 268435456) -> int {
+    total = 1
+    for i in range(len(shape)) {
+        d = shape[i]
+        if d < 0 {
+            throw Error(mlShapeDiagnostic(layerName, "non-negative dimensions", shape))
+        }
+        if d == 0 { return 0 }
+        if total > maxElements / max(1, d) {
+            throw Error(layerName + ": OOM requested shape " + mlFormatShape(shape) + " exceeds limit of " + str(maxElements) + " elements")
+        }
+        total *= d
+    }
+    return total
+}
+
+## Format a compact one-line summary of a Tensor including shape, dtype, device, and min/max/mean statistics.
+## @param t Input Tensor.
+## @return Human-readable summary string.
+func tensorFormatSummary(t: Tensor) -> str {
+    n = t.size
+    if n == 0 || len(t.data) == 0 {
+        return "Tensor(shape=" + mlFormatShape(t.shape) + ", dtype=" + t.dtype + ", device=" + t.device.toStr() + ", numel=" + str(n) + ")"
+    }
+    mn = t.data[0]
+    mx = t.data[0]
+    acc = 0.0
+    for i in range(len(t.data)) {
+        v = t.data[i]
+        if v < mn { mn = v }
+        if v > mx { mx = v }
+        acc += v
+    }
+    mu = acc / float(len(t.data))
+    return "Tensor(shape=" + mlFormatShape(t.shape) + ", dtype=" + t.dtype + ", device=" + t.device.toStr() + ", min=" + formatFloat(mn, 4) + ", max=" + formatFloat(mx, 4) + ", mean=" + formatFloat(mu, 4) + ")"
+}
+
+## Serialize a Tensor (magic "UPTN", version, rank, shape dims, F64 payload) into a compact binary Bytes buffer.
+## @param t Source Tensor (F64 or F32).
+## @return Binary Bytes payload.
+func tensorSerializeBytes(t: Tensor) -> Bytes {
+    if t.isF32 { _ = t.toF64() }
+    rank = len(t.shape)
+    n = len(t.data)
+    headerBytes = 12 + rank * 4
+    buf = bytes.alloc(headerBytes + n * 8)
+    p = buf.ptr()
+    # Magic "UPTN"
+    p.writeU8(0, 85); p.writeU8(1, 80); p.writeU8(2, 84); p.writeU8(3, 78)
+    p.writeU32(4, 1)
+    p.writeU32(8, rank)
+    for i in range(rank) { p.writeU32(12 + i * 4, t.shape[i]) }
+    for i in range(n) { p.writeF64(headerBytes + i * 8, t.data[i]) }
+    return buf
+}
+
+## Deserialize a Tensor from binary Bytes produced by tensorSerializeBytes.
+## @param raw Serialized UPTN Bytes buffer.
+## @param requiresGrad Whether the reconstructed tensor should track gradients.
+## @param dev Target Device (default CPU).
+## @return Reconstructed Tensor.
+func tensorDeserializeBytes(raw: Bytes, requiresGrad: bool = false, dev: Device = deviceCpu()) -> Tensor {
+    total = raw.len()
+    if total < 12 {
+        throw Error("tensorDeserializeBytes: truncated header (" + str(total) + " bytes)")
+    }
+    p = raw.ptr()
+    if p.readU8(0) != 85 || p.readU8(1) != 80 || p.readU8(2) != 84 || p.readU8(3) != 78 {
+        throw Error("tensorDeserializeBytes: invalid magic header (expected UPTN)")
+    }
+    rank = p.readU32(8)
+    headerBytes = 12 + rank * 4
+    if rank < 0 || headerBytes > total {
+        throw Error("tensorDeserializeBytes: corrupt rank " + str(rank))
+    }
+    shape = listFill(rank, 0)
+    for i in range(rank) { shape[i] = p.readU32(12 + i * 4) }
+    n = mlComputeSize(shape)
+    if headerBytes + n * 8 != total {
+        throw Error("tensorDeserializeBytes: payload size mismatch for shape " + mlFormatShape(shape))
+    }
+    data = listFill(n, 0.0)
+    for i in range(n) { data[i] = p.readF64(headerBytes + i * 8) }
+    return Tensor(-1, shape, data, requiresGrad, dev)
+}
+
+## Serialize a Tensor's metadata and flat values into a JSON string.
+## @param t Source Tensor.
+## @return JSON string representation.
+func tensorToJson(t: Tensor) -> str {
+    sb = StrBuf()
+    sb.append("{\"dtype\":\"")
+    sb.append(t.dtype)
+    sb.append("\",\"device\":\"")
+    sb.append(t.device.toStr())
+    sb.append("\",\"shape\":[")
+    for i in range(len(t.shape)) {
+        if i > 0 { sb.append(",") }
+        sb.append(str(t.shape[i]))
+    }
+    sb.append("],\"data\":[")
+    for i in range(len(t.data)) {
+        if i > 0 { sb.append(",") }
+        sb.append(formatFloat(t.data[i], 6))
+    }
+    sb.append("]}")
+    return sb.str()
+}
