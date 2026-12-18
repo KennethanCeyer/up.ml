@@ -24,6 +24,7 @@ const MIME = {
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".ico": "image/x-icon",
   ".txt": "text/plain; charset=utf-8",
 };
@@ -185,29 +186,98 @@ try {
     { name: "Desktop (1440x900)", width: 1440, height: 900, mobile: false, scale: 1 },
     { name: "Tablet (768x1024)", width: 768, height: 1024, mobile: true, scale: 2 },
     { name: "Mobile iPhone (390x844)", width: 390, height: 844, mobile: true, scale: 3 },
-    { name: "Small Mobile (360x740)", width: 360, height: 740, mobile: true, scale: 3 },
+    { name: "Mobile Classic (375x812)", width: 375, height: 812, mobile: true, scale: 3 },
+    { name: "Small Mobile (320x568)", width: 320, height: 568, mobile: true, scale: 2 },
   ];
 
-  // Quick route sanity check on Desktop
-  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  for (const route of ["/", "/benchmarks", "/examples", "/playground"]) {
-    cdp.events.length = 0;
-    await cdp.send("Page.navigate", { url: baseUrl + route });
-    await new Promise((r) => setTimeout(r, 450));
-    const errs = cdp.events.filter(
-      (e) =>
-        e.method === "Runtime.exceptionThrown" ||
-        (e.method === "Runtime.consoleAPICalled" && e.params?.type === "error")
-    );
-    const badHttp = cdp.events.filter(
-      (e) => e.method === "Network.responseReceived" && e.params?.response?.status >= 400
-    );
-    const leak = await cdp.eval(`document.documentElement.innerHTML.includes("&amp;amp;")`);
-    if (errs.length || badHttp.length || leak) {
-      console.error(`FAIL route ${route}: errs=${errs.length} badHttp=${badHttp.length} entityLeak=${leak}`);
-      failures++;
-    } else {
-      console.log(`PASS route ${route.padEnd(14)} (0 errors, 0 bad HTTP, 0 entity leaks)`);
+  // Multi-viewport layout, chart label truncation, and silent clipping audit across all primary routes
+  const auditedRoutes = [
+    "/",
+    "/docs/",
+    "/docs/autograd-mechanics/",
+    "/benchmarks/",
+    "/examples/",
+    "/playground/",
+    "/reference/",
+  ];
+  const auditViewports = [
+    { name: "Desktop 1440x900", width: 1440, height: 900, mobile: false, scale: 1 },
+    { name: "Mobile 390x844", width: 390, height: 844, mobile: true, scale: 3 },
+    { name: "Mobile 375x812", width: 375, height: 812, mobile: true, scale: 3 },
+    { name: "Mobile 320x568", width: 320, height: 568, mobile: true, scale: 2 },
+  ];
+
+  for (const avp of auditViewports) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: avp.width,
+      height: avp.height,
+      deviceScaleFactor: avp.scale,
+      mobile: avp.mobile,
+    });
+    for (const route of auditedRoutes) {
+      cdp.events.length = 0;
+      await cdp.send("Page.navigate", { url: baseUrl + route });
+      await new Promise((r) => setTimeout(r, 420));
+      await cdp.eval(`Promise.all(Array.from(document.images).map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; setTimeout(r, 1200); })))`);
+      const errs = cdp.events.filter(
+        (e) =>
+          e.method === "Runtime.exceptionThrown" ||
+          (e.method === "Runtime.consoleAPICalled" && e.params?.type === "error")
+      );
+      const badHttp = cdp.events.filter(
+        (e) => e.method === "Network.responseReceived" && e.params?.response?.status >= 400
+      );
+      const audit = await cdp.eval(`(() => {
+        const cw = document.documentElement.clientWidth;
+        const sw = document.documentElement.scrollWidth;
+        const bodySw = document.body.scrollWidth;
+        const leak = document.documentElement.innerHTML.includes("&amp;amp;");
+        const truncated = [];
+        for (const el of document.querySelectorAll(".eco-chart-lang, .ml-bar-name, .eco-chart-val")) {
+          if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1.5) {
+            truncated.push({ text: el.textContent.trim().slice(0, 48), cut: Math.round(el.scrollWidth - el.clientWidth) });
+          }
+        }
+        const clipped = [];
+        const seen = new Set();
+        for (const el of document.querySelectorAll("body *")) {
+          const st = getComputedStyle(el);
+          if (st.display === "none" || st.visibility === "hidden" || st.opacity === "0") continue;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          if (r.right > cw + 1.5) {
+            let p = el.parentElement;
+            let inScrollable = false;
+            while (p && p !== document.documentElement) {
+              const ox = getComputedStyle(p).overflowX;
+              if ((ox === "auto" || ox === "scroll") && p.scrollWidth > p.clientWidth) { inScrollable = true; break; }
+              p = p.parentElement;
+            }
+            if (!inScrollable) {
+              const key = el.tagName + "." + (typeof el.className === "string" ? el.className : "").slice(0, 36);
+              if (!seen.has(key)) {
+                seen.add(key);
+                clipped.push({ el: key, over: Math.round(r.right - cw) });
+              }
+            }
+          }
+        }
+        return { ov: sw - cw, bodyOv: bodySw - cw, leak, truncated, clipped };
+      })()`);
+      if (
+        errs.length ||
+        badHttp.length ||
+        audit.leak ||
+        audit.ov > 0 ||
+        audit.bodyOv > 0 ||
+        audit.truncated.length > 0 ||
+        audit.clipped.length > 0
+      ) {
+        console.error(`FAIL ${avp.name} ${route}:`, JSON.stringify({ errs: errs.length, badHttp: badHttp.length, audit }));
+        failures++;
+      } else {
+        console.log(`PASS ${avp.name.padEnd(17)} ${route.padEnd(26)} (0 ov, 0 trunc, 0 clip, 0 errs)`);
+      }
     }
   }
 
@@ -340,4 +410,4 @@ if (failures > 0) {
   console.error(`\nMulti-device Web E2E FAILED (${failures} failure(s))`);
   process.exit(1);
 }
-console.log("\nALL 4 DEVICE VIEWPORTS (Desktop, Tablet, iPhone, Small Mobile) PASSED REAL CHROMIUM E2E!");
+console.log("\nALL 5 DEVICE VIEWPORTS (Desktop, Tablet, 390x844, 375x812, 320x568) PASSED REAL CHROMIUM E2E!");

@@ -32,6 +32,56 @@
   box-sizing: border-box;
 }
 
+img,
+canvas {
+  max-width: 100%;
+}
+
+/* wrapup DocsLayout responsive demo figures & containers */
+.docs-article,
+.docs-section,
+.docs-widget-slot {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.wu-inline-code,
+.inline-code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.docs-demo {
+  margin: 20px 0;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.docs-demo-frame {
+  width: 100%;
+  max-width: 100%;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.docs-demo-img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
+.docs-demo-caption {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
 html,
 body {
   margin: 0;
@@ -891,6 +941,13 @@ body {
   max-width: 100%;
 }
 
+.code-title {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .code-pre {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -1076,5 +1133,27 @@ body {
   .ml-ref-search,
   .ml-ref-select {
     width: 100%;
+  }
+  .ml-badge-pill {
+    white-space: normal;
+    word-break: break-word;
+  }
+  .trp-controls {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .trp-scrubber {
+    min-width: 48px;
+  }
+}
+
+@media (max-width: 360px) {
+  .header-inner {
+    padding: 0 12px;
+    gap: 4px;
+  }
+  .brand-sub {
+    display: none;
   }
 }
