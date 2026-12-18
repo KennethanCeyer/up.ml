@@ -12,7 +12,7 @@ const SITE_URL = "https://ml.uplang.dev";
 const UPX_RELEASE_URL =
   process.env.UPTRANS_DOWNLOAD_URL ||
   process.env.UPX_DOWNLOAD_URL ||
-  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.1/uptrans-linux-x86_64";
+  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.2/uptrans-linux-x86_64";
 
 function isExecutable(p) {
   try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; }
