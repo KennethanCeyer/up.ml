@@ -1258,28 +1258,26 @@ func webDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: flo
     xT = eng.makeTensor([1, dim], xFull, false)
     tgt = eng.makeTensor([1, dim], listFill(dim, targetVal), false)
 
-    loraLoss = 0.0
-    doraLoss = 0.0
-    qloraLoss = 0.0
+    losses = [0.0, 0.0, 0.0]
     for _ in range(nSteps) {
         eng.clearTape()
         optLora.zeroGrad()
         l1 = eng.mseLoss(lora.forward(eng, xT), tgt)
-        loraLoss = l1.item()
+        losses[0] = l1.item()
         eng.backward(l1)
         optLora.step()
 
         eng.clearTape()
         optDora.zeroGrad()
         l2 = eng.mseLoss(dora.forward(eng, xT), tgt)
-        doraLoss = l2.item()
+        losses[1] = l2.item()
         eng.backward(l2)
         optDora.step()
 
         eng.clearTape()
         optQlora.zeroGrad()
         l3 = eng.mseLoss(qlora.forward(eng, xT), tgt)
-        qloraLoss = l3.item()
+        losses[2] = l3.item()
         eng.backward(l3)
         optQlora.step()
     }
@@ -1300,16 +1298,16 @@ func webDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: flo
             d0 = loraY.data[0] - targetVal
             d1 = doraY.data[0] - targetVal
             d2 = qloraY.data[0] - targetVal
-            loraLoss = d0 * d0
-            doraLoss = d1 * d1
-            qloraLoss = d2 * d2
+            losses[0] = d0 * d0
+            losses[1] = d1 * d1
+            losses[2] = d2 * d2
         }
     }
     dpo = dpoLossScalar(-1.2 + res5[1] * 0.15, -3.1, -1.5, -3.0, 0.1)
     trainablePct = 100.0 * float(2 * dim * r) / float(dim * dim)
     return [
         res5[0], res5[1], res5[2], res5[3],
-        loraLoss, doraLoss, qloraLoss,
+        losses[0], losses[1], losses[2],
         res5[4], dpo, trainablePct, qlora.baseCompressionRatio()
     ]
 }

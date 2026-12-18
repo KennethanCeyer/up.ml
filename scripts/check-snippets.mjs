@@ -167,9 +167,11 @@ for (const rel of mdFiles) {
     source: `PlaygroundPage:samplingCode`,
     code: evalTpl(samplingTpl, {
       temperature: 0.7,
-      topK: 40,
+      topK: 5,
       topP: 0.9,
-      benchmarkResults: { memory: { int8CompressionRatio: 3.94, int4CompressionRatio: 6.4 } },
+      sampleSeed: 42,
+      quantGroup: "16",
+      liveQuant: [0, 0, 0, 0, 0, 3.56, 5.33],
     }).trim(),
     compileOnly: false,
   });

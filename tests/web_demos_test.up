@@ -2,7 +2,7 @@
 
 import os
 import deviceWeb, deviceAuto, listAvailableDevices, probeWebAvailable from device
-import webDemoCatalog, webDemoLinearRegression, webDemoLogisticRegression, webDemoKMeans, webDemoPca, webDemoKnn, webDemoMlpXor, webDemoMlpSine, webDemoSequentialInfer, webDemoCnnPreset, webDemoSimpleCnn, webDemoSequenceModels, webDemoTransformerAttention, webDemoLlmGenerate, webDemoPeftAdapters, webDemoRlGridWorld, webDemoRlControl, webDemoQuantServing, webDemoUpGraphRuntime from web_demos
+import WebCnnSession, webDemoCatalog, webDemoLinearRegression, webDemoLinearRegressionCustom, webDemoLogisticRegression, webDemoLogisticRegressionCustom, webDemoKMeans, webDemoKMeansCustom, webDemoPca, webDemoKnn, webDemoKnnDetailed, webDemoMlpXor, webDemoMlpSine, webDemoSequentialInfer, webDemoSequentialInferLive, webDemoCnnPreset, webDemoSimpleCnn, webDemoSequenceModels, webDemoSequenceModelsTraj, webDemoTransformerAttention, webDemoLlmGenerate, webDemoPeftAdapters, webDemoPeftAdaptersLive, webDemoRlGridWorld, webDemoRlControl, webDemoRlControlLive, webDemoQuantServing, webDemoQuantServingLive, webDemoEdgeCompletionJson, webDemoUpGraphHex, webDemoUpGraphRuntime from web_demos
 
 test "web_demos classical ML models (LinearRegression, LogisticRegression, KMeans, PCA, KNN)" {
     cat = webDemoCatalog()
@@ -124,4 +124,75 @@ test "deviceWeb detection and forced web runtime placement" {
     assertTrue(foundWeb)
     os.setEnv("UP_ML_FORCE_WEB", "0")
     assertTrue(!probeWebAvailable())
+}
+
+test "web_demos interactive live extensions (custom points, WebCnnSession, live PEFT/RL/Serving/.upgraph hex)" {
+    # Custom classical ML fallbacks + live datasets
+    lrFb = webDemoLinearRegressionCustom([0.0], [1.0], 2.0, 0.0, 100)
+    assertEq(len(lrFb), 10)
+    lrC = webDemoLinearRegressionCustom([0.0, 1.0, 2.0, 3.0], [1.0, 3.0, 5.0, 7.0], 4.0, 0.0, 200)
+    assertEq(len(lrC), 4)
+    assertTrue(lrC[3] > 0.98)
+
+    logFb = webDemoLogisticRegressionCustom([-1.0, -1.0], [0], 0.5, 0.5, 80)
+    assertEq(len(logFb), 42)
+    logC = webDemoLogisticRegressionCustom([-1.0, -1.0, 1.0, 1.0, -0.8, -0.5, 0.9, 0.7], [0, 1, 0, 1], 0.8, 0.8, 120)
+    assertEq(len(logC), 42)
+    assertEq(int(logC[1]), 1)
+
+    kmFb = webDemoKMeansCustom([0.0, 0.0], 3, 20, 0.5, 0.5)
+    assertEq(int(kmFb[1]), 3)
+    kmC = webDemoKMeansCustom([-1.0, -1.0, -1.2, -0.8, 1.0, 1.0, 1.2, 0.8], 2, 20, 0.9, 0.9)
+    assertEq(int(kmC[1]), 2)
+    assertEq(len(kmC), 10)
+
+    knnD = webDemoKnnDetailed(3, 0.1, 1.2)
+    assertEq(len(knnD), 14)
+    assertEq(int(knnD[0]), 2)
+
+    # Stateful WebCnnSession (train once, sub-ms predict)
+    cnnSess = WebCnnSession(101)
+    trStats = cnnSess.train(14)
+    assertEq(len(trStats), 3)
+    assertEq(int(trStats[2]), 14)
+    assertTrue(trStats[1] >= 0.99)
+    predCross = cnnSess.predict(webDemoCnnPreset(2))
+    assertEq(len(predCross), 9)
+    assertEq(int(predCross[0]), 2)
+
+    # Live Sequential dropout & RNN/LSTM/GRU trajectory
+    seqLive = webDemoSequentialInferLive(0.4, -0.3, 0.7, -0.2, 0.3, 29)
+    assertEq(len(seqLive), 7)
+    assertTrue(seqLive[6] < 1e-12)
+
+    traj = webDemoSequenceModelsTraj(0.2, 0.6, -0.3, 0.8)
+    assertEq(len(traj), 18)
+
+    # Live PEFT training (0 steps and multi-step)
+    peft0 = webDemoPeftAdaptersLive(2, 4.0, 0, 1.0, 0.5)
+    assertEq(len(peft0), 11)
+    peftN = webDemoPeftAdaptersLive(2, 4.0, 6, 1.0, 0.5)
+    assertEq(len(peftN), 11)
+    assertTrue(peftN[4] < peft0[4])
+
+    # Live RL control training across all 4 algorithms (DQN, PPO, SAC, Bandit)
+    for algo in range(4) {
+        rlRes = webDemoRlControlLive(algo, 3, 10)
+        assertEq(int(rlRes[0]), algo)
+        assertEq(int(rlRes[2]), 10)
+        assertEq(len(rlRes), 15)
+    }
+
+    # Live Quantization serving + OpenAI JSON + .upgraph hex header
+    qLive = webDemoQuantServingLive(16, 0.5, -0.4, 0.8, -0.2)
+    assertEq(len(qLive), 33)
+    assertTrue(qLive[6] > 4.0)
+
+    jsResp = webDemoEdgeCompletionJson("upml-int4", "ok", 4, 2)
+    assertTrue(len(jsResp) > 40)
+
+    for actIdx in range(3) {
+        hx = webDemoUpGraphHex(actIdx)
+        assertTrue(hx.startsWith("55 50 47 52"))
+    }
 }
