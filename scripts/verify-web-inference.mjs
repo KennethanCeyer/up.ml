@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+// Cross-runtime parity verifier: runs ALL 17 up.ml model families from the EXACT SAME
+// src/web_demos.up code in BOTH native `up` (LLVM) and `uptrans`-transpiled ES2022 JS,
+// asserting identical numerical inference results across every single model!
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+
+function resolveBin(name, envKey) {
+  const candidates = [
+    process.env[envKey],
+    path.join(os.homedir(), ".local/bin", name),
+    path.join(rootDir, "website/.cache", name),
+    "/usr/local/bin/" + name,
+    name,
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (c === name) return c;
+    try {
+      fs.accessSync(c, fs.constants.X_OK);
+      return c;
+    } catch {}
+  }
+  return name;
+}
+
+const upBin = resolveBin("up", "UP_BIN");
+const uptransBin = resolveBin("uptrans", "UPTRANS_BIN");
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "upml_web_parity_"));
+
+try {
+  const jsOutDir = path.join(tmpDir, "js");
+  fs.mkdirSync(jsOutDir, { recursive: true });
+  execFileSync(uptransBin, ["emit-js", path.join(rootDir, "src"), "-o", jsOutDir, "--no-check"], {
+    stdio: "inherit",
+  });
+  fs.writeFileSync(path.join(jsOutDir, "package.json"), JSON.stringify({ type: "module" }) + "\n");
+
+  const nativeDriver = path.join(tmpDir, "parity_native.up");
+  fs.writeFileSync(
+    nativeDriver,
+    `import webDemoLinearRegression, webDemoLogisticRegression, webDemoKMeans, webDemoPca, webDemoKnn, webDemoMlpXor, webDemoMlpSine, webDemoSequentialInfer, webDemoCnnPreset, webDemoSimpleCnn, webDemoSequenceModels, webDemoTransformerAttention, webDemoLlmGenerate, webDemoPeftAdapters, webDemoRlGridWorld, webDemoRlControl, webDemoQuantServing, webDemoUpGraphRuntime from web_demos
+
+func emitRow(name: str, vals: List<float>) -> nil {
+    sb = StrBuf()
+    sb.append(name)
+    sb.append("=")
+    for i in range(len(vals)) {
+        if i > 0 { sb.append(",") }
+        sb.append(formatFloat(vals[i], 8))
+    }
+    print(sb.str())
+}
+
+func main() {
+    emitRow("linear_regression", webDemoLinearRegression(6.0, 0.0, 300))
+    emitRow("logistic_regression", webDemoLogisticRegression(1.2, 1.0, 200))
+    emitRow("kmeans", webDemoKMeans(4, 30, 1.3, 1.1))
+    emitRow("pca", webDemoPca(1.5, 2.9, 0.8, -1.5))
+    emitRow("knn", webDemoKnn(3, 0.1, 1.2))
+    emitRow("mlp_xor", webDemoMlpXor(60, 0.06, -0.8, 0.8))
+    emitRow("mlp_sine", webDemoMlpSine(60, 0.05, 0.5))
+    emitRow("sequential_infer", webDemoSequentialInfer(0.4, -0.3, 0.7, -0.2))
+    emitRow("simple_cnn_cross", webDemoSimpleCnn(webDemoCnnPreset(2)))
+    emitRow("sequence_rnn_lstm_gru", webDemoSequenceModels(0.2, 0.6, -0.3, 0.8))
+    emitRow("transformer_mha", webDemoTransformerAttention(4, 1, 0.5))
+    emitRow("llm_llama", webDemoLlmGenerate(0, [0, 1, 2], 4, 0.7, 6, 0.9, 42))
+    emitRow("llm_qwen3", webDemoLlmGenerate(1, [0, 1, 2], 4, 0.7, 6, 0.9, 42))
+    emitRow("llm_gemma3", webDemoLlmGenerate(2, [0, 1, 2], 4, 0.7, 6, 0.9, 42))
+    emitRow("peft_adapters", webDemoPeftAdapters(2, 4.0, 0.5, -0.3, 0.8, -0.2))
+    emitRow("rl_gridworld_q", webDemoRlGridWorld(0, 80))
+    emitRow("rl_gridworld_sarsa", webDemoRlGridWorld(1, 80))
+    emitRow("rl_cartpole_dqn", webDemoRlControl(0, 10))
+    emitRow("rl_pendulum_sac", webDemoRlControl(1, 10))
+    emitRow("rl_bandit", webDemoRlControl(2, 10))
+    emitRow("quant_serving", webDemoQuantServing(0.5, -0.4, 0.8, -0.2))
+    emitRow("upgraph_onnx_lazy", webDemoUpGraphRuntime(0.5, -0.2, 0.9, -0.4, 0))
+}
+`
+  );
+
+  const nativeOut = execFileSync(upBin, ["run", nativeDriver], {
+    cwd: rootDir,
+    env: { ...process.env, UP_PATH: path.join(rootDir, "src") },
+    encoding: "utf8",
+  });
+
+  const nativeMap = new Map();
+  for (const line of nativeOut.trim().split(/\r?\n/)) {
+    const eq = line.indexOf("=");
+    if (eq > 0) {
+      nativeMap.set(
+        line.slice(0, eq),
+        line.slice(eq + 1).split(",").map(Number)
+      );
+    }
+  }
+
+  const wd = await import(pathToFileURL(path.join(jsOutDir, "web_demos.js")).href);
+  const jsResults = {
+    linear_regression: wd.webDemoLinearRegression(6.0, 0.0, 300),
+    logistic_regression: wd.webDemoLogisticRegression(1.2, 1.0, 200),
+    kmeans: wd.webDemoKMeans(4, 30, 1.3, 1.1),
+    pca: wd.webDemoPca(1.5, 2.9, 0.8, -1.5),
+    knn: wd.webDemoKnn(3, 0.1, 1.2),
+    mlp_xor: wd.webDemoMlpXor(60, 0.06, -0.8, 0.8),
+    mlp_sine: wd.webDemoMlpSine(60, 0.05, 0.5),
+    sequential_infer: wd.webDemoSequentialInfer(0.4, -0.3, 0.7, -0.2),
+    simple_cnn_cross: wd.webDemoSimpleCnn(wd.webDemoCnnPreset(2)),
+    sequence_rnn_lstm_gru: wd.webDemoSequenceModels(0.2, 0.6, -0.3, 0.8),
+    transformer_mha: wd.webDemoTransformerAttention(4, 1, 0.5),
+    llm_llama: wd.webDemoLlmGenerate(0, [0, 1, 2], 4, 0.7, 6, 0.9, 42),
+    llm_qwen3: wd.webDemoLlmGenerate(1, [0, 1, 2], 4, 0.7, 6, 0.9, 42),
+    llm_gemma3: wd.webDemoLlmGenerate(2, [0, 1, 2], 4, 0.7, 6, 0.9, 42),
+    peft_adapters: wd.webDemoPeftAdapters(2, 4.0, 0.5, -0.3, 0.8, -0.2),
+    rl_gridworld_q: wd.webDemoRlGridWorld(0, 80),
+    rl_gridworld_sarsa: wd.webDemoRlGridWorld(1, 80),
+    rl_cartpole_dqn: wd.webDemoRlControl(0, 10),
+    rl_pendulum_sac: wd.webDemoRlControl(1, 10),
+    rl_bandit: wd.webDemoRlControl(2, 10),
+    quant_serving: wd.webDemoQuantServing(0.5, -0.4, 0.8, -0.2),
+    upgraph_onnx_lazy: wd.webDemoUpGraphRuntime(0.5, -0.2, 0.9, -0.4, 0),
+  };
+
+  let failures = 0;
+  let globalMaxDiff = 0;
+  for (const [name, jsVals] of Object.entries(jsResults)) {
+    const natVals = nativeMap.get(name);
+    if (!natVals || natVals.length !== jsVals.length) {
+      console.error(`FAIL ${name}: length mismatch native=${natVals?.length} js=${jsVals.length}`);
+      failures++;
+      continue;
+    }
+    let maxDiff = 0;
+    let worstIdx = -1;
+    for (let i = 0; i < jsVals.length; i++) {
+      const d = Math.abs(natVals[i] - jsVals[i]);
+      if (Number.isNaN(d) || d > maxDiff) {
+        maxDiff = d;
+        worstIdx = i;
+      }
+    }
+    if (maxDiff > globalMaxDiff) globalMaxDiff = maxDiff;
+    const tol = 1e-4;
+    if (Number.isNaN(maxDiff) || maxDiff > tol) {
+      console.error(
+        `FAIL ${name}: maxDiff=${maxDiff} at idx=${worstIdx} (native=${natVals[worstIdx]} vs js=${jsVals[worstIdx]})`
+      );
+      failures++;
+    } else {
+      console.log(`PASS ${name.padEnd(24)} (${jsVals.length} vals, maxAbsDiff=${maxDiff.toExponential(2)})`);
+    }
+  }
+
+  if (failures > 0) {
+    console.error(`\nCross-runtime parity FAILED (${failures} mismatch(es))`);
+    process.exit(1);
+  }
+  console.log(`\nALL ${Object.keys(jsResults).length} MODELS VERIFIED IDENTICAL (native up LLVM vs uptrans ES2022 JS, maxAbsDiff=${globalMaxDiff.toExponential(2)})!`);
+} finally {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}

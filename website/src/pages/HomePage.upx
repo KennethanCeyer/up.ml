@@ -52,9 +52,9 @@ export func HomePage({ navigate, theme }) {
                         <CopyButton text="up pkg add up.ml" />
                     </div>
                     <div className="eco-hero-actions">
-                        <a href="/examples" onClick={go("/examples")} className="eco-btn-primary">
+                        <a href="/demos" onClick={go("/demos")} className="eco-btn-primary">
                             <i className="ri-play-circle-line" aria-hidden="true" />
-                            <span>Live Demos</span>
+                            <span>Live Browser Demos</span>
                         </a>
                         <a href="/docs" onClick={go("/docs")} className="eco-btn-secondary">
                             <span>Docs</span>
@@ -94,8 +94,8 @@ export func HomePage({ navigate, theme }) {
             <div className="eco-container">
                 <div className="eco-section-head">
                     <h2 className="eco-h2">Live Demos</h2>
-                    <a href="/examples" onClick={go("/examples")} className="eco-text-link">
-                        <span>Try interactively</span>
+                    <a href="/demos" onClick={go("/demos")} className="eco-text-link">
+                        <span>Run all 17 models in browser</span>
                         <i className="ri-arrow-right-line" aria-hidden="true" />
                     </a>
                 </div>

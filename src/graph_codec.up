@@ -6,19 +6,38 @@ import math
 import { GraphNode, GraphSubgraph, GraphWeight, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrInts, graphAttrStr, graphDTypeFromTag, graphDTypeTag, weightEncodingFromTag, weightEncodingTag } from graph_ir
 import bf16BitsToFloat, f16BitsToFloat from weights
 
-## Compute a deterministic FNV-1a 64 bit integrity hash (masked to positive 62 bit int) over raw bytes.
+## Compute a deterministic FNV-1a 64 bit integrity hash split into [lo32, hi30] limbs for exact parity across native 64-bit and JS/Web runtimes.
 ## @param data Raw binary buffer.
-## @return Positive integer checksum digest.
-func upGraphChecksum(data: Bytes) -> int {
-    h = 1469598103934665603
+## @return Two-element list [lo32, hi30] representing the masked 62 bit FNV-1a digest.
+func upGraphChecksumParts(data: Bytes) -> List<int> {
+    # 1469598103934665603 = 0x14650FB0739D0383
+    h0 = 899
+    h1 = 29597
+    h2 = 4016
+    h3 = 5221
     n = data.len()
     p = data.ptr()
     for i in range(n) {
         b = p.readU8(i)
-        h = (h ^ b) * 1099511628211
-        h = h & 4611686018427387903
+        x0 = h0 ^ b
+        t0 = x0 * 435
+        t1 = h1 * 435 + (t0 >> 16)
+        t2 = h2 * 435 + (t1 >> 16) + ((x0 & 255) << 8)
+        t3 = h3 * 435 + (t2 >> 16) + (x0 >> 8) + ((h1 & 255) << 8)
+        h0 = t0 & 65535
+        h1 = t1 & 65535
+        h2 = t2 & 65535
+        h3 = t3 & 16383
     }
-    return h
+    return [h0 + h1 * 65536, h2 + h3 * 65536]
+}
+
+## Compute a deterministic FNV-1a 64 bit integrity hash (masked to positive 62 bit int) over raw bytes.
+## @param data Raw binary buffer.
+## @return Positive integer checksum digest.
+func upGraphChecksum(data: Bytes) -> int {
+    parts = upGraphChecksumParts(data)
+    return parts[0] + parts[1] * 4294967296
 }
 
 ## Encode a float value into its 16 bit IEEE 754 binary16 (FP16) bit pattern.
@@ -662,9 +681,9 @@ func encodeUpGraph(g: ModelGraph) -> Bytes {
     finalW.writeRawBytes(body.toBytes())
 
     payloadBytes = finalW.toBytes()
-    chk = upGraphChecksum(payloadBytes)
-    finalW.writeU32Le(chk & 4294967295)
-    finalW.writeU32Le((chk >> 32) & 4294967295)
+    chkParts = upGraphChecksumParts(payloadBytes)
+    finalW.writeU32Le(chkParts[0])
+    finalW.writeU32Le(chkParts[1])
     return finalW.toBytes()
 }
 
@@ -676,11 +695,10 @@ func decodeUpGraph(data: Bytes) -> ModelGraph {
     if data.slice(0, 4).toStr() != "UPGR" { throw Error("decodeUpGraph: invalid UPGR magic") }
     payloadLen = data.len() - 8
     payload = data.slice(0, payloadLen)
-    expectedChk = upGraphChecksum(payload)
+    expectedParts = upGraphChecksumParts(payload)
     lo = data.readU32Le(payloadLen)
     hi = data.readU32Le(payloadLen + 4)
-    storedChk = lo + hi * 4294967296
-    if storedChk != expectedChk {
+    if lo != expectedParts[0] || hi != expectedParts[1] {
         throw Error("decodeUpGraph: FNV-64a integrity checksum mismatch")
     }
 

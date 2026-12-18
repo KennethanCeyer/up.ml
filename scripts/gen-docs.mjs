@@ -51,6 +51,7 @@ const MODULE_META = [
   { file: 'checkpoint.up', id: 'checkpoint', title: 'Production Checkpointing Manager', summary: 'Atomic safetensors+JSON checkpoint bundles (model weights, optimizer moments, LR, RNG seed), FNV-64a integrity checks, best-metric tracking, and keep-last-K rotation.' },
   { file: 'tracking.up', id: 'tracking', title: 'Experiment Tracking & Remote Telemetry', summary: 'Structured local JSONL and remote HTTP Webhook / MLflow / W&B-compatible metric, hyperparameter, and system telemetry tracking with offline queue fallback.' },
   { file: 'artifacts.up', id: 'artifacts', title: 'Model Artifacts & Web Training Reports', summary: 'Versioned ModelArtifact registry, ModelCard provenance, FNV-64a file manifests, and self-contained interactive HTML5 monochrome training report dashboards.' },
+  { file: 'web_demos.up', id: 'web-demos', title: 'Isomorphic Web Inference Demos', summary: 'All-model live inference demo suite compiling natively via up (LLVM) and to ES2022 browser bundles via uptrans with verified cross-runtime numerical parity.' },
 ];
 
 function parseDocBlock(lines) {

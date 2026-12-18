@@ -15,6 +15,7 @@ import { DOC_CHAPTERS, DOC_GROUPS } from './data/docs.upx'
 import { referenceModules } from './data/reference.upx'
 import { HomePage } from './pages/HomePage.upx'
 import { DocsPage } from './pages/DocsPage.upx'
+import { DemosPage } from './pages/DemosPage.upx'
 import { ExamplesPage } from './pages/ExamplesPage.upx'
 import { PlaygroundPage } from './pages/PlaygroundPage.upx'
 import { ReferencePage } from './pages/ReferencePage.upx'
@@ -23,6 +24,12 @@ import { BrandMark } from './components/BrandMark.upx'
 
 export func getRouteMeta(route) {
   const p = normalizePath(route);
+  if (p === "/demos") {
+    return {
+      title: "Live Browser ML Demos | up.ml",
+      description: "Run all 17 up.ml model families live in the browser via uptrans ES2022 transpilation: Classical ML, Autograd MLP, SimpleCnn, RNN/LSTM/GRU, Flash Attention, Llama/Qwen/Gemma LLMs, LoRA/DoRA/QLoRA, RL, INT8/INT4 Serving, and .upgraph/ONNX.",
+    };
+  }
   if (p === "/examples") {
     return {
       title: "Examples | up.ml",
@@ -89,6 +96,7 @@ export func App({ initialPath }) {
     }
     return [
       ...docItems,
+      { title: "Live Browser ML Demos (All 17 Models)", section: "Interactive", href: "/demos", snippet: "Run real up.ml models in the browser via uptrans: Linear/Logistic/KMeans/PCA/KNN, MLP, SimpleCnn, RNN/LSTM/GRU, Transformer/Flash, Llama/Qwen/Gemma LLMs, LoRA/DoRA/QLoRA, RL, INT8/INT4, and .upgraph." },
       { title: "ML Playground", section: "Interactive", href: "/playground", snippet: "Training curves, LLM architecture explorer, and LoRA VRAM budget estimator." },
       { title: "Benchmarks", section: "Performance", href: "/benchmarks", snippet: "Reproducible up build -O3 latency, throughput, and memory results." },
       ...refItems,
@@ -152,7 +160,9 @@ export func App({ initialPath }) {
   };
 
   let page = <HomePage navigate={navigate} theme={theme} />;
-  if (route === "/examples") {
+  if (route === "/demos") {
+    page = <DemosPage />;
+  } else if (route === "/examples") {
     page = <ExamplesPage theme={theme} />;
   } else if (route === "/playground") {
     page = <PlaygroundPage />;

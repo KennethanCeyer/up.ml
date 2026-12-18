@@ -1,6 +1,6 @@
 # up.ml API Reference
 
-Complete API reference across all 41 modules in `up.ml`.
+Complete API reference across all 42 modules in `up.ml`.
 
 ## Modules
 
@@ -45,6 +45,7 @@ Complete API reference across all 41 modules in `up.ml`.
 - [Production Checkpointing Manager (`src/checkpoint.up`)](#checkpoint): Atomic safetensors+JSON checkpoint bundles (model weights, optimizer moments, LR, RNG seed), FNV-64a integrity checks, best-metric tracking, and keep-last-K rotation.
 - [Experiment Tracking & Remote Telemetry (`src/tracking.up`)](#tracking): Structured local JSONL and remote HTTP Webhook / MLflow / W&B-compatible metric, hyperparameter, and system telemetry tracking with offline queue fallback.
 - [Model Artifacts & Web Training Reports (`src/artifacts.up`)](#artifacts): Versioned ModelArtifact registry, ModelCard provenance, FNV-64a file manifests, and self-contained interactive HTML5 monochrome training report dashboards.
+- [Isomorphic Web Inference Demos (`src/web_demos.up`)](#web-demos): All-model live inference demo suite compiling natively via up (LLVM) and to ES2022 browser bundles via uptrans with verified cross-runtime numerical parity.
 
 ## Entry Point {#mod}
 
@@ -10474,6 +10475,16 @@ Returns: Populated GraphExpressivityReport instance.
 
 Source: `src/graph_codec.up`. Binary UPGR v1 container with string interning, varint encoding, FP16/BF16/INT8/INT4/SparseCSR/DeltaRLE adaptive compression, and FNV-64a integrity verification.
 
+### `func upGraphChecksumParts(data: Bytes) -> List<int>`
+
+Compute a deterministic FNV-1a 64 bit integrity hash split into [lo32, hi30] limbs for exact parity across native 64-bit and JS/Web runtimes.
+
+Parameters:
+
+- `data`: Raw binary buffer.
+
+Returns: Two-element list [lo32, hi30] representing the masked 62 bit FNV-1a digest.
+
 ### `func upGraphChecksum(data: Bytes) -> int`
 
 Compute a deterministic FNV-1a 64 bit integrity hash (masked to positive 62 bit int) over raw bytes.
@@ -11624,3 +11635,238 @@ Parameters:
 - `art`: Populated ModelArtifact.
 
 Returns: Complete standalone HTML5 document string.
+
+## Isomorphic Web Inference Demos {#web-demos}
+
+Source: `src/web_demos.up`. All-model live inference demo suite compiling natively via up (LLVM) and to ES2022 browser bundles via uptrans with verified cross-runtime numerical parity.
+
+### `func webDemoCatalog() -> List<str>`
+
+Return the list of all model family identifiers available in the isomorphic up.ml Web Inference Suite.
+
+Returns: List of model family identifier strings.
+
+### `func webDemoLinearRegression(queryX: float, l2Reg: float, epochs: int) -> List<float>`
+
+Fit and run live inference with up.ml LinearRegression on a 1D dataset.
+
+Parameters:
+
+- `queryX`: Query x coordinate to predict.
+- `l2Reg`: L2 Ridge regularization strength.
+- `epochs`: Number of gradient descent epochs.
+
+Returns: List containing [predQuery, weight0, bias, r2Score, y0..y5].
+
+### `func webDemoLogisticRegression(qx: float, qy: float, epochs: int) -> List<float>`
+
+Fit and run live 2D classification with up.ml LogisticRegression.
+
+Parameters:
+
+- `qx`: Query x coordinate in [-2, 2].
+- `qy`: Query y coordinate in [-2, 2].
+- `epochs`: Number of gradient descent epochs.
+
+Returns: List containing [probaQuery, predClass, accuracy, w0, w1, bias, ...36 grid probabilities].
+
+### `func webDemoKMeans(k: int, maxIter: int, qx: float, qy: float) -> List<float>`
+
+Fit up.ml KMeans clustering and classify a query point against learned centroids.
+
+Parameters:
+
+- `k`: Number of clusters (clamped to [2, 4]).
+- `maxIter`: Maximum Lloyd iterations.
+- `qx`: Query x coordinate.
+- `qy`: Query y coordinate.
+
+Returns: List containing [queryCluster, k, ...2*k centroid coords, ...12 sample cluster labels].
+
+### `func webDemoPca(q0: float, q1: float, q2: float, q3: float) -> List<float>`
+
+Fit up.ml PCA to reduce 4D feature vectors to 2D and project a live query vector.
+
+Parameters:
+
+- `q0`: Query feature 0.
+- `q1`: Query feature 1.
+- `q2`: Query feature 2.
+- `q3`: Query feature 3.
+
+Returns: List containing [projQ0, projQ1, ...16 projected 2D coordinates for 8 samples].
+
+### `func webDemoKnn(k: int, qx: float, qy: float) -> List<float>`
+
+Fit up.ml KnnClassifier on a 3-class 2D dataset and classify a live query point.
+
+Parameters:
+
+- `k`: Number of nearest neighbors (clamped to [1, 7]).
+- `qx`: Query x coordinate.
+- `qy`: Query y coordinate.
+
+Returns: List containing [predClass, k, dClass0, dClass1, dClass2].
+
+### `func webDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float>`
+
+Train a real up.ml AutogradEngine 2-layer MLP on XOR and run separated eng.inference on a query point and 6x6 grid.
+
+Parameters:
+
+- `epochs`: Number of AdamW training epochs (clamped to [5, 120]).
+- `lr`: Learning rate.
+- `qx0`: Query x0 coordinate in [-1, 1].
+- `qx1`: Query x1 coordinate in [-1, 1].
+
+Returns: List containing [queryProb, finalLoss, accuracy, corner00, corner01, corner10, corner11, ...36 grid probs, ...lossCurve(10)].
+
+### `func webDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float>`
+
+Train a real up.ml AutogradEngine MLP on y = sin(pi * x) and evaluate in separated inference mode.
+
+Parameters:
+
+- `epochs`: Number of AdamW training epochs (clamped to [5, 120]).
+- `lr`: Learning rate.
+- `qx`: Query x in [-1, 1].
+
+Returns: List containing [queryPred, trueSin, finalLoss, ...17 predicted curve values, ...10 loss curve samples].
+
+### `func webDemoSequentialInfer(x0: float, x1: float, x2: float, x3: float) -> List<float>`
+
+Run separated Module.infer() vs train() on a Sequential(Linear + BatchNorm1d + Dropout + Linear) model.
+
+Parameters:
+
+- `x0`: Input feature 0.
+- `x1`: Input feature 1.
+- `x2`: Input feature 2.
+- `x3`: Input feature 3.
+
+Returns: List containing [infer0, infer1, infer2, train0, train1, train2, maxDiffEvalVsInfer].
+
+### `func webDemoCnnPreset(patternIdx: int) -> List<float>`
+
+Generate a canonical 8x8 binary pixel pattern for the SimpleCnn vision demo (0=Horizontal, 1=Vertical, 2=Cross, 3=Ring).
+
+Parameters:
+
+- `patternIdx`: Pattern index in [0, 3].
+
+Returns: Flat 64-element float list representing the 8x8 image.
+
+### `func webDemoSimpleCnn(pixels: List<float>) -> List<float>`
+
+Train a real up.ml SimpleCnn (Conv2d + ReLU + MaxPool2d + Linear) on 4 geometric 8x8 patterns and classify an arbitrary 8x8 image.
+
+Parameters:
+
+- `pixels`: Flat 64-element 8x8 grayscale image in [0, 1].
+
+Returns: List containing [predClass, prob0, prob1, prob2, prob3, logit0, logit1, logit2, logit3].
+
+### `func webDemoSequenceModels(s0: float, s1: float, s2: float, s3: float) -> List<float>`
+
+Run live sequence inference across up.ml RnnLayer, LstmLayer, and GruLayer on a 4-step input waveform.
+
+Parameters:
+
+- `s0`: Step 0 scalar input.
+- `s1`: Step 1 scalar input.
+- `s2`: Step 2 scalar input.
+- `s3`: Step 3 scalar input.
+
+Returns: List containing [rnnMean, rnnH0, rnnH1, lstmMean, lstmH0, lstmH1, gruMean, gruH0, gruH1].
+
+### `func webDemoTransformerAttention(seqLen: int, causalInt: int, inputScale: float) -> List<float>`
+
+Run live MultiheadAttention (Flash Attention), RoPE, SwiGLU, and TransformerBlock inference with attention weight heatmap.
+
+Parameters:
+
+- `seqLen`: Sequence length (clamped to [2, 6]).
+- `causalInt`: Non-zero to enable causal masking.
+- `inputScale`: Input signal scale.
+
+Returns: List containing [seqLen, mhaL2, tbL2, swigluL2, flashVsManualDiff, ...seqLen*seqLen head-0 attention weights].
+
+### `func webDemoLlmGenerate(familyIdx: int, promptTokens: List<int>, maxNew: int, temperature: float, topK: int, topP: float, seed: int) -> List<float>`
+
+Run real up.ml LlmModel KV-cache inference & token sampling for Llama 3 (0), Qwen 3 (1), or Gemma 3 (2).
+
+Parameters:
+
+- `familyIdx`: Architecture index: 0=Llama 3, 1=Qwen 3 (QK-Norm), 2=Gemma 3 (GeGLU + Post-Norms).
+- `promptTokens`: Input token IDs in [0, 31].
+- `maxNew`: Number of new tokens to decode (clamped to [1, 10]).
+- `temperature`: Sampling temperature.
+- `topK`: Top-K cutoff.
+- `topP`: Nucleus Top-P cutoff.
+- `seed`: Deterministic RNG seed.
+
+Returns: List containing [numGenerated, ...generatedTokens, ...top8 (tokenId, prob, logit) triples].
+
+### `func webDemoPeftAdapters(rank: int, alpha: float, x0: float, x1: float, x2: float, x3: float) -> List<float>`
+
+Run live PEFT adapter inference comparing Base Linear, LoRALinear, DoRALinear, QLoRALinear, RewardModelHead, and DPO loss.
+
+Parameters:
+
+- `rank`: Adapter rank (clamped to [1, 8]).
+- `alpha`: LoRA scaling alpha.
+- `x0`: Input feature 0.
+- `x1`: Input feature 1.
+- `x2`: Input feature 2.
+- `x3`: Input feature 3.
+
+Returns: List containing [baseOut0, loraOut0, doraOut0, qloraOut0, rewardScore, dpoLoss, trainablePct].
+
+### `func webDemoRlGridWorld(algoIdx: int, episodes: int) -> List<float>`
+
+Train QLearningAgent (0) or SarsaAgent (1) on GridWorldEnv(4x4) and return learned policy, value map, and greedy rollout.
+
+Parameters:
+
+- `algoIdx`: 0 for Q-Learning, 1 for SARSA.
+- `episodes`: Number of training episodes (clamped to [10, 200]).
+
+Returns: List containing [algoIdx, rolloutSteps, reachedGoal, ...16 greedy actions, ...16 max-Q values].
+
+### `func webDemoRlControl(envIdx: int, steps: int) -> List<float>`
+
+Run live RL rollout across CartPoleEnv + DQN/PPO (0), ContinuousPendulumEnv + SAC (1), or BanditEnv (2).
+
+Parameters:
+
+- `envIdx`: Environment selector: 0=CartPole(DQN+PPO), 1=Pendulum(SAC), 2=Multi-Armed Bandit.
+- `steps`: Rollout steps (clamped to [5, 30]).
+
+Returns: List containing [envIdx, totalReward, nSteps, ...step trajectory metric values].
+
+### `func webDemoQuantServing(x0: float, x1: float, x2: float, x3: float) -> List<float>`
+
+Compare FP64 dense matvec vs up.ml QuantizedLinearInt8 and QuantizedLinearInt4 on live inputs with EdgeServingEngine.
+
+Parameters:
+
+- `x0`: Input element 0.
+- `x1`: Input element 1.
+- `x2`: Input element 2.
+- `x3`: Input element 3.
+
+Returns: List containing [fp64_0, int8_0, int4_0, int8Mse, int4Mse, int8Ratio, int4Ratio, int8MaxErr, int4MaxErr].
+
+### `func webDemoUpGraphRuntime(x0: float, x1: float, x2: float, x3: float, actIdx: int) -> List<float>`
+
+Build, fuse (optimizeGraph), serialize (.upgraph & ONNX), decode, and run GraphInferenceSession + LazyTensor fusion live.
+
+Parameters:
+
+- `x0`: Input feature 0.
+- `x1`: Input feature 1.
+- `x2`: Input feature 2.
+- `x3`: Input feature 3.
+- `actIdx`: Activation index: 0=Gelu, 1=Relu, 2=Silu.
+
+Returns: List containing [out0, out1, origNodes, optNodes, upgraphBytes, onnxBytes, eagerVsLazyDiff].

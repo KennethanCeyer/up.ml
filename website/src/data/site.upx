@@ -7,6 +7,7 @@ export const SITE_BRAND = {
 
 export const SITE_NAV = [
   { label: "Docs", href: "/docs/getting-started", matchPrefix: true, aliases: ["/docs"], isDocs: true },
+  { label: "Live Demos", href: "/demos", matchPrefix: true },
   { label: "Examples", href: "/examples", matchPrefix: true },
   { label: "Playground", href: "/playground", matchPrefix: true },
   { label: "Reference", href: "/reference", matchPrefix: true },
@@ -20,6 +21,7 @@ export const INSTALL_CMD = "up pkg add up.ml";
 
 export const FOOTER_LINKS = [
   { label: "Docs", href: "/docs/getting-started" },
+  { label: "Live Demos", href: "/demos" },
   { label: "Examples", href: "/examples" },
   { label: "Playground", href: "/playground" },
   { label: "Reference", href: "/reference" },

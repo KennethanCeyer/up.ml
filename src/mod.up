@@ -37,6 +37,7 @@ import onnx_codec
 import checkpoint
 import tracking
 import artifacts
+import web_demos
 import hub.mod
 
 ## Return the semantic version string of the up.ml package.

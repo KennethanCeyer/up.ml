@@ -1,0 +1,105 @@
+# up.ml: Tests for the isomorphic Web & Native live model demo suite (all 17 model families)
+
+import webDemoCatalog, webDemoLinearRegression, webDemoLogisticRegression, webDemoKMeans, webDemoPca, webDemoKnn, webDemoMlpXor, webDemoMlpSine, webDemoSequentialInfer, webDemoCnnPreset, webDemoSimpleCnn, webDemoSequenceModels, webDemoTransformerAttention, webDemoLlmGenerate, webDemoPeftAdapters, webDemoRlGridWorld, webDemoRlControl, webDemoQuantServing, webDemoUpGraphRuntime from web_demos
+
+test "web_demos classical ML models (LinearRegression, LogisticRegression, KMeans, PCA, KNN)" {
+    cat = webDemoCatalog()
+    assertEq(len(cat), 17)
+
+    lr = webDemoLinearRegression(6.0, 0.0, 300)
+    assertEq(len(lr), 10)
+    assertTrue(lr[0] > 12.0 && lr[0] < 14.5)
+    assertTrue(lr[3] > 0.98)
+
+    logr = webDemoLogisticRegression(1.2, 1.0, 200)
+    assertEq(len(logr), 42)
+    assertTrue(logr[0] > 0.85)
+    assertEq(int(logr[1]), 1)
+    assertTrue(logr[2] >= 0.99)
+
+    km = webDemoKMeans(4, 30, 1.3, 1.1)
+    assertEq(int(km[1]), 4)
+    assertEq(len(km), 22)
+
+    pca = webDemoPca(1.5, 2.9, 0.8, -1.5)
+    assertEq(len(pca), 18)
+
+    knn = webDemoKnn(3, 0.1, 1.2)
+    assertEq(int(knn[0]), 2)
+    assertEq(int(knn[1]), 3)
+}
+
+test "web_demos neural networks (MLP XOR, MLP Sine, Sequential infer, SimpleCnn, RNN/LSTM/GRU)" {
+    xorRes = webDemoMlpXor(80, 0.06, -0.8, 0.8)
+    assertEq(len(xorRes), 53)
+    assertTrue(xorRes[0] > 0.7)
+    assertTrue(xorRes[1] < 0.15)
+    assertTrue(xorRes[2] >= 0.99)
+
+    sinRes = webDemoMlpSine(80, 0.05, 0.5)
+    assertEq(len(sinRes), 30)
+    assertTrue(abs(sinRes[0] - sinRes[1]) < 0.35)
+
+    seqRes = webDemoSequentialInfer(0.4, -0.3, 0.7, -0.2)
+    assertEq(len(seqRes), 7)
+    assertTrue(seqRes[6] < 1e-12)
+
+    for pat in range(4) {
+        pix = webDemoCnnPreset(pat)
+        assertEq(len(pix), 64)
+        cnnRes = webDemoSimpleCnn(pix)
+        assertEq(len(cnnRes), 9)
+        assertEq(int(cnnRes[0]), pat)
+        assertTrue(cnnRes[1 + pat] > 0.5)
+    }
+
+    rnnRes = webDemoSequenceModels(0.2, 0.6, -0.3, 0.8)
+    assertEq(len(rnnRes), 9)
+}
+
+test "web_demos Transformer/FlashAttention, LLMs (Llama/Qwen/Gemma), PEFT, RL, Quant Serving, and .upgraph/ONNX" {
+    trRes = webDemoTransformerAttention(4, 1, 0.5)
+    assertEq(int(trRes[0]), 4)
+    assertEq(len(trRes), 5 + 16)
+    assertTrue(trRes[1] > 0.0)
+    assertTrue(trRes[4] < 1e-5)
+
+    for fam in range(3) {
+        llmRes = webDemoLlmGenerate(fam, [0, 1, 2], 4, 0.7, 6, 0.9, 42)
+        assertEq(int(llmRes[0]), 4)
+        assertEq(len(llmRes), 1 + 4 + 24)
+    }
+
+    peftRes = webDemoPeftAdapters(2, 4.0, 0.5, -0.3, 0.8, -0.2)
+    assertEq(len(peftRes), 7)
+    assertTrue(abs(peftRes[0] - peftRes[1]) > 1e-5)
+    assertTrue(peftRes[5] > 0.0)
+
+    gwQ = webDemoRlGridWorld(0, 80)
+    assertEq(len(gwQ), 35)
+    assertEq(int(gwQ[2]), 1)
+    gwS = webDemoRlGridWorld(1, 80)
+    assertEq(len(gwS), 35)
+    assertEq(int(gwS[2]), 1)
+
+    cpRes = webDemoRlControl(0, 10)
+    assertEq(int(cpRes[2]), 10)
+    pdRes = webDemoRlControl(1, 10)
+    assertEq(int(pdRes[2]), 10)
+    bdRes = webDemoRlControl(2, 10)
+    assertEq(int(bdRes[2]), 10)
+
+    qRes = webDemoQuantServing(0.5, -0.4, 0.8, -0.2)
+    assertEq(len(qRes), 9)
+    assertTrue(qRes[5] > 3.0)
+    assertTrue(qRes[6] > 4.0)
+
+    for actIdx in range(3) {
+        ugRes = webDemoUpGraphRuntime(0.5, -0.2, 0.9, -0.4, actIdx)
+        assertEq(len(ugRes), 7)
+        assertEq(int(ugRes[2]), 3)
+        assertEq(int(ugRes[3]), 1)
+        assertTrue(ugRes[4] > 0.0 && ugRes[5] > 0.0)
+        assertTrue(ugRes[6] < 1e-12)
+    }
+}

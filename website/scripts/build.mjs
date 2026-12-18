@@ -12,7 +12,7 @@ const SITE_URL = "https://ml.uplang.dev";
 const UPX_RELEASE_URL =
   process.env.UPTRANS_DOWNLOAD_URL ||
   process.env.UPX_DOWNLOAD_URL ||
-  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.0/uptrans-linux-x86_64";
+  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.1/uptrans-linux-x86_64";
 
 function isExecutable(p) {
   try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; }
@@ -125,13 +125,17 @@ async function main() {
     { cwd: rootDir, stdio: "inherit" }
   );
 
-  console.log("[build] emitting SSR modules via emit-js");
-  execFileSync(bin, ["emit-js", "src", "-o", ".ssr", "--no-check"], {
+  console.log("[build] emitting SSR modules via emit-js (up.ml src + website src)");
+  execFileSync(bin, ["emit-js", "../src", "-o", ".ssr/src", "--no-check"], {
+    cwd: rootDir,
+    stdio: "inherit",
+  });
+  execFileSync(bin, ["emit-js", "src", "-o", ".ssr/website/src", "--no-check"], {
     cwd: rootDir,
     stdio: "inherit",
   });
 
-  const ssrMod = await import(pathToFileURL(path.join(ssrDir, "ssr.js")).href);
+  const ssrMod = await import(pathToFileURL(path.join(ssrDir, "website/src/ssr.js")).href);
   const routes = ssrMod.getPrerenderRoutes();
   const baseHtml = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
 
