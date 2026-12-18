@@ -13,6 +13,7 @@ enum BackendKind {
     Rocm
     Vulkan
     Xpu
+    Web
 }
 
 ## Compute device descriptor holding backend kind, index, capability flags, and availability.
@@ -43,10 +44,11 @@ class Device {
         this.supportsInt8 = int8
     }
 
-    ## Format the device as a canonical string identifier such as "cpu" or "cuda:0".
+    ## Return the canonical device string identifier such as "cpu", "web:0", or "cuda:0".
     ## @return Canonical device string.
-    func toStr() -> str {
+    func deviceId() -> str {
         if this.kind == BackendKind.Cpu { return "cpu" }
+        if this.kind == BackendKind.Web { return "web:" + str(this.index) }
         if this.kind == BackendKind.Mps { return "mps:" + str(this.index) }
         if this.kind == BackendKind.Cuda { return "cuda:" + str(this.index) }
         if this.kind == BackendKind.Tpu { return "tpu:" + str(this.index) }
@@ -55,10 +57,18 @@ class Device {
         return "xpu:" + str(this.index)
     }
 
+    ## Format the device as a canonical string identifier such as "cpu" or "cuda:0".
+    ## @return Canonical device string.
+    func toStr() -> str => this.deviceId()
+
+    ## Alias for deviceId() for JavaScript / uptrans .upx string conversion interoperability.
+    ## @return Canonical device string.
+    func toString() -> str => this.deviceId()
+
     ## Return true when this device is a hardware accelerator rather than CPU.
-    ## @return True for GPU, TPU, or NPU backends; false for CPU.
+    ## @return True for GPU, TPU, or NPU backends; false for CPU or Web JS.
     func isAccelerator() -> bool {
-        return this.kind != BackendKind.Cpu
+        return this.kind != BackendKind.Cpu && this.kind != BackendKind.Web
     }
 }
 
@@ -116,10 +126,23 @@ func probeXpuAvailable() -> bool {
     return os.platform() == "linux" && c.hasLib("libze_loader.so.1")
 }
 
+## Probe whether code is running inside a browser / uptrans ES2022 web runtime.
+## @return True when os.platform() == "web" or forced via UP_ML_FORCE_WEB=1.
+func probeWebAvailable() -> bool {
+    if os.env("UP_ML_FORCE_WEB") == "1" { return true }
+    return os.platform() == "web"
+}
+
 ## Create a CPU device descriptor backed by LLVM O3 native execution.
 ## @return CPU Device instance.
 func deviceCpu() -> Device {
     return Device(BackendKind.Cpu, 0, "CPU (LLVM-O3 / Parallel)", true, true, true, true)
+}
+
+## Create a Web Browser device descriptor for uptrans-transpiled ES2022 execution.
+## @return Web Device instance.
+func deviceWeb() -> Device {
+    return Device(BackendKind.Web, 0, "Web Browser (uptrans ES2022)", probeWebAvailable(), true, false, true)
 }
 
 ## Create an NVIDIA CUDA device descriptor for the given ordinal.
@@ -172,6 +195,7 @@ func deviceXpu(index: int) -> Device {
 ##     print(dev.toStr())
 ## }
 func deviceAuto() -> Device {
+    if probeWebAvailable() { return deviceWeb() }
     if probeCudaAvailable() { return deviceCuda(0) }
     if probeMpsAvailable() { return deviceMps() }
     if probeTpuAvailable() { return deviceTpu(0) }
@@ -185,6 +209,7 @@ func deviceAuto() -> Device {
 ## @return List of available Device descriptors.
 func listAvailableDevices() -> List<Device> {
     out = [deviceCpu()]
+    if probeWebAvailable() { out.push(deviceWeb()) }
     if probeCudaAvailable() { out.push(deviceCuda(0)) }
     if probeMpsAvailable() { out.push(deviceMps()) }
     if probeTpuAvailable() { out.push(deviceTpu(0)) }

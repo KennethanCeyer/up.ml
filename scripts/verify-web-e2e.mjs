@@ -1,0 +1,319 @@
+#!/usr/bin/env node
+// Zero-dependency real Chromium CDP multi-device E2E verifier for up.ml website & /demos.
+// Verifies Desktop (1440x900), Tablet (768x1024), Mobile iPhone (390x844), and Small Mobile (360x740):
+// - Zero console errors, zero JS exceptions, zero HTTP 4xx/5xx, zero HTML entity leaks
+// - Zero horizontal overflow across all 6 /demos tabs (all 17 up.ml live models)
+// - Live DOM interactivity (8x8 CNN canvas click, LLM Resample, Device: web:0 badge)
+
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const distDir = path.join(rootDir, "website", "dist");
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".txt": "text/plain; charset=utf-8",
+};
+
+function findChrome() {
+  const envBin = process.env.CHROME_BIN || process.env.CHROMIUM_BIN;
+  if (envBin && fs.existsSync(envBin)) return envBin;
+  const fixed = [
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  ];
+  for (const p of fixed) {
+    if (fs.existsSync(p)) return p;
+  }
+  const pwRoot = path.join(os.homedir(), ".cache", "ms-playwright");
+  if (fs.existsSync(pwRoot)) {
+    for (const ent of fs.readdirSync(pwRoot)) {
+      if (ent.startsWith("chromium-")) {
+        for (const sub of [
+          path.join(pwRoot, ent, "chrome-linux64", "chrome"),
+          path.join(pwRoot, ent, "chrome-linux", "chrome"),
+          path.join(pwRoot, ent, "chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"),
+        ]) {
+          if (fs.existsSync(sub)) return sub;
+        }
+      }
+    }
+  }
+  throw new Error("No Chrome/Chromium binary found (set CHROME_BIN to override)");
+}
+
+function startStaticServer(dir) {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+      let fp = path.join(dir, urlPath);
+      if (fs.existsSync(fp) && fs.statSync(fp).isDirectory()) {
+        fp = path.join(fp, "index.html");
+      } else if (!fs.existsSync(fp) && fs.existsSync(fp + ".html")) {
+        fp = fp + ".html";
+      }
+      if (!fs.existsSync(fp) || !fp.startsWith(dir)) {
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
+      const ext = path.extname(fp).toLowerCase();
+      res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
+      fs.createReadStream(fp).pipe(res);
+    });
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      resolve({ server, baseUrl: `http://127.0.0.1:${port}` });
+    });
+  });
+}
+
+class CDP {
+  constructor(ws) {
+    this.ws = ws;
+    this.id = 0;
+    this.pending = new Map();
+    this.events = [];
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(JSON.stringify(msg.error)));
+        else resolve(msg.result);
+      } else if (msg.method) {
+        this.events.push(msg);
+      }
+    };
+  }
+  send(method, params = {}) {
+    const id = ++this.id;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async eval(expr) {
+    const r = await this.send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error("JS exception: " + JSON.stringify(r.exceptionDetails));
+    return r.result.value;
+  }
+}
+
+async function waitForWs(port) {
+  for (let i = 0; i < 80; i++) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json/list`);
+      const pages = await res.json();
+      const p = pages.find((x) => x.type === "page");
+      if (p?.webSocketDebuggerUrl) return p.webSocketDebuggerUrl;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  throw new Error("Timed out waiting for Chrome CDP endpoint");
+}
+
+const urlArgIdx = process.argv.indexOf("--url");
+const externalUrl = urlArgIdx >= 0 ? process.argv[urlArgIdx + 1] : null;
+const chromeBin = findChrome();
+const cdpPort = 9300 + Math.floor(Math.random() * 500);
+
+let staticSrv = null;
+let baseUrl = externalUrl;
+if (!baseUrl) {
+  if (!fs.existsSync(path.join(distDir, "demos", "index.html"))) {
+    throw new Error("website/dist/demos/index.html missing; run website build first");
+  }
+  const s = await startStaticServer(distDir);
+  staticSrv = s.server;
+  baseUrl = s.baseUrl;
+}
+
+const chrome = spawn(
+  chromeBin,
+  [
+    "--headless=new",
+    "--no-sandbox",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
+    `--remote-debugging-port=${cdpPort}`,
+    "about:blank",
+  ],
+  { stdio: ["ignore", "pipe", "pipe"] }
+);
+
+let failures = 0;
+try {
+  const wsUrl = await waitForWs(cdpPort);
+  const ws = new WebSocket(wsUrl);
+  await new Promise((res, rej) => {
+    ws.onopen = res;
+    ws.onerror = rej;
+  });
+  const cdp = new CDP(ws);
+  await cdp.send("Page.enable");
+  await cdp.send("Runtime.enable");
+  await cdp.send("Log.enable");
+  await cdp.send("Network.enable");
+
+  const viewports = [
+    { name: "Desktop (1440x900)", width: 1440, height: 900, mobile: false, scale: 1 },
+    { name: "Tablet (768x1024)", width: 768, height: 1024, mobile: true, scale: 2 },
+    { name: "Mobile iPhone (390x844)", width: 390, height: 844, mobile: true, scale: 3 },
+    { name: "Small Mobile (360x740)", width: 360, height: 740, mobile: true, scale: 3 },
+  ];
+
+  // Quick route sanity check on Desktop
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  for (const route of ["/", "/benchmarks", "/examples", "/playground"]) {
+    cdp.events.length = 0;
+    await cdp.send("Page.navigate", { url: baseUrl + route });
+    await new Promise((r) => setTimeout(r, 450));
+    const errs = cdp.events.filter(
+      (e) =>
+        e.method === "Runtime.exceptionThrown" ||
+        (e.method === "Runtime.consoleAPICalled" && e.params?.type === "error")
+    );
+    const badHttp = cdp.events.filter(
+      (e) => e.method === "Network.responseReceived" && e.params?.response?.status >= 400
+    );
+    const leak = await cdp.eval(`document.documentElement.innerHTML.includes("&amp;amp;")`);
+    if (errs.length || badHttp.length || leak) {
+      console.error(`FAIL route ${route}: errs=${errs.length} badHttp=${badHttp.length} entityLeak=${leak}`);
+      failures++;
+    } else {
+      console.log(`PASS route ${route.padEnd(14)} (0 errors, 0 bad HTTP, 0 entity leaks)`);
+    }
+  }
+
+  for (const vp of viewports) {
+    cdp.events.length = 0;
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: vp.width,
+      height: vp.height,
+      deviceScaleFactor: vp.scale,
+      mobile: vp.mobile,
+    });
+    const t0 = Date.now();
+    await cdp.send("Page.navigate", { url: baseUrl + "/demos" });
+    // Wait until hydrated React tab controls respond
+    await cdp.eval(`(async () => {
+      for (let i = 0; i < 60; i++) {
+        if (document.querySelectorAll('[role="tab"]').length === 6 && document.body.innerText.includes("Device: web:0")) return true;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      return false;
+    })()`);
+    await new Promise((r) => setTimeout(r, 350));
+    const loadMs = Date.now() - t0;
+
+    const report = await cdp.eval(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms));
+      const hasWebDevice = document.body.innerText.includes("Device: web:0");
+      const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+      const tabResults = [];
+      for (let i = 0; i < tabs.length; i++) {
+        tabs[i].click();
+        await wait(90);
+        const label = tabs[i].textContent.trim();
+        const docSw = document.documentElement.scrollWidth;
+        const docCw = document.documentElement.clientWidth;
+        const txt = document.body.innerText;
+        const hasNaN = /\\bNaN\\b/.test(txt);
+        const hasUndefined = /\\bundefined\\b/.test(txt);
+        const hasEntityLeak = document.documentElement.innerHTML.includes("&amp;amp;");
+        const clipped = [];
+        for (const el of document.querySelectorAll('.ml-demo-card, .ml-demo-card *')) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.right > docCw + 2) {
+            let p = el.parentElement;
+            let scrollable = false;
+            while (p) {
+              const ox = getComputedStyle(p).overflowX;
+              if (ox === 'auto' || ox === 'scroll') { scrollable = true; break; }
+              p = p.parentElement;
+            }
+            if (!scrollable) clipped.push({ tag: el.tagName, right: Math.round(r.right), cw: docCw });
+          }
+        }
+        tabResults.push({ label, ov: docSw - docCw, hasNaN, hasUndefined, hasEntityLeak, clipped: clipped.length });
+      }
+
+      // Interactive test 1: CNN 8x8 pixel click
+      tabs[1].click();
+      await wait(90);
+      const cnnBefore = document.querySelector('.ml-demo-card')?.innerText || '';
+      const px = document.querySelectorAll('.ml-pixel-cell');
+      if (px.length === 64) { px[0].click(); px[1].click(); px[2].click(); }
+      await wait(90);
+      const cnnAfter = document.querySelector('.ml-demo-card')?.innerText || '';
+      const cnnChanged = px.length === 64 && cnnBefore !== cnnAfter;
+
+      // Interactive test 2: LLM Resample
+      tabs[3].click();
+      await wait(90);
+      const llmBefore = document.querySelector('.ml-demo-card')?.innerText || '';
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Resample'));
+      if (btn) btn.click();
+      await wait(90);
+      const llmAfter = document.querySelector('.ml-demo-card')?.innerText || '';
+      const llmChanged = Boolean(btn) && llmBefore !== llmAfter;
+
+      return { hasWebDevice, tabCount: tabs.length, tabResults, cnnChanged, llmChanged };
+    })()`);
+
+    const errs = cdp.events.filter(
+      (e) =>
+        e.method === "Runtime.exceptionThrown" ||
+        (e.method === "Runtime.consoleAPICalled" && e.params?.type === "error") ||
+        (e.method === "Log.entryAdded" && e.params?.entry?.level === "error")
+    );
+    const badHttp = cdp.events.filter(
+      (e) => e.method === "Network.responseReceived" && e.params?.response?.status >= 400
+    );
+
+    const vpOk =
+      errs.length === 0 &&
+      badHttp.length === 0 &&
+      report.hasWebDevice &&
+      report.tabCount === 6 &&
+      report.cnnChanged &&
+      report.llmChanged &&
+      report.tabResults.every((t) => t.ov <= 0 && !t.hasNaN && !t.hasUndefined && !t.hasEntityLeak && t.clipped === 0);
+
+    if (!vpOk) {
+      failures++;
+      console.error(`FAIL ${vp.name} (${loadMs}ms):`, JSON.stringify({ errs: errs.length, badHttp: badHttp.length, report }));
+    } else {
+      console.log(`PASS ${vp.name.padEnd(24)} (${loadMs}ms) — 6/6 tabs, 17 models, 0 overflow, 0 errors, CNN+LLM interactive, Device: web:0`);
+    }
+  }
+  ws.close();
+} finally {
+  chrome.kill("SIGKILL");
+  if (staticSrv) staticSrv.close();
+}
+
+if (failures > 0) {
+  console.error(`\nMulti-device Web E2E FAILED (${failures} failure(s))`);
+  process.exit(1);
+}
+console.log("\nALL 4 DEVICE VIEWPORTS (Desktop, Tablet, iPhone, Small Mobile) PASSED REAL CHROMIUM E2E!");

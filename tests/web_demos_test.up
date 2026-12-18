@@ -1,5 +1,7 @@
 # up.ml: Tests for the isomorphic Web & Native live model demo suite (all 17 model families)
 
+import os
+import deviceWeb, deviceAuto, listAvailableDevices, probeWebAvailable from device
 import webDemoCatalog, webDemoLinearRegression, webDemoLogisticRegression, webDemoKMeans, webDemoPca, webDemoKnn, webDemoMlpXor, webDemoMlpSine, webDemoSequentialInfer, webDemoCnnPreset, webDemoSimpleCnn, webDemoSequenceModels, webDemoTransformerAttention, webDemoLlmGenerate, webDemoPeftAdapters, webDemoRlGridWorld, webDemoRlControl, webDemoQuantServing, webDemoUpGraphRuntime from web_demos
 
 test "web_demos classical ML models (LinearRegression, LogisticRegression, KMeans, PCA, KNN)" {
@@ -102,4 +104,24 @@ test "web_demos Transformer/FlashAttention, LLMs (Llama/Qwen/Gemma), PEFT, RL, Q
         assertTrue(ugRes[4] > 0.0 && ugRes[5] > 0.0)
         assertTrue(ugRes[6] < 1e-12)
     }
+}
+
+test "deviceWeb detection and forced web runtime placement" {
+    w0 = deviceWeb()
+    assertEq(w0.toStr(), "web:0")
+    assertEq(w0.toString(), "web:0")
+    assertTrue(!w0.isAccelerator())
+    assertTrue(!probeWebAvailable())
+
+    os.setEnv("UP_ML_FORCE_WEB", "1")
+    assertTrue(probeWebAvailable())
+    assertEq(deviceAuto().toStr(), "web:0")
+    devs = listAvailableDevices()
+    foundWeb = false
+    for i in range(len(devs)) {
+        if devs[i].toStr() == "web:0" { foundWeb = true }
+    }
+    assertTrue(foundWeb)
+    os.setEnv("UP_ML_FORCE_WEB", "0")
+    assertTrue(!probeWebAvailable())
 }

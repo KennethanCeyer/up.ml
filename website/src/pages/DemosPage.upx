@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { SegmentedControl, StepSlider, Tabs } from 'wrapup'
+import { deviceAuto } from '../../../src/device.up'
 import {
   webDemoCatalog,
   webDemoCnnPreset,
@@ -85,6 +86,15 @@ const ACT_OPTS = [
   { value: "2", label: "SiLU" },
 ];
 
+const DEMO_TABS = [
+  { id: "classical", label: "Classical ML (5)" },
+  { id: "neural", label: "Neural & CNN (4)" },
+  { id: "seq-tr", label: "RNN & Transformer (5)" },
+  { id: "llm", label: "LLMs: Llama / Qwen / Gemma (3)" },
+  { id: "peft-rl", label: "PEFT & RL (9)" },
+  { id: "edge", label: "Quant, .upgraph & Lazy (5)" },
+];
+
 func timedRun(fn) {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
   const data = fn();
@@ -92,69 +102,20 @@ func timedRun(fn) {
   return { data, ms: Math.max(0.01, t1 - t0) };
 }
 
-export func DemosPage() {
-  const [activeTab, setActiveTab] = useState("classical");
-  const modelCount = useMemo(() => webDemoCatalog().length, []);
-
-  // Tab 1: Classical ML state
-  const [linXRaw, setLinXRaw] = useState(60); // 6.0
-  const [linL2Raw, setLinL2Raw] = useState(0); // 0.00
-  const [logXRaw, setLogXRaw] = useState(8); // 0.8
-  const [logYRaw, setLogYRaw] = useState(7); // 0.7
+func ClassicalDemosTab() {
+  const [linXRaw, setLinXRaw] = useState(60);
+  const [linL2Raw, setLinL2Raw] = useState(0);
+  const [logXRaw, setLogXRaw] = useState(8);
+  const [logYRaw, setLogYRaw] = useState(7);
   const [kmK, setKmK] = useState("4");
-  const [kmXRaw, setKmXRaw] = useState(12); // 1.2
-  const [kmYRaw, setKmYRaw] = useState(11); // 1.1
-  const [pcaQ0, setPcaQ0] = useState(15); // 1.5
-  const [pcaQ1, setPcaQ1] = useState(29); // 2.9
+  const [kmXRaw, setKmXRaw] = useState(12);
+  const [kmYRaw, setKmYRaw] = useState(11);
+  const [pcaQ0, setPcaQ0] = useState(15);
+  const [pcaQ1, setPcaQ1] = useState(29);
   const [knnK, setKnnK] = useState(3);
-  const [knnXRaw, setKnnXRaw] = useState(1); // 0.1
-  const [knnYRaw, setKnnYRaw] = useState(12); // 1.2
+  const [knnXRaw, setKnnXRaw] = useState(1);
+  const [knnYRaw, setKnnYRaw] = useState(12);
 
-  // Tab 2: Neural Nets & Vision state
-  const [xorEp, setXorEp] = useState(70);
-  const [xorX0, setXorX0] = useState(-8); // -0.8
-  const [xorX1, setXorX1] = useState(8); // 0.8
-  const [sinEp, setSinEp] = useState(70);
-  const [sinX, setSinX] = useState(5); // 0.5
-  const [seqIn0, setSeqIn0] = useState(4); // 0.4
-  const [seqIn1, setSeqIn1] = useState(-3); // -0.3
-  const [cnnPixels, setCnnPixels] = useState(() => webDemoCnnPreset(2));
-
-  // Tab 3: Sequence & Transformer state
-  const [wav0, setWav0] = useState(2);
-  const [wav1, setWav1] = useState(6);
-  const [wav2, setWav2] = useState(-3);
-  const [wav3, setWav3] = useState(8);
-  const [trSeqLen, setTrSeqLen] = useState(4);
-  const [trCausal, setTrCausal] = useState("1");
-  const [trScale, setTrScale] = useState(5); // 0.5
-
-  // Tab 4: LLM state
-  const [llmFamily, setLlmFamily] = useState("1");
-  const [promptIds, setPromptIds] = useState([0, 1, 2, 7]);
-  const [llmMaxNew, setLlmMaxNew] = useState(6);
-  const [llmTemp, setLlmTemp] = useState(7); // 0.7
-  const [llmTopK, setLlmTopK] = useState(6);
-  const [llmTopP, setLlmTopP] = useState(90); // 0.90
-  const [llmSeed, setLlmSeed] = useState(42);
-
-  // Tab 5: PEFT & RL state
-  const [peftRank, setPeftRank] = useState(2);
-  const [peftAlpha, setPeftAlpha] = useState(4);
-  const [peftX0, setPeftX0] = useState(5);
-  const [rlGwAlgo, setRlGwAlgo] = useState("0");
-  const [rlGwEp, setRlGwEp] = useState(80);
-  const [rlCtrlEnv, setRlCtrlEnv] = useState("0");
-  const [rlCtrlSteps, setRlCtrlSteps] = useState(14);
-
-  // Tab 6: Edge Quantization & .upgraph / ONNX / Lazy state
-  const [qX0, setQX0] = useState(5);
-  const [qX1, setQX1] = useState(-4);
-  const [ugAct, setUgAct] = useState("0");
-  const [ugX0, setUgX0] = useState(5);
-  const [ugX1, setUgX1] = useState(-2);
-
-  // Live up.ml executions (exact same .up code transpiled by uptrans!)
   const linRes = useMemo(
     () => timedRun(() => webDemoLinearRegression(linXRaw / 10, linL2Raw / 100, 260)),
     [linXRaw, linL2Raw]
@@ -176,6 +137,164 @@ export func DemosPage() {
     [knnK, knnXRaw, knnYRaw]
   );
 
+  return (
+    <div>
+      <div className="ml-demo-card">
+        <div className="ml-demo-head">
+          <h2 className="ml-h3">1. LinearRegression (Ridge L2 + GD)</h2>
+          <span className="ml-pill tnum">up.ml real run · {linRes.ms.toFixed(2)} ms</span>
+        </div>
+        <div className="ml-grid-2" style={{ alignItems: "center" }}>
+          <div>
+            <StepSlider label="Query x" min={-20} max={80} step={2} value={linXRaw} onChange={setLinXRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
+            <div style={{ marginTop: 12 }}>
+              <StepSlider label="L2 Penalty" min={0} max={50} step={5} value={linL2Raw} onChange={setLinL2Raw} valueFormatter={(v) => (v / 100).toFixed(2)} />
+            </div>
+            <div className="ml-kpi-strip" style={{ marginTop: 14 }}>
+              <div className="ml-kpi"><div className="ml-kpi-val tnum">{linRes.data[0].toFixed(3)}</div><div className="ml-kpi-label">Predicted y</div></div>
+              <div className="ml-kpi"><div className="ml-kpi-val tnum">{linRes.data[1].toFixed(3)}</div><div className="ml-kpi-label">Slope w</div></div>
+              <div className="ml-kpi"><div className="ml-kpi-val tnum">{linRes.data[2].toFixed(3)}</div><div className="ml-kpi-label">Bias b</div></div>
+              <div className="ml-kpi"><div className="ml-kpi-val tnum">{linRes.data[3].toFixed(4)}</div><div className="ml-kpi-label">R² Fit</div></div>
+            </div>
+          </div>
+          <div className="ml-chart-wrap">
+            <svg viewBox="0 0 320 180" className="ml-svg-chart" role="img" aria-label="LinearRegression live fit">
+              <line x1="28" y1="156" x2="300" y2="156" stroke="currentColor" strokeOpacity="0.2" />
+              <line x1="28" y1="16" x2="28" y2="156" stroke="currentColor" strokeOpacity="0.2" />
+              <line
+                x1="28"
+                y1={(156 - ((linRes.data[2] + linRes.data[1] * -2 + 4) / 22) * 136).toFixed(1)}
+                x2="300"
+                y2={(156 - ((linRes.data[2] + linRes.data[1] * 8 + 4) / 22) * 136).toFixed(1)}
+                stroke="currentColor"
+                strokeWidth="2"
+              />
+              {LINREG_DATA.map((pt, i) => (
+                <circle key={i} cx={(28 + ((pt.x + 2) / 10) * 272).toFixed(1)} cy={(156 - ((pt.y + 4) / 22) * 136).toFixed(1)} r="3.5" fill="currentColor" />
+              ))}
+              <circle
+                cx={(28 + ((linXRaw / 10 + 2) / 10) * 272).toFixed(1)}
+                cy={(156 - ((linRes.data[0] + 4) / 22) * 136).toFixed(1)}
+                r="6"
+                fill="var(--bg-canvas)"
+                stroke="currentColor"
+                strokeWidth="2.5"
+              />
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div className="ml-grid-2">
+        <div className="ml-demo-card">
+          <div className="ml-demo-head">
+            <h2 className="ml-h3">2. LogisticRegression (2D Boundary)</h2>
+            <span className="ml-pill tnum">{logRes.ms.toFixed(2)} ms</span>
+          </div>
+          <StepSlider label="Query x" min={-16} max={16} step={2} value={logXRaw} onChange={setLogXRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          <div style={{ marginTop: 10 }}>
+            <StepSlider label="Query y" min={-16} max={16} step={2} value={logYRaw} onChange={setLogYRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          </div>
+          <div className="ml-cta-row" style={{ marginTop: 12, marginBottom: 12 }}>
+            <span className="ml-pill tnum">P(class=1): {(logRes.data[0] * 100).toFixed(1)}%</span>
+            <span className="ml-pill tnum">Class: {Math.trunc(logRes.data[1])}</span>
+            <span className="ml-pill tnum">Acc: {(logRes.data[2] * 100).toFixed(0)}%</span>
+          </div>
+          <svg viewBox="0 0 216 180" className="ml-svg-chart" role="img" aria-label="LogisticRegression 2D boundary">
+            {Array.from({ length: 36 }, (_, idx) => {
+              const gx = idx % 6;
+              const gy = Math.floor(idx / 6);
+              const p = logRes.data[6 + idx] || 0;
+              return <rect key={idx} x={18 + gx * 30} y={6 + gy * 28} width="30" height="28" fill="currentColor" opacity={(0.05 + p * 0.45).toFixed(2)} />;
+            })}
+            {LOGREG_PTS.map((pt, i) => (
+              <circle key={i} cx={(18 + ((pt.x + 1.6) / 3.2) * 180).toFixed(1)} cy={(6 + ((1.6 - pt.y) / 3.2) * 168).toFixed(1)} r="4" fill={pt.c === 1 ? "currentColor" : "var(--bg-canvas)"} stroke="currentColor" strokeWidth="1.8" />
+            ))}
+            <circle cx={(18 + ((logXRaw / 10 + 1.6) / 3.2) * 180).toFixed(1)} cy={(6 + ((1.6 - logYRaw / 10) / 3.2) * 168).toFixed(1)} r="6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="3 2" />
+          </svg>
+        </div>
+
+        <div className="ml-demo-card">
+          <div className="ml-demo-head">
+            <h2 className="ml-h3">3. KMeans Clustering</h2>
+            <span className="ml-pill tnum">{kmRes.ms.toFixed(2)} ms</span>
+          </div>
+          <SegmentedControl options={KMEANS_K_OPTS} value={kmK} onChange={setKmK} ariaLabel="KMeans clusters" />
+          <div className="ml-grid-2" style={{ marginTop: 10 }}>
+            <StepSlider label="Query x" min={-16} max={16} step={2} value={kmXRaw} onChange={setKmXRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
+            <StepSlider label="Query y" min={-16} max={16} step={2} value={kmYRaw} onChange={setKmYRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          </div>
+          <div className="ml-cta-row" style={{ marginTop: 10, marginBottom: 10 }}>
+            <span className="ml-pill tnum">Assigned Cluster: C{Math.trunc(kmRes.data[0])}</span>
+            <span className="ml-pill tnum">Centroids: {Math.trunc(kmRes.data[1])}</span>
+          </div>
+          <svg viewBox="0 0 216 180" className="ml-svg-chart" role="img" aria-label="KMeans clusters">
+            {KMEANS_PTS.map((pt, i) => (
+              <circle key={i} cx={(18 + ((pt[0] + 1.8) / 3.6) * 180).toFixed(1)} cy={(6 + ((1.8 - pt[1]) / 3.6) * 168).toFixed(1)} r="3.5" fill="currentColor" opacity="0.55" />
+            ))}
+            {Array.from({ length: Math.trunc(kmRes.data[1] || 2) }, (_, c) => {
+              const cx = 18 + (((kmRes.data[2 + c * 2] || 0) + 1.8) / 3.6) * 180;
+              const cy = 6 + ((1.8 - (kmRes.data[3 + c * 2] || 0)) / 3.6) * 168;
+              return (
+                <g key={c}>
+                  <circle cx={cx.toFixed(1)} cy={cy.toFixed(1)} r="8" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <text x={cx.toFixed(1)} y={(cy + 3).toFixed(1)} textAnchor="middle" fontSize="9" fill="currentColor">{c}</text>
+                </g>
+              );
+            })}
+            <rect x={(18 + ((kmXRaw / 10 + 1.8) / 3.6) * 180 - 4).toFixed(1)} y={(6 + ((1.8 - kmYRaw / 10) / 3.6) * 168 - 4).toFixed(1)} width="8" height="8" fill="currentColor" />
+          </svg>
+        </div>
+      </div>
+
+      <div className="ml-grid-2">
+        <div className="ml-demo-card">
+          <div className="ml-demo-head">
+            <h2 className="ml-h3">4. PCA (4D → 2D Projection)</h2>
+            <span className="ml-pill tnum">{pcaRes.ms.toFixed(2)} ms</span>
+          </div>
+          <div className="ml-grid-2">
+            <StepSlider label="Feature q0" min={-25} max={25} step={2} value={pcaQ0} onChange={setPcaQ0} valueFormatter={(v) => (v / 10).toFixed(1)} />
+            <StepSlider label="Feature q1" min={-40} max={40} step={4} value={pcaQ1} onChange={setPcaQ1} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          </div>
+          <div className="ml-cta-row" style={{ marginTop: 12 }}>
+            <span className="ml-pill tnum">PC1: {pcaRes.data[0].toFixed(4)}</span>
+            <span className="ml-pill tnum">PC2: {pcaRes.data[1].toFixed(4)}</span>
+          </div>
+        </div>
+
+        <div className="ml-demo-card">
+          <div className="ml-demo-head">
+            <h2 className="ml-h3">5. KnnClassifier (3-Class Nearest Neighbor)</h2>
+            <span className="ml-pill tnum">{knnRes.ms.toFixed(2)} ms</span>
+          </div>
+          <div className="ml-grid-3">
+            <StepSlider label="k Neighbors" min={1} max={7} step={2} value={knnK} onChange={setKnnK} valueFormatter={(v) => `k=${v}`} />
+            <StepSlider label="Query x" min={-15} max={15} step={2} value={knnXRaw} onChange={setKnnXRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
+            <StepSlider label="Query y" min={-15} max={15} step={2} value={knnYRaw} onChange={setKnnYRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          </div>
+          <div className="ml-cta-row" style={{ marginTop: 12 }}>
+            <span className="ml-pill tnum">Predicted Class: {Math.trunc(knnRes.data[0])}</span>
+            <span className="ml-pill tnum">d(C0): {knnRes.data[2].toFixed(2)}</span>
+            <span className="ml-pill tnum">d(C1): {knnRes.data[3].toFixed(2)}</span>
+            <span className="ml-pill tnum">d(C2): {knnRes.data[4].toFixed(2)}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+func NeuralDemosTab() {
+  const [xorEp, setXorEp] = useState(70);
+  const [xorX0, setXorX0] = useState(-8);
+  const [xorX1, setXorX1] = useState(8);
+  const [sinEp, setSinEp] = useState(70);
+  const [sinX, setSinX] = useState(5);
+  const [seqIn0, setSeqIn0] = useState(4);
+  const [seqIn1, setSeqIn1] = useState(-3);
+  const [cnnPixels, setCnnPixels] = useState(() => webDemoCnnPreset(2));
+
   const xorRes = useMemo(
     () => timedRun(() => webDemoMlpXor(xorEp, 0.06, xorX0 / 10, xorX1 / 10)),
     [xorEp, xorX0, xorX1]
@@ -193,6 +312,180 @@ export func DemosPage() {
     [cnnPixels]
   );
 
+  const togglePixel = (idx) => {
+    setCnnPixels((prev) => {
+      const next = prev.slice();
+      next[idx] = next[idx] > 0.5 ? 0.0 : 1.0;
+      return next;
+    });
+  };
+
+  return (
+    <div>
+      <div className="ml-demo-card">
+        <div className="ml-demo-head">
+          <h2 className="ml-h3">6. SimpleCnn (Conv2d + ReLU + MaxPool2d + Linear) — Draw 8×8 Pattern</h2>
+          <span className="ml-pill tnum">up.ml real run · {cnnRes.ms.toFixed(2)} ms</span>
+        </div>
+        <p className="ml-muted" style={{ marginBottom: 14 }}>
+          Click pixels on the 8×8 canvas or select a preset. The real up.ml SimpleCnn trains and runs separated eng.inference right in your browser.
+        </p>
+        <div className="ml-grid-2" style={{ alignItems: "start" }}>
+          <div>
+            <div className="ml-pixel-grid" role="group" aria-label="8x8 drawable input grid">
+              {cnnPixels.map((val, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className={val > 0.5 ? "ml-pixel-cell on" : "ml-pixel-cell"}
+                  onClick={() => togglePixel(idx)}
+                  aria-label={`Pixel ${idx}`}
+                />
+              ))}
+            </div>
+            <div className="ml-cta-row" style={{ marginTop: 12 }}>
+              {CNN_LABELS.map((lbl, idx) => (
+                <button key={lbl} type="button" className="ml-btn ml-btn-secondary" onClick={() => setCnnPixels(webDemoCnnPreset(idx))}>
+                  {lbl}
+                </button>
+              ))}
+              <button type="button" className="ml-btn ml-btn-secondary" onClick={() => setCnnPixels(new Array(64).fill(0.0))}>
+                Clear
+              </button>
+            </div>
+          </div>
+          <div>
+            <div className="ml-kpi-strip" style={{ marginBottom: 14 }}>
+              <div className="ml-kpi">
+                <div className="ml-kpi-val">{CNN_LABELS[Math.trunc(cnnRes.data[0])] || "Unknown"}</div>
+                <div className="ml-kpi-label">Predicted Pattern</div>
+              </div>
+              <div className="ml-kpi">
+                <div className="ml-kpi-val tnum">{((cnnRes.data[1 + Math.trunc(cnnRes.data[0])] || 0) * 100).toFixed(1)}%</div>
+                <div className="ml-kpi-label">Top Confidence</div>
+              </div>
+            </div>
+            <div className="ml-bar-list">
+              {CNN_LABELS.map((lbl, idx) => {
+                const prob = (cnnRes.data[1 + idx] || 0) * 100;
+                const logit = cnnRes.data[5 + idx] || 0;
+                return (
+                  <div key={lbl} className="ml-bar-row">
+                    <div className="ml-bar-head">
+                      <span className="ml-bar-name">{lbl}</span>
+                      <span className="ml-bar-metric tnum">{prob.toFixed(1)}% (logit {logit.toFixed(2)})</span>
+                    </div>
+                    <div className="ml-bar-track">
+                      <div className="ml-bar-fill" style={{ width: `${Math.max(2, prob)}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="ml-grid-2">
+        <div className="ml-demo-card">
+          <div className="ml-demo-head">
+            <h2 className="ml-h3">7. Autograd MLP — XOR (Train + eng.inference)</h2>
+            <span className="ml-pill tnum">{xorRes.ms.toFixed(2)} ms</span>
+          </div>
+          <div className="ml-grid-3">
+            <StepSlider label="Epochs" min={10} max={100} step={10} value={xorEp} onChange={setXorEp} valueFormatter={(v) => `${v}`} />
+            <StepSlider label="Query x0" min={-10} max={10} step={2} value={xorX0} onChange={setXorX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
+            <StepSlider label="Query x1" min={-10} max={10} step={2} value={xorX1} onChange={setXorX1} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          </div>
+          <div className="ml-cta-row" style={{ marginTop: 10, marginBottom: 10 }}>
+            <span className="ml-pill tnum">P(y=1): {(xorRes.data[0] * 100).toFixed(1)}%</span>
+            <span className="ml-pill tnum">Loss: {xorRes.data[1].toFixed(4)}</span>
+            <span className="ml-pill tnum">Acc: {(xorRes.data[2] * 100).toFixed(0)}%</span>
+          </div>
+          <svg viewBox="0 0 216 180" className="ml-svg-chart" role="img" aria-label="Autograd MLP XOR boundary">
+            {Array.from({ length: 36 }, (_, idx) => {
+              const gx = idx % 6;
+              const gy = Math.floor(idx / 6);
+              const p = xorRes.data[7 + idx] || 0;
+              return <rect key={idx} x={18 + gx * 30} y={6 + gy * 28} width="30" height="28" fill="currentColor" opacity={(0.05 + p * 0.48).toFixed(2)} />;
+            })}
+            <circle cx={(18 + ((xorX0 / 10 + 1) / 2) * 180).toFixed(1)} cy={(6 + ((1 - xorX1 / 10) / 2) * 168).toFixed(1)} r="6" fill="var(--bg-canvas)" stroke="currentColor" strokeWidth="2.5" />
+          </svg>
+        </div>
+
+        <div className="ml-demo-card">
+          <div className="ml-demo-head">
+            <h2 className="ml-h3">8. Autograd MLP — Sine Regression</h2>
+            <span className="ml-pill tnum">{sinRes.ms.toFixed(2)} ms</span>
+          </div>
+          <div className="ml-grid-2">
+            <StepSlider label="Epochs" min={10} max={100} step={10} value={sinEp} onChange={setSinEp} valueFormatter={(v) => `${v}`} />
+            <StepSlider label="Query x" min={-10} max={10} step={1} value={sinX} onChange={setSinX} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          </div>
+          <div className="ml-cta-row" style={{ marginTop: 10, marginBottom: 10 }}>
+            <span className="ml-pill tnum">Pred: {sinRes.data[0].toFixed(3)}</span>
+            <span className="ml-pill tnum">True sin(πx): {sinRes.data[1].toFixed(3)}</span>
+            <span className="ml-pill tnum">MSE: {sinRes.data[2].toFixed(4)}</span>
+          </div>
+          <svg viewBox="0 0 300 160" className="ml-svg-chart" role="img" aria-label="MLP Sine fit">
+            <line x1="16" y1="80" x2="284" y2="80" stroke="currentColor" strokeOpacity="0.2" />
+            <polyline
+              fill="none"
+              stroke="currentColor"
+              strokeOpacity="0.35"
+              strokeDasharray="4 4"
+              strokeWidth="1.5"
+              points={Array.from({ length: 17 }, (_, i) => {
+                const xv = -0.92 + (1.92 * i) / 16;
+                const px = 16 + ((xv + 1) / 2) * 268;
+                const py = 80 - Math.sin(Math.PI * xv) * 56;
+                return `${px.toFixed(1)},${py.toFixed(1)}`;
+              }).join(" ")}
+            />
+            <polyline
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              points={Array.from({ length: 17 }, (_, i) => {
+                const xv = -0.92 + (1.92 * i) / 16;
+                const px = 16 + ((xv + 1) / 2) * 268;
+                const py = 80 - Math.max(-1.3, Math.min(1.3, sinRes.data[3 + i] || 0)) * 56;
+                return `${px.toFixed(1)},${py.toFixed(1)}`;
+              }).join(" ")}
+            />
+          </svg>
+        </div>
+      </div>
+
+      <div className="ml-demo-card">
+        <div className="ml-demo-head">
+          <h2 className="ml-h3">9. Sequential.infer() — Folded BatchNorm1d + Zero-Copy Dropout</h2>
+          <span className="ml-pill tnum">{seqInfRes.ms.toFixed(2)} ms · infer parity diff {seqInfRes.data[6].toFixed(6)}</span>
+        </div>
+        <div className="ml-grid-2">
+          <StepSlider label="Input x0" min={-15} max={15} step={1} value={seqIn0} onChange={setSeqIn0} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          <StepSlider label="Input x1" min={-15} max={15} step={1} value={seqIn1} onChange={setSeqIn1} valueFormatter={(v) => (v / 10).toFixed(1)} />
+        </div>
+        <div className="ml-kpi-strip" style={{ marginTop: 14 }}>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{seqInfRes.data[0].toFixed(4)}</div><div className="ml-kpi-label">infer() logit 0</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{seqInfRes.data[1].toFixed(4)}</div><div className="ml-kpi-label">infer() logit 1</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{seqInfRes.data[2].toFixed(4)}</div><div className="ml-kpi-label">infer() logit 2</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{seqInfRes.data[3].toFixed(4)}</div><div className="ml-kpi-label">train() logit 0</div></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+func SeqTransformerDemosTab() {
+  const [wav0, setWav0] = useState(2);
+  const [wav1, setWav1] = useState(6);
+  const [wav2, setWav2] = useState(-3);
+  const [wav3, setWav3] = useState(8);
+  const [trSeqLen, setTrSeqLen] = useState(4);
+  const [trCausal, setTrCausal] = useState("1");
+  const [trScale, setTrScale] = useState(5);
+
   const rnnRes = useMemo(
     () => timedRun(() => webDemoSequenceModels(wav0 / 10, wav1 / 10, wav2 / 10, wav3 / 10)),
     [wav0, wav1, wav2, wav3]
@@ -202,49 +495,97 @@ export func DemosPage() {
     [trSeqLen, trCausal, trScale]
   );
 
+  return (
+    <div>
+      <div className="ml-demo-card">
+        <div className="ml-demo-head">
+          <h2 className="ml-h3">10. RnnLayer, LstmLayer, and GruLayer — Live 4-Step Sequence</h2>
+          <span className="ml-pill tnum">up.ml real run · {rnnRes.ms.toFixed(2)} ms</span>
+        </div>
+        <div className="ml-grid-2">
+          <div>
+            <StepSlider label="Step t=0" min={-10} max={10} step={1} value={wav0} onChange={setWav0} valueFormatter={(v) => (v / 10).toFixed(1)} />
+            <div style={{ marginTop: 8 }}><StepSlider label="Step t=1" min={-10} max={10} step={1} value={wav1} onChange={setWav1} valueFormatter={(v) => (v / 10).toFixed(1)} /></div>
+            <div style={{ marginTop: 8 }}><StepSlider label="Step t=2" min={-10} max={10} step={1} value={wav2} onChange={setWav2} valueFormatter={(v) => (v / 10).toFixed(1)} /></div>
+            <div style={{ marginTop: 8 }}><StepSlider label="Step t=3" min={-10} max={10} step={1} value={wav3} onChange={setWav3} valueFormatter={(v) => (v / 10).toFixed(1)} /></div>
+          </div>
+          <div className="ml-bar-list">
+            {[
+              { name: "RnnLayer (Elman Tanh)", mean: rnnRes.data[0], h0: rnnRes.data[1], h1: rnnRes.data[2] },
+              { name: "LstmLayer (4-Gate Cell)", mean: rnnRes.data[3], h0: rnnRes.data[4], h1: rnnRes.data[5] },
+              { name: "GruLayer (Reset/Update)", mean: rnnRes.data[6], h0: rnnRes.data[7], h1: rnnRes.data[8] },
+            ].map((row) => (
+              <div key={row.name} className="ml-bar-row">
+                <div className="ml-bar-head">
+                  <span className="ml-bar-name">{row.name}</span>
+                  <span className="ml-bar-metric tnum">mean {row.mean.toFixed(4)} | h=[{row.h0.toFixed(3)}, {row.h1.toFixed(3)}]</span>
+                </div>
+                <div className="ml-bar-track">
+                  <div className="ml-bar-fill" style={{ width: `${Math.min(100, Math.max(4, Math.abs(row.mean) * 140))}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="ml-demo-card">
+        <div className="ml-demo-head">
+          <h2 className="ml-h3">11. MultiheadAttention (Flash) + RoPE + SwiGLU + TransformerBlock</h2>
+          <span className="ml-pill tnum">{trRes.ms.toFixed(2)} ms · Flash parity diff {trRes.data[4].toExponential(1)}</span>
+        </div>
+        <div className="ml-controls-row" style={{ marginBottom: 14 }}>
+          <div>
+            <div className="ml-eyebrow">Masking</div>
+            <SegmentedControl options={CAUSAL_OPTS} value={trCausal} onChange={setTrCausal} ariaLabel="Attention mask" />
+          </div>
+          <StepSlider label="Sequence Length" min={2} max={6} step={1} value={trSeqLen} onChange={setTrSeqLen} valueFormatter={(v) => `${v} tokens`} />
+          <StepSlider label="Signal Scale" min={1} max={15} step={1} value={trScale} onChange={setTrScale} valueFormatter={(v) => (v / 10).toFixed(1)} />
+        </div>
+        <div className="ml-grid-2" style={{ alignItems: "center" }}>
+          <div className="ml-attn-grid-wrap">
+            <div className="ml-eyebrow" style={{ marginBottom: 8 }}>Head-0 Softmax Attention Matrix</div>
+            <div className="ml-attn-grid" style={{ gridTemplateColumns: `repeat(${Math.trunc(trRes.data[0])}, minmax(36px, 46px))` }}>
+              {Array.from({ length: Math.trunc(trRes.data[0]) * Math.trunc(trRes.data[0]) }, (_, i) => {
+                const w = trRes.data[5 + i] || 0;
+                return (
+                  <div
+                    key={i}
+                    className="ml-attn-cell tnum"
+                    style={{ backgroundColor: `rgba(128,128,128,${(0.06 + w * 0.65).toFixed(2)})` }}
+                  >
+                    {w.toFixed(2)}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div className="ml-kpi-strip">
+            <div className="ml-kpi"><div className="ml-kpi-val tnum">{trRes.data[1].toFixed(3)}</div><div className="ml-kpi-label">MHA L2 Norm</div></div>
+            <div className="ml-kpi"><div className="ml-kpi-val tnum">{trRes.data[2].toFixed(3)}</div><div className="ml-kpi-label">TransformerBlock L2</div></div>
+            <div className="ml-kpi"><div className="ml-kpi-val tnum">{trRes.data[3].toFixed(3)}</div><div className="ml-kpi-label">SwiGLU Output L2</div></div>
+            <div className="ml-kpi"><div className="ml-kpi-val tnum">{trRes.data[4].toExponential(1)}</div><div className="ml-kpi-label">Flash vs Naive Diff</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+func LlmDemosTab() {
+  const [llmFamily, setLlmFamily] = useState("1");
+  const [promptIds, setPromptIds] = useState([0, 1, 2, 7]);
+  const [llmMaxNew, setLlmMaxNew] = useState(6);
+  const [llmTemp, setLlmTemp] = useState(7);
+  const [llmTopK, setLlmTopK] = useState(6);
+  const [llmTopP, setLlmTopP] = useState(90);
+  const [llmSeed, setLlmSeed] = useState(42);
+
   const llmRes = useMemo(
     () => timedRun(() => webDemoLlmGenerate(Number(llmFamily), promptIds, llmMaxNew, llmTemp / 10, llmTopK, llmTopP / 100, llmSeed)),
     [llmFamily, promptIds, llmMaxNew, llmTemp, llmTopK, llmTopP, llmSeed]
   );
 
-  const peftRes = useMemo(
-    () => timedRun(() => webDemoPeftAdapters(peftRank, peftAlpha, peftX0 / 10, -0.3, 0.8, -0.2)),
-    [peftRank, peftAlpha, peftX0]
-  );
-  const rlGwRes = useMemo(
-    () => timedRun(() => webDemoRlGridWorld(Number(rlGwAlgo), rlGwEp)),
-    [rlGwAlgo, rlGwEp]
-  );
-  const rlCtrlRes = useMemo(
-    () => timedRun(() => webDemoRlControl(Number(rlCtrlEnv), rlCtrlSteps)),
-    [rlCtrlEnv, rlCtrlSteps]
-  );
-
-  const quantRes = useMemo(
-    () => timedRun(() => webDemoQuantServing(qX0 / 10, qX1 / 10, 0.8, -0.2)),
-    [qX0, qX1]
-  );
-  const upgRes = useMemo(
-    () => timedRun(() => webDemoUpGraphRuntime(ugX0 / 10, ugX1 / 10, 0.9, -0.4, Number(ugAct))),
-    [ugX0, ugX1, ugAct]
-  );
-
-  const togglePixel = (idx) => {
-    setCnnPixels((prev) => {
-      const next = prev.slice();
-      next[idx] = next[idx] > 0.5 ? 0.0 : 1.0;
-      return next;
-    });
-  };
-
-  const togglePromptToken = (tid) => {
-    setPromptIds((prev) => {
-      if (prev.length >= 8) return [...prev.slice(1), tid];
-      return [...prev, tid];
-    });
-  };
-
-  // Parse LLM output
   const llmParsed = useMemo(() => {
     const arr = llmRes.data;
     const nGen = Math.trunc(arr[0] || 0);
@@ -261,621 +602,274 @@ export func DemosPage() {
     return { genTokens, top8 };
   }, [llmRes]);
 
-  const demoTabs = [
-    {
-      id: "classical",
-      label: "Classical ML (5)",
-      content: (
+  const togglePromptToken = (tid) => {
+    setPromptIds((prev) => {
+      if (prev.length >= 8) return [...prev.slice(1), tid];
+      return [...prev, tid];
+    });
+  };
+
+  return (
+    <div className="ml-demo-card">
+      <div className="ml-demo-head">
+        <h2 className="ml-h3">12. Live LlmModel + KvCache Generation (Llama 3, Qwen 3, Gemma 3)</h2>
+        <span className="ml-pill tnum">up.ml real forwardToken · {llmRes.ms.toFixed(2)} ms</span>
+      </div>
+      <p className="ml-muted" style={{ marginBottom: 14 }}>
+        Executes the actual up.ml LlmModel (RMSNorm, RoPE, GQA, QK-Norm / GeGLU, incremental KvCache, and llmGenerateSampled) compiled by uptrans.
+      </p>
+      <div className="ml-controls-row" style={{ marginBottom: 14 }}>
         <div>
-          <div className="ml-demo-card">
-            <div className="ml-demo-head">
-              <h2 className="ml-h3">1. LinearRegression (Ridge L2 + GD)</h2>
-              <span className="ml-pill tnum">up.ml real run · {linRes.ms.toFixed(2)} ms</span>
-            </div>
-            <div className="ml-grid-2" style={{ alignItems: "center" }}>
-              <div>
-                <StepSlider label="Query x" min={-20} max={80} step={2} value={linXRaw} onChange={setLinXRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
-                <div style={{ marginTop: 12 }}>
-                  <StepSlider label="L2 Penalty" min={0} max={50} step={5} value={linL2Raw} onChange={setLinL2Raw} valueFormatter={(v) => (v / 100).toFixed(2)} />
+          <div className="ml-eyebrow">LLM Architecture</div>
+          <SegmentedControl options={LLM_FAMILY_OPTS} value={llmFamily} onChange={setLlmFamily} ariaLabel="LLM family" />
+        </div>
+        <StepSlider label="Temperature" min={1} max={20} step={1} value={llmTemp} onChange={setLlmTemp} valueFormatter={(v) => (v / 10).toFixed(1)} />
+        <StepSlider label="Top-K" min={1} max={16} step={1} value={llmTopK} onChange={setLlmTopK} valueFormatter={(v) => `k=${v}`} />
+        <StepSlider label="Top-P" min={20} max={100} step={5} value={llmTopP} onChange={setLlmTopP} valueFormatter={(v) => (v / 100).toFixed(2)} />
+      </div>
+
+      <div className="ml-grid-2" style={{ marginBottom: 16 }}>
+        <StepSlider label="Max New Tokens" min={1} max={10} step={1} value={llmMaxNew} onChange={setLlmMaxNew} valueFormatter={(v) => `${v} tokens`} />
+        <div className="ml-cta-row">
+          <button type="button" className="ml-btn ml-btn-primary" onClick={() => setLlmSeed((s) => s + 1)}>
+            <i className="ri-shuffle-line" aria-hidden="true" />
+            <span>Resample (seed={llmSeed})</span>
+          </button>
+          <button type="button" className="ml-btn ml-btn-secondary" onClick={() => setPromptIds([0, 1, 2, 7])}>
+            Reset Prompt
+          </button>
+        </div>
+      </div>
+
+      <div style={{ marginBottom: 14 }}>
+        <div className="ml-eyebrow">Click Vocabulary Tokens to Append to Prompt</div>
+        <div className="ml-token-row">
+          {LLM_VOCAB.slice(0, 18).map((word, idx) => (
+            <button
+              key={word}
+              type="button"
+              className={promptIds.includes(idx) ? "ml-token-chip active" : "ml-token-chip"}
+              onClick={() => togglePromptToken(idx)}
+            >
+              <span>{word}</span>
+              <span style={{ opacity: 0.65 }}>#{idx}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="ml-grid-2">
+        <div className="ml-chart-wrap">
+          <div className="ml-eyebrow">KV-Cache Autoregressive Output</div>
+          <p className="tnum" style={{ fontFamily: "var(--font-mono)", fontSize: 13, lineHeight: 1.7 }}>
+            <strong>Prompt:</strong> {promptIds.map((id) => `${LLM_VOCAB[id]}(${id})`).join(" ")}
+            <br />
+            <strong>Decoded:</strong> {llmParsed.genTokens.map((id) => `${LLM_VOCAB[id] || "tok"}(${id})`).join(" ")}
+          </p>
+        </div>
+        <div className="ml-chart-wrap">
+          <div className="ml-eyebrow" style={{ marginBottom: 8 }}>Top-8 Next-Token Probabilities (Real Model Logits)</div>
+          <div className="ml-bar-list">
+            {llmParsed.top8.map((it) => (
+              <div key={it.id} className="ml-bar-row">
+                <div className="ml-bar-head">
+                  <span className="ml-bar-name">{LLM_VOCAB[it.id] || `tok_${it.id}`} (#{it.id})</span>
+                  <span className="ml-bar-metric tnum">{(it.prob * 100).toFixed(1)}% (logit {it.logit.toFixed(2)})</span>
                 </div>
-                <div className="ml-kpi-strip" style={{ marginTop: 14 }}>
-                  <div className="ml-kpi"><div className="ml-kpi-val tnum">{linRes.data[0].toFixed(3)}</div><div className="ml-kpi-label">Predicted y</div></div>
-                  <div className="ml-kpi"><div className="ml-kpi-val tnum">{linRes.data[1].toFixed(3)}</div><div className="ml-kpi-label">Slope w</div></div>
-                  <div className="ml-kpi"><div className="ml-kpi-val tnum">{linRes.data[2].toFixed(3)}</div><div className="ml-kpi-label">Bias b</div></div>
-                  <div className="ml-kpi"><div className="ml-kpi-val tnum">{linRes.data[3].toFixed(4)}</div><div className="ml-kpi-label">R² Fit</div></div>
+                <div className="ml-bar-track">
+                  <div className="ml-bar-fill" style={{ width: `${Math.max(2, it.prob * 100)}%` }} />
                 </div>
               </div>
-              <div className="ml-chart-wrap">
-                <svg viewBox="0 0 320 180" className="ml-svg-chart" role="img" aria-label="LinearRegression live fit">
-                  <line x1="28" y1="156" x2="300" y2="156" stroke="currentColor" strokeOpacity="0.2" />
-                  <line x1="28" y1="16" x2="28" y2="156" stroke="currentColor" strokeOpacity="0.2" />
-                  <line
-                    x1="28"
-                    y1={(156 - ((linRes.data[2] + linRes.data[1] * -2 + 4) / 22) * 136).toFixed(1)}
-                    x2="300"
-                    y2={(156 - ((linRes.data[2] + linRes.data[1] * 8 + 4) / 22) * 136).toFixed(1)}
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  />
-                  {LINREG_DATA.map((pt, i) => (
-                    <circle key={i} cx={(28 + ((pt.x + 2) / 10) * 272).toFixed(1)} cy={(156 - ((pt.y + 4) / 22) * 136).toFixed(1)} r="3.5" fill="currentColor" />
-                  ))}
-                  <circle
-                    cx={(28 + ((linXRaw / 10 + 2) / 10) * 272).toFixed(1)}
-                    cy={(156 - ((linRes.data[0] + 4) / 22) * 136).toFixed(1)}
-                    r="6"
-                    fill="var(--bg-canvas)"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                  />
-                </svg>
-              </div>
-            </div>
-          </div>
-
-          <div className="ml-grid-2">
-            <div className="ml-demo-card">
-              <div className="ml-demo-head">
-                <h2 className="ml-h3">2. LogisticRegression (2D Boundary)</h2>
-                <span className="ml-pill tnum">{logRes.ms.toFixed(2)} ms</span>
-              </div>
-              <StepSlider label="Query x" min={-16} max={16} step={2} value={logXRaw} onChange={setLogXRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              <div style={{ marginTop: 10 }}>
-                <StepSlider label="Query y" min={-16} max={16} step={2} value={logYRaw} onChange={setLogYRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              </div>
-              <div className="ml-cta-row" style={{ marginTop: 12, marginBottom: 12 }}>
-                <span className="ml-pill tnum">P(class=1): {(logRes.data[0] * 100).toFixed(1)}%</span>
-                <span className="ml-pill tnum">Class: {Math.trunc(logRes.data[1])}</span>
-                <span className="ml-pill tnum">Acc: {(logRes.data[2] * 100).toFixed(0)}%</span>
-              </div>
-              <svg viewBox="0 0 216 180" className="ml-svg-chart" role="img" aria-label="LogisticRegression 2D boundary">
-                {Array.from({ length: 36 }, (_, idx) => {
-                  const gx = idx % 6;
-                  const gy = Math.floor(idx / 6);
-                  const p = logRes.data[6 + idx] || 0;
-                  return <rect key={idx} x={18 + gx * 30} y={6 + gy * 28} width="30" height="28" fill="currentColor" opacity={(0.05 + p * 0.45).toFixed(2)} />;
-                })}
-                {LOGREG_PTS.map((pt, i) => (
-                  <circle key={i} cx={(18 + ((pt.x + 1.6) / 3.2) * 180).toFixed(1)} cy={(6 + ((1.6 - pt.y) / 3.2) * 168).toFixed(1)} r="4" fill={pt.c === 1 ? "currentColor" : "var(--bg-canvas)"} stroke="currentColor" strokeWidth="1.8" />
-                ))}
-                <circle cx={(18 + ((logXRaw / 10 + 1.6) / 3.2) * 180).toFixed(1)} cy={(6 + ((1.6 - logYRaw / 10) / 3.2) * 168).toFixed(1)} r="6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="3 2" />
-              </svg>
-            </div>
-
-            <div className="ml-demo-card">
-              <div className="ml-demo-head">
-                <h2 className="ml-h3">3. KMeans Clustering</h2>
-                <span className="ml-pill tnum">{kmRes.ms.toFixed(2)} ms</span>
-              </div>
-              <SegmentedControl options={KMEANS_K_OPTS} value={kmK} onChange={setKmK} ariaLabel="KMeans clusters" />
-              <div className="ml-grid-2" style={{ marginTop: 10 }}>
-                <StepSlider label="Query x" min={-16} max={16} step={2} value={kmXRaw} onChange={setKmXRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
-                <StepSlider label="Query y" min={-16} max={16} step={2} value={kmYRaw} onChange={setKmYRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              </div>
-              <div className="ml-cta-row" style={{ marginTop: 10, marginBottom: 10 }}>
-                <span className="ml-pill tnum">Assigned Cluster: C{Math.trunc(kmRes.data[0])}</span>
-                <span className="ml-pill tnum">Centroids: {Math.trunc(kmRes.data[1])}</span>
-              </div>
-              <svg viewBox="0 0 216 180" className="ml-svg-chart" role="img" aria-label="KMeans clusters">
-                {KMEANS_PTS.map((pt, i) => (
-                  <circle key={i} cx={(18 + ((pt[0] + 1.8) / 3.6) * 180).toFixed(1)} cy={(6 + ((1.8 - pt[1]) / 3.6) * 168).toFixed(1)} r="3.5" fill="currentColor" opacity="0.55" />
-                ))}
-                {Array.from({ length: Math.trunc(kmRes.data[1] || 2) }, (_, c) => {
-                  const cx = 18 + (((kmRes.data[2 + c * 2] || 0) + 1.8) / 3.6) * 180;
-                  const cy = 6 + ((1.8 - (kmRes.data[3 + c * 2] || 0)) / 3.6) * 168;
-                  return (
-                    <g key={c}>
-                      <circle cx={cx.toFixed(1)} cy={cy.toFixed(1)} r="8" fill="none" stroke="currentColor" strokeWidth="2" />
-                      <text x={cx.toFixed(1)} y={(cy + 3).toFixed(1)} textAnchor="middle" fontSize="9" fill="currentColor">{c}</text>
-                    </g>
-                  );
-                })}
-                <rect x={(18 + ((kmXRaw / 10 + 1.8) / 3.6) * 180 - 4).toFixed(1)} y={(6 + ((1.8 - kmYRaw / 10) / 3.6) * 168 - 4).toFixed(1)} width="8" height="8" fill="currentColor" />
-              </svg>
-            </div>
-          </div>
-
-          <div className="ml-grid-2">
-            <div className="ml-demo-card">
-              <div className="ml-demo-head">
-                <h2 className="ml-h3">4. PCA (4D → 2D Projection)</h2>
-                <span className="ml-pill tnum">{pcaRes.ms.toFixed(2)} ms</span>
-              </div>
-              <div className="ml-grid-2">
-                <StepSlider label="Feature q0" min={-25} max={25} step={2} value={pcaQ0} onChange={setPcaQ0} valueFormatter={(v) => (v / 10).toFixed(1)} />
-                <StepSlider label="Feature q1" min={-40} max={40} step={4} value={pcaQ1} onChange={setPcaQ1} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              </div>
-              <div className="ml-cta-row" style={{ marginTop: 12 }}>
-                <span className="ml-pill tnum">PC1: {pcaRes.data[0].toFixed(4)}</span>
-                <span className="ml-pill tnum">PC2: {pcaRes.data[1].toFixed(4)}</span>
-              </div>
-            </div>
-
-            <div className="ml-demo-card">
-              <div className="ml-demo-head">
-                <h2 className="ml-h3">5. KnnClassifier (3-Class Nearest Neighbor)</h2>
-                <span className="ml-pill tnum">{knnRes.ms.toFixed(2)} ms</span>
-              </div>
-              <div className="ml-grid-3">
-                <StepSlider label="k Neighbors" min={1} max={7} step={2} value={knnK} onChange={setKnnK} valueFormatter={(v) => `k=${v}`} />
-                <StepSlider label="Query x" min={-15} max={15} step={2} value={knnXRaw} onChange={setKnnXRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
-                <StepSlider label="Query y" min={-15} max={15} step={2} value={knnYRaw} onChange={setKnnYRaw} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              </div>
-              <div className="ml-cta-row" style={{ marginTop: 12 }}>
-                <span className="ml-pill tnum">Predicted Class: {Math.trunc(knnRes.data[0])}</span>
-                <span className="ml-pill tnum">d(C0): {knnRes.data[2].toFixed(2)}</span>
-                <span className="ml-pill tnum">d(C1): {knnRes.data[3].toFixed(2)}</span>
-                <span className="ml-pill tnum">d(C2): {knnRes.data[4].toFixed(2)}</span>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
-      ),
-    },
-    {
-      id: "neural",
-      label: "Neural & CNN (4)",
-      content: (
-        <div>
-          <div className="ml-demo-card">
-            <div className="ml-demo-head">
-              <h2 className="ml-h3">6. SimpleCnn (Conv2d + ReLU + MaxPool2d + Linear) — Draw 8×8 Pattern</h2>
-              <span className="ml-pill tnum">up.ml real run · {cnnRes.ms.toFixed(2)} ms</span>
-            </div>
-            <p className="ml-muted" style={{ marginBottom: 14 }}>
-              Click pixels on the 8×8 canvas or select a preset. The real up.ml SimpleCnn trains and runs separated eng.inference right in your browser.
-            </p>
-            <div className="ml-grid-2" style={{ alignItems: "start" }}>
-              <div>
-                <div className="ml-pixel-grid" role="group" aria-label="8x8 drawable input grid">
-                  {cnnPixels.map((val, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      className={val > 0.5 ? "ml-pixel-cell on" : "ml-pixel-cell"}
-                      onClick={() => togglePixel(idx)}
-                      aria-label={`Pixel ${idx}`}
-                    />
-                  ))}
-                </div>
-                <div className="ml-cta-row" style={{ marginTop: 12 }}>
-                  {CNN_LABELS.map((lbl, idx) => (
-                    <button key={lbl} type="button" className="ml-btn ml-btn-secondary" onClick={() => setCnnPixels(webDemoCnnPreset(idx))}>
-                      {lbl}
-                    </button>
-                  ))}
-                  <button type="button" className="ml-btn ml-btn-secondary" onClick={() => setCnnPixels(new Array(64).fill(0.0))}>
-                    Clear
-                  </button>
-                </div>
-              </div>
-              <div>
-                <div className="ml-kpi-strip" style={{ marginBottom: 14 }}>
-                  <div className="ml-kpi">
-                    <div className="ml-kpi-val">{CNN_LABELS[Math.trunc(cnnRes.data[0])] || "Unknown"}</div>
-                    <div className="ml-kpi-label">Predicted Pattern</div>
-                  </div>
-                  <div className="ml-kpi">
-                    <div className="ml-kpi-val tnum">{((cnnRes.data[1 + Math.trunc(cnnRes.data[0])] || 0) * 100).toFixed(1)}%</div>
-                    <div className="ml-kpi-label">Top Confidence</div>
-                  </div>
-                </div>
-                <div className="ml-bar-list">
-                  {CNN_LABELS.map((lbl, idx) => {
-                    const prob = (cnnRes.data[1 + idx] || 0) * 100;
-                    const logit = cnnRes.data[5 + idx] || 0;
-                    return (
-                      <div key={lbl} className="ml-bar-row">
-                        <div className="ml-bar-head">
-                          <span className="ml-bar-name">{lbl}</span>
-                          <span className="ml-bar-metric tnum">{prob.toFixed(1)}% (logit {logit.toFixed(2)})</span>
-                        </div>
-                        <div className="ml-bar-track">
-                          <div className="ml-bar-fill" style={{ width: `${Math.max(2, prob)}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
+      </div>
+    </div>
+  );
+}
 
-          <div className="ml-grid-2">
-            <div className="ml-demo-card">
-              <div className="ml-demo-head">
-                <h2 className="ml-h3">7. Autograd MLP — XOR (Train + eng.inference)</h2>
-                <span className="ml-pill tnum">{xorRes.ms.toFixed(2)} ms</span>
-              </div>
-              <div className="ml-grid-3">
-                <StepSlider label="Epochs" min={10} max={100} step={10} value={xorEp} onChange={setXorEp} valueFormatter={(v) => `${v}`} />
-                <StepSlider label="Query x0" min={-10} max={10} step={2} value={xorX0} onChange={setXorX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
-                <StepSlider label="Query x1" min={-10} max={10} step={2} value={xorX1} onChange={setXorX1} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              </div>
-              <div className="ml-cta-row" style={{ marginTop: 10, marginBottom: 10 }}>
-                <span className="ml-pill tnum">P(y=1): {(xorRes.data[0] * 100).toFixed(1)}%</span>
-                <span className="ml-pill tnum">Loss: {xorRes.data[1].toFixed(4)}</span>
-                <span className="ml-pill tnum">Acc: {(xorRes.data[2] * 100).toFixed(0)}%</span>
-              </div>
-              <svg viewBox="0 0 216 180" className="ml-svg-chart" role="img" aria-label="Autograd MLP XOR boundary">
-                {Array.from({ length: 36 }, (_, idx) => {
-                  const gx = idx % 6;
-                  const gy = Math.floor(idx / 6);
-                  const p = xorRes.data[7 + idx] || 0;
-                  return <rect key={idx} x={18 + gx * 30} y={6 + gy * 28} width="30" height="28" fill="currentColor" opacity={(0.05 + p * 0.48).toFixed(2)} />;
-                })}
-                <circle cx={(18 + ((xorX0 / 10 + 1) / 2) * 180).toFixed(1)} cy={(6 + ((1 - xorX1 / 10) / 2) * 168).toFixed(1)} r="6" fill="var(--bg-canvas)" stroke="currentColor" strokeWidth="2.5" />
-              </svg>
-            </div>
+func PeftRlDemosTab() {
+  const [peftRank, setPeftRank] = useState(2);
+  const [peftAlpha, setPeftAlpha] = useState(4);
+  const [peftX0, setPeftX0] = useState(5);
+  const [rlGwAlgo, setRlGwAlgo] = useState("0");
+  const [rlGwEp, setRlGwEp] = useState(80);
+  const [rlCtrlEnv, setRlCtrlEnv] = useState("0");
+  const [rlCtrlSteps, setRlCtrlSteps] = useState(14);
 
-            <div className="ml-demo-card">
-              <div className="ml-demo-head">
-                <h2 className="ml-h3">8. Autograd MLP — Sine Regression</h2>
-                <span className="ml-pill tnum">{sinRes.ms.toFixed(2)} ms</span>
-              </div>
-              <div className="ml-grid-2">
-                <StepSlider label="Epochs" min={10} max={100} step={10} value={sinEp} onChange={setSinEp} valueFormatter={(v) => `${v}`} />
-                <StepSlider label="Query x" min={-10} max={10} step={1} value={sinX} onChange={setSinX} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              </div>
-              <div className="ml-cta-row" style={{ marginTop: 10, marginBottom: 10 }}>
-                <span className="ml-pill tnum">Pred: {sinRes.data[0].toFixed(3)}</span>
-                <span className="ml-pill tnum">True sin(πx): {sinRes.data[1].toFixed(3)}</span>
-                <span className="ml-pill tnum">MSE: {sinRes.data[2].toFixed(4)}</span>
-              </div>
-              <svg viewBox="0 0 300 160" className="ml-svg-chart" role="img" aria-label="MLP Sine fit">
-                <line x1="16" y1="80" x2="284" y2="80" stroke="currentColor" strokeOpacity="0.2" />
-                <polyline
-                  fill="none"
-                  stroke="currentColor"
-                  strokeOpacity="0.35"
-                  strokeDasharray="4 4"
-                  strokeWidth="1.5"
-                  points={Array.from({ length: 17 }, (_, i) => {
-                    const xv = -0.92 + (1.92 * i) / 16;
-                    const px = 16 + ((xv + 1) / 2) * 268;
-                    const py = 80 - Math.sin(Math.PI * xv) * 56;
-                    return `${px.toFixed(1)},${py.toFixed(1)}`;
-                  }).join(" ")}
-                />
-                <polyline
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.4"
-                  points={Array.from({ length: 17 }, (_, i) => {
-                    const xv = -0.92 + (1.92 * i) / 16;
-                    const px = 16 + ((xv + 1) / 2) * 268;
-                    const py = 80 - Math.max(-1.3, Math.min(1.3, sinRes.data[3 + i] || 0)) * 56;
-                    return `${px.toFixed(1)},${py.toFixed(1)}`;
-                  }).join(" ")}
-                />
-              </svg>
-            </div>
-          </div>
+  const peftRes = useMemo(
+    () => timedRun(() => webDemoPeftAdapters(peftRank, peftAlpha, peftX0 / 10, -0.3, 0.8, -0.2)),
+    [peftRank, peftAlpha, peftX0]
+  );
+  const rlGwRes = useMemo(
+    () => timedRun(() => webDemoRlGridWorld(Number(rlGwAlgo), rlGwEp)),
+    [rlGwAlgo, rlGwEp]
+  );
+  const rlCtrlRes = useMemo(
+    () => timedRun(() => webDemoRlControl(Number(rlCtrlEnv), rlCtrlSteps)),
+    [rlCtrlEnv, rlCtrlSteps]
+  );
 
-          <div className="ml-demo-card">
-            <div className="ml-demo-head">
-              <h2 className="ml-h3">9. Sequential.infer() — Folded BatchNorm1d + Zero-Copy Dropout</h2>
-              <span className="ml-pill tnum">{seqInfRes.ms.toFixed(2)} ms · infer parity diff {seqInfRes.data[6].toFixed(6)}</span>
-            </div>
-            <div className="ml-grid-2">
-              <StepSlider label="Input x0" min={-15} max={15} step={1} value={seqIn0} onChange={setSeqIn0} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              <StepSlider label="Input x1" min={-15} max={15} step={1} value={seqIn1} onChange={setSeqIn1} valueFormatter={(v) => (v / 10).toFixed(1)} />
-            </div>
-            <div className="ml-kpi-strip" style={{ marginTop: 14 }}>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{seqInfRes.data[0].toFixed(4)}</div><div className="ml-kpi-label">infer() logit 0</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{seqInfRes.data[1].toFixed(4)}</div><div className="ml-kpi-label">infer() logit 1</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{seqInfRes.data[2].toFixed(4)}</div><div className="ml-kpi-label">infer() logit 2</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{seqInfRes.data[3].toFixed(4)}</div><div className="ml-kpi-label">train() logit 0</div></div>
-            </div>
-          </div>
+  return (
+    <div>
+      <div className="ml-demo-card">
+        <div className="ml-demo-head">
+          <h2 className="ml-h3">13. PEFT Adapters (LoRA, DoRA, QLoRA, RewardModelHead & DPO)</h2>
+          <span className="ml-pill tnum">up.ml real run · {peftRes.ms.toFixed(2)} ms</span>
         </div>
-      ),
-    },
-    {
-      id: "seq-tr",
-      label: "RNN & Transformer (5)",
-      content: (
-        <div>
-          <div className="ml-demo-card">
-            <div className="ml-demo-head">
-              <h2 className="ml-h3">10. RnnLayer, LstmLayer, and GruLayer — Live 4-Step Sequence</h2>
-              <span className="ml-pill tnum">up.ml real run · {rnnRes.ms.toFixed(2)} ms</span>
-            </div>
-            <div className="ml-grid-2">
-              <div>
-                <StepSlider label="Step t=0" min={-10} max={10} step={1} value={wav0} onChange={setWav0} valueFormatter={(v) => (v / 10).toFixed(1)} />
-                <div style={{ marginTop: 8 }}><StepSlider label="Step t=1" min={-10} max={10} step={1} value={wav1} onChange={setWav1} valueFormatter={(v) => (v / 10).toFixed(1)} /></div>
-                <div style={{ marginTop: 8 }}><StepSlider label="Step t=2" min={-10} max={10} step={1} value={wav2} onChange={setWav2} valueFormatter={(v) => (v / 10).toFixed(1)} /></div>
-                <div style={{ marginTop: 8 }}><StepSlider label="Step t=3" min={-10} max={10} step={1} value={wav3} onChange={setWav3} valueFormatter={(v) => (v / 10).toFixed(1)} /></div>
-              </div>
-              <div className="ml-bar-list">
-                {[
-                  { name: "RnnLayer (Elman Tanh)", mean: rnnRes.data[0], h0: rnnRes.data[1], h1: rnnRes.data[2] },
-                  { name: "LstmLayer (4-Gate Cell)", mean: rnnRes.data[3], h0: rnnRes.data[4], h1: rnnRes.data[5] },
-                  { name: "GruLayer (Reset/Update)", mean: rnnRes.data[6], h0: rnnRes.data[7], h1: rnnRes.data[8] },
-                ].map((row) => (
-                  <div key={row.name} className="ml-bar-row">
-                    <div className="ml-bar-head">
-                      <span className="ml-bar-name">{row.name}</span>
-                      <span className="ml-bar-metric tnum">mean {row.mean.toFixed(4)} | h=[{row.h0.toFixed(3)}, {row.h1.toFixed(3)}]</span>
-                    </div>
-                    <div className="ml-bar-track">
-                      <div className="ml-bar-fill" style={{ width: `${Math.min(100, Math.max(4, Math.abs(row.mean) * 140))}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="ml-demo-card">
-            <div className="ml-demo-head">
-              <h2 className="ml-h3">11. MultiheadAttention (Flash) + RoPE + SwiGLU + TransformerBlock</h2>
-              <span className="ml-pill tnum">{trRes.ms.toFixed(2)} ms · Flash parity diff {trRes.data[4].toExponential(1)}</span>
-            </div>
-            <div className="ml-controls-row" style={{ marginBottom: 14 }}>
-              <div>
-                <div className="ml-eyebrow">Masking</div>
-                <SegmentedControl options={CAUSAL_OPTS} value={trCausal} onChange={setTrCausal} ariaLabel="Attention mask" />
-              </div>
-              <StepSlider label="Sequence Length" min={2} max={6} step={1} value={trSeqLen} onChange={setTrSeqLen} valueFormatter={(v) => `${v} tokens`} />
-              <StepSlider label="Signal Scale" min={1} max={15} step={1} value={trScale} onChange={setTrScale} valueFormatter={(v) => (v / 10).toFixed(1)} />
-            </div>
-            <div className="ml-grid-2" style={{ alignItems: "center" }}>
-              <div>
-                <div className="ml-eyebrow" style={{ marginBottom: 8 }}>Head-0 Softmax Attention Matrix</div>
-                <div className="ml-attn-grid" style={{ gridTemplateColumns: `repeat(${Math.trunc(trRes.data[0])}, 46px)` }}>
-                  {Array.from({ length: Math.trunc(trRes.data[0]) * Math.trunc(trRes.data[0]) }, (_, i) => {
-                    const w = trRes.data[5 + i] || 0;
-                    return (
-                      <div
-                        key={i}
-                        className="ml-attn-cell tnum"
-                        style={{ backgroundColor: `rgba(128,128,128,${(0.06 + w * 0.65).toFixed(2)})` }}
-                      >
-                        {w.toFixed(2)}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="ml-kpi-strip">
-                <div className="ml-kpi"><div className="ml-kpi-val tnum">{trRes.data[1].toFixed(3)}</div><div className="ml-kpi-label">MHA L2 Norm</div></div>
-                <div className="ml-kpi"><div className="ml-kpi-val tnum">{trRes.data[2].toFixed(3)}</div><div className="ml-kpi-label">TransformerBlock L2</div></div>
-                <div className="ml-kpi"><div className="ml-kpi-val tnum">{trRes.data[3].toFixed(3)}</div><div className="ml-kpi-label">SwiGLU Output L2</div></div>
-                <div className="ml-kpi"><div className="ml-kpi-val tnum">{trRes.data[4].toExponential(1)}</div><div className="ml-kpi-label">Flash vs Naive Diff</div></div>
-              </div>
-            </div>
-          </div>
+        <div className="ml-grid-3" style={{ marginBottom: 14 }}>
+          <StepSlider label="Adapter Rank r" min={1} max={8} step={1} value={peftRank} onChange={setPeftRank} valueFormatter={(v) => `r=${v}`} />
+          <StepSlider label="LoRA Alpha" min={1} max={16} step={1} value={peftAlpha} onChange={setPeftAlpha} valueFormatter={(v) => `α=${v}`} />
+          <StepSlider label="Input x0" min={-15} max={15} step={1} value={peftX0} onChange={setPeftX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
         </div>
-      ),
-    },
-    {
-      id: "llm",
-      label: "LLMs: Llama / Qwen / Gemma (3)",
-      content: (
+        <div className="ml-kpi-strip">
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{peftRes.data[0].toFixed(4)}</div><div className="ml-kpi-label">Base Linear</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{peftRes.data[1].toFixed(4)}</div><div className="ml-kpi-label">LoRA (adapted)</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{peftRes.data[2].toFixed(4)}</div><div className="ml-kpi-label">DoRA Output</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{peftRes.data[3].toFixed(4)}</div><div className="ml-kpi-label">QLoRA (INT4)</div></div>
+        </div>
+        <div className="ml-cta-row" style={{ marginTop: 12 }}>
+          <span className="ml-pill tnum">RewardModelHead Score: {peftRes.data[4].toFixed(4)}</span>
+          <span className="ml-pill tnum">DPO Loss: {peftRes.data[5].toFixed(4)}</span>
+          <span className="ml-pill tnum">Trainable Params: {peftRes.data[6].toFixed(1)}%</span>
+        </div>
+      </div>
+
+      <div className="ml-grid-2">
         <div className="ml-demo-card">
           <div className="ml-demo-head">
-            <h2 className="ml-h3">12. Live LlmModel + KvCache Generation (Llama 3, Qwen 3, Gemma 3)</h2>
-            <span className="ml-pill tnum">up.ml real forwardToken · {llmRes.ms.toFixed(2)} ms</span>
+            <h2 className="ml-h3">14. RL GridWorld (Q-Learning & SARSA)</h2>
+            <span className="ml-pill tnum">{rlGwRes.ms.toFixed(2)} ms</span>
           </div>
-          <p className="ml-muted" style={{ marginBottom: 14 }}>
-            Executes the actual up.ml LlmModel (RMSNorm, RoPE, GQA, QK-Norm / GeGLU, incremental KvCache, and llmGenerateSampled) compiled by uptrans.
-          </p>
-          <div className="ml-controls-row" style={{ marginBottom: 14 }}>
-            <div>
-              <div className="ml-eyebrow">LLM Architecture</div>
-              <SegmentedControl options={LLM_FAMILY_OPTS} value={llmFamily} onChange={setLlmFamily} ariaLabel="LLM family" />
-            </div>
-            <StepSlider label="Temperature" min={1} max={20} step={1} value={llmTemp} onChange={setLlmTemp} valueFormatter={(v) => (v / 10).toFixed(1)} />
-            <StepSlider label="Top-K" min={1} max={16} step={1} value={llmTopK} onChange={setLlmTopK} valueFormatter={(v) => `k=${v}`} />
-            <StepSlider label="Top-P" min={20} max={100} step={5} value={llmTopP} onChange={setLlmTopP} valueFormatter={(v) => (v / 100).toFixed(2)} />
+          <div className="ml-controls-row" style={{ marginBottom: 12 }}>
+            <SegmentedControl options={RL_GW_OPTS} value={rlGwAlgo} onChange={setRlGwAlgo} ariaLabel="GridWorld RL algorithm" />
+            <StepSlider label="Episodes" min={20} max={160} step={20} value={rlGwEp} onChange={setRlGwEp} valueFormatter={(v) => `${v} ep`} />
           </div>
-
-          <div className="ml-grid-2" style={{ marginBottom: 16 }}>
-            <StepSlider label="Max New Tokens" min={1} max={10} step={1} value={llmMaxNew} onChange={setLlmMaxNew} valueFormatter={(v) => `${v} tokens`} />
-            <div className="ml-cta-row">
-              <button type="button" className="ml-btn ml-btn-primary" onClick={() => setLlmSeed((s) => s + 1)}>
-                <i className="ri-shuffle-line" aria-hidden="true" />
-                <span>Resample (seed={llmSeed})</span>
-              </button>
-              <button type="button" className="ml-btn ml-btn-secondary" onClick={() => setPromptIds([0, 1, 2, 7])}>
-                Reset Prompt
-              </button>
-            </div>
+          <div className="ml-cta-row" style={{ marginBottom: 12 }}>
+            <span className="ml-pill tnum">Greedy Steps: {Math.trunc(rlGwRes.data[1])}</span>
+            <span className="ml-pill tnum">Goal Reached: {rlGwRes.data[2] > 0.5 ? "YES" : "NO"}</span>
           </div>
-
-          <div style={{ marginBottom: 14 }}>
-            <div className="ml-eyebrow">Click Vocabulary Tokens to Append to Prompt</div>
-            <div className="ml-token-row">
-              {LLM_VOCAB.slice(0, 18).map((word, idx) => (
-                <button
-                  key={word}
-                  type="button"
-                  className={promptIds.includes(idx) ? "ml-token-chip active" : "ml-token-chip"}
-                  onClick={() => togglePromptToken(idx)}
+          <div className="ml-rl-grid" role="img" aria-label="4x4 GridWorld learned policy">
+            {Array.from({ length: 16 }, (_, s) => {
+              const act = Math.trunc(rlGwRes.data[3 + s] || 0);
+              const qv = rlGwRes.data[19 + s] || 0;
+              const isGoal = s === 15;
+              return (
+                <div
+                  key={s}
+                  className="ml-rl-cell"
+                  style={{ backgroundColor: isGoal ? "var(--text-primary)" : `rgba(128,128,128,${Math.min(0.45, Math.max(0.04, qv * 0.4)).toFixed(2)})`, color: isGoal ? "var(--bg-canvas)" : "var(--text-primary)" }}
                 >
-                  <span>{word}</span>
-                  <span style={{ opacity: 0.65 }}>#{idx}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="ml-grid-2">
-            <div className="ml-chart-wrap">
-              <div className="ml-eyebrow">KV-Cache Autoregressive Output</div>
-              <p className="tnum" style={{ fontFamily: "var(--font-mono)", fontSize: 13, lineHeight: 1.7 }}>
-                <strong>Prompt:</strong> {promptIds.map((id) => `${LLM_VOCAB[id]}(${id})`).join(" ")}
-                <br />
-                <strong>Decoded:</strong> {llmParsed.genTokens.map((id) => `${LLM_VOCAB[id] || "tok"}(${id})`).join(" ")}
-              </p>
-            </div>
-            <div className="ml-chart-wrap">
-              <div className="ml-eyebrow" style={{ marginBottom: 8 }}>Top-8 Next-Token Probabilities (Real Model Logits)</div>
-              <div className="ml-bar-list">
-                {llmParsed.top8.map((it) => (
-                  <div key={it.id} className="ml-bar-row">
-                    <div className="ml-bar-head">
-                      <span className="ml-bar-name">{LLM_VOCAB[it.id] || `tok_${it.id}`} (#{it.id})</span>
-                      <span className="ml-bar-metric tnum">{(it.prob * 100).toFixed(1)}% (logit {it.logit.toFixed(2)})</span>
-                    </div>
-                    <div className="ml-bar-track">
-                      <div className="ml-bar-fill" style={{ width: `${Math.max(2, it.prob * 100)}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+                  <span className="ml-rl-arrow">{isGoal ? "★" : (RL_ARROWS[act] || "→")}</span>
+                  <span className="ml-rl-q tnum">{isGoal ? "GOAL" : qv.toFixed(2)}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
-      ),
-    },
-    {
-      id: "peft-rl",
-      label: "PEFT & RL (9)",
-      content: (
-        <div>
-          <div className="ml-demo-card">
-            <div className="ml-demo-head">
-              <h2 className="ml-h3">13. PEFT Adapters (LoRA, DoRA, QLoRA, RewardModelHead & DPO)</h2>
-              <span className="ml-pill tnum">up.ml real run · {peftRes.ms.toFixed(2)} ms</span>
-            </div>
-            <div className="ml-grid-3" style={{ marginBottom: 14 }}>
-              <StepSlider label="Adapter Rank r" min={1} max={8} step={1} value={peftRank} onChange={setPeftRank} valueFormatter={(v) => `r=${v}`} />
-              <StepSlider label="LoRA Alpha" min={1} max={16} step={1} value={peftAlpha} onChange={setPeftAlpha} valueFormatter={(v) => `α=${v}`} />
-              <StepSlider label="Input x0" min={-15} max={15} step={1} value={peftX0} onChange={setPeftX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
-            </div>
-            <div className="ml-kpi-strip">
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{peftRes.data[0].toFixed(4)}</div><div className="ml-kpi-label">Base Linear</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{peftRes.data[1].toFixed(4)}</div><div className="ml-kpi-label">LoRA (adapted)</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{peftRes.data[2].toFixed(4)}</div><div className="ml-kpi-label">DoRA Output</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{peftRes.data[3].toFixed(4)}</div><div className="ml-kpi-label">QLoRA (INT4)</div></div>
-            </div>
-            <div className="ml-cta-row" style={{ marginTop: 12 }}>
-              <span className="ml-pill tnum">RewardModelHead Score: {peftRes.data[4].toFixed(4)}</span>
-              <span className="ml-pill tnum">DPO Loss: {peftRes.data[5].toFixed(4)}</span>
-              <span className="ml-pill tnum">Trainable Params: {peftRes.data[6].toFixed(1)}%</span>
-            </div>
-          </div>
 
-          <div className="ml-grid-2">
-            <div className="ml-demo-card">
-              <div className="ml-demo-head">
-                <h2 className="ml-h3">14. RL GridWorld (Q-Learning & SARSA)</h2>
-                <span className="ml-pill tnum">{rlGwRes.ms.toFixed(2)} ms</span>
-              </div>
-              <div className="ml-controls-row" style={{ marginBottom: 12 }}>
-                <SegmentedControl options={RL_GW_OPTS} value={rlGwAlgo} onChange={setRlGwAlgo} ariaLabel="GridWorld RL algorithm" />
-                <StepSlider label="Episodes" min={20} max={160} step={20} value={rlGwEp} onChange={setRlGwEp} valueFormatter={(v) => `${v} ep`} />
-              </div>
-              <div className="ml-cta-row" style={{ marginBottom: 12 }}>
-                <span className="ml-pill tnum">Greedy Steps: {Math.trunc(rlGwRes.data[1])}</span>
-                <span className="ml-pill tnum">Goal Reached: {rlGwRes.data[2] > 0.5 ? "YES" : "NO"}</span>
-              </div>
-              <div className="ml-rl-grid" role="img" aria-label="4x4 GridWorld learned policy">
-                {Array.from({ length: 16 }, (_, s) => {
-                  const act = Math.trunc(rlGwRes.data[3 + s] || 0);
-                  const qv = rlGwRes.data[19 + s] || 0;
-                  const isGoal = s === 15;
-                  return (
-                    <div
-                      key={s}
-                      className="ml-rl-cell"
-                      style={{ backgroundColor: isGoal ? "var(--text-primary)" : `rgba(128,128,128,${Math.min(0.45, Math.max(0.04, qv * 0.4)).toFixed(2)})`, color: isGoal ? "var(--bg-canvas)" : "var(--text-primary)" }}
-                    >
-                      <span className="ml-rl-arrow">{isGoal ? "★" : (RL_ARROWS[act] || "→")}</span>
-                      <span className="ml-rl-q tnum">{isGoal ? "GOAL" : qv.toFixed(2)}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="ml-demo-card">
-              <div className="ml-demo-head">
-                <h2 className="ml-h3">15. RL Control (DQN/PPO CartPole, SAC Pendulum, Bandit)</h2>
-                <span className="ml-pill tnum">{rlCtrlRes.ms.toFixed(2)} ms</span>
-              </div>
-              <SegmentedControl options={RL_CTRL_OPTS} value={rlCtrlEnv} onChange={setRlCtrlEnv} ariaLabel="RL control environment" />
-              <div style={{ marginTop: 10 }}>
-                <StepSlider label="Rollout Steps" min={6} max={26} step={2} value={rlCtrlSteps} onChange={setRlCtrlSteps} valueFormatter={(v) => `${v} steps`} />
-              </div>
-              <div className="ml-cta-row" style={{ marginTop: 10, marginBottom: 10 }}>
-                <span className="ml-pill tnum">Total Reward: {rlCtrlRes.data[1].toFixed(2)}</span>
-                <span className="ml-pill tnum">Steps: {Math.trunc(rlCtrlRes.data[2])}</span>
-              </div>
-              <svg viewBox="0 0 300 140" className="ml-svg-chart" role="img" aria-label="RL trajectory curve">
-                <line x1="16" y1="70" x2="284" y2="70" stroke="currentColor" strokeOpacity="0.2" />
-                <polyline
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  points={Array.from({ length: Math.trunc(rlCtrlRes.data[2] || 1) }, (_, i) => {
-                    const n = Math.max(1, Math.trunc(rlCtrlRes.data[2] || 1) - 1);
-                    const v = rlCtrlRes.data[3 + i] || 0;
-                    const px = 16 + (i / n) * 268;
-                    const py = 70 - Math.max(-1.2, Math.min(1.2, v)) * 48;
-                    return `${px.toFixed(1)},${py.toFixed(1)}`;
-                  }).join(" ")}
-                />
-              </svg>
-            </div>
+        <div className="ml-demo-card">
+          <div className="ml-demo-head">
+            <h2 className="ml-h3">15. RL Control (DQN/PPO CartPole, SAC Pendulum, Bandit)</h2>
+            <span className="ml-pill tnum">{rlCtrlRes.ms.toFixed(2)} ms</span>
           </div>
+          <SegmentedControl options={RL_CTRL_OPTS} value={rlCtrlEnv} onChange={setRlCtrlEnv} ariaLabel="RL control environment" />
+          <div style={{ marginTop: 10 }}>
+            <StepSlider label="Rollout Steps" min={6} max={26} step={2} value={rlCtrlSteps} onChange={setRlCtrlSteps} valueFormatter={(v) => `${v} steps`} />
+          </div>
+          <div className="ml-cta-row" style={{ marginTop: 10, marginBottom: 10 }}>
+            <span className="ml-pill tnum">Total Reward: {rlCtrlRes.data[1].toFixed(2)}</span>
+            <span className="ml-pill tnum">Steps: {Math.trunc(rlCtrlRes.data[2])}</span>
+          </div>
+          <svg viewBox="0 0 300 140" className="ml-svg-chart" role="img" aria-label="RL trajectory curve">
+            <line x1="16" y1="70" x2="284" y2="70" stroke="currentColor" strokeOpacity="0.2" />
+            <polyline
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              points={Array.from({ length: Math.trunc(rlCtrlRes.data[2] || 1) }, (_, i) => {
+                const n = Math.max(1, Math.trunc(rlCtrlRes.data[2] || 1) - 1);
+                const v = rlCtrlRes.data[3 + i] || 0;
+                const px = 16 + (i / n) * 268;
+                const py = 70 - Math.max(-1.2, Math.min(1.2, v)) * 48;
+                return `${px.toFixed(1)},${py.toFixed(1)}`;
+              }).join(" ")}
+            />
+          </svg>
         </div>
-      ),
-    },
-    {
-      id: "edge",
-      label: "Quant, .upgraph & Lazy (5)",
-      content: (
-        <div className="ml-grid-2">
-          <div className="ml-demo-card">
-            <div className="ml-demo-head">
-              <h2 className="ml-h3">16. Edge Serving (INT8, INT4 & EdgeServingEngine)</h2>
-              <span className="ml-pill tnum">up.ml real run · {quantRes.ms.toFixed(2)} ms</span>
-            </div>
-            <div className="ml-grid-2" style={{ marginBottom: 14 }}>
-              <StepSlider label="Input x0" min={-15} max={15} step={1} value={qX0} onChange={setQX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              <StepSlider label="Input x1" min={-15} max={15} step={1} value={qX1} onChange={setQX1} valueFormatter={(v) => (v / 10).toFixed(1)} />
-            </div>
-            <div className="ml-kpi-strip" style={{ marginBottom: 14 }}>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{quantRes.data[0].toFixed(4)}</div><div className="ml-kpi-label">FP64 Dense</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{quantRes.data[1].toFixed(4)}</div><div className="ml-kpi-label">INT8 ({quantRes.data[5].toFixed(2)}x)</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{quantRes.data[2].toFixed(4)}</div><div className="ml-kpi-label">INT4 ({quantRes.data[6].toFixed(2)}x)</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{quantRes.data[7].toFixed(5)}</div><div className="ml-kpi-label">INT8 Max Err</div></div>
-            </div>
-            <p className="ml-muted tnum">
-              INT8 Dequant MSE: {quantRes.data[3].toExponential(2)} | INT4 Dequant MSE: {quantRes.data[4].toExponential(2)} | INT4 Max Err: {quantRes.data[8].toFixed(5)}
-            </p>
-          </div>
+      </div>
+    </div>
+  );
+}
 
-          <div className="ml-demo-card">
-            <div className="ml-demo-head">
-              <h2 className="ml-h3">17. .upgraph Binary, ONNX Export & LazyTensor Fusion</h2>
-              <span className="ml-pill tnum">up.ml real run · {upgRes.ms.toFixed(2)} ms</span>
-            </div>
-            <div style={{ marginBottom: 12 }}>
-              <SegmentedControl options={ACT_OPTS} value={ugAct} onChange={setUgAct} ariaLabel="Graph activation" />
-            </div>
-            <div className="ml-grid-2" style={{ marginBottom: 14 }}>
-              <StepSlider label="Input x0" min={-15} max={15} step={1} value={ugX0} onChange={setUgX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              <StepSlider label="Input x1" min={-15} max={15} step={1} value={ugX1} onChange={setUgX1} valueFormatter={(v) => (v / 10).toFixed(1)} />
-            </div>
-            <div className="ml-kpi-strip" style={{ marginBottom: 14 }}>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{upgRes.data[0].toFixed(4)}</div><div className="ml-kpi-label">Session y[0]</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{upgRes.data[1].toFixed(4)}</div><div className="ml-kpi-label">Session y[1]</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{Math.trunc(upgRes.data[2])} → {Math.trunc(upgRes.data[3])}</div><div className="ml-kpi-label">Fused Nodes</div></div>
-              <div className="ml-kpi"><div className="ml-kpi-val tnum">{Math.trunc(upgRes.data[4])} B vs {Math.trunc(upgRes.data[5])} B</div><div className="ml-kpi-label">.upgraph vs ONNX</div></div>
-            </div>
-            <p className="ml-muted tnum">
-              FNV-64a .upgraph encode/decode round-trip verified in-browser | LazyTensor eager vs fused diff: {upgRes.data[6].toFixed(10)}
-            </p>
-          </div>
+func EdgeGraphDemosTab() {
+  const [qX0, setQX0] = useState(5);
+  const [qX1, setQX1] = useState(-4);
+  const [ugAct, setUgAct] = useState("0");
+  const [ugX0, setUgX0] = useState(5);
+  const [ugX1, setUgX1] = useState(-2);
+
+  const quantRes = useMemo(
+    () => timedRun(() => webDemoQuantServing(qX0 / 10, qX1 / 10, 0.8, -0.2)),
+    [qX0, qX1]
+  );
+  const upgRes = useMemo(
+    () => timedRun(() => webDemoUpGraphRuntime(ugX0 / 10, ugX1 / 10, 0.9, -0.4, Number(ugAct))),
+    [ugX0, ugX1, ugAct]
+  );
+
+  return (
+    <div className="ml-grid-2">
+      <div className="ml-demo-card">
+        <div className="ml-demo-head">
+          <h2 className="ml-h3">16. Edge Serving (INT8, INT4 & EdgeServingEngine)</h2>
+          <span className="ml-pill tnum">up.ml real run · {quantRes.ms.toFixed(2)} ms</span>
         </div>
-      ),
-    },
-  ];
+        <div className="ml-grid-2" style={{ marginBottom: 14 }}>
+          <StepSlider label="Input x0" min={-15} max={15} step={1} value={qX0} onChange={setQX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          <StepSlider label="Input x1" min={-15} max={15} step={1} value={qX1} onChange={setQX1} valueFormatter={(v) => (v / 10).toFixed(1)} />
+        </div>
+        <div className="ml-kpi-strip" style={{ marginBottom: 14 }}>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{quantRes.data[0].toFixed(4)}</div><div className="ml-kpi-label">FP64 Dense</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{quantRes.data[1].toFixed(4)}</div><div className="ml-kpi-label">INT8 ({quantRes.data[5].toFixed(2)}x)</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{quantRes.data[2].toFixed(4)}</div><div className="ml-kpi-label">INT4 ({quantRes.data[6].toFixed(2)}x)</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{quantRes.data[7].toFixed(5)}</div><div className="ml-kpi-label">INT8 Max Err</div></div>
+        </div>
+        <p className="ml-muted tnum">
+          INT8 Dequant MSE: {quantRes.data[3].toExponential(2)} | INT4 Dequant MSE: {quantRes.data[4].toExponential(2)} | INT4 Max Err: {quantRes.data[8].toFixed(5)}
+        </p>
+      </div>
+
+      <div className="ml-demo-card">
+        <div className="ml-demo-head">
+          <h2 className="ml-h3">17. .upgraph Binary, ONNX Export & LazyTensor Fusion</h2>
+          <span className="ml-pill tnum">up.ml real run · {upgRes.ms.toFixed(2)} ms</span>
+        </div>
+        <div style={{ marginBottom: 12 }}>
+          <SegmentedControl options={ACT_OPTS} value={ugAct} onChange={setUgAct} ariaLabel="Graph activation" />
+        </div>
+        <div className="ml-grid-2" style={{ marginBottom: 14 }}>
+          <StepSlider label="Input x0" min={-15} max={15} step={1} value={ugX0} onChange={setUgX0} valueFormatter={(v) => (v / 10).toFixed(1)} />
+          <StepSlider label="Input x1" min={-15} max={15} step={1} value={ugX1} onChange={setUgX1} valueFormatter={(v) => (v / 10).toFixed(1)} />
+        </div>
+        <div className="ml-kpi-strip" style={{ marginBottom: 14 }}>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{upgRes.data[0].toFixed(4)}</div><div className="ml-kpi-label">Session y[0]</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{upgRes.data[1].toFixed(4)}</div><div className="ml-kpi-label">Session y[1]</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{Math.trunc(upgRes.data[2])} → {Math.trunc(upgRes.data[3])}</div><div className="ml-kpi-label">Fused Nodes</div></div>
+          <div className="ml-kpi"><div className="ml-kpi-val tnum">{Math.trunc(upgRes.data[4])} B vs {Math.trunc(upgRes.data[5])} B</div><div className="ml-kpi-label">.upgraph vs ONNX</div></div>
+        </div>
+        <p className="ml-muted tnum">
+          FNV-64a .upgraph encode/decode round-trip verified in-browser | LazyTensor eager vs fused diff: {upgRes.data[6].toFixed(10)}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export func DemosPage() {
+  const [activeTab, setActiveTab] = useState("classical");
+  const modelCount = useMemo(() => webDemoCatalog().length, []);
+  const runtimeDevice = useMemo(() => deviceAuto().toStr(), []);
 
   return (
     <div className="ml-page">
@@ -884,6 +878,8 @@ export func DemosPage() {
         <span>·</span>
         <span>{modelCount} Live Model Suites</span>
         <span>·</span>
+        <span>Device: {runtimeDevice}</span>
+        <span>·</span>
         <span>Native LLVM Parity Verified ({"< 1e-6"})</span>
       </div>
       <h1 className="ml-h1">Live Browser ML Inference Demos</h1>
@@ -891,9 +887,14 @@ export func DemosPage() {
         Every model on this page runs the exact same up.ml .up source code directly in your browser via uptrans — zero backend servers, zero JavaScript rewrites, and verified numerical parity with native LLVM up binaries.
       </p>
 
-      <Tabs tabs={demoTabs} activeId={activeTab} onChange={setActiveTab} ariaLabel="Live ML model demo categories" />
+      <Tabs tabs={DEMO_TABS} activeId={activeTab} onChange={setActiveTab} ariaLabel="Live ML model demo categories" />
       <div style={{ marginTop: 20 }}>
-        {(demoTabs.find((t) => t.id === activeTab) || demoTabs[0]).content}
+        {activeTab === "classical" && <ClassicalDemosTab />}
+        {activeTab === "neural" && <NeuralDemosTab />}
+        {activeTab === "seq-tr" && <SeqTransformerDemosTab />}
+        {activeTab === "llm" && <LlmDemosTab />}
+        {activeTab === "peft-rl" && <PeftRlDemosTab />}
+        {activeTab === "edge" && <EdgeGraphDemosTab />}
       </div>
     </div>
   );

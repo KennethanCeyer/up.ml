@@ -1,32 +1,34 @@
 #!/usr/bin/env node
 // Cross-runtime parity verifier: runs ALL 17 up.ml model families from the EXACT SAME
-// src/web_demos.up code in BOTH native `up` (LLVM) and `uptrans`-transpiled ES2022 JS,
-// asserting identical numerical inference results across every single model!
+// src/web_demos.up code in BOTH native `up` (LLVM, Windows/macOS/Linux) and `uptrans`-transpiled
+// ES2022 JS, asserting identical numerical inference results across every single model!
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const isWin = process.platform === "win32";
 
 function resolveBin(name, envKey) {
+  const exe = isWin && !name.endsWith(".exe") ? `${name}.exe` : name;
   const candidates = [
     process.env[envKey],
-    path.join(os.homedir(), ".local/bin", name),
-    path.join(rootDir, "website/.cache", name),
-    "/usr/local/bin/" + name,
-    name,
+    isWin && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "up", "bin", exe) : null,
+    path.join(os.homedir(), ".local", "bin", exe),
+    path.join(rootDir, "website", ".cache", exe),
+    isWin ? null : `/usr/local/bin/${exe}`,
+    exe,
   ].filter(Boolean);
   for (const c of candidates) {
-    if (c === name) return c;
+    if (c === exe) return c;
     try {
-      fs.accessSync(c, fs.constants.X_OK);
-      return c;
+      if (fs.existsSync(c)) return c;
     } catch {}
   }
-  return name;
+  return exe;
 }
 
 const upBin = resolveBin("up", "UP_BIN");
@@ -44,7 +46,9 @@ try {
   const nativeDriver = path.join(tmpDir, "parity_native.up");
   fs.writeFileSync(
     nativeDriver,
-    `import webDemoLinearRegression, webDemoLogisticRegression, webDemoKMeans, webDemoPca, webDemoKnn, webDemoMlpXor, webDemoMlpSine, webDemoSequentialInfer, webDemoCnnPreset, webDemoSimpleCnn, webDemoSequenceModels, webDemoTransformerAttention, webDemoLlmGenerate, webDemoPeftAdapters, webDemoRlGridWorld, webDemoRlControl, webDemoQuantServing, webDemoUpGraphRuntime from web_demos
+    `import mlNativeBackend from native_backend
+import deviceAuto from device
+import webDemoLinearRegression, webDemoLogisticRegression, webDemoKMeans, webDemoPca, webDemoKnn, webDemoMlpXor, webDemoMlpSine, webDemoSequentialInfer, webDemoCnnPreset, webDemoSimpleCnn, webDemoSequenceModels, webDemoTransformerAttention, webDemoLlmGenerate, webDemoPeftAdapters, webDemoRlGridWorld, webDemoRlControl, webDemoQuantServing, webDemoUpGraphRuntime from web_demos
 
 func emitRow(name: str, vals: List<float>) -> nil {
     sb = StrBuf()
@@ -58,6 +62,8 @@ func emitRow(name: str, vals: List<float>) -> nil {
 }
 
 func main() {
+    print("__META_BACKEND__=" + mlNativeBackend())
+    print("__META_DEVICE__=" + deviceAuto().toStr())
     emitRow("linear_regression", webDemoLinearRegression(6.0, 0.0, 300))
     emitRow("logistic_regression", webDemoLogisticRegression(1.2, 1.0, 200))
     emitRow("kmeans", webDemoKMeans(4, 30, 1.3, 1.1))
@@ -90,8 +96,18 @@ func main() {
     encoding: "utf8",
   });
 
+  let nativeBackend = "unknown";
+  let nativeDevice = "unknown";
   const nativeMap = new Map();
   for (const line of nativeOut.trim().split(/\r?\n/)) {
+    if (line.startsWith("__META_BACKEND__=")) {
+      nativeBackend = line.slice("__META_BACKEND__=".length).trim();
+      continue;
+    }
+    if (line.startsWith("__META_DEVICE__=")) {
+      nativeDevice = line.slice("__META_DEVICE__=".length).trim();
+      continue;
+    }
     const eq = line.indexOf("=");
     if (eq > 0) {
       nativeMap.set(
@@ -100,6 +116,13 @@ func main() {
       );
     }
   }
+
+  const devMod = await import(pathToFileURL(path.join(jsOutDir, "device.js")).href);
+  const webDevStr = devMod.deviceAuto().toStr();
+  if (webDevStr !== "web:0") {
+    throw new Error(`Expected web deviceAuto().toStr() == "web:0", got "${webDevStr}"`);
+  }
+  console.log(`Host=${process.platform}/${process.arch} nativeBackend=${nativeBackend} nativeDevice=${nativeDevice} webDevice=${webDevStr}`);
 
   const wd = await import(pathToFileURL(path.join(jsOutDir, "web_demos.js")).href);
   const jsResults = {
@@ -161,7 +184,7 @@ func main() {
     console.error(`\nCross-runtime parity FAILED (${failures} mismatch(es))`);
     process.exit(1);
   }
-  console.log(`\nALL ${Object.keys(jsResults).length} MODELS VERIFIED IDENTICAL (native up LLVM vs uptrans ES2022 JS, maxAbsDiff=${globalMaxDiff.toExponential(2)})!`);
+  console.log(`\nALL ${Object.keys(jsResults).length} MODELS VERIFIED IDENTICAL (${process.platform}/${process.arch} ${nativeBackend} vs uptrans ES2022 JS, maxAbsDiff=${globalMaxDiff.toExponential(2)})!`);
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

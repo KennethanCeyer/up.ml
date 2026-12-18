@@ -127,15 +127,7 @@ jobs:
           set -euo pipefail
           UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded node scripts/sync-examples.mjs --run --check
 
-      - name: Run full test suite with coverage gate (>= 95%) (Linux standalone)
-        if: matrix.coverage_gate
-        working-directory: pkg
-        shell: bash
-        run: |
-          set -euo pipefail
-          UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
-
-      - name: Install Zig 0.13.0 for Linux 0-byte malloc leak wrapper & Alpine musl artifact
+      - name: Install Zig 0.13.0 for Linux SIMD native kernels, 0-byte leak wrapper & Alpine musl artifact
         if: matrix.coverage_gate
         shell: bash
         run: |
@@ -146,6 +138,16 @@ jobs:
           ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
           "$HOME/.local/bin/zig" version
 
+      - name: Build native AVX2 SIMD library & run full test suite (native-simd + pure-up, >= 95% coverage) (Linux x86_64)
+        if: matrix.coverage_gate
+        working-directory: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$HOME/.local/bin/zig" cc -shared -fPIC -O3 -mavx2 -mfma -Wall -Wextra -Werror native/up_ml_kernels.c -o native/libup_ml_native.so -lm
+          UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
+          UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded UP_ML_NO_NATIVE=1 up test --coverage --min-coverage 95 --no-cache tests/
+
       - name: Strict 0-byte memory leak check (Linux)
         if: matrix.coverage_gate
         working-directory: pkg
@@ -155,7 +157,7 @@ jobs:
           OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/ml_test.up
           OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/web_demos_test.up
 
-      - name: Verify cross-runtime Web ML inference parity (native up vs uptrans ES2022 JS across all 22 models)
+      - name: Verify cross-runtime Web ML inference parity (Linux x86_64 native-simd & pure-up vs uptrans ES2022 JS)
         if: matrix.coverage_gate
         working-directory: pkg
         shell: bash
@@ -165,20 +167,28 @@ jobs:
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UPTRANS_BIN="$HOME/.local/bin/uptrans" node scripts/verify-web-inference.mjs
+          UP_NO_AUTO_DISPATCH=1 UP_ML_NO_NATIVE=1 UP_BIN="$HOME/.local/bin/up" UPTRANS_BIN="$HOME/.local/bin/uptrans" node scripts/verify-web-inference.mjs
 
-      - name: Run full test suite with coverage gate (>= 95%) (macOS)
+      - name: Build native ARM64 NEON library, run full test suite (native-simd + pure-up, >= 95%) & verify Web parity (macOS arm64)
         if: runner.os == 'macOS'
         working-directory: pkg
         shell: bash
         run: |
           set -euo pipefail
+          clang -shared -fPIC -O3 -Wall -Wextra -Werror native/up_ml_kernels.c -o native/libup_ml_native.dylib
           if [ "${UP_TEST_BACKEND:-}" = "embedded" ]; then
             UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
+            UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded UP_ML_NO_NATIVE=1 up test --no-cache tests/perf_and_ergonomics_test.up tests/web_demos_test.up
           else
             UP_NO_AUTO_DISPATCH=1 up test --coverage --min-coverage 95 --no-cache tests/
+            UP_NO_AUTO_DISPATCH=1 UP_ML_NO_NATIVE=1 up test --no-cache tests/perf_and_ergonomics_test.up tests/web_demos_test.up
           fi
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.1/uptrans-darwin-arm64" \
+            -o "$HOME/.local/bin/uptrans"
+          chmod +x "$HOME/.local/bin/uptrans"
+          UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UPTRANS_BIN="$HOME/.local/bin/uptrans" node scripts/verify-web-inference.mjs
 
-      - name: Run full test suite with coverage gate (>= 95%) (Windows standalone)
+      - name: Build native AVX2 DLL, run full test suite (native-simd + pure-up, >= 95%) & verify Web parity (Windows x86_64)
         if: runner.os == 'Windows'
         working-directory: pkg
         shell: pwsh
@@ -186,10 +196,26 @@ jobs:
           $ErrorActionPreference = "Stop"
           $env:UP_NO_AUTO_DISPATCH = "1"
           $env:UP_BACKEND = "embedded"
+          if (Get-Command gcc -ErrorAction SilentlyContinue) {
+            & gcc -shared -O3 -mavx2 -mfma -Wall -Wextra -Werror native/up_ml_kernels.c -o native/up_ml_native.dll -lm
+            if ($LASTEXITCODE -ne 0) { throw "Failed to build native/up_ml_native.dll with gcc" }
+          } elseif (Get-Command clang -ErrorAction SilentlyContinue) {
+            & clang -shared -O3 -mavx2 -mfma -Wall -Wextra -Werror native/up_ml_kernels.c -o native/up_ml_native.dll
+            if ($LASTEXITCODE -ne 0) { throw "Failed to build native/up_ml_native.dll with clang" }
+          }
           & up.exe test tests/ml_test.up
           if ($LASTEXITCODE -ne 0) { throw "up.ml warm-up test failed on Windows (exit $LASTEXITCODE)" }
           & up.exe test --coverage --min-coverage 95 tests/
-          if ($LASTEXITCODE -ne 0) { throw "up.ml test suite failed on Windows (exit $LASTEXITCODE)" }
+          if ($LASTEXITCODE -ne 0) { throw "up.ml native-simd test suite failed on Windows (exit $LASTEXITCODE)" }
+          $env:UP_ML_NO_NATIVE = "1"
+          & up.exe test tests/perf_and_ergonomics_test.up tests/web_demos_test.up
+          if ($LASTEXITCODE -ne 0) { throw "up.ml pure-up parity tests failed on Windows (exit $LASTEXITCODE)" }
+          Remove-Item Env:UP_ML_NO_NATIVE -ErrorAction SilentlyContinue
+          $UptransExe = Join-Path $env:RUNNER_TEMP "uptrans.exe"
+          Invoke-WebRequest -Uri "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.1/uptrans-windows-x86_64.exe" -OutFile $UptransExe -UseBasicParsing
+          $env:UPTRANS_BIN = $UptransExe
+          & node scripts/verify-web-inference.mjs
+          if ($LASTEXITCODE -ne 0) { throw "up.ml Windows cross-runtime Web parity failed (exit $LASTEXITCODE)" }
 
       - name: Build native musl up v0.3.0 compiler artifact for Alpine Linux CI
         if: matrix.coverage_gate
@@ -330,7 +356,7 @@ jobs:
           up test --coverage --min-coverage 95 --no-cache tests/
 
   website-ssr-build:
-    name: Website SSR Build & Docs Sync
+    name: Website SSR Build & Multi-Device E2E
     runs-on: ubuntu-latest
     steps:
       - name: Checkout up.ml
@@ -370,3 +396,6 @@ jobs:
           test -f dist/reference/index.html
           test -f dist/benchmarks/index.html
 
+      - name: Run real Chromium multi-device E2E (Desktop, Tablet, iPhone, Small Mobile across all 17 live models)
+        run: |
+          node scripts/verify-web-e2e.mjs

@@ -72,7 +72,7 @@ Source: `src/device.up`. Hardware backend probing (CPU, CUDA, MPS, TPU, ROCm, Vu
 
 Hardware backend kind identifier for device placement and probing.
 
-Variants: `Cpu`, `Cuda`, `Mps`, `Tpu`, `Rocm`, `Vulkan`, `Xpu`
+Variants: `Cpu`, `Cuda`, `Mps`, `Tpu`, `Rocm`, `Vulkan`, `Xpu`, `Web`
 
 ### `class Device`
 
@@ -92,9 +92,21 @@ Parameters:
 - `bf16`: Whether BF16 arithmetic is supported.
 - `int8`: Whether INT8 quantized inference is supported.
 
-#### `Device.toStr() -> str`
+#### `Device.deviceId() -> str`
+
+Return the canonical device string identifier such as "cpu", "web:0", or "cuda:0".
+
+Returns: Canonical device string.
+
+#### `Device.toStr() -> str => this.deviceId()`
 
 Format the device as a canonical string identifier such as "cpu" or "cuda:0".
+
+Returns: Canonical device string.
+
+#### `Device.toString() -> str => this.deviceId()`
+
+Alias for deviceId() for JavaScript / uptrans .upx string conversion interoperability.
 
 Returns: Canonical device string.
 
@@ -102,7 +114,7 @@ Returns: Canonical device string.
 
 Return true when this device is a hardware accelerator rather than CPU.
 
-Returns: True for GPU, TPU, or NPU backends; false for CPU.
+Returns: True for GPU, TPU, or NPU backends; false for CPU or Web JS.
 
 ### `func probeCudaAvailable() -> bool`
 
@@ -140,11 +152,23 @@ Probe whether Intel XPU / LevelZero loader is present on Linux.
 
 Returns: True if Intel XPU is available or forced via UP_ML_FORCE_XPU=1.
 
+### `func probeWebAvailable() -> bool`
+
+Probe whether code is running inside a browser / uptrans ES2022 web runtime.
+
+Returns: True when os.platform() == "web" or forced via UP_ML_FORCE_WEB=1.
+
 ### `func deviceCpu() -> Device`
 
 Create a CPU device descriptor backed by LLVM O3 native execution.
 
 Returns: CPU Device instance.
+
+### `func deviceWeb() -> Device`
+
+Create a Web Browser device descriptor for uptrans-transpiled ES2022 execution.
+
+Returns: Web Device instance.
 
 ### `func deviceCuda(index: int) -> Device`
 
