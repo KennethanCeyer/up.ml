@@ -8,6 +8,7 @@ import {
     AutogradEngine,
     BatchNorm1d,
     BatchNorm1dLayer,
+    Conv2d,
     Dropout,
     GraphDType,
     GraphInferenceSession,
@@ -23,6 +24,7 @@ import {
     ScaledDotProductAttention,
     SgdOptimizer,
     Tensor,
+    deviceActiveBackend,
     deviceCpu,
     exportToOnnxBytes,
     flashMultiHeadAttention,
@@ -32,9 +34,17 @@ import {
     graphAttrInt,
     importFromOnnxBytes,
     inferenceScope,
+    mlAccelBackend,
+    mlAccelDispatchCount,
+    mlAccelKind,
+    mlAccelName,
+    mlAccelResetStats,
+    mlAccelSetGpuThreshold,
     mlIsGradEnabled,
     mlIsInferenceMode,
     mlNativeBackend,
+    mlNativeHasCuda,
+    mlNativeHasMps,
     mlNativeIsAvailable,
     mlPadeTanh,
     mlResetNativeProbe,
@@ -506,5 +516,106 @@ test "up.ml separated training vs inference paths: zero grad/tape overhead, fuse
     assertEq(emptySeq.infer(dx).size, dx.size)
     mlSetForcePureUp(false)
 }
+
+test "hardware accelerator introspection and GEMM/Linear/Conv2d/MHA parity (CUDA/MPS/SIMD vs pure-up)" {
+    mlResetNativeProbe()
+    wasNative = mlNativeIsAvailable()
+    accKind = mlAccelKind()
+    accBe = mlAccelBackend()
+    accNm = mlAccelName()
+    assertEq(deviceActiveBackend(), accBe)
+    assertTrue(len(accNm) > 0)
+    assertTrue(accKind >= 0 && accKind <= 2)
+    assertEq(mlNativeHasCuda(), accKind == 1)
+    assertTrue(!mlNativeHasMps() || accKind == 2)
+
+    mlAccelResetStats()
+    mlAccelSetGpuThreshold(65536)
+
+    # 1. GEMM (64x64 @ 64x64 = 262,144 ops -> triggers CUDA cuBLAS / Apple Accelerate AMX / AVX2)
+    aMat = randn([64, 64], seed = 101, scale = 0.25)
+    bMat = randn([64, 64], seed = 103, scale = 0.25)
+    cHw = aMat.matmul(bMat)
+
+    # 2. Conv2d (batch=2, cin=4, 10x10 -> cout=8, 3x3, pad=1)
+    conv = Conv2d(4, 8, 3, 1, 1, true, 107)
+    img = randn([2, 4, 10, 10], seed = 109, scale = 0.3)
+    convHw = conv.forward(img)
+
+    # 3. AutogradEngine Conv2d + Linear forward/backward (64x64)
+    engHw = AutogradEngine(deviceCpu(), 113)
+    cx = engHw.randnTensor([4, 8, 8], 0.3, false)
+    cw = engHw.randnTensor([6, 4, 3, 3], 0.3, true)
+    cyHw = engHw.conv2d(cx, cw, 1, 1)
+    lx = engHw.randnTensor([64, 64], 0.2, true)
+    lw = engHw.randnTensor([64, 64], 0.2, true)
+    lb = engHw.zeros([64], true)
+    lyHw = engHw.relu(engHw.linear(lx, lw, lb))
+    ltgt = engHw.zeros([64, 64], false)
+    llossHw = engHw.mseLoss(lyHw, ltgt)
+    engHw.backward(llossHw)
+
+    # 4. Multi-Head Attention (seq=32, dModel=64, 4 heads, causal=true)
+    qM = randn([32, 64], seed = 127, scale = 0.2)
+    kM = randn([32, 64], seed = 131, scale = 0.2)
+    vM = randn([32, 64], seed = 137, scale = 0.2)
+    mhaHw = flashMultiHeadAttention(qM, kM, vM, 4, true)
+
+    hwDispatches = mlAccelDispatchCount()
+    if accKind > 0 {
+        assertTrue(hwDispatches > 0)
+    }
+
+    # Compare against pure-up reference (maxAbsDiff <= 1e-5 across all kernels)
+    mlSetForcePureUp(true)
+    assertEq(mlAccelKind(), 0)
+    assertEq(mlAccelBackend(), "pure-up")
+    assertEq(mlAccelName(), "CPU (pure-up)")
+    assertEq(mlAccelDispatchCount(), 0)
+
+    cRef = aMat.matmul(bMat)
+    maxGemm = 0.0
+    for i in range(cHw.size) {
+        d = abs(cHw.data[i] - cRef.data[i])
+        if d > maxGemm { maxGemm = d }
+    }
+    assertTrue(maxGemm <= 1e-5)
+
+    convRef = conv.forward(img)
+    maxConv = 0.0
+    for i in range(convHw.size) {
+        d = abs(convHw.data[i] - convRef.data[i])
+        if d > maxConv { maxConv = d }
+    }
+    assertTrue(maxConv <= 1e-5)
+
+    engRef = AutogradEngine(deviceCpu(), 113)
+    cxR = engRef.randnTensor([4, 8, 8], 0.3, false)
+    cwR = engRef.randnTensor([6, 4, 3, 3], 0.3, true)
+    cyRef = engRef.conv2d(cxR, cwR, 1, 1)
+    for i in range(cyHw.size) { assertTrue(abs(cyHw.data[i] - cyRef.data[i]) <= 1e-5) }
+    lxR = engRef.randnTensor([64, 64], 0.2, true)
+    lwR = engRef.randnTensor([64, 64], 0.2, true)
+    lbR = engRef.zeros([64], true)
+    lyRef = engRef.relu(engRef.linear(lxR, lwR, lbR))
+    ltgtR = engRef.zeros([64, 64], false)
+    llossRef = engRef.mseLoss(lyRef, ltgtR)
+    engRef.backward(llossRef)
+    assertTrue(abs(llossHw.data[0] - llossRef.data[0]) <= 1e-5)
+    for i in range(lw.size) { assertTrue(abs(lw.grad[i] - lwR.grad[i]) <= 1e-5) }
+    for i in range(lx.size) { assertTrue(abs(lx.grad[i] - lxR.grad[i]) <= 1e-5) }
+
+    mhaRef = flashMultiHeadAttention(qM, kM, vM, 4, true)
+    maxMha = 0.0
+    for i in range(mhaHw.size) {
+        d = abs(mhaHw.data[i] - mhaRef.data[i])
+        if d > maxMha { maxMha = d }
+    }
+    assertTrue(maxMha <= 1e-5)
+
+    mlSetForcePureUp(!wasNative)
+    mlAccelSetGpuThreshold(4194304)
+}
+
 
 

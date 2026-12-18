@@ -124,7 +124,7 @@ Returns: True if CUDA is available or forced via UP_ML_FORCE_CUDA=1.
 
 ### `func probeMpsAvailable() -> bool`
 
-Probe whether Apple Metal / MPS frameworks are present on macOS.
+Probe whether Apple Metal / MPS frameworks and Accelerate AMX are present on macOS.
 
 Returns: True if MPS is available or forced via UP_ML_FORCE_MPS=1.
 
@@ -185,6 +185,12 @@ Returns: CUDA Device instance.
 Create an Apple Silicon MPS / Metal device descriptor.
 
 Returns: MPS Device instance.
+
+### `func deviceActiveBackend() -> str => mlAccelBackend()`
+
+Return the active compute kernel backend string ("cuda-cublas", "mps-accelerate", "native-simd", "pure-up", or "web-es2022").
+
+Returns: Canonical active backend identifier.
 
 ### `func deviceTpu(index: int) -> Device`
 
@@ -323,6 +329,38 @@ Source: `src/native_backend.up`. Optional runtime C11/AVX-512/AVX2/NEON SIMD ker
 ### `func extUpmlNativeVersion() -> int32`
 
 External native version probe symbol.
+
+### `func extUpmlAccelKind() -> int32`
+
+External hardware accelerator kind query (0 = CPU SIMD, 1 = NVIDIA CUDA/cuBLAS, 2 = Apple Accelerate AMX + Metal/MPS).
+
+### `func extUpmlAccelCudaAvailable() -> int32`
+
+External runtime probe returning 1 when NVIDIA CUDA/cuBLAS is initialized and active.
+
+### `func extUpmlAccelMpsAvailable() -> int32`
+
+External runtime probe returning 1 when Apple Metal/MPS and Accelerate AMX are active.
+
+### `func extUpmlAccelName(buf: Ptr, cap: int32) -> int32`
+
+External hardware accelerator name writer returning string byte length.
+
+### `func extUpmlAccelDispatchCount() -> int64`
+
+External counter of GEMM/Conv2D/MHA dispatches executed on a hardware accelerator.
+
+### `func extUpmlAccelResetStats() -> nil`
+
+External reset routine for hardware accelerator dispatch telemetry.
+
+### `func extUpmlAccelSetGpuThreshold(threshold: int64) -> nil`
+
+External runtime setter for the minimum m*n*k work threshold before CUDA GPU offload.
+
+### `func extUpmlConv2dF64(batch: int32, cin: int32, h: int32, w: int32, cout: int32, kh: int32, kw: int32, stride: int32, pad: int32, inp: Ptr, weight: Ptr, out: Ptr) -> nil`
+
+External native im2col + accelerated GEMM 2D convolution kernel for float64 tensors.
 
 ### `func extUpmlZeroF64(n: int64, dst: Ptr) -> nil`
 
@@ -473,6 +511,54 @@ Returns: True when native SIMD kernels are active.
 Return the active up.ml CPU kernel backend identifier ("native-simd" or "pure-up").
 
 Returns: Active backend name.
+
+### `func mlAccelKind() -> int`
+
+Return the active hardware accelerator kind (0 = CPU SIMD or pure-up, 1 = CUDA cuBLAS, 2 = Apple Accelerate AMX / MPS).
+
+Returns: Integer accelerator kind code.
+
+### `func mlNativeHasCuda() -> bool`
+
+Return true when real NVIDIA CUDA + cuBLAS compute acceleration is initialized in the native backend.
+
+Returns: True when CUDA cuBLAS is active.
+
+### `func mlNativeHasMps() -> bool`
+
+Return true when Apple Silicon Metal/MPS + Accelerate AMX compute acceleration is initialized in the native backend.
+
+Returns: True when Apple Accelerate AMX / Metal MPS is active.
+
+### `func mlAccelBackend() -> str`
+
+Return the active execution backend identifier ("web-es2022", "cuda-cublas", "mps-accelerate", "native-simd", or "pure-up").
+
+Returns: Canonical active execution backend string.
+
+### `func mlAccelName() -> str`
+
+Return the human-readable hardware accelerator name detected at runtime.
+
+Returns: Detected hardware backend name (for example, GPU or CPU SIMD model).
+
+### `func mlAccelDispatchCount() -> int`
+
+Return the cumulative count of GEMM, Linear, Conv2D, and Attention calls dispatched to CUDA cuBLAS or Apple Accelerate AMX.
+
+Returns: Hardware accelerator dispatch count.
+
+### `func mlAccelResetStats() -> nil`
+
+Reset the hardware accelerator dispatch counter to zero.
+
+### `func mlAccelSetGpuThreshold(threshold: int) -> nil`
+
+Set the minimum m*n*k GEMM operation count threshold before offloading to NVIDIA CUDA cuBLAS.
+
+Parameters:
+
+- `threshold`: Minimum m*n*k work count (clamped to >= 1).
 
 ### `func mlPadeTanh(x: float) -> float`
 

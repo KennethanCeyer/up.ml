@@ -29,6 +29,12 @@ UPML_EXPORT void upml_f32_to_f64(int64_t n, const float *src, double *dst) {
     for (; i + 4 <= n; i += 4) {
         _mm256_storeu_pd(dst + i, _mm256_cvtps_pd(_mm_loadu_ps(src + i)));
     }
+#elif defined(__aarch64__)
+    for (; i + 4 <= n; i += 4) {
+        float32x4_t v = vld1q_f32(src + i);
+        vst1q_f64(dst + i, vcvt_f64_f32(vget_low_f32(v)));
+        vst1q_f64(dst + i + 2, vcvt_f64_f32(vget_high_f32(v)));
+    }
 #endif
     for (; i < n; ++i) dst[i] = (double)src[i];
 }
@@ -88,6 +94,40 @@ static inline void upml_epilogue_f32_avx2(float *dst, __m256 v, const float *bia
 UPML_EXPORT void upml_linear_bias_act_f32(int32_t m, int32_t n, int32_t k,
                                           const float *x, const float *w, const float *bias,
                                           int32_t has_bias, int32_t act_tag, float *out) {
+    if (upml_accel_try_sgemm(m, n, k, 0, 0, 1.0f, 0.0f, x, w, out)) {
+        if (has_bias) {
+            for (int32_t i = 0; i < m; ++i) {
+                float *row = out + (size_t)i * n;
+                int32_t j = 0;
+#if defined(__AVX512F__)
+                for (; j + 16 <= n; j += 16) _mm512_storeu_ps(row + j, _mm512_add_ps(_mm512_loadu_ps(row + j), _mm512_loadu_ps(bias + j)));
+#elif defined(__AVX2__)
+                for (; j + 8 <= n; j += 8) _mm256_storeu_ps(row + j, _mm256_add_ps(_mm256_loadu_ps(row + j), _mm256_loadu_ps(bias + j)));
+#elif defined(__aarch64__)
+                for (; j + 4 <= n; j += 4) vst1q_f32(row + j, vaddq_f32(vld1q_f32(row + j), vld1q_f32(bias + j)));
+#endif
+                for (; j < n; ++j) row[j] += bias[j];
+            }
+        }
+        int64_t mn = (int64_t)m * (int64_t)n;
+        if (act_tag == 1) {
+            int64_t idx = 0;
+#if defined(__AVX512F__)
+            __m512 z = _mm512_setzero_ps();
+            for (; idx + 16 <= mn; idx += 16) _mm512_storeu_ps(out + idx, _mm512_max_ps(_mm512_loadu_ps(out + idx), z));
+#elif defined(__AVX2__)
+            __m256 z = _mm256_setzero_ps();
+            for (; idx + 8 <= mn; idx += 8) _mm256_storeu_ps(out + idx, _mm256_max_ps(_mm256_loadu_ps(out + idx), z));
+#elif defined(__aarch64__)
+            float32x4_t z = vdupq_n_f32(0.0f);
+            for (; idx + 4 <= mn; idx += 4) vst1q_f32(out + idx, vmaxq_f32(vld1q_f32(out + idx), z));
+#endif
+            for (; idx < mn; ++idx) { float v = out[idx]; out[idx] = v > 0.0f ? v : 0.0f; }
+        } else if (act_tag != 0) {
+            for (int64_t idx = 0; idx < mn; ++idx) out[idx] = (float)upml_apply_act_f64((double)out[idx], act_tag);
+        }
+        return;
+    }
 #if defined(__AVX512F__)
     /* Fast direct L1 path for small/medium MLP & attention projections (w <= 32KB, zero packing) */
     if (k <= 128 && n <= 128 && (n & 31) == 0 && m <= 24) {
@@ -464,7 +504,7 @@ UPML_EXPORT void upml_linear_bwd_f32(int32_t m, int32_t n, int32_t k,
     }
 
     /* 2. dX [m, k] = dOut [m, n] @ W^T [n, k] (W is [k, n]) */
-    if (need_dx) {
+    if (need_dx && !upml_accel_try_sgemm(m, k, n, 0, 1, 1.0f, (need_dx == 1) ? 1.0f : 0.0f, dOut, w, dX)) {
         int add_dx = (need_dx == 1);
 #if defined(__AVX512F__)
         const int32_t KC = 128;
@@ -653,7 +693,7 @@ UPML_EXPORT void upml_linear_bwd_f32(int32_t m, int32_t n, int32_t k,
     }
 
     /* 3. dW [k, n] = X^T [k, m] @ dOut [m, n] (zero copy, 12x32 AVX-512 / 6x16 AVX2) */
-    if (need_dw) {
+    if (need_dw && !upml_accel_try_sgemm(k, n, m, 1, 0, 1.0f, (need_dw == 1) ? 1.0f : 0.0f, x, dOut, dW)) {
         int add_dw = (need_dw == 1);
         int32_t j = 0;
 #if defined(__AVX512F__)
@@ -824,6 +864,9 @@ UPML_EXPORT void upml_relu_fwd_f32(int64_t n, const float *x, float *out) {
 #elif defined(__AVX2__)
     __m256 z = _mm256_setzero_ps();
     for (; i + 8 <= n; i += 8) _mm256_storeu_ps(out + i, _mm256_max_ps(_mm256_loadu_ps(x + i), z));
+#elif defined(__aarch64__)
+    float32x4_t z = vdupq_n_f32(0.0f);
+    for (; i + 4 <= n; i += 4) vst1q_f32(out + i, vmaxq_f32(vld1q_f32(x + i), z));
 #endif
     for (; i < n; ++i) { float v = x[i]; out[i] = v > 0.0f ? v : 0.0f; }
 }
@@ -891,6 +934,15 @@ UPML_EXPORT double upml_mse_fwd_f32(int64_t n, const float *pred, const float *t
     float tmp[8];
     _mm256_storeu_ps(tmp, sm);
     acc = (double)((tmp[0] + tmp[1] + tmp[2] + tmp[3]) + (tmp[4] + tmp[5] + tmp[6] + tmp[7]));
+#elif defined(__aarch64__)
+    float32x4_t s0 = vdupq_n_f32(0.0f), s1 = vdupq_n_f32(0.0f);
+    for (; i + 8 <= n; i += 8) {
+        float32x4_t d0 = vsubq_f32(vld1q_f32(pred + i), vld1q_f32(tgt + i));
+        float32x4_t d1 = vsubq_f32(vld1q_f32(pred + i + 4), vld1q_f32(tgt + i + 4));
+        s0 = vfmaq_f32(s0, d0, d0);
+        s1 = vfmaq_f32(s1, d1, d1);
+    }
+    acc = (double)vaddvq_f32(vaddq_f32(s0, s1));
 #endif
     for (; i < n; ++i) { float d = pred[i] - tgt[i]; acc += (double)(d * d); }
     return acc / (double)n;

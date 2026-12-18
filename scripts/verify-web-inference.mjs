@@ -46,7 +46,7 @@ try {
   const nativeDriver = path.join(tmpDir, "parity_native.up");
   fs.writeFileSync(
     nativeDriver,
-    `import mlNativeBackend from native_backend
+    `import mlNativeBackend, mlAccelBackend, mlAccelName from native_backend
 import deviceAuto from device
 import webDemoLinearRegression, webDemoLogisticRegression, webDemoKMeans, webDemoPca, webDemoKnn, webDemoMlpXor, webDemoMlpSine, webDemoSequentialInfer, webDemoCnnPreset, webDemoSimpleCnn, webDemoSequenceModels, webDemoTransformerAttention, webDemoLlmGenerate, webDemoPeftAdapters, webDemoRlGridWorld, webDemoRlControl, webDemoQuantServing, webDemoUpGraphRuntime from web_demos
 
@@ -63,6 +63,7 @@ func emitRow(name: str, vals: List<float>) -> nil {
 
 func main() {
     print("__META_BACKEND__=" + mlNativeBackend())
+    print("__META_ACCEL__=" + mlAccelBackend() + " (" + mlAccelName() + ")")
     print("__META_DEVICE__=" + deviceAuto().toStr())
     emitRow("linear_regression", webDemoLinearRegression(6.0, 0.0, 300))
     emitRow("logistic_regression", webDemoLogisticRegression(1.2, 1.0, 200))
@@ -97,11 +98,16 @@ func main() {
   });
 
   let nativeBackend = "unknown";
+  let nativeAccel = "unknown";
   let nativeDevice = "unknown";
   const nativeMap = new Map();
   for (const line of nativeOut.trim().split(/\r?\n/)) {
     if (line.startsWith("__META_BACKEND__=")) {
       nativeBackend = line.slice("__META_BACKEND__=".length).trim();
+      continue;
+    }
+    if (line.startsWith("__META_ACCEL__=")) {
+      nativeAccel = line.slice("__META_ACCEL__=".length).trim();
       continue;
     }
     if (line.startsWith("__META_DEVICE__=")) {
@@ -122,7 +128,7 @@ func main() {
   if (webDevStr !== "web:0") {
     throw new Error(`Expected web deviceAuto().toStr() == "web:0", got "${webDevStr}"`);
   }
-  console.log(`Host=${process.platform}/${process.arch} nativeBackend=${nativeBackend} nativeDevice=${nativeDevice} webDevice=${webDevStr}`);
+  console.log(`Host=${process.platform}/${process.arch} nativeBackend=${nativeBackend} accel=${nativeAccel} nativeDevice=${nativeDevice} webDevice=${webDevStr}`);
 
   const wd = await import(pathToFileURL(path.join(jsOutDir, "web_demos.js")).href);
   const jsResults = {

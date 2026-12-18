@@ -144,7 +144,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$HOME/.local/bin/zig" cc -shared -fPIC -O3 -mavx2 -mfma -Wall -Wextra -Werror native/up_ml_kernels.c -o native/libup_ml_native.so -lm
+          "$HOME/.local/bin/zig" cc -shared -fPIC -O3 -mavx2 -mfma -Wall -Wextra -Werror native/up_ml_kernels.c -o native/libup_ml_native.so -lm -ldl
           UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
           UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded UP_ML_NO_NATIVE=1 up test --coverage --min-coverage 95 --no-cache tests/
 

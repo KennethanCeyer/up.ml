@@ -4,7 +4,7 @@ import bytes
 import c
 import math
 import Device, deviceCpu, mlClamp from device
-import extUpmlF32ToF64, extUpmlF64ToF32, extUpmlGemmF64, extUpmlGeluF64, extUpmlLinearBiasActF32, extUpmlLinearBiasActF64, extUpmlLinearBwdF32, extUpmlLinearBwdF64, extUpmlMseBwdF32, extUpmlMseBwdF64, extUpmlMseFwdF32, extUpmlMseFwdF64, extUpmlReadF32Elem, extUpmlReluBwdF32, extUpmlReluBwdF64, extUpmlReluFwdF32, extUpmlReluFwdF64, extUpmlRmsNormF64, extUpmlSumF32, extUpmlWriteF32Elem, extUpmlZeroF32, extUpmlZeroF64, mlNativeIsAvailable, mlPadeTanh from native_backend
+import extUpmlConv2dF64, extUpmlF32ToF64, extUpmlF64ToF32, extUpmlGemmF64, extUpmlGeluF64, extUpmlLinearBiasActF32, extUpmlLinearBiasActF64, extUpmlLinearBwdF32, extUpmlLinearBwdF64, extUpmlMseBwdF32, extUpmlMseBwdF64, extUpmlMseFwdF32, extUpmlMseFwdF64, extUpmlReadF32Elem, extUpmlReluBwdF32, extUpmlReluBwdF64, extUpmlReluFwdF32, extUpmlReluFwdF64, extUpmlRmsNormF64, extUpmlSumF32, extUpmlWriteF32Elem, extUpmlZeroF32, extUpmlZeroF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 
 ## Operation tag recorded on the reverse-mode autograd tape.
 enum OpKind {
@@ -916,29 +916,34 @@ class AutogradEngine {
         oh = (h + 2 * pad - kh) / stride + 1
         ow = (wd + 2 * pad - kw) / stride + 1
         out = listFill(cout * oh * ow, 0.0)
-        for oc in range(cout) {
-            for oy in range(oh) {
-                for ox in range(ow) {
-                    acc = 0.0
-                    for ic in range(cin) {
-                        for ky in range(kh) {
-                            iy = oy * stride + ky - pad
-                            if iy < 0 || iy >= h { continue }
-                            for kx in range(kw) {
-                                ix = ox * stride + kx - pad
-                                if ix < 0 || ix >= wd { continue }
-                                xv = x.data[(ic * h + iy) * wd + ix]
-                                wv = w.data[((oc * cin + ic) * kh + ky) * kw + kx]
-                                acc += xv * wv
+        if mlNativeIsAvailable() && oh > 0 && ow > 0 {
+            extUpmlConv2dF64(1, cin, h, wd, cout, kh, kw, stride, pad, x.data.cPtr(), w.data.cPtr(), out.cPtr())
+        } else {
+            for oc in range(cout) {
+                for oy in range(oh) {
+                    for ox in range(ow) {
+                        acc = 0.0
+                        for ic in range(cin) {
+                            for ky in range(kh) {
+                                iy = oy * stride + ky - pad
+                                if iy < 0 || iy >= h { continue }
+                                for kx in range(kw) {
+                                    ix = ox * stride + kx - pad
+                                    if ix < 0 || ix >= wd { continue }
+                                    xv = x.data[(ic * h + iy) * wd + ix]
+                                    wv = w.data[((oc * cin + ic) * kh + ky) * kw + kx]
+                                    acc += xv * wv
+                                }
                             }
                         }
+                        out[(oc * oh + oy) * ow + ox] = acc
                     }
-                    out[(oc * oh + oy) * ow + ox] = acc
                 }
             }
         }
-        t = this.makeOpTensor([cout, oh, ow], out, x.requiresGrad || w.requiresGrad)
-        this.record(OpKind.Conv2d, x.id, w.id, t, 0.0, [cin, h, wd, cout, kh, kw, oh, ow, stride, pad], List<float>())
+        needGrad = this.gradEnabled && (x.requiresGrad || w.requiresGrad)
+        t = this.makeOpTensor([cout, oh, ow], out, needGrad)
+        if needGrad { this.record(OpKind.Conv2d, x.id, w.id, t, 0.0, [cin, h, wd, cout, kh, kw, oh, ow, stride, pad], List<float>()) }
         return t
     }
 

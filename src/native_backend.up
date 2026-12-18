@@ -1,11 +1,44 @@
-# up.ml: Optional zero-dependency runtime native C/SIMD kernel accelerator (AVX-512, AVX2+FMA, NEON)
+# up.ml: Optional zero-dependency runtime native C/SIMD and hardware accelerator backend (CUDA cuBLAS, Apple Accelerate AMX/MPS, AVX-512, AVX2+FMA, NEON)
 
+import bytes
 import c
 import os
 
 ## External native version probe symbol.
 @c.extern(lib = "up_ml_native", sym = "upml_native_version")
 func extUpmlNativeVersion() -> int32
+
+## External hardware accelerator kind query (0 = CPU SIMD, 1 = NVIDIA CUDA/cuBLAS, 2 = Apple Accelerate AMX + Metal/MPS).
+@c.extern(lib = "up_ml_native", sym = "upml_accel_kind")
+func extUpmlAccelKind() -> int32
+
+## External runtime probe returning 1 when NVIDIA CUDA/cuBLAS is initialized and active.
+@c.extern(lib = "up_ml_native", sym = "upml_accel_cuda_available")
+func extUpmlAccelCudaAvailable() -> int32
+
+## External runtime probe returning 1 when Apple Metal/MPS and Accelerate AMX are active.
+@c.extern(lib = "up_ml_native", sym = "upml_accel_mps_available")
+func extUpmlAccelMpsAvailable() -> int32
+
+## External hardware accelerator name writer returning string byte length.
+@c.extern(lib = "up_ml_native", sym = "upml_accel_name")
+func extUpmlAccelName(buf: Ptr, cap: int32) -> int32
+
+## External counter of GEMM/Conv2D/MHA dispatches executed on a hardware accelerator.
+@c.extern(lib = "up_ml_native", sym = "upml_accel_dispatch_count")
+func extUpmlAccelDispatchCount() -> int64
+
+## External reset routine for hardware accelerator dispatch telemetry.
+@c.extern(lib = "up_ml_native", sym = "upml_accel_reset_stats")
+func extUpmlAccelResetStats() -> nil
+
+## External runtime setter for the minimum m*n*k work threshold before CUDA GPU offload.
+@c.extern(lib = "up_ml_native", sym = "upml_accel_set_gpu_threshold")
+func extUpmlAccelSetGpuThreshold(threshold: int64) -> nil
+
+## External native im2col + accelerated GEMM 2D convolution kernel for float64 tensors.
+@c.extern(lib = "up_ml_native", sym = "upml_conv2d_f64")
+func extUpmlConv2dF64(batch: int32, cin: int32, h: int32, w: int32, cout: int32, kh: int32, kw: int32, stride: int32, pad: int32, inp: Ptr, weight: Ptr, out: Ptr) -> nil
 
 ## External native zero-fill routine for contiguous float64 buffers.
 @c.extern(lib = "up_ml_native", sym = "upml_zero_f64")
@@ -191,6 +224,69 @@ func mlNativeIsAvailable() -> bool => mlNativeProbeMode() >= 2
 func mlNativeBackend() -> str {
     if mlNativeProbeMode() >= 2 { return "native-simd" }
     return "pure-up"
+}
+
+## Return the active hardware accelerator kind (0 = CPU SIMD or pure-up, 1 = CUDA cuBLAS, 2 = Apple Accelerate AMX / MPS).
+## @return Integer accelerator kind code.
+func mlAccelKind() -> int {
+    if !mlNativeIsAvailable() { return 0 }
+    return int(extUpmlAccelKind())
+}
+
+## Return true when real NVIDIA CUDA + cuBLAS compute acceleration is initialized in the native backend.
+## @return True when CUDA cuBLAS is active.
+func mlNativeHasCuda() -> bool {
+    if !mlNativeIsAvailable() { return false }
+    return int(extUpmlAccelCudaAvailable()) != 0
+}
+
+## Return true when Apple Silicon Metal/MPS + Accelerate AMX compute acceleration is initialized in the native backend.
+## @return True when Apple Accelerate AMX / Metal MPS is active.
+func mlNativeHasMps() -> bool {
+    if !mlNativeIsAvailable() { return false }
+    return int(extUpmlAccelMpsAvailable()) != 0
+}
+
+## Return the active execution backend identifier ("web-es2022", "cuda-cublas", "mps-accelerate", "native-simd", or "pure-up").
+## @return Canonical active execution backend string.
+func mlAccelBackend() -> str {
+    if os.platform() == "web" || os.env("UP_ML_FORCE_WEB") == "1" { return "web-es2022" }
+    if !mlNativeIsAvailable() { return "pure-up" }
+    kind = int(extUpmlAccelKind())
+    if kind == 1 { return "cuda-cublas" }
+    if kind == 2 { return "mps-accelerate" }
+    return "native-simd"
+}
+
+## Return the human-readable hardware accelerator name detected at runtime.
+## @return Detected hardware backend name (for example, GPU or CPU SIMD model).
+func mlAccelName() -> str {
+    if os.platform() == "web" || os.env("UP_ML_FORCE_WEB") == "1" { return "Web Browser (uptrans ES2022)" }
+    if !mlNativeIsAvailable() { return "CPU (pure-up)" }
+    buf = bytes.alloc(160)
+    n = int(extUpmlAccelName(buf.ptr(), 160))
+    if n <= 0 { return "CPU SIMD" }
+    return buf.slice(0, n).toStr()
+}
+
+## Return the cumulative count of GEMM, Linear, Conv2D, and Attention calls dispatched to CUDA cuBLAS or Apple Accelerate AMX.
+## @return Hardware accelerator dispatch count.
+func mlAccelDispatchCount() -> int {
+    if !mlNativeIsAvailable() { return 0 }
+    return int(extUpmlAccelDispatchCount())
+}
+
+## Reset the hardware accelerator dispatch counter to zero.
+func mlAccelResetStats() -> nil {
+    if mlNativeIsAvailable() { extUpmlAccelResetStats() }
+}
+
+## Set the minimum m*n*k GEMM operation count threshold before offloading to NVIDIA CUDA cuBLAS.
+## @param threshold Minimum m*n*k work count (clamped to >= 1).
+func mlAccelSetGpuThreshold(threshold: int) -> nil {
+    if mlNativeIsAvailable() {
+        extUpmlAccelSetGpuThreshold(max(1, threshold))
+    }
 }
 
 ## Evaluate the Padé [9/8] rational hyperbolic tangent approximation (max error < 3e-7 across all reals).

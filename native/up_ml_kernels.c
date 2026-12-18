@@ -8,6 +8,7 @@
 
 #include "up_ml_simd.h"
 #include "up_ml_gemm.h"
+#include "up_ml_accel.h"
 
 #if defined(_WIN32)
 #define UPML_EXPORT __declspec(dllexport)
@@ -17,8 +18,62 @@
 
 #include "up_ml_f32.h"
 
+#if defined(_WIN32)
+BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
+    (void)hinstDLL;
+    (void)lpvReserved;
+    if (fdwReason == DLL_PROCESS_DETACH) {
+        upml_accel_shutdown();
+        upml_free_tls_scratch();
+    }
+    return TRUE;
+}
+#else
+__attribute__((destructor))
+static void upml_library_cleanup(void) {
+    upml_accel_shutdown();
+    upml_free_tls_scratch();
+}
+#endif
+
 UPML_EXPORT int32_t upml_native_version(void) {
-    return 2;
+    return 3;
+}
+
+UPML_EXPORT int32_t upml_accel_kind(void) {
+    upml_accel_init_once();
+    return (int32_t)g_upml_accel_kind;
+}
+
+UPML_EXPORT int32_t upml_accel_cuda_available(void) {
+    upml_accel_init_once();
+    return (int32_t)g_upml_cuda_avail;
+}
+
+UPML_EXPORT int32_t upml_accel_mps_available(void) {
+    upml_accel_init_once();
+    return (int32_t)g_upml_mps_avail;
+}
+
+UPML_EXPORT int32_t upml_accel_name(char *buf, int32_t cap) {
+    upml_accel_init_once();
+    if (buf == NULL || cap <= 0) return (int32_t)strlen(g_upml_accel_name);
+    int n = snprintf(buf, (size_t)cap, "%s", g_upml_accel_name);
+    if (n < 0) return 0;
+    return (n >= cap) ? (cap - 1) : n;
+}
+
+UPML_EXPORT int64_t upml_accel_dispatch_count(void) {
+    return g_upml_accel_dispatches;
+}
+
+UPML_EXPORT void upml_accel_reset_stats(void) {
+    g_upml_accel_dispatches = 0;
+}
+
+UPML_EXPORT void upml_accel_set_gpu_threshold(int64_t threshold) {
+    upml_accel_init_once();
+    if (threshold >= 1) g_upml_gpu_threshold = threshold;
 }
 
 UPML_EXPORT void upml_zero_f64(int64_t n, double *dst) {
@@ -27,6 +82,9 @@ UPML_EXPORT void upml_zero_f64(int64_t n, double *dst) {
 
 UPML_EXPORT void upml_gemm_f64(int32_t m, int32_t n, int32_t k, int32_t transA, int32_t transB,
                                double alpha, double beta, const double *A, const double *B, double *C) {
+    if (upml_accel_try_dgemm(m, n, k, transA, transB, alpha, beta, A, B, C)) {
+        return;
+    }
     int64_t work = (int64_t)m * (int64_t)n * (int64_t)k;
     if (work < 16384 || alpha != 1.0 || (beta != 0.0 && beta != 1.0)) {
         upml_dgemm_small(m, n, k, transA, transB, alpha, beta, A, B, C);
@@ -46,11 +104,27 @@ UPML_EXPORT void upml_gemm_f64(int32_t m, int32_t n, int32_t k, int32_t transA, 
 
 /* Forward declaration for small-matrix exact eager-vs-fused GELU parity */
 UPML_EXPORT void upml_gelu_f64(int64_t n, const double *x, double *out);
+UPML_EXPORT void upml_relu_fwd_f64(int64_t n, const double *x, double *out);
+UPML_EXPORT void upml_add_bias_2d_f64(int32_t m, int32_t n, const double *x, const double *bias, double *out);
 
 /* Fused out = act(x @ w + bias) with exact eager-vs-fused parity */
 UPML_EXPORT void upml_linear_bias_act_f64(int32_t m, int32_t n, int32_t k,
                                           const double *x, const double *w, const double *bias,
                                           int32_t has_bias, int32_t act_tag, double *out) {
+    if (upml_accel_try_dgemm(m, n, k, 0, 0, 1.0, 0.0, x, w, out)) {
+        if (has_bias && bias != NULL) {
+            upml_add_bias_2d_f64(m, n, out, bias, out);
+        }
+        int64_t mn = (int64_t)m * (int64_t)n;
+        if (act_tag == 1) {
+            upml_relu_fwd_f64(mn, out, out);
+        } else if (act_tag == 2) {
+            upml_gelu_f64(mn, out, out);
+        } else if (act_tag != 0) {
+            for (int64_t i = 0; i < mn; ++i) out[i] = upml_apply_act_f64(out[i], act_tag);
+        }
+        return;
+    }
     int64_t work = (int64_t)m * (int64_t)n * (int64_t)k;
     if (work < 16384) {
         upml_dgemm_small(m, n, k, 0, 0, 1.0, 0.0, x, w, out);
@@ -79,7 +153,23 @@ UPML_EXPORT void upml_linear_bwd_f64(int32_t m, int32_t n, int32_t k,
                                      int32_t need_bias, double *dBias,
                                      int32_t need_dx, double *dX,
                                      int32_t need_dw, double *dW) {
+    upml_accel_init_once();
     int64_t work = (int64_t)m * (int64_t)n * (int64_t)k;
+    if ((g_upml_blas_avail && work >= 4096) || (g_upml_cuda_avail && work >= g_upml_gpu_threshold)) {
+        if (need_bias) {
+            if (need_bias == 2) memset(dBias, 0, (size_t)n * sizeof(double));
+            for (int32_t i = 0; i < m; ++i) {
+                const double *gr = dOut + (size_t)i * n;
+                for (int32_t j = 0; j < n; ++j) dBias[j] += gr[j];
+            }
+        }
+        int dx_done = !need_dx || upml_accel_try_dgemm(m, k, n, 0, 1, 1.0, (need_dx == 1) ? 1.0 : 0.0, dOut, w, dX);
+        int dw_done = !need_dw || upml_accel_try_dgemm(k, n, m, 1, 0, 1.0, (need_dw == 1) ? 1.0 : 0.0, x, dOut, dW);
+        if (dx_done && dw_done) return;
+        if (!dx_done) upml_gemm_f64(m, k, n, 0, 1, 1.0, (need_dx == 1) ? 1.0 : 0.0, dOut, w, dX);
+        if (!dw_done) upml_gemm_f64(k, n, m, 1, 0, 1.0, (need_dw == 1) ? 1.0 : 0.0, x, dOut, dW);
+        return;
+    }
     if (work < 16384) {
         if (need_bias) {
             if (need_bias == 2) memset(dBias, 0, (size_t)n * sizeof(double));
@@ -202,6 +292,9 @@ UPML_EXPORT void upml_relu_fwd_f64(int64_t n, const double *x, double *out) {
 #elif defined(__AVX2__)
     __m256d vz = _mm256_setzero_pd();
     for (; i + 4 <= n; i += 4) _mm256_storeu_pd(out + i, _mm256_max_pd(vz, _mm256_loadu_pd(x + i)));
+#elif defined(__aarch64__)
+    float64x2_t vz = vdupq_n_f64(0.0);
+    for (; i + 2 <= n; i += 2) vst1q_f64(out + i, vmaxq_f64(vz, vld1q_f64(x + i)));
 #endif
     for (; i < n; ++i) out[i] = x[i] > 0.0 ? x[i] : 0.0;
 }
@@ -247,6 +340,13 @@ UPML_EXPORT double upml_mse_fwd_f64(int64_t n, const double *pred, const double 
     double tmp[4];
     _mm256_storeu_pd(tmp, vacc);
     acc = (tmp[0] + tmp[1]) + (tmp[2] + tmp[3]);
+#elif defined(__aarch64__)
+    float64x2_t vacc = vdupq_n_f64(0.0);
+    for (; i + 2 <= n; i += 2) {
+        float64x2_t d = vsubq_f64(vld1q_f64(pred + i), vld1q_f64(tgt + i));
+        vacc = vfmaq_f64(vacc, d, d);
+    }
+    acc = vaddvq_f64(vacc);
 #endif
     for (; i < n; ++i) {
         double d = pred[i] - tgt[i];
@@ -269,6 +369,12 @@ UPML_EXPORT void upml_mse_bwd_f64(int64_t n, const double *pred, const double *t
         __m256d d = _mm256_sub_pd(_mm256_loadu_pd(pred + i), _mm256_loadu_pd(tgt + i));
         _mm256_storeu_pd(dPred + i, _mm256_fmadd_pd(vsc, d, _mm256_loadu_pd(dPred + i)));
     }
+#elif defined(__aarch64__)
+    float64x2_t vsc = vdupq_n_f64(scale);
+    for (; i + 2 <= n; i += 2) {
+        float64x2_t d = vsubq_f64(vld1q_f64(pred + i), vld1q_f64(tgt + i));
+        vst1q_f64(dPred + i, vfmaq_f64(vld1q_f64(dPred + i), vsc, d));
+    }
 #endif
     for (; i < n; ++i) dPred[i] += scale * (pred[i] - tgt[i]);
 }
@@ -285,6 +391,10 @@ UPML_EXPORT void upml_add_bias_2d_f64(int32_t m, int32_t n, const double *x, con
 #elif defined(__AVX2__)
         for (; j + 4 <= n; j += 4) {
             _mm256_storeu_pd(dr + j, _mm256_add_pd(_mm256_loadu_pd(xr + j), _mm256_loadu_pd(bias + j)));
+        }
+#elif defined(__aarch64__)
+        for (; j + 2 <= n; j += 2) {
+            vst1q_f64(dr + j, vaddq_f64(vld1q_f64(xr + j), vld1q_f64(bias + j)));
         }
 #endif
         for (; j < n; ++j) dr[j] = xr[j] + bias[j];
@@ -338,6 +448,13 @@ UPML_EXPORT void upml_rmsnorm_f64(int32_t rows, int32_t cols, const double *x, c
         double tmp[4];
         _mm256_storeu_pd(tmp, vss);
         ss = (tmp[0] + tmp[1]) + (tmp[2] + tmp[3]);
+#elif defined(__aarch64__)
+        float64x2_t vss = vdupq_n_f64(0.0);
+        for (; c + 2 <= cols; c += 2) {
+            float64x2_t vx = vld1q_f64(xr + c);
+            vss = vfmaq_f64(vss, vx, vx);
+        }
+        ss = vaddvq_f64(vss);
 #endif
         for (; c < cols; ++c) ss += xr[c] * xr[c];
         double inv = 1.0 / sqrt(ss * inv_c + eps);
@@ -352,9 +469,67 @@ UPML_EXPORT void upml_rmsnorm_f64(int32_t rows, int32_t cols, const double *x, c
         for (; c + 4 <= cols; c += 4) {
             _mm256_storeu_pd(dr + c, _mm256_mul_pd(_mm256_mul_pd(_mm256_loadu_pd(xr + c), vinv), _mm256_loadu_pd(weight + c)));
         }
+#elif defined(__aarch64__)
+        float64x2_t vinv = vdupq_n_f64(inv);
+        for (; c + 2 <= cols; c += 2) {
+            vst1q_f64(dr + c, vmulq_f64(vmulq_f64(vld1q_f64(xr + c), vinv), vld1q_f64(weight + c)));
+        }
 #endif
         for (; c < cols; ++c) dr[c] = xr[c] * inv * weight[c];
     }
+}
+
+/* Im2Col + Hardware-Accelerated GEMM Conv2D (Accelerate AMX / CUDA cuBLAS / AVX-512 / AVX2 / NEON) */
+UPML_EXPORT void upml_conv2d_f64(int32_t batch, int32_t cin, int32_t h, int32_t w,
+                                 int32_t cout, int32_t kh, int32_t kw,
+                                 int32_t stride, int32_t pad,
+                                 const double *inp, const double *weight, double *out) {
+    if (batch <= 0 || cin <= 0 || h <= 0 || w <= 0 || cout <= 0 || kh <= 0 || kw <= 0 || stride <= 0) return;
+    int32_t oh = (h + 2 * pad - kh) / stride + 1;
+    int32_t ow = (w + 2 * pad - kw) / stride + 1;
+    if (oh <= 0 || ow <= 0) return;
+
+    int32_t k_dim = cin * kh * kw;
+    int32_t n_dim = oh * ow;
+    size_t col_sz = (size_t)k_dim * (size_t)n_dim;
+    double stack_col[4096];
+    double *col = (col_sz <= 4096u) ? stack_col : (double *)malloc(col_sz * sizeof(double));
+    if (col == NULL) return;
+
+    size_t in_stride = (size_t)cin * (size_t)h * (size_t)w;
+    size_t out_stride = (size_t)cout * (size_t)n_dim;
+
+    for (int32_t b = 0; b < batch; ++b) {
+        const double *in_b = inp + (size_t)b * in_stride;
+        double *out_b = out + (size_t)b * out_stride;
+        int32_t row_idx = 0;
+        for (int32_t ic = 0; ic < cin; ++ic) {
+            const double *in_c = in_b + (size_t)ic * (size_t)h * (size_t)w;
+            for (int32_t ky = 0; ky < kh; ++ky) {
+                for (int32_t kx = 0; kx < kw; ++kx) {
+                    double *col_r = col + (size_t)row_idx * (size_t)n_dim;
+                    int32_t col_pos = 0;
+                    for (int32_t oy = 0; oy < oh; ++oy) {
+                        int32_t iy = oy * stride + ky - pad;
+                        if (iy < 0 || iy >= h) {
+                            memset(col_r + col_pos, 0, (size_t)ow * sizeof(double));
+                            col_pos += ow;
+                        } else {
+                            const double *in_row = in_c + (size_t)iy * (size_t)w;
+                            for (int32_t ox = 0; ox < ow; ++ox) {
+                                int32_t ix = ox * stride + kx - pad;
+                                col_r[col_pos++] = (ix >= 0 && ix < w) ? in_row[ix] : 0.0;
+                            }
+                        }
+                    }
+                    row_idx++;
+                }
+            }
+        }
+        upml_gemm_f64(cout, n_dim, k_dim, 0, 0, 1.0, 0.0, weight, col, out_b);
+    }
+
+    if (col_sz > 4096u) free(col);
 }
 
 /* Zero-reduction 4-row-blocked transposed-K + masked SIMD expf Flash/L1 Causal/Full Multi-Head Attention */
@@ -427,7 +602,42 @@ UPML_EXPORT void upml_mha_heads_f64(int32_t seq_len, int32_t d_model, int32_t he
 #endif
 
         int stored_direct = 0;
-        if (fast_short) {
+        int accel_done = 0;
+        upml_accel_init_once();
+        int64_t mha_work = (int64_t)seq_len * (int64_t)seq_len * (int64_t)head_dim;
+        if ((g_upml_blas_avail && mha_work >= 4096) || (g_upml_cuda_avail && mha_work >= g_upml_gpu_threshold)) {
+            size_t sc_sz = (size_t)seq_len * (size_t)seq_len;
+            float stack_sc[4096];
+            float *sc = (sc_sz <= 4096u) ? stack_sc : (float *)malloc(sc_sz * sizeof(float));
+            if (sc != NULL) {
+                if (upml_accel_try_sgemm(seq_len, seq_len, head_dim, 0, 1, inv_scale, 0.0f, qh, kh, sc)) {
+                    for (int32_t t = 0; t < seq_len; ++t) {
+                        int32_t limit = causal ? (t + 1) : seq_len;
+                        float *row = sc + (size_t)t * (size_t)seq_len;
+                        float mx = -1e30f;
+                        for (int32_t s = 0; s < limit; ++s) {
+                            if (row[s] > mx) mx = row[s];
+                        }
+                        float denom = 0.0f;
+                        for (int32_t s = 0; s < limit; ++s) {
+                            float e = expf(row[s] - mx);
+                            row[s] = e;
+                            denom += e;
+                        }
+                        float inv_d = 1.0f / (denom > 1e-30f ? denom : 1.0f);
+                        for (int32_t s = 0; s < limit; ++s) row[s] *= inv_d;
+                        for (int32_t s = limit; s < seq_len; ++s) row[s] = 0.0f;
+                    }
+                    if (upml_accel_try_sgemm(seq_len, head_dim, seq_len, 0, 0, 1.0f, 0.0f, sc, vh, oh)) {
+                        accel_done = 1;
+                    }
+                }
+                if (sc_sz > 4096u) free(sc);
+            }
+        }
+        if (accel_done) {
+            /* Output already computed in oh via Apple Accelerate AMX or NVIDIA cuBLAS */
+        } else if (fast_short) {
 #if defined(__AVX512F__)
             int32_t sp = (seq_len + 15) & ~15;
             __attribute__((aligned(64))) float kt[64 * 64];
@@ -1054,6 +1264,15 @@ UPML_EXPORT void upml_sgd_step_f64(int64_t n, double *p, const double *g, double
         __m256d vv = _mm256_fmadd_pd(vmom, _mm256_loadu_pd(vel + i), vg);
         _mm256_storeu_pd(vel + i, vv);
         _mm256_storeu_pd(p + i, _mm256_fnmadd_pd(vlr, vv, vp));
+    }
+#elif defined(__aarch64__)
+    float64x2_t vlr = vdupq_n_f64(lr), vmom = vdupq_n_f64(momentum), vwd = vdupq_n_f64(weight_decay);
+    for (; i + 2 <= n; i += 2) {
+        float64x2_t vp = vld1q_f64(p + i);
+        float64x2_t vg = vfmaq_f64(vld1q_f64(g + i), vwd, vp);
+        float64x2_t vv = vfmaq_f64(vg, vmom, vld1q_f64(vel + i));
+        vst1q_f64(vel + i, vv);
+        vst1q_f64(p + i, vfmsq_f64(vp, vlr, vv));
     }
 #endif
     for (; i < n; ++i) {

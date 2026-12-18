@@ -1,6 +1,7 @@
 # up.ml: Vision and Sequence Convolution and Pooling Modules (Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d, AdaptiveAvgPool2d)
 
 import math
+import extUpmlConv2dF64, mlNativeIsAvailable from native_backend
 import Tensor from tensor
 import zeros, randn, mlDynTensor, DynOp from autograd_core
 import autograd_ops
@@ -133,25 +134,29 @@ class Conv2d {
         oh = (h + 2 * this.padding - kh) / this.stride + 1
         ow = (wd + 2 * this.padding - kw) / this.stride + 1
         out = listFill(bSz * this.outChannels * oh * ow, 0.0)
-        for b in range(bSz) {
-            for oc in range(this.outChannels) {
-                for oy in range(oh) {
-                    for ox in range(ow) {
-                        acc = 0.0
-                        for ic in range(cin) {
-                            for ky in range(kh) {
-                                iy = oy * this.stride + ky - this.padding
-                                if iy < 0 || iy >= h { continue }
-                                for kx in range(kw) {
-                                    ix = ox * this.stride + kx - this.padding
-                                    if ix < 0 || ix >= wd { continue }
-                                    xv = inp.data[((b * cin + ic) * h + iy) * wd + ix]
-                                    wv = this.weight.data[((oc * cin + ic) * kh + ky) * kw + kx]
-                                    acc += xv * wv
+        if mlNativeIsAvailable() && bSz > 0 && oh > 0 && ow > 0 {
+            extUpmlConv2dF64(bSz, cin, h, wd, this.outChannels, kh, kw, this.stride, this.padding, inp.data.cPtr(), this.weight.data.cPtr(), out.cPtr())
+        } else {
+            for b in range(bSz) {
+                for oc in range(this.outChannels) {
+                    for oy in range(oh) {
+                        for ox in range(ow) {
+                            acc = 0.0
+                            for ic in range(cin) {
+                                for ky in range(kh) {
+                                    iy = oy * this.stride + ky - this.padding
+                                    if iy < 0 || iy >= h { continue }
+                                    for kx in range(kw) {
+                                        ix = ox * this.stride + kx - this.padding
+                                        if ix < 0 || ix >= wd { continue }
+                                        xv = inp.data[((b * cin + ic) * h + iy) * wd + ix]
+                                        wv = this.weight.data[((oc * cin + ic) * kh + ky) * kw + kx]
+                                        acc += xv * wv
+                                    }
                                 }
                             }
+                            out[((b * this.outChannels + oc) * oh + oy) * ow + ox] = acc
                         }
-                        out[((b * this.outChannels + oc) * oh + oy) * ow + ox] = acc
                     }
                 }
             }

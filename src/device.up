@@ -3,6 +3,7 @@
 import os
 import file
 import c
+import mlAccelBackend, mlAccelName, mlNativeHasCuda, mlNativeHasMps from native_backend
 
 ## Hardware backend kind identifier for device placement and probing.
 enum BackendKind {
@@ -76,19 +77,23 @@ class Device {
 ## @return True if CUDA is available or forced via UP_ML_FORCE_CUDA=1.
 func probeCudaAvailable() -> bool {
     if os.env("UP_ML_FORCE_CUDA") == "1" { return true }
+    if os.env("UP_ML_DISABLE_GPU") == "1" || os.env("UP_ML_DISABLE_CUDA") == "1" { return false }
+    if mlNativeHasCuda() { return true }
     if os.platform() == "linux" {
-        return c.hasLib("libcublas.so") || c.hasLib("libcudart.so") || file.exists("/dev/nvidia0")
+        return c.hasLib("libcublas.so.12") || c.hasLib("libcublas.so") || c.hasLib("libcudart.so.12") || c.hasLib("libcudart.so") || file.exists("/dev/nvidia0") || file.exists("/usr/lib/wsl/lib/libcuda.so.1")
     }
     if os.platform() == "windows" {
-        return c.hasLib("nvcuda.dll") || c.hasLib("cublas64_12.dll")
+        return c.hasLib("nvcuda.dll") || c.hasLib("cublas64_12.dll") || c.hasLib("cudart64_12.dll") || c.hasLib("cublas64_11.dll")
     }
     return false
 }
 
-## Probe whether Apple Metal / MPS frameworks are present on macOS.
+## Probe whether Apple Metal / MPS frameworks and Accelerate AMX are present on macOS.
 ## @return True if MPS is available or forced via UP_ML_FORCE_MPS=1.
 func probeMpsAvailable() -> bool {
     if os.env("UP_ML_FORCE_MPS") == "1" { return true }
+    if os.env("UP_ML_DISABLE_GPU") == "1" || os.env("UP_ML_DISABLE_MPS") == "1" { return false }
+    if mlNativeHasMps() { return true }
     if os.platform() == "macos" || os.platform() == "darwin" {
         return file.exists("/System/Library/Frameworks/Metal.framework/Metal") || file.exists("/System/Library/Frameworks/MetalPerformanceShaders.framework/MetalPerformanceShaders")
     }
@@ -149,14 +154,22 @@ func deviceWeb() -> Device {
 ## @param index Zero-based CUDA device index.
 ## @return CUDA Device instance.
 func deviceCuda(index: int) -> Device {
-    return Device(BackendKind.Cuda, index, "NVIDIA CUDA / cuBLAS", probeCudaAvailable(), true, true, true)
+    hasReal = mlNativeHasCuda()
+    label = hasReal ? mlAccelName() : "NVIDIA CUDA / cuBLAS"
+    return Device(BackendKind.Cuda, index, label, hasReal || probeCudaAvailable(), true, true, true)
 }
 
 ## Create an Apple Silicon MPS / Metal device descriptor.
 ## @return MPS Device instance.
 func deviceMps() -> Device {
-    return Device(BackendKind.Mps, 0, "Apple Silicon MPS / Metal", probeMpsAvailable(), true, true, true)
+    hasReal = mlNativeHasMps()
+    label = hasReal ? mlAccelName() : "Apple Silicon MPS / Metal"
+    return Device(BackendKind.Mps, 0, label, hasReal || probeMpsAvailable(), true, true, true)
 }
+
+## Return the active compute kernel backend string ("cuda-cublas", "mps-accelerate", "native-simd", "pure-up", or "web-es2022").
+## @return Canonical active backend identifier.
+func deviceActiveBackend() -> str => mlAccelBackend()
 
 ## Create a Google Cloud TPU / PJRT-XLA device descriptor for the given ordinal.
 ## @param index Zero-based TPU device index.

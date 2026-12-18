@@ -221,15 +221,23 @@ try {
     });
     const t0 = Date.now();
     await cdp.send("Page.navigate", { url: baseUrl + "/demos" });
-    // Wait until hydrated React tab controls respond
+    // Wait until SSR is mounted AND client React bundle has hydrated interactive tab handlers
     await cdp.eval(`(async () => {
-      for (let i = 0; i < 60; i++) {
-        if (document.querySelectorAll('[role="tab"]').length === 6 && document.body.innerText.includes("Device: web:0")) return true;
+      for (let i = 0; i < 80; i++) {
+        const tabs = document.querySelectorAll('[role="tab"]');
+        if (tabs.length === 6 && document.body.innerText.includes("Device: web:0")) {
+          tabs[1].click();
+          await new Promise(r => setTimeout(r, 40));
+          if (tabs[1].getAttribute("aria-selected") === "true") {
+            tabs[0].click();
+            await new Promise(r => setTimeout(r, 40));
+            return true;
+          }
+        }
         await new Promise(r => setTimeout(r, 50));
       }
       return false;
     })()`);
-    await new Promise((r) => setTimeout(r, 350));
     const loadMs = Date.now() - t0;
 
     const report = await cdp.eval(`(async () => {

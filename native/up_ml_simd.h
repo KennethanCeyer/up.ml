@@ -13,6 +13,8 @@
 
 #if defined(__AVX512F__) || defined(__AVX2__)
 #include <immintrin.h>
+#elif defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
 #endif
 
 /* ---- Reusable zero-allocation 64-byte-aligned thread-local scratch arena ---- */
@@ -38,6 +40,18 @@ static inline float *upml_ensure_buf(float **buf, size_t *cap, size_t need) {
     *buf = (float *)ptr;
     *cap = ptr ? next_cap : 0;
     return *buf;
+}
+
+static inline void upml_free_tls_scratch(void) {
+#if defined(_WIN32)
+    if (g_tls_a) { _aligned_free(g_tls_a); g_tls_a = NULL; g_tls_a_cap = 0; }
+    if (g_tls_b) { _aligned_free(g_tls_b); g_tls_b = NULL; g_tls_b_cap = 0; }
+    if (g_tls_c) { _aligned_free(g_tls_c); g_tls_c = NULL; g_tls_c_cap = 0; }
+#else
+    if (g_tls_a) { free(g_tls_a); g_tls_a = NULL; g_tls_a_cap = 0; }
+    if (g_tls_b) { free(g_tls_b); g_tls_b = NULL; g_tls_b_cap = 0; }
+    if (g_tls_c) { free(g_tls_c); g_tls_c = NULL; g_tls_c_cap = 0; }
+#endif
 }
 
 /* ---- Scalar Padé [9/8] tanh & GELU (FP32 exact match to SIMD fast path, < 2.8e-7 error) ---- */
@@ -292,6 +306,12 @@ static inline void upml_cvt_f64_to_f32_rowmajor(const double *src, float *dst, i
     for (; i + 8 <= n; i += 8) {
         _mm_storeu_ps(dst + i, _mm256_cvtpd_ps(_mm256_loadu_pd(src + i)));
         _mm_storeu_ps(dst + i + 4, _mm256_cvtpd_ps(_mm256_loadu_pd(src + i + 4)));
+    }
+#elif defined(__aarch64__)
+    for (; i + 4 <= n; i += 4) {
+        float32x2_t lo = vcvt_f32_f64(vld1q_f64(src + i));
+        float32x2_t hi = vcvt_f32_f64(vld1q_f64(src + i + 2));
+        vst1q_f32(dst + i, vcombine_f32(lo, hi));
     }
 #endif
     for (; i < n; ++i) dst[i] = (float)src[i];

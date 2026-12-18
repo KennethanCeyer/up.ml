@@ -1,0 +1,98 @@
+# up.ml: Real hardware accelerator benchmark & numerical parity verifier (CUDA cuBLAS / Apple Accelerate AMX+MPS / CPU SIMD vs pure-up)
+
+import time
+import {
+    Conv2d,
+    deviceActiveBackend,
+    deviceAuto,
+    flashMultiHeadAttention,
+    mlAccelBackend,
+    mlAccelDispatchCount,
+    mlAccelKind,
+    mlAccelName,
+    mlAccelResetStats,
+    mlAccelSetGpuThreshold,
+    mlNativeBackend,
+    mlSetForcePureUp,
+    randn
+} from mod
+
+func maxDiff(a: List<float>, b: List<float>) -> float {
+    mx = 0.0
+    for i in range(len(a)) {
+        d = abs(a[i] - b[i])
+        if d > mx { mx = d }
+    }
+    return mx
+}
+
+func main() {
+    dev = deviceAuto()
+    print("=== up.ml Hardware Accelerator Verification ===")
+    print("Device: " + dev.toStr() + " (" + dev.name + ")")
+    print("Native backend: " + mlNativeBackend())
+    print("Active accelerator: " + mlAccelBackend() + " | kind=" + str(mlAccelKind()) + " | hw=" + mlAccelName())
+    print("deviceActiveBackend(): " + deviceActiveBackend())
+
+    mlAccelSetGpuThreshold(65536)
+    mlAccelResetStats()
+
+    # 1. GEMM 256x256 @ 256x256 (16.78M ops)
+    a256 = randn([256, 256], seed = 11, scale = 0.1)
+    b256 = randn([256, 256], seed = 13, scale = 0.1)
+    _ = a256.matmul(b256)
+    t0 = time.nowNs()
+    cHw = a256.matmul(b256)
+    for _ in range(9) { cHw = a256.matmul(b256) }
+    tHwGemmMs = float(time.nowNs() - t0) / 10000000.0
+    dispatchesGemm = mlAccelDispatchCount()
+
+    # 2. Conv2d batch=2, cin=8, 16x16 -> cout=16, 3x3, pad=1
+    conv = Conv2d(8, 16, 3, 1, 1, true, 17)
+    img = randn([2, 8, 16, 16], seed = 19, scale = 0.2)
+    _ = conv.forward(img)
+    t0 = time.nowNs()
+    cvHw = conv.forward(img)
+    for _ in range(9) { cvHw = conv.forward(img) }
+    tHwConvMs = float(time.nowNs() - t0) / 10000000.0
+
+    # 3. Multi-Head Attention seq=64, dModel=64, heads=4, causal=true
+    q = randn([64, 64], seed = 23, scale = 0.2)
+    k = randn([64, 64], seed = 29, scale = 0.2)
+    v = randn([64, 64], seed = 31, scale = 0.2)
+    _ = flashMultiHeadAttention(q, k, v, 4, true)
+    t0 = time.nowNs()
+    mhaHw = flashMultiHeadAttention(q, k, v, 4, true)
+    for _ in range(9) { mhaHw = flashMultiHeadAttention(q, k, v, 4, true) }
+    tHwMhaMs = float(time.nowNs() - t0) / 10000000.0
+    dispatchesTotal = mlAccelDispatchCount()
+
+    # Pure-up reference timings & parity
+    mlSetForcePureUp(true)
+    t0 = time.nowNs()
+    cRef = a256.matmul(b256)
+    tPureGemmMs = float(time.nowNs() - t0) / 1000000.0
+
+    t0 = time.nowNs()
+    cvRef = conv.forward(img)
+    tPureConvMs = float(time.nowNs() - t0) / 1000000.0
+
+    t0 = time.nowNs()
+    mhaRef = flashMultiHeadAttention(q, k, v, 4, true)
+    tPureMhaMs = float(time.nowNs() - t0) / 1000000.0
+    mlSetForcePureUp(false)
+
+    dGemm = maxDiff(cHw.data, cRef.data)
+    dConv = maxDiff(cvHw.data, cvRef.data)
+    dMha = maxDiff(mhaHw.data, mhaRef.data)
+
+    print("GEMM 256x256: hw=" + formatFloat(tHwGemmMs, 3) + "ms vs pure-up=" + formatFloat(tPureGemmMs, 3) + "ms (" + formatFloat(tPureGemmMs / max(0.0001, tHwGemmMs), 2) + "x) | maxAbsDiff=" + formatFloat(dGemm, 8))
+    print("Conv2d 2x8x16x16->16: hw=" + formatFloat(tHwConvMs, 3) + "ms vs pure-up=" + formatFloat(tPureConvMs, 3) + "ms (" + formatFloat(tPureConvMs / max(0.0001, tHwConvMs), 2) + "x) | maxAbsDiff=" + formatFloat(dConv, 8))
+    print("MHA seq64 d64 h4: hw=" + formatFloat(tHwMhaMs, 3) + "ms vs pure-up=" + formatFloat(tPureMhaMs, 3) + "ms (" + formatFloat(tPureMhaMs / max(0.0001, tHwMhaMs), 2) + "x) | maxAbsDiff=" + formatFloat(dMha, 8))
+    print("Hardware accelerator dispatches: gemm=" + str(dispatchesGemm) + " total=" + str(dispatchesTotal))
+
+    if dGemm > 1e-5 || dConv > 1e-5 || dMha > 1e-5 {
+        throw Error("Numerical parity exceeded 1e-5 threshold!")
+    }
+    print("HW_ACCEL_PARITY_PASS")
+}
