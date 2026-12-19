@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { highlightLine, highlightCode } from 'wrapup'
 import { executeHomeQuickstartLive } from '../lib/snippetRunner.upx'
+import { trackCodeRun } from '../lib/analytics.upx'
 
 export { highlightLine, highlightCode }
 
@@ -16,6 +17,8 @@ export func CodeBlock({
   actionLabel,
   onAction,
   className,
+  gaSurface,
+  gaPreset,
 }) {
   const [copied, setCopied] = useState(false)
   const [running, setRunning] = useState(false)
@@ -24,6 +27,8 @@ export func CodeBlock({
 
   const source = String(code == null ? "" : code)
   const resolvedLang = lang || "up"
+  const resolvedSurface = gaSurface || "code_block"
+  const resolvedPreset = gaPreset || title || resolvedLang || "snippet"
   const highlighted = useMemo(() => highlightCode(source, resolvedLang), [source, resolvedLang])
 
   useEffect(() => {
@@ -45,22 +50,59 @@ export func CodeBlock({
     const seq = runSeqRef.current + 1
     runSeqRef.current = seq
     setRunning(true)
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now()
+    let res = null
     try {
       const executor = onExecute ? onExecute : executeHomeQuickstartLive
-      const res = await executor(source)
-      if (runSeqRef.current !== seq) { return }
-      setRunResult(res)
+      const raw = await executor(source)
+      const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)
+      if (raw && typeof raw === "object") {
+        res = {
+          ok: raw.ok !== false,
+          output: raw.output == null ? "" : String(raw.output),
+          error: raw.ok === false ? String(raw.error || "Execution failed") : "",
+          errorLine: raw.errorLine,
+          blockedCapability: raw.blockedCapability,
+          fallbackReason: raw.fallbackReason,
+          engine: raw.engine || "up.ml (uptrans ES2022)",
+          elapsedMs: typeof raw.elapsedMs === "number" && Number.isFinite(raw.elapsedMs) ? raw.elapsedMs : Number(dt.toFixed(1)),
+        }
+      } else {
+        res = {
+          ok: true,
+          output: raw == null ? "" : String(raw),
+          error: "",
+          engine: "up.ml (uptrans ES2022)",
+          elapsedMs: Number(dt.toFixed(1)),
+        }
+      }
     } catch (err) {
-      if (runSeqRef.current !== seq) { return }
-      setRunResult({
+      const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)
+      res = {
         ok: false,
         output: "",
         error: String(err && err.message ? err.message : err),
         engine: "up.ml (uptrans ES2022)",
-        elapsedMs: 0,
-      })
+        elapsedMs: Number(dt.toFixed(1)),
+      }
     }
+    if (runSeqRef.current !== seq) { return }
+    setRunResult(res)
     setRunning(false)
+    trackCodeRun({
+      site: "up.ml",
+      surface: resolvedSurface,
+      preset: resolvedPreset,
+      modified: false,
+      code: source,
+      ok: !!res.ok,
+      engine: res.engine,
+      elapsedMs: res.elapsedMs,
+      error: res.ok ? "" : res.error,
+      errorLine: res.errorLine,
+      blockedCapability: res.blockedCapability,
+      fallbackReason: res.fallbackReason,
+    })
   }
 
   const hasVerifiedOutput = typeof output === "string" && output.trim().length > 0
@@ -85,6 +127,9 @@ export func CodeBlock({
               disabled={running}
               aria-busy={running}
               aria-label={running ? "Running code snippet" : runResult != null ? "Re-run code snippet" : "Run code snippet"}
+              data-ga-event="code_run"
+              data-ga-site="up.ml"
+              data-ga-surface={resolvedSurface}
             >
               <i className={running ? "ri-loader-4-line" : runResult != null ? "ri-refresh-line" : "ri-play-fill"} aria-hidden="true" />
               <span>{running ? "Running..." : runResult != null ? "Re-run" : "Run"}</span>
@@ -133,6 +178,9 @@ export func CodeBlock({
                   onClick={handleRun}
                   disabled={running}
                   aria-label="Re-run code snippet"
+                  data-ga-event="code_run"
+                  data-ga-site="up.ml"
+                  data-ga-surface={resolvedSurface}
                 >
                   <i className="ri-refresh-line" aria-hidden="true" />
                   <span>Re-run</span>
@@ -178,6 +226,9 @@ export func CodeBlock({
                   onClick={handleRun}
                   disabled={running}
                   aria-label="Run code snippet live in browser"
+                  data-ga-event="code_run"
+                  data-ga-site="up.ml"
+                  data-ga-surface={resolvedSurface}
                 >
                   <i className="ri-play-line" aria-hidden="true" />
                   <span>Run</span>

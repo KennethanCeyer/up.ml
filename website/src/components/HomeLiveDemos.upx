@@ -8,6 +8,7 @@ import {
   webDemoLlmGenerate,
   webDemoMlpXor,
 } from '../../../src/web_demos.up'
+import { trackCodeRun } from '../lib/analytics.upx'
 
 const CNN_LABELS = ["Horizontal", "Vertical", "Cross", "Ring"];
 const LLM_VOCAB = [
@@ -35,6 +36,39 @@ func timed(fn) {
   const data = fn();
   const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
   return { data, ms: Math.max(0.01, t1 - t0) };
+}
+
+func runHomeTracked(preset, fn) {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  try {
+    const res = fn();
+    const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
+    trackCodeRun({
+      site: "up.ml",
+      surface: "home_demo",
+      preset: preset,
+      modified: false,
+      codeLines: 0,
+      ok: true,
+      engine: "up.ml (uptrans ES2022)",
+      elapsedMs: Number(dt.toFixed(1)),
+    });
+    return res;
+  } catch (err) {
+    const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
+    trackCodeRun({
+      site: "up.ml",
+      surface: "home_demo",
+      preset: preset,
+      modified: false,
+      codeLines: 0,
+      ok: false,
+      engine: "up.ml (uptrans ES2022)",
+      elapsedMs: Number(dt.toFixed(1)),
+      error: String(err && err.message ? err.message : err),
+    });
+    return null;
+  }
 }
 
 export func HomeLiveDemos({ navigate, theme }) {
@@ -204,7 +238,26 @@ export func HomeLiveDemos({ navigate, theme }) {
               </div>
               <div className="ml-lab-toolbar">
                 {CNN_LABELS.map((lbl, idx) => (
-                  <button key={lbl} type="button" className="ml-chip" onClick={() => setPixels(webDemoCnnPreset(idx))}>
+                  <button
+                    key={lbl}
+                    type="button"
+                    className="ml-chip"
+                    data-ga-event="code_run"
+                    data-ga-site="up.ml"
+                    data-ga-surface="home_demo"
+                    onClick={() => {
+                      const nextPx = webDemoCnnPreset(idx);
+                      runHomeTracked("cnn_preset_" + lbl.toLowerCase(), () => {
+                        if (!cnnSessionRef.current) {
+                          const sess = new WebCnnSession(101);
+                          sess.train(14);
+                          cnnSessionRef.current = sess;
+                        }
+                        return cnnSessionRef.current.predict(nextPx);
+                      });
+                      setPixels(nextPx);
+                    }}
+                  >
                     {lbl}
                   </button>
                 ))}
@@ -256,9 +309,18 @@ export func HomeLiveDemos({ navigate, theme }) {
                 <button
                   type="button"
                   className="ml-btn ml-btn-primary"
+                  data-ga-event="code_run"
+                  data-ga-site="up.ml"
+                  data-ga-surface="home_demo"
                   onClick={() => {
-                    if (!xorPlaying && xorEp >= 110) setXorEp(10);
-                    setXorPlaying((p) => !p);
+                    if (xorPlaying) {
+                      setXorPlaying(false);
+                      return;
+                    }
+                    const nextEp = xorEp >= 110 ? 10 : xorEp;
+                    runHomeTracked("mlp_xor_train", () => webDemoMlpXor(nextEp, 0.06, -0.8, 0.8));
+                    if (xorEp >= 110) setXorEp(10);
+                    setXorPlaying(true);
                   }}
                 >
                   <i className={xorPlaying ? "ri-pause-line" : "ri-play-line"} aria-hidden="true" />
@@ -309,7 +371,20 @@ export func HomeLiveDemos({ navigate, theme }) {
                 <SegmentedControl options={LLM_OPTS} value={llmFamily} onChange={setLlmFamily} ariaLabel="LLM architecture" />
               </div>
               <StepSlider label="Temperature" min={2} max={18} step={1} value={llmTemp} onChange={setLlmTemp} valueFormatter={(v) => (v / 10).toFixed(1)} />
-              <button type="button" className="ml-btn ml-btn-primary" onClick={() => setLlmSeed((s) => s + 1)}>
+              <button
+                type="button"
+                className="ml-btn ml-btn-primary"
+                data-ga-event="code_run"
+                data-ga-site="up.ml"
+                data-ga-surface="home_demo"
+                onClick={() => {
+                  const nextSeed = llmSeed + 1;
+                  runHomeTracked("llm_resample_" + String(llmFamily), () =>
+                    webDemoLlmGenerate(Number(llmFamily), [0, 1, 2, 7], 6, llmTemp / 10, 6, 0.9, nextSeed)
+                  );
+                  setLlmSeed(nextSeed);
+                }}
+              >
                 <i className="ri-shuffle-line" aria-hidden="true" />
                 <span>Resample (seed={llmSeed})</span>
               </button>

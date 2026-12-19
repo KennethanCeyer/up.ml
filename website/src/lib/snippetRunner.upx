@@ -74,49 +74,70 @@ func finishResult(t0, lines) {
   }
 }
 
+func failResult(t0, err) {
+  const dt = Math.max(0.1, nowMs() - t0)
+  return {
+    ok: false,
+    output: "",
+    error: String(err && err.message ? err.message : err),
+    engine: "up.ml (uptrans ES2022)",
+    elapsedMs: Number(dt.toFixed(1)),
+  }
+}
+
+func safeExecute(fn) {
+  const t0 = nowMs()
+  try {
+    return finishResult(t0, fn())
+  } catch (err) {
+    return failResult(t0, err)
+  }
+}
+
 /**
  * Execute the live PlaygroundTools `equivalent_train.up` code directly using
  * uptrans-compiled up.ml AutogradEngine, LinearLayer, AdamW/SGD, and CosineAnnealingScheduler.
  */
 export func executePlaygroundTrainLive(task, optKind, schedKind, lrVal) {
-  const t0 = nowMs()
-  const eng = AutogradEngine(deviceCpu(), 42)
-  const fc1 = LinearLayer(eng, task === "xor" ? 2 : 1, 8)
-  const fc2 = LinearLayer(eng, 8, 1)
-  const ps = []
-  for (const p of fc1.params()) ps.push(p)
-  for (const p of fc2.params()) ps.push(p)
-  const opt = optKind === "sgd"
-    ? SgdOptimizer(ps, lrVal, 0.85, 0.0)
-    : AdamWOptimizer(ps, lrVal, 0.9, 0.999, 1e-8, optKind === "adamw" ? 0.01 : 0.0)
-  const sched = schedKind === "cosine"
-    ? CosineAnnealingScheduler(15, 240, lrVal, lrVal * 0.1)
-    : null
-  const xs = task === "xor"
-    ? eng.makeTensor([4, 2], [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], false)
-    : eng.makeTensor([4, 1], [-1.5, -0.5, 0.5, 1.5], false)
-  const ys = task === "xor"
-    ? eng.makeTensor([4, 1], [0.0, 1.0, 1.0, 0.0], false)
-    : eng.makeTensor([4, 1], [-0.99, -0.48, 0.48, 0.99], false)
+  return safeExecute(() => {
+    const eng = AutogradEngine(deviceCpu(), 42)
+    const fc1 = LinearLayer(eng, task === "xor" ? 2 : 1, 8)
+    const fc2 = LinearLayer(eng, 8, 1)
+    const ps = []
+    for (const p of fc1.params()) ps.push(p)
+    for (const p of fc2.params()) ps.push(p)
+    const opt = optKind === "sgd"
+      ? SgdOptimizer(ps, lrVal, 0.85, 0.0)
+      : AdamWOptimizer(ps, lrVal, 0.9, 0.999, 1e-8, optKind === "adamw" ? 0.01 : 0.0)
+    const sched = schedKind === "cosine"
+      ? CosineAnnealingScheduler(15, 240, lrVal, lrVal * 0.1)
+      : null
+    const xs = task === "xor"
+      ? eng.makeTensor([4, 2], [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], false)
+      : eng.makeTensor([4, 1], [-1.5, -0.5, 0.5, 1.5], false)
+    const ys = task === "xor"
+      ? eng.makeTensor([4, 1], [0.0, 1.0, 1.0, 0.0], false)
+      : eng.makeTensor([4, 1], [-0.99, -0.48, 0.48, 0.99], false)
 
-  let lastLoss = 0.0
-  for (let epoch = 0; epoch < 40; epoch = epoch + 1) {
-    eng.clearTape()
-    opt.zeroGrad()
-    const h = eng.tanhAct(fc1.forward(eng, xs))
-    const pred = fc2.forward(eng, h)
-    const loss = task === "xor"
-      ? eng.mseLoss(eng.sigmoid(pred), ys)
-      : eng.huberLoss(pred, ys, 1.0)
-    lastLoss = loss.item()
-    eng.backward(loss)
-    clipGradNorm(ps, 1.0)
-    if (sched != null) {
-      opt.lr = sched.step()
+    let lastLoss = 0.0
+    for (let epoch = 0; epoch < 40; epoch = epoch + 1) {
+      eng.clearTape()
+      opt.zeroGrad()
+      const h = eng.tanhAct(fc1.forward(eng, xs))
+      const pred = fc2.forward(eng, h)
+      const loss = task === "xor"
+        ? eng.mseLoss(eng.sigmoid(pred), ys)
+        : eng.huberLoss(pred, ys, 1.0)
+      lastLoss = loss.item()
+      eng.backward(loss)
+      clipGradNorm(ps, 1.0)
+      if (sched != null) {
+        opt.lr = sched.step()
+      }
+      opt.step()
     }
-    opt.step()
-  }
-  return finishResult(t0, [`final_loss=${fmt(lastLoss, 4)}`])
+    return [`final_loss=${fmt(lastLoss, 4)}`]
+  })
 }
 
 /**
@@ -124,56 +145,58 @@ export func executePlaygroundTrainLive(task, optKind, schedKind, lrVal) {
  * uptrans-compiled up.ml LLM configs, LoRALinear, and QuantizedLinearInt4/Int8.
  */
 export func executePlaygroundLlmConfigLive(family, precision, loraRank, spec) {
-  const t0 = nowMs()
-  const eng = AutogradEngine(deviceCpu(), 42)
-  const cfg = family === "llama"
-    ? llamaConfig(128256, spec.hidden, spec.hidden * 3, spec.layers, spec.heads, spec.kvHeads)
-    : family === "qwen3"
-      ? qwenConfig(128256, spec.hidden, spec.hidden * 3, spec.layers, spec.heads, spec.kvHeads, true)
-      : gemmaConfig(128256, spec.hidden, spec.hidden * 3, spec.layers, spec.heads, spec.kvHeads)
-  const baseW = eng.randnTensor([128, 128], 0.02, false)
-  const lora = LoRALinear(eng, baseW, loraRank, loraRank * 2.0)
-  const weights = llmInitWeights(256 * 256, 33)
-  const qProj = precision === "int4"
-    ? QuantizedLinearInt4(weights, 256, 256, 32)
-    : QuantizedLinearInt8(weights, 256, 256)
-  return finishResult(t0, [
-    `layers=${cfg.numLayers} lora_params=${lora.trainableParams().length} ratio=${fmt(qProj.compressionRatio(), 2)}x`,
-  ])
+  return safeExecute(() => {
+    const eng = AutogradEngine(deviceCpu(), 42)
+    const cfg = family === "llama"
+      ? llamaConfig(128256, spec.hidden, spec.hidden * 3, spec.layers, spec.heads, spec.kvHeads)
+      : family === "qwen3"
+        ? qwenConfig(128256, spec.hidden, spec.hidden * 3, spec.layers, spec.heads, spec.kvHeads, true)
+        : gemmaConfig(128256, spec.hidden, spec.hidden * 3, spec.layers, spec.heads, spec.kvHeads)
+    const baseW = eng.randnTensor([128, 128], 0.02, false)
+    const lora = LoRALinear(eng, baseW, loraRank, loraRank * 2.0)
+    const weights = llmInitWeights(256 * 256, 33)
+    const qProj = precision === "int4"
+      ? QuantizedLinearInt4(weights, 256, 256, 32)
+      : QuantizedLinearInt8(weights, 256, 256)
+    return [
+      `layers=${cfg.numLayers} lora_params=${lora.trainableParams().length} ratio=${fmt(qProj.compressionRatio(), 2)}x`,
+    ]
+  })
 }
 
 /**
  * Execute the HomePage Quickstart snippet live using real uptrans-compiled up.ml.
  */
 export func executeHomeQuickstartLive() {
-  const t0 = nowMs()
-  const fc1 = Linear(2, 8, true, 42)
-  const fc2 = Linear(8, 1, true, 7)
-  const params = [...fc1.parameters(), ...fc2.parameters()]
-  const opt = AdamW(params, 0.08, 0.9, 0.999, 1e-8, 0.01)
-  const xs = randn([4, 2], 1, 0.5, false)
-  xs.data = [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]
-  const ys = randn([4, 1], 2, 0.5, false)
-  ys.data = [0.0, 1.0, 1.0, 0.0]
+  return safeExecute(() => {
+    const fc1 = Linear(2, 8, true, 42)
+    const fc2 = Linear(8, 1, true, 7)
+    const params = [...fc1.parameters(), ...fc2.parameters()]
+    const opt = AdamW(params, 0.08, 0.9, 0.999, 1e-8, 0.01)
+    const xs = randn([4, 2], 1, 0.5, false)
+    xs.data = [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]
+    const ys = randn([4, 1], 2, 0.5, false)
+    ys.data = [0.0, 1.0, 1.0, 0.0]
 
-  let initLoss = 0.0
-  let finalLoss = 0.0
-  for (let step = 0; step < 60; step = step + 1) {
-    opt.zeroGrad()
-    const h = fc1.forward(xs).tanh()
-    const pred = fc2.forward(h).sigmoid()
-    const diff = pred.sub(ys)
-    const loss = diff.mul(diff).mean()
-    if (step === 0) initLoss = loss.item()
-    finalLoss = loss.item()
-    loss.backward()
-    opt.step()
-  }
-  const out = fc2.forward(fc1.forward(xs).tanh()).sigmoid()
-  return finishResult(t0, [
-    `init_loss=${fmt(initLoss, 4)} final_loss=${fmt(finalLoss, 4)}`,
-    `xor_preds=[${fmt(out.data[0], 3)}, ${fmt(out.data[1], 3)}, ${fmt(out.data[2], 3)}, ${fmt(out.data[3], 3)}]`,
-  ])
+    let initLoss = 0.0
+    let finalLoss = 0.0
+    for (let step = 0; step < 60; step = step + 1) {
+      opt.zeroGrad()
+      const h = fc1.forward(xs).tanh()
+      const pred = fc2.forward(h).sigmoid()
+      const diff = pred.sub(ys)
+      const loss = diff.mul(diff).mean()
+      if (step === 0) initLoss = loss.item()
+      finalLoss = loss.item()
+      loss.backward()
+      opt.step()
+    }
+    const out = fc2.forward(fc1.forward(xs).tanh()).sigmoid()
+    return [
+      `init_loss=${fmt(initLoss, 4)} final_loss=${fmt(finalLoss, 4)}`,
+      `xor_preds=[${fmt(out.data[0], 3)}, ${fmt(out.data[1], 3)}, ${fmt(out.data[2], 3)}, ${fmt(out.data[3], 3)}]`,
+    ]
+  })
 }
 
 /**
@@ -181,6 +204,14 @@ export func executeHomeQuickstartLive() {
  */
 export func executeExampleLive(exampleId) {
   const t0 = nowMs()
+  try {
+    return executeExampleLiveInner(t0, exampleId)
+  } catch (err) {
+    return failResult(t0, err)
+  }
+}
+
+func executeExampleLiveInner(t0, exampleId) {
   if (exampleId === "01_autograd_mlp") {
     const r = webDemoMlpXor(60, 0.08, 0.5, 0.5)
     return finishResult(t0, [`init_loss=${fmt(r[0], 4)} final_loss=${fmt(r[1], 5)} pred=${fmt(r[2], 4)}`])
@@ -273,6 +304,14 @@ export func executeExampleLive(exampleId) {
  */
 export func executeReferenceLive(modId, symName) {
   const t0 = nowMs()
+  try {
+    return executeReferenceLiveInner(t0, modId, symName)
+  } catch (err) {
+    return failResult(t0, err)
+  }
+}
+
+func executeReferenceLiveInner(t0, modId, symName) {
   const key = symName ? `${modId}.${symName}` : modId
 
   if (modId === "mod" || modId === "device" || modId === "native-backend" || modId === "context") {

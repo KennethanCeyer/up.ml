@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { trackCodeRun } from '../lib/analytics.upx'
 
 const SIZE = 260
 const H_DIM = 10
@@ -203,14 +204,85 @@ export func MlpTrainDemo({ theme }) {
     }
 
     const stepOnce = () => {
-        trainSteps(modelRef.current, ptsRef.current, 10)
-        draw()
-        setStats({
-            epoch: modelRef.current.epoch,
-            loss: modelRef.current.loss,
-            acc: modelRef.current.acc,
-            count: ptsRef.current.length,
-        })
+        const t0 = typeof performance !== "undefined" ? performance.now() : Date.now()
+        try {
+            trainSteps(modelRef.current, ptsRef.current, 10)
+            draw()
+            setStats({
+                epoch: modelRef.current.epoch,
+                loss: modelRef.current.loss,
+                acc: modelRef.current.acc,
+                count: ptsRef.current.length,
+            })
+            const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)
+            trackCodeRun({
+                site: "up.ml",
+                surface: "docs_live",
+                preset: "mlp_demo_step_" + preset,
+                modified: false,
+                codeLines: 0,
+                ok: true,
+                engine: "up.ml (browser)",
+                elapsedMs: Number(dt.toFixed(1)),
+            })
+        } catch (err) {
+            const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)
+            trackCodeRun({
+                site: "up.ml",
+                surface: "docs_live",
+                preset: "mlp_demo_step_" + preset,
+                modified: false,
+                codeLines: 0,
+                ok: false,
+                engine: "up.ml (browser)",
+                elapsedMs: Number(dt.toFixed(1)),
+                error: String(err && err.message ? err.message : err),
+            })
+        }
+    }
+
+    const handleToggleTrain = () => {
+        if running {
+            setRunning(false)
+            return
+        }
+        const t0 = typeof performance !== "undefined" ? performance.now() : Date.now()
+        try {
+            trainSteps(modelRef.current, ptsRef.current, 4)
+            draw()
+            setStats({
+                epoch: modelRef.current.epoch,
+                loss: modelRef.current.loss,
+                acc: modelRef.current.acc,
+                count: ptsRef.current.length,
+            })
+            setRunning(true)
+            const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)
+            trackCodeRun({
+                site: "up.ml",
+                surface: "docs_live",
+                preset: "mlp_demo_train_" + preset,
+                modified: false,
+                codeLines: 0,
+                ok: true,
+                engine: "up.ml (browser)",
+                elapsedMs: Number(dt.toFixed(1)),
+            })
+        } catch (err) {
+            const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)
+            setRunning(false)
+            trackCodeRun({
+                site: "up.ml",
+                surface: "docs_live",
+                preset: "mlp_demo_train_" + preset,
+                modified: false,
+                codeLines: 0,
+                ok: false,
+                engine: "up.ml (browser)",
+                elapsedMs: Number(dt.toFixed(1)),
+                error: String(err && err.message ? err.message : err),
+            })
+        }
     }
 
     return <div className="ml-lab-split">
@@ -235,10 +307,10 @@ export func MlpTrainDemo({ theme }) {
             </div>
 
             <div className="ml-lab-toolbar" style={{ marginTop: 16 }}>
-                <button type="button" className={running ? "ml-chip is-active" : "ml-chip"} onClick={() => setRunning(!running)}>
+                <button type="button" className={running ? "ml-chip is-active" : "ml-chip"} onClick={handleToggleTrain} data-ga-event="code_run" data-ga-site="up.ml" data-ga-surface="docs_live">
                     {running ? "Pause" : "Train"}
                 </button>
-                <button type="button" className="ml-chip" onClick={stepOnce}>+10 Steps</button>
+                <button type="button" className="ml-chip" onClick={stepOnce} data-ga-event="code_run" data-ga-site="up.ml" data-ga-surface="docs_live">+10 Steps</button>
                 <button type="button" className="ml-chip" onClick={() => loadPreset(preset)}>Reset</button>
             </div>
 

@@ -312,17 +312,21 @@ try {
   await new Promise((r) => setTimeout(r, 450));
   const navAudit = await cdp.eval(`(() => {
     const links = Array.from(document.querySelectorAll('header nav a')).map(a => a.textContent.trim()).filter(Boolean);
-    return { links };
+    const hasManualPageViewConfig = document.documentElement.innerHTML.includes('send_page_view: false');
+    const gaRunBtnCount = document.querySelectorAll('[data-ga-event="code_run"][data-ga-site="up.ml"][data-ga-surface]').length;
+    return { links, hasManualPageViewConfig, gaRunBtnCount };
   })()`);
   const expectedNav = ["Docs", "Playground", "Examples", "Reference", "Benchmarks", "up"];
   const navOk =
     navAudit.links.length === expectedNav.length &&
-    expectedNav.every((lbl, idx) => navAudit.links[idx] === lbl);
+    expectedNav.every((lbl, idx) => navAudit.links[idx] === lbl) &&
+    navAudit.hasManualPageViewConfig &&
+    navAudit.gaRunBtnCount >= 1;
   if (!navOk) {
     failures++;
-    console.error("FAIL Header Navigation Hierarchy:", JSON.stringify({ got: navAudit.links, expected: expectedNav }));
+    console.error("FAIL Header Navigation & GA4 Config Audit:", JSON.stringify({ got: navAudit, expected: expectedNav }));
   } else {
-    console.log(`PASS Header Navigation Hierarchy — ${navAudit.links.join(" | ")} (0 duplicate menus)`);
+    console.log(`PASS Header Navigation & GA4 Config — ${navAudit.links.join(" | ")} (send_page_view:false, ${navAudit.gaRunBtnCount} GA4 run triggers)`);
   }
 
   for (const vp of viewports) {
@@ -867,10 +871,19 @@ try {
       const blocks = Array.from(document.querySelectorAll('.code-block'));
       let missingRun = 0;
       let missingOut = 0;
+      let missingGa = 0;
       for (const b of blocks) {
         const title = (b.querySelector('.code-title')?.textContent || '').trim();
         if (title.endsWith('.sh') || title === 'terminal' || title === 'upkg.toml') continue;
-        if (!b.querySelector('.code-run-btn')) missingRun++;
+        const runBtn = b.querySelector('.code-run-btn');
+        if (!runBtn) missingRun++;
+        else if (
+          runBtn.getAttribute('data-ga-event') !== 'code_run' ||
+          runBtn.getAttribute('data-ga-site') !== 'up.ml' ||
+          !runBtn.getAttribute('data-ga-surface')
+        ) {
+          missingGa++;
+        }
         if (!b.querySelector('.code-output')) missingOut++;
       }
       // Click first Run button and verify live output + elapsed ms + Re-run + Reset
@@ -892,7 +905,7 @@ try {
           resetOk = Boolean(!document.querySelector('.code-output-live') && document.querySelector('.code-output-verified'));
         }
       }
-      return { totalBlocks: blocks.length, missingRun, missingOut, liveOk, resetOk };
+      return { totalBlocks: blocks.length, missingRun, missingOut, missingGa, liveOk, resetOk };
     })()`);
     const errs = cdp.events.filter(
       (e) =>
@@ -904,13 +917,14 @@ try {
       cbRes.totalBlocks >= 1 &&
       cbRes.missingRun === 0 &&
       cbRes.missingOut === 0 &&
+      cbRes.missingGa === 0 &&
       cbRes.liveOk &&
       cbRes.resetOk;
     if (!cbOk) {
       failures++;
       console.error(`FAIL CodeBlock Run+Output (${sp.name} ${sp.route}):`, JSON.stringify({ errs: errs.length, cbRes }));
     } else {
-      console.log(`PASS CodeBlock Run+Output (${sp.name.padEnd(17)}) — ${cbRes.totalBlocks} block(s), 0 copy-only, live Run+Re-run+Reset OK`);
+      console.log(`PASS CodeBlock Run+Output (${sp.name.padEnd(17)}) — ${cbRes.totalBlocks} block(s), 0 copy-only, data-ga-* OK, live Run+Re-run+Reset OK`);
     }
   }
 

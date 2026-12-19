@@ -20,6 +20,7 @@ import { PLAYGROUND_SECTIONS, PlaygroundPage, resolvePlaygroundSection } from '.
 import { ReferencePage } from './pages/ReferencePage.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 import { BrandMark } from './components/BrandMark.upx'
+import { trackPageView } from './lib/analytics.upx'
 
 export func getRouteMeta(route) {
   const p = normalizePath(route);
@@ -156,7 +157,9 @@ export func App({ initialPath }) {
 
   useEffect(() => {
     if (typeof document === "undefined") return;
-    document.title = getRouteMeta(route).title;
+    const meta = getRouteMeta(route);
+    document.title = meta.title;
+    trackPageView(route, meta);
   }, [route]);
 
   const toggleTheme = () => {

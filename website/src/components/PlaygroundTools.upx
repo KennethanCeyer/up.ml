@@ -3,6 +3,7 @@ import { SegmentedControl } from 'wrapup'
 import { CodeBlock } from './CodeBlock.upx'
 import { ParamSlider as StepSlider } from './ParamSlider.upx'
 import { executePlaygroundLlmConfigLive, executePlaygroundTrainLive } from '../lib/snippetRunner.upx'
+import { trackCodeRun } from '../lib/analytics.upx'
 
 const TASK_OPTS = [
   { value: "xor", label: "XOR 2D Boundary" },
@@ -259,9 +260,75 @@ export func OptimizerLabCard({ onStatus }) {
     handleReset(nextTask);
   };
 
+  const handleToggleRun = () => {
+    if (running) {
+      setRunning(false);
+      return;
+    }
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+    try {
+      const next = trainEpochs(net, 6, optKind, lrVal, schedKind);
+      const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
+      setNet(next);
+      setRunning(true);
+      trackCodeRun({
+        site: "up.ml",
+        surface: "playground",
+        preset: `optimizer_train_${task}_${optKind}`,
+        modified: false,
+        codeLines: 0,
+        ok: true,
+        engine: "up.ml (browser)",
+        elapsedMs: Number(dt.toFixed(1)),
+      });
+    } catch (err) {
+      const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
+      setRunning(false);
+      trackCodeRun({
+        site: "up.ml",
+        surface: "playground",
+        preset: `optimizer_train_${task}_${optKind}`,
+        modified: false,
+        codeLines: 0,
+        ok: false,
+        engine: "up.ml (browser)",
+        elapsedMs: Number(dt.toFixed(1)),
+        error: String(err && err.message ? err.message : err),
+      });
+    }
+  };
+
   const handleStep = () => {
-    setNet((prev) => trainEpochs(prev, 15, optKind, lrVal, schedKind));
-    if (onStatus) onStatus(`Stepped Optimizer Lab +15 epochs (${optKind.toUpperCase()}).`);
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+    try {
+      const next = trainEpochs(net, 15, optKind, lrVal, schedKind);
+      const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
+      setNet(next);
+      if (onStatus) onStatus(`Stepped Optimizer Lab +15 epochs (${optKind.toUpperCase()}).`);
+      trackCodeRun({
+        site: "up.ml",
+        surface: "playground",
+        preset: `optimizer_step_${task}_${optKind}`,
+        modified: false,
+        codeLines: 0,
+        ok: true,
+        engine: "up.ml (browser)",
+        elapsedMs: Number(dt.toFixed(1)),
+      });
+    } catch (err) {
+      const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
+      trackCodeRun({
+        site: "up.ml",
+        surface: "playground",
+        preset: `optimizer_step_${task}_${optKind}`,
+        modified: false,
+        codeLines: 0,
+        ok: false,
+        engine: "up.ml (browser)",
+        elapsedMs: Number(dt.toFixed(1)),
+        error: String(err && err.message ? err.message : err),
+      });
+    }
   };
 
   const trainMetric = useMemo(() => {
@@ -404,11 +471,25 @@ ${schedKind === "cosine" ? "        opt.lr = sched.step()\n" : ""}        opt.st
             valueFormatter={(v) => (v / 100).toFixed(2)}
           />
           <div className="ml-cta-row">
-            <button type="button" className="ml-btn ml-btn-primary" onClick={() => setRunning((r) => !r)}>
+            <button
+              type="button"
+              className="ml-btn ml-btn-primary"
+              onClick={handleToggleRun}
+              data-ga-event="code_run"
+              data-ga-site="up.ml"
+              data-ga-surface="playground"
+            >
               <i className={running ? "ri-pause-line" : "ri-play-line"} aria-hidden="true" />
               <span>{running ? "Pause" : "Train Live"}</span>
             </button>
-            <button type="button" className="ml-btn ml-btn-secondary" onClick={handleStep}>
+            <button
+              type="button"
+              className="ml-btn ml-btn-secondary"
+              onClick={handleStep}
+              data-ga-event="code_run"
+              data-ga-site="up.ml"
+              data-ga-surface="playground"
+            >
               <i className="ri-skip-forward-line" aria-hidden="true" />
               <span>Step (+15)</span>
             </button>
@@ -510,6 +591,8 @@ ${schedKind === "cosine" ? "        opt.lr = sched.step()\n" : ""}        opt.st
         runnable={true}
         output={trainVerifiedOutput}
         verifiedLabel="verified with up.ml (CLI parity)"
+        gaSurface="playground"
+        gaPreset={`optimizer_${task}_${optKind}`}
         onExecute={() => executePlaygroundTrainLive(task, optKind, schedKind, lrVal)}
       />
     </div>
@@ -677,6 +760,8 @@ func main() {
         runnable={true}
         output={llmVerifiedOutput}
         verifiedLabel="verified with up.ml (CLI parity)"
+        gaSurface="playground"
+        gaPreset={`llm_vram_${family}_${precision}`}
         onExecute={() => executePlaygroundLlmConfigLive(family, precision, loraRank, llmCalc.spec)}
       />
     </div>

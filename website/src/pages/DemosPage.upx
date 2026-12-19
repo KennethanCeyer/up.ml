@@ -26,6 +26,7 @@ import {
   webDemoUpGraphHex,
   webDemoUpGraphRuntime,
 } from '../../../src/web_demos.up'
+import { trackCodeRun } from '../lib/analytics.upx'
 
 const LLM_VOCAB = [
   "up", "ml", "runs", "native", "tensors", "fast", "on", "web",
@@ -137,6 +138,39 @@ func timedRun(fn) {
   const data = fn();
   const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
   return { data, ms: Math.max(0.01, t1 - t0) };
+}
+
+func runPlaygroundTracked(preset, fn) {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  try {
+    const res = fn();
+    const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
+    trackCodeRun({
+      site: "up.ml",
+      surface: "playground",
+      preset: preset,
+      modified: false,
+      codeLines: 0,
+      ok: true,
+      engine: "up.ml (uptrans ES2022)",
+      elapsedMs: Number(dt.toFixed(1)),
+    });
+    return res;
+  } catch (err) {
+    const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0);
+    trackCodeRun({
+      site: "up.ml",
+      surface: "playground",
+      preset: preset,
+      modified: false,
+      codeLines: 0,
+      ok: false,
+      engine: "up.ml (uptrans ES2022)",
+      elapsedMs: Number(dt.toFixed(1)),
+      error: String(err && err.message ? err.message : err),
+    });
+    return null;
+  }
 }
 
 func LiveProgressBar({ label, value, max, meta, running = false }) {
@@ -613,8 +647,10 @@ export func SimpleCnnDemoCard({ onStatus }) {
   };
 
   const handleRetrainCnn = () => {
-    const st = trainCnnStep(5);
-    onStatus(`SimpleCnn trained to epoch ${st.ep} (loss ${st.loss.toFixed(4)}, acc ${(st.acc * 100).toFixed(0)}%).`);
+    const st = runPlaygroundTracked("simple_cnn_train_5ep", () => trainCnnStep(5));
+    if (st) {
+      onStatus(`SimpleCnn trained to epoch ${st.ep} (loss ${st.loss.toFixed(4)}, acc ${(st.acc * 100).toFixed(0)}%).`);
+    }
   };
 
   const handleResetCnn = () => {
@@ -756,14 +792,21 @@ export func SimpleCnnDemoCard({ onStatus }) {
               <button
                 type="button"
                 className="ml-chip is-active"
+                data-ga-event="code_run"
+                data-ga-site="up.ml"
+                data-ga-surface="playground"
                 onClick={() => {
-                  if (cnnStats.epochs >= 30) {
-                    const sess = new WebCnnSession(101);
-                    const res = timedRun(() => sess.train(1));
-                    cnnSessionRef.current = sess;
-                    setCnnStats({ epochs: Math.trunc(res.data[2]), loss: res.data[0], acc: res.data[1], trainMs: res.ms });
-                    setCnnHistory([{ ep: Math.trunc(res.data[2]), loss: res.data[0] }]);
-                  }
+                  runPlaygroundTracked("simple_cnn_auto_train", () => {
+                    if (cnnStats.epochs >= 30) {
+                      const sess = new WebCnnSession(101);
+                      const res = timedRun(() => sess.train(1));
+                      cnnSessionRef.current = sess;
+                      setCnnStats({ epochs: Math.trunc(res.data[2]), loss: res.data[0], acc: res.data[1], trainMs: res.ms });
+                      setCnnHistory([{ ep: Math.trunc(res.data[2]), loss: res.data[0] }]);
+                      return res;
+                    }
+                    return trainCnnStep(1);
+                  });
                   setCnnPlaying(true);
                   onStatus("Started live SimpleCnn epoch-by-epoch training.");
                 }}
@@ -782,7 +825,17 @@ export func SimpleCnnDemoCard({ onStatus }) {
               >
                 Stop
               </button>
-              <button type="button" className="ml-chip" onClick={handleRetrainCnn} disabled={cnnPlaying}>+5 Epochs</button>
+              <button
+                type="button"
+                className="ml-chip"
+                onClick={handleRetrainCnn}
+                disabled={cnnPlaying}
+                data-ga-event="code_run"
+                data-ga-site="up.ml"
+                data-ga-surface="playground"
+              >
+                +5 Epochs
+              </button>
               <button type="button" className="ml-chip" onClick={handleResetCnn}>Reset</button>
             </div>
             <LiveProgressBar
@@ -940,7 +993,12 @@ export func NeuralMlpSeqTab({ onStatus }) {
             <button
               type="button"
               className="ml-chip is-active"
+              data-ga-event="code_run"
+              data-ga-site="up.ml"
+              data-ga-surface="playground"
               onClick={() => {
+                const nextEp = xorEp >= 110 ? 10 : xorEp;
+                runPlaygroundTracked("mlp_xor_train_live", () => webDemoMlpXor(nextEp, xorLrRaw / 100, xorX0 / 10, xorX1 / 10));
                 if (xorEp >= 110) setXorEp(10);
                 setXorPlaying(true);
                 onStatus("Started Autograd MLP XOR training animation.");
@@ -1029,7 +1087,12 @@ export func NeuralMlpSeqTab({ onStatus }) {
             <button
               type="button"
               className="ml-chip is-active"
+              data-ga-event="code_run"
+              data-ga-site="up.ml"
+              data-ga-surface="playground"
               onClick={() => {
+                const nextEp = sinEp >= 110 ? 10 : sinEp;
+                runPlaygroundTracked("mlp_sine_train_live", () => webDemoMlpSine(nextEp, 0.05, sinX / 10));
                 if (sinEp >= 110) {
                   setSinEp(10);
                   setSinHistory([]);
@@ -1138,9 +1201,14 @@ export func NeuralMlpSeqTab({ onStatus }) {
           <button
             type="button"
             className="ml-btn ml-btn-primary"
+            data-ga-event="code_run"
+            data-ga-site="up.ml"
+            data-ga-surface="playground"
             onClick={() => {
-              setSeqSeed((s) => s + 7);
-              onStatus(`Resampled Sequential.train() Dropout pass (seed=${seqSeed + 7}).`);
+              const nextSeed = seqSeed + 7;
+              runPlaygroundTracked("sequential_resample", () => webDemoSequentialInferLive(seqIn0 / 10, seqIn1 / 10, 0.7, -0.2, seqDropRaw / 100, nextSeed));
+              setSeqSeed(nextSeed);
+              onStatus(`Resampled Sequential.train() Dropout pass (seed=${nextSeed}).`);
             }}
           >
             <i className="ri-shuffle-line" aria-hidden="true" />
@@ -1443,9 +1511,16 @@ export func LlmDemosTab({ onStatus }) {
           <button
             type="button"
             className="ml-btn ml-btn-primary"
+            data-ga-event="code_run"
+            data-ga-site="up.ml"
+            data-ga-surface="playground"
             onClick={() => {
-              setLlmSeed((s) => s + 1);
-              onStatus(`Resampled LLM decoding with seed=${llmSeed + 1}.`);
+              const nextSeed = llmSeed + 1;
+              runPlaygroundTracked("llm_resample_" + String(llmFamily), () =>
+                webDemoLlmGenerate(Number(llmFamily), promptIds, llmMaxNew, llmTemp / 10, llmTopK, llmTopP / 100, nextSeed)
+              );
+              setLlmSeed(nextSeed);
+              onStatus(`Resampled LLM decoding with seed=${nextSeed}.`);
             }}
           >
             <i className="ri-shuffle-line" aria-hidden="true" />
@@ -1455,7 +1530,13 @@ export func LlmDemosTab({ onStatus }) {
             type="button"
             className="ml-btn ml-btn-secondary"
             disabled={streaming}
+            data-ga-event="code_run"
+            data-ga-site="up.ml"
+            data-ga-surface="playground"
             onClick={() => {
+              runPlaygroundTracked("llm_stream_decode_" + String(llmFamily), () =>
+                webDemoLlmGenerate(Number(llmFamily), promptIds, llmMaxNew, llmTemp / 10, llmTopK, llmTopP / 100, llmSeed)
+              );
               setStreamStep(0);
               setStreaming(true);
               onStatus("Started live token-by-token KV-Cache stream decode.");
@@ -1602,7 +1683,12 @@ export func PeftDemoCard({ onStatus }) {
             type="button"
             className="ml-chip is-active"
             disabled={peftPlaying}
+            data-ga-event="code_run"
+            data-ga-site="up.ml"
+            data-ga-surface="playground"
             onClick={() => {
+              const nextStep = peftSteps >= 18 ? 0 : peftSteps;
+              runPlaygroundTracked("peft_animate_adapt", () => webDemoPeftAdaptersLive(peftRank, peftAlpha, nextStep, peftTargetRaw / 10, 0.5));
               if (peftSteps >= 18) setPeftSteps(0);
               setPeftPlaying(true);
               onStatus("Started live LoRA/DoRA/QLoRA adaptation loop.");
@@ -1742,7 +1828,11 @@ export func RlDemosGrid({ onStatus }) {
               type="button"
               className="ml-chip is-active"
               disabled={gwPlaying}
+              data-ga-event="code_run"
+              data-ga-site="up.ml"
+              data-ga-surface="playground"
               onClick={() => {
+                runPlaygroundTracked("rl_gridworld_rollout", () => webDemoRlGridWorld(Number(rlGwAlgo), rlGwEp));
                 setGwAnimIdx(0);
                 setGwPlaying(true);
                 onStatus("Started RL GridWorld policy rollout.");

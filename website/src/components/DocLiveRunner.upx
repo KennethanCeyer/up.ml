@@ -30,11 +30,45 @@ import { GraphFormatVisualizer } from './GraphFormatVisualizer.upx'
 import { DigitDrawDemo } from './DigitDrawDemo.upx'
 import { LiveArtifactPreview } from './LiveArtifactPreview.upx'
 import { ParamSlider } from './ParamSlider.upx'
+import { trackCodeRun } from '../lib/analytics.upx'
 
 func fmt(n, digits) {
   const v = Number(n)
   if (!Number.isFinite(v)) return String(n)
   return v.toFixed(digits == null ? 4 : digits)
+}
+
+func runDocDemoTracked(preset, fn) {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now()
+  try {
+    const out = fn()
+    const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)
+    trackCodeRun({
+      site: "up.ml",
+      surface: "docs_live",
+      preset: preset,
+      modified: false,
+      codeLines: 0,
+      ok: true,
+      engine: "up.ml (uptrans ES2022)",
+      elapsedMs: Number(dt.toFixed(1)),
+    })
+    return out
+  } catch (err) {
+    const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)
+    trackCodeRun({
+      site: "up.ml",
+      surface: "docs_live",
+      preset: preset,
+      modified: false,
+      codeLines: 0,
+      ok: false,
+      engine: "up.ml (uptrans ES2022)",
+      elapsedMs: Number(dt.toFixed(1)),
+      error: String(err && err.message ? err.message : err),
+    })
+    return null
+  }
 }
 
 /**
@@ -44,6 +78,7 @@ func fmt(n, digits) {
 export func executeDocSnippetLive(liveKey) {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now()
   let lines = []
+  try {
 
   if (liveKey === "verify-install") {
     const dev = deviceAuto()
@@ -204,6 +239,16 @@ export func executeDocSnippetLive(liveKey) {
     engine: "up.ml (uptrans ES2022)",
     elapsedMs: Number(dt.toFixed(1)),
   }
+  } catch (err) {
+    const dt = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)
+    return {
+      ok: false,
+      output: "",
+      error: String(err && err.message ? err.message : err),
+      engine: "up.ml (uptrans ES2022)",
+      elapsedMs: Number(dt.toFixed(1)),
+    }
+  }
 }
 
 func LiveXorInline() {
@@ -252,7 +297,18 @@ func LiveSequentialInline() {
     <div className="docs-live-inner">
       <div className="docs-live-controls">
         <ParamSlider label="Dropout p" min={0.0} max={0.7} step={0.1} value={drop} onChange={setDrop} valueFormatter={(v) => v.toFixed(1)} />
-        <button type="button" className="ml-chip is-active" onClick={() => setSeed((s) => s + 1)}>
+        <button
+          type="button"
+          className="ml-chip is-active"
+          data-ga-event="code_run"
+          data-ga-site="up.ml"
+          data-ga-surface="docs_live"
+          onClick={() => {
+            const nextSeed = seed + 1
+            runDocDemoTracked("sequential_resample", () => webDemoSequentialInferLive(0.6, -0.3, 0.9, -0.5, drop, nextSeed))
+            setSeed(nextSeed)
+          }}
+        >
           Resample Train Pass (seed={seed})
         </button>
       </div>
@@ -299,7 +355,20 @@ func LiveLlmInline() {
             {name}
           </button>
         ))}
-        <button type="button" className="ml-chip" onClick={() => setSeed((s) => s + 1)}>Reseed ({seed})</button>
+        <button
+          type="button"
+          className="ml-chip"
+          data-ga-event="code_run"
+          data-ga-site="up.ml"
+          data-ga-surface="docs_live"
+          onClick={() => {
+            const nextSeed = seed + 1
+            runDocDemoTracked("llm_reseed_" + String(family), () => webDemoLlmGenerate(family, [0, 1, 2], 6, temp, 8, 0.95, nextSeed))
+            setSeed(nextSeed)
+          }}
+        >
+          Reseed ({seed})
+        </button>
       </div>
       <div className="docs-live-controls">
         <ParamSlider label="Temperature" min={0.2} max={1.6} step={0.1} value={temp} onChange={setTemp} valueFormatter={(v) => v.toFixed(1)} />
@@ -408,7 +477,18 @@ func LiveUpGraphInline() {
     <div className="docs-live-inner">
       <div className="ml-lab-toolbar" style={{ marginBottom: 12 }}>
         {names.map((nm, idx) => (
-          <button key={nm} type="button" className={act === idx ? "ml-chip is-active" : "ml-chip"} onClick={() => setAct(idx)}>
+          <button
+            key={nm}
+            type="button"
+            className={act === idx ? "ml-chip is-active" : "ml-chip"}
+            data-ga-event="code_run"
+            data-ga-site="up.ml"
+            data-ga-surface="docs_live"
+            onClick={() => {
+              runDocDemoTracked("upgraph_fuse_" + nm.toLowerCase(), () => webDemoUpGraphRuntime(0.5, -0.3, 0.8, 0.2, idx))
+              setAct(idx)
+            }}
+          >
             Fuse MatMul+Bias+{nm}
           </button>
         ))}
