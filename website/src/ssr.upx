@@ -1,6 +1,7 @@
 import { renderToString } from 'react-dom/server'
 import { App, getRouteMeta } from './App.upx'
 import { DOC_CHAPTERS } from './data/docs.upx'
+import { referenceModules } from './data/reference.upx'
 
 export func getPrerenderRoutes() {
   const paths = [
@@ -11,6 +12,7 @@ export func getPrerenderRoutes() {
     ...DOC_CHAPTERS.map((c) => "/docs/" + c.slug),
     "/playground",
     "/reference",
+    ...referenceModules.map((m) => "/reference/" + m.id),
     "/benchmarks",
   ];
   return paths.map((p) => {

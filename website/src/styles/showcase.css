@@ -1249,3 +1249,39 @@
     outline: 2px solid var(--text-primary);
     outline-offset: 2px;
 }
+
+.ml-mnist-preview-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-canvas);
+}
+
+.ml-mnist-preview-canvas {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    image-rendering: pixelated;
+    background: var(--bg-subtle);
+}
+
+.ml-mnist-preview-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.ml-mnist-preview-title {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+

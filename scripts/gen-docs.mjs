@@ -2,6 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  REFERENCE_GROUPS,
+  MODULE_QUICKSTARTS,
+  parseSignatureTypes,
+  mergeParams,
+  buildSymbolExample,
+} from './reference-examples.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -139,6 +146,17 @@ function parseModule(meta) {
       return doc;
     };
 
+    const collectFullFuncSig = (startIdx, firstLine) => {
+      let joined = firstLine.trim();
+      let k = startIdx;
+      while (!joined.includes('{') && k + 1 < lines.length && (joined.includes('(') && !/\)\s*(?:->\s*[^\s{]+)?\s*$/.test(joined) || joined.endsWith('(') || joined.endsWith(','))) {
+        k++;
+        joined += ' ' + lines[k].trim();
+        if (k - startIdx > 18) break;
+      }
+      return joined.replace(/\s*\{.*$/, '').replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').trim();
+    };
+
     const topDecl = braceDepth === 0 && line.match(/^(enum|class|struct|func|const)\s+((?:\[\[?[A-Za-z_][A-Za-z0-9_]*\]\]?\.[A-Za-z_][A-Za-z0-9_]*)|(?:[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?))(.*)$/);
     if (topDecl) {
       const [, kind, name, rest] = topDecl;
@@ -150,6 +168,12 @@ function parseModule(meta) {
         missingDocs.push({ file: `src/${meta.file}`, line: i + 1, symbol: name, kind });
       }
 
+      const rawSig = kind === 'func' ? collectFullFuncSig(i, line) : `${kind} ${name}`;
+      const sigInfo = kind === 'func' ? parseSignatureTypes(rawSig) : { parsedParams: [], returnType: '' };
+      const mergedParams = kind === 'func' ? mergeParams(sigInfo.parsedParams, parsed.params) : parsed.params;
+      const returnType = sigInfo.returnType || '';
+      const returnsDesc = parsed.returns || (returnType && returnType !== 'nil' ? `Returns a \`${returnType}\` value.` : '');
+
       const sym = {
         id: `${meta.id}.${name}`,
         module: meta.id,
@@ -157,10 +181,11 @@ function parseModule(meta) {
         line: i + 1,
         kind,
         name,
-        signature: kind === 'func' ? `${kind} ${name}${rest.replace(/\s*\{\s*$/, '')}` : `${kind} ${name}`,
+        signature: rawSig,
         summary: parsed.summary,
-        params: parsed.params,
-        returns: parsed.returns,
+        params: mergedParams,
+        returnType,
+        returns: returnsDesc,
         example: parsed.example,
         members: [],
       };
@@ -174,10 +199,14 @@ function parseModule(meta) {
         const [, mName, mRest] = methodDecl;
         const docLines = collectDoc(i);
         const parsed = parseDocBlock(docLines);
-        const sig = `func ${mName}${mRest.replace(/\s*\{\s*$/, '')}`;
+        const sig = collectFullFuncSig(i, line);
         if (!parsed.summary) {
           missingDocs.push({ file: `src/${meta.file}`, line: i + 1, symbol: `${currentContainer.name}.${mName}`, kind: 'method' });
         }
+        const mInfo = parseSignatureTypes(sig);
+        const mParams = mergeParams(mInfo.parsedParams, parsed.params);
+        const mRetType = mInfo.returnType || '';
+        const mRetDesc = parsed.returns || (mRetType && mRetType !== 'nil' ? `Returns \`${mRetType}\`.` : '');
         currentContainer.members.push({
           id: `${meta.id}.${currentContainer.name}.${mName}`,
           name: mName,
@@ -185,8 +214,9 @@ function parseModule(meta) {
           line: i + 1,
           signature: sig,
           summary: parsed.summary,
-          params: parsed.params,
-          returns: parsed.returns,
+          params: mParams,
+          returnType: mRetType,
+          returns: mRetDesc,
           example: parsed.example,
         });
       }
@@ -200,6 +230,7 @@ function parseModule(meta) {
           signature: `${currentContainer.name}.${trimmed}`,
           summary: '',
           params: [],
+          returnType: '',
           returns: '',
           example: '',
         });
@@ -215,6 +246,18 @@ function parseModule(meta) {
         if (braceDepth === 0) currentContainer = null;
       }
     }
+  }
+
+  // Enrich class constructors & synthesize signature-accurate examples for 100% of symbols
+  for (const sym of symbols) {
+    if ((sym.kind === 'class' || sym.kind === 'struct') && sym.params.length === 0) {
+      const initM = sym.members.find((m) => m.name === 'init');
+      if (initM) {
+        sym.constructorSig = `${sym.name}${initM.signature.replace(/^func\s+init/, '')}`;
+        if (initM.params.length > 0) sym.params = initM.params;
+      }
+    }
+    sym.example = buildSymbolExample(meta, sym);
   }
 
   return { ...meta, symbols, missingDocs };
@@ -238,6 +281,12 @@ function generateMarkdown(modules, stats) {
     lines.push('');
     lines.push(`Source: \`src/${mod.file}\`. ${mod.summary}`);
     lines.push('');
+    if (MODULE_QUICKSTARTS[mod.id]) {
+      lines.push('```up');
+      lines.push(MODULE_QUICKSTARTS[mod.id]);
+      lines.push('```');
+      lines.push('');
+    }
     for (const sym of mod.symbols) {
       lines.push(`### \`${sym.signature}\``);
       lines.push('');
@@ -247,7 +296,8 @@ function generateMarkdown(modules, stats) {
         lines.push('Parameters:');
         lines.push('');
         for (const p of sym.params) {
-          lines.push(`- \`${p.name}\`: ${p.desc}`);
+          const typeTag = p.type ? ` (\`${p.type}\`)` : '';
+          lines.push(`- \`${p.name}\`${typeTag}: ${p.desc}`);
         }
         lines.push('');
       }
@@ -275,7 +325,8 @@ function generateMarkdown(modules, stats) {
             lines.push('Parameters:');
             lines.push('');
             for (const p of m.params) {
-              lines.push(`- \`${p.name}\`: ${p.desc}`);
+              const typeTag = p.type ? ` (\`${p.type}\`)` : '';
+              lines.push(`- \`${p.name}\`${typeTag}: ${p.desc}`);
             }
             lines.push('');
           }
@@ -291,20 +342,30 @@ function generateMarkdown(modules, stats) {
 }
 
 function generateUpx(modules, stats) {
-  const payload = {
-    stats,
-    modules: modules.map((m) => ({
-      id: m.id,
-      file: `src/${m.file}`,
-      title: m.title,
-      summary: m.summary,
-      symbols: m.symbols,
-    })),
-  };
+  const modGroupMap = new Map();
+  for (const grp of REFERENCE_GROUPS) {
+    for (const mid of grp.modules) modGroupMap.set(mid, grp.id);
+  }
+  for (const m of modules) {
+    if (!modGroupMap.has(m.id)) {
+      throw new Error(`gen-docs: module "${m.id}" is not assigned to any REFERENCE_GROUPS entry`);
+    }
+  }
+  const serializedMods = modules.map((m) => ({
+    id: m.id,
+    group: modGroupMap.get(m.id),
+    file: `src/${m.file}`,
+    title: m.title,
+    summary: m.summary,
+    quickstart: MODULE_QUICKSTARTS[m.id] || '',
+    symbols: m.symbols,
+  }));
+  const modLines = serializedMods.map((m) => '  ' + JSON.stringify(m)).join(',\n');
   return [
     '// Auto-generated by scripts/gen-docs.mjs from src/**/*.up docstrings. Do not edit manually.',
-    `export const referenceStats = ${JSON.stringify(payload.stats, null, 2)};`,
-    `export const referenceModules = ${JSON.stringify(payload.modules, null, 2)};`,
+    `export const referenceStats = ${JSON.stringify(stats, null, 2)};`,
+    `export const referenceGroups = ${JSON.stringify(REFERENCE_GROUPS, null, 2)};`,
+    `export const referenceModules = [\n${modLines}\n];`,
     '',
   ].join('\n');
 }

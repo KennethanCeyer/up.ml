@@ -1,47 +1,108 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { CodeBlock, HeadingAnchor, highlightCode, scrollToCurrentHash } from 'wrapup'
-import { referenceModules, referenceStats } from '../data/reference.upx'
+import { referenceGroups, referenceModules, referenceStats } from '../data/reference.upx'
 
 const KIND_FILTERS = [
-  { id: "all", label: "All kinds" },
+  { id: "all", label: "All" },
   { id: "class", label: "Classes" },
   { id: "func", label: "Functions" },
   { id: "enum", label: "Enums" },
 ];
 
-const PAGE_BATCH = 24;
-
-export func ReferencePage() {
-  const [selectedMod, setSelectedMod] = useState("all");
+export func ReferencePage({ moduleId, navigate }) {
+  const [sidebarFilter, setSidebarFilter] = useState("");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [globalQuery, setGlobalQuery] = useState("");
+  const [localQuery, setLocalQuery] = useState("");
   const [selectedKind, setSelectedKind] = useState("all");
-  const [query, setQuery] = useState("");
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_BATCH);
   const searchRef = useRef(null);
-  const deferredQuery = useDeferredValue(query);
+  const deferredGlobal = useDeferredValue(globalQuery);
+  const deferredLocal = useDeferredValue(localQuery);
 
-  // Pre-compute normalized lowercase search text once so keystrokes stay < 1ms
-  const indexedModules = useMemo(() => {
-    return referenceModules.map((mod) => ({
-      ...mod,
-      symbols: mod.symbols.map((sym) => {
+  const moduleMap = useMemo(() => {
+    const map = {};
+    for (const m of referenceModules) map[m.id] = m;
+    return map;
+  }, []);
+
+  const orderedModules = useMemo(() => {
+    const out = [];
+    for (const grp of referenceGroups) {
+      for (const mid of grp.modules) {
+        if (moduleMap[mid]) out.push(moduleMap[mid]);
+      }
+    }
+    return out;
+  }, [moduleMap]);
+
+  const activeMod = moduleId ? (moduleMap[moduleId] || null) : null;
+  const activeGroup = activeMod
+    ? referenceGroups.find((g) => g.id === activeMod.group) || null
+    : null;
+
+  const navOrderIdx = activeMod
+    ? orderedModules.findIndex((m) => m.id === activeMod.id)
+    : -1;
+  const prevMod = navOrderIdx > 0 ? orderedModules[navOrderIdx - 1] : null;
+  const nextMod = navOrderIdx >= 0 && navOrderIdx + 1 < orderedModules.length
+    ? orderedModules[navOrderIdx + 1]
+    : null;
+
+  // Pre-index all symbols once for instant <1ms global search
+  const globalIndex = useMemo(() => {
+    const out = [];
+    for (const mod of orderedModules) {
+      for (const sym of mod.symbols) {
         const memText = (sym.members || [])
           .map((mem) => `${mem.name} ${mem.summary || ""}`)
           .join(" ");
-        return {
-          ...sym,
-          _searchText: `${mod.id} ${mod.title} ${sym.kind} ${sym.name} ${sym.signature} ${sym.summary || ""} ${memText}`.toLowerCase(),
-        };
-      }),
-    }));
-  }, []);
+        out.push({
+          modId: mod.id,
+          modTitle: mod.title,
+          sym,
+          searchText: `${mod.id} ${mod.title} ${sym.kind} ${sym.name} ${sym.signature} ${sym.summary || ""} ${memText}`.toLowerCase(),
+        });
+      }
+    }
+    return out;
+  }, [orderedModules]);
 
+  // Redirect legacy /reference#<modId>.<Symbol> hash links to /reference/<modId>#<modId>.<Symbol>
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (window.location.hash && window.location.hash.length > 1) {
-      setVisibleLimit(9999);
+    if (!moduleId && window.location.hash && window.location.hash.length > 1) {
+      const h = window.location.hash.slice(1);
+      if (h.startsWith("mod-")) {
+        const mid = h.slice(4);
+        if (moduleMap[mid] && navigate) {
+          navigate(`/reference/${mid}`);
+          return;
+        }
+      }
+      const dot = h.indexOf(".");
+      if (dot > 0) {
+        const mid = h.slice(0, dot);
+        if (moduleMap[mid] && navigate) {
+          navigate(`/reference/${mid}`, h);
+          return;
+        }
+      }
     }
-    setTimeout(() => { scrollToCurrentHash(88); }, 60);
+    if (moduleId && window.location.hash && window.location.hash.length > 1) {
+      setTimeout(() => { scrollToCurrentHash(88); }, 60);
+    }
+  }, [moduleId, moduleMap]);
 
+  // Reset per-module filters when switching pages
+  useEffect(() => {
+    setLocalQuery("");
+    setSelectedKind("all");
+    setMobileNavOpen(false);
+  }, [moduleId]);
+
+  // Keyboard "/" shortcut focuses active search input
+  useEffect(() => {
+    if (typeof window === "undefined") return;
     const onKeyDown = (e) => {
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const tag = (document.activeElement?.tagName || "").toLowerCase();
@@ -55,220 +116,553 @@ export func ReferencePage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Reset pagination when filters change (show more immediately when actively searching)
-  useEffect(() => {
-    setVisibleLimit(deferredQuery.trim() ? PAGE_BATCH * 2 : PAGE_BATCH);
-  }, [selectedMod, selectedKind, deferredQuery]);
+  const filteredSidebarGroups = useMemo(() => {
+    const q = sidebarFilter.trim().toLowerCase();
+    return referenceGroups
+      .map((grp) => {
+        const mods = grp.modules
+          .map((id) => moduleMap[id])
+          .filter((m) => {
+            if (!m) return false;
+            if (!q) return true;
+            return (
+              m.id.toLowerCase().includes(q) ||
+              m.title.toLowerCase().includes(q) ||
+              m.summary.toLowerCase().includes(q) ||
+              grp.title.toLowerCase().includes(q)
+            );
+          });
+        return { ...grp, resolvedModules: mods };
+      })
+      .filter((g) => g.resolvedModules.length > 0);
+  }, [sidebarFilter, moduleMap]);
 
-  const filtered = useMemo(() => {
-    const q = deferredQuery.trim().toLowerCase();
+  const globalResults = useMemo(() => {
+    const q = deferredGlobal.trim().toLowerCase();
+    if (!q) return [];
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const matches = [];
+    for (const item of globalIndex) {
+      if (tokens.every((t) => item.searchText.includes(t))) {
+        matches.push(item);
+        if (matches.length >= 60) break;
+      }
+    }
+    return matches;
+  }, [globalIndex, deferredGlobal]);
+
+  const activeModSymbols = useMemo(() => {
+    if (!activeMod) return [];
+    const q = deferredLocal.trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
-    const mods = [];
-    let totalSymbols = 0;
+    return activeMod.symbols.filter((sym) => {
+      if (selectedKind !== "all" && sym.kind !== selectedKind) return false;
+      if (tokens.length === 0) return true;
+      const memText = (sym.members || []).map((m) => `${m.name} ${m.summary || ""}`).join(" ");
+      const hay = `${sym.kind} ${sym.name} ${sym.signature} ${sym.summary || ""} ${memText}`.toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    });
+  }, [activeMod, selectedKind, deferredLocal]);
 
-    for (const m of indexedModules) {
-      if (selectedMod !== "all" && m.id !== selectedMod) continue;
-      const syms = m.symbols.filter((s) => {
-        if (selectedKind !== "all" && s.kind !== selectedKind) return false;
-        if (tokens.length === 0) return true;
-        return tokens.every((tok) => s._searchText.includes(tok));
-      });
-      if (syms.length > 0) {
-        totalSymbols += syms.length;
-        mods.push({ ...m, symbols: syms });
-      }
+  const go = (e, href, hash) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (navigate) {
+      navigate(href, hash);
+    } else if (typeof window !== "undefined") {
+      window.location.href = hash ? `${href}#${hash}` : href;
     }
-    return { mods, totalSymbols };
-  }, [indexedModules, selectedMod, selectedKind, deferredQuery]);
-
-  const displayedModules = useMemo(() => {
-    const out = [];
-    let remaining = visibleLimit;
-    let shownCount = 0;
-    for (const mod of filtered.mods) {
-      if (remaining <= 0) break;
-      const slice = mod.symbols.slice(0, remaining);
-      if (slice.length > 0) {
-        out.push({ ...mod, symbols: slice });
-        remaining -= slice.length;
-        shownCount += slice.length;
-      }
-    }
-    return { mods: out, shownCount };
-  }, [filtered.mods, visibleLimit]);
-
-  const hasActiveFilter = selectedMod !== "all" || selectedKind !== "all" || query.trim().length > 0;
-  const remainingSymbols = Math.max(0, filtered.totalSymbols - displayedModules.shownCount);
-  const isStale = query !== deferredQuery;
-
-  const clearAllFilters = () => {
-    setQuery("");
-    setSelectedMod("all");
-    setSelectedKind("all");
-    setVisibleLimit(PAGE_BATCH);
-    if (searchRef.current) searchRef.current.focus();
   };
 
-  return (
-    <div className="ml-page">
-      <h1 className="ml-h1">API Reference</h1>
+  const sampleImports = useMemo(() => {
+    if (!activeMod) return "";
+    const names = activeMod.symbols
+      .filter((s) => !s.name.includes(".") && !s.name.startsWith("extUpml"))
+      .slice(0, 5)
+      .map((s) => s.name);
+    if (names.length === 0) return `import * from up.ml`;
+    return `import { ${names.join(", ")} } from up.ml`;
+  }, [activeMod]);
 
-      <div className="ml-ref-controls">
-        <input
-          ref={searchRef}
-          type="search"
-          className="ml-ref-search"
-          placeholder="Filter symbols, methods, or modules... (press /)"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && query) {
-              e.preventDefault();
-              setQuery("");
-            }
-          }}
-          aria-label="Search API reference"
-        />
-        <select
-          className="ml-ref-select"
-          value={selectedMod}
-          onChange={(e) => setSelectedMod(e.target.value)}
-          aria-label="Select module"
+  const renderSidebarNav = () => (
+    <nav className="ml-ref-nav" aria-label="API Reference modules">
+      <div className="ml-ref-side-top">
+        <a
+          href="/reference"
+          className={!activeMod ? "ml-ref-side-home is-active" : "ml-ref-side-home"}
+          onClick={(e) => go(e, "/reference")}
         >
-          <option value="all">All modules ({referenceStats.moduleCount})</option>
-          {referenceModules.map((m) => (
-            <option key={m.id} value={m.id}>{m.id} ({m.symbols.length})</option>
-          ))}
-        </select>
-        {hasActiveFilter && (
-          <button type="button" className="ml-chip" onClick={clearAllFilters}>
-            Clear filters
-          </button>
+          API Reference Overview
+        </a>
+        <input
+          type="search"
+          className="ml-ref-side-filter"
+          placeholder="Filter modules..."
+          value={sidebarFilter}
+          onChange={(e) => setSidebarFilter(e.target.value)}
+          aria-label="Filter reference modules"
+        />
+      </div>
+      <div className="ml-ref-side-groups">
+        {filteredSidebarGroups.map((grp) => (
+          <div key={grp.id} className="ml-ref-side-group">
+            <div className="ml-ref-side-group-title">{grp.title}</div>
+            <ul className="ml-ref-side-list">
+              {grp.resolvedModules.map((m) => {
+                const isAct = activeMod && activeMod.id === m.id;
+                return (
+                  <li key={m.id}>
+                    <a
+                      href={`/reference/${m.id}`}
+                      aria-current={isAct ? "page" : undefined}
+                      className={isAct ? "ml-ref-side-link is-active" : "ml-ref-side-link"}
+                      onClick={(e) => go(e, `/reference/${m.id}`)}
+                    >
+                      <span className="ml-ref-side-name">{m.title}</span>
+                      <span className="ml-ref-side-count tnum">{m.symbols.length}</span>
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </nav>
+  );
+
+  return (
+    <div className="ml-ref-shell">
+      {/* Mobile/Tablet collapsible module navigator */}
+      <div className="ml-ref-mobile-bar">
+        <button
+          type="button"
+          className="ml-ref-mobile-toggle"
+          aria-expanded={mobileNavOpen}
+          onClick={() => setMobileNavOpen((prev) => !prev)}
+        >
+          <span>{activeMod ? `Module: ${activeMod.title}` : "Browse API Modules (55)"}</span>
+          <span aria-hidden="true">{mobileNavOpen ? "▲" : "▼"}</span>
+        </button>
+        {mobileNavOpen && (
+          <div className="ml-ref-mobile-drawer">
+            {renderSidebarNav()}
+          </div>
         )}
       </div>
 
-      <div className="ml-ref-kind-row" role="group" aria-label="Filter by symbol category">
-        {KIND_FILTERS.map((k) => (
-          <button
-            key={k.id}
-            type="button"
-            className={selectedKind === k.id ? "ml-chip is-active" : "ml-chip"}
-            aria-pressed={selectedKind === k.id}
-            onClick={() => setSelectedKind(k.id)}
-          >
-            {k.label}
-          </button>
-        ))}
-        <span className="ml-ref-status tnum" role="status" aria-live="polite">
-          {isStale
-            ? "Filtering..."
-            : `Showing ${displayedModules.shownCount} of ${filtered.totalSymbols} symbols across ${filtered.mods.length} module${filtered.mods.length === 1 ? "" : "s"}`}
-        </span>
-      </div>
+      {/* Desktop persistent left sidebar */}
+      <aside className="ml-ref-sidebar">
+        {renderSidebarNav()}
+      </aside>
 
-      <div className="ml-pill-row" role="tablist" aria-label="Filter by module">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={selectedMod === "all"}
-          className={selectedMod === "all" ? "ml-pill is-active" : "ml-pill"}
-          onClick={() => setSelectedMod("all")}
-        >
-          all ({referenceStats.moduleCount})
-        </button>
-        {referenceModules.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            role="tab"
-            aria-selected={selectedMod === m.id}
-            className={selectedMod === m.id ? "ml-pill is-active" : "ml-pill"}
-            onClick={() => setSelectedMod(m.id)}
-          >
-            {m.id}
-          </button>
-        ))}
-      </div>
+      {/* Center main content */}
+      <article className="ml-ref-main">
+        {!activeMod ? (
+          <div>
+            <p className="ml-eyebrow">API Reference</p>
+            <h1 className="ml-h1">up.ml Python-free ML & Deep Learning API</h1>
+            <p className="ml-lead">
+              Structured by namespace just like PyTorch: browse individual module pages for Tensor, Autograd, Neural Networks, Optimizers, DataLoader, Quantization, LLMs, and ONNX — complete with parameter types, return specs, and runnable <code>up</code> demo code.
+            </p>
 
-      {displayedModules.mods.length === 0 ? (
-        <div className="ml-demo-card" style={{ marginTop: 12 }}>
-          <p className="ml-muted" style={{ marginBottom: 12 }}>
-            No symbols matched {query ? `"${query}"` : "the current filter"}.
-          </p>
-          <button type="button" className="ml-chip is-active" onClick={clearAllFilters}>
-            Reset filters
-          </button>
-        </div>
-      ) : (
-        <>
-          {displayedModules.mods.map((mod) => (
-            <section key={mod.id} style={{ marginBottom: 44 }}>
-              <HeadingAnchor id={`mod-${mod.id}`} as="h2" title={mod.title} className="ml-h2">{mod.title}</HeadingAnchor>
-              {mod.symbols.map((sym) => (
-                <div key={sym.id} className="ml-symbol-card">
-                  <div className="ml-symbol-meta">
-                    <HeadingAnchor id={sym.id} as="h3" title={sym.name} className="ml-symbol-title">
-                      <span>{sym.kind}</span> <code>{sym.name}</code>
-                    </HeadingAnchor>
-                    <span className="tnum">{sym.file}:{sym.line}</span>
-                  </div>
-                  <div className="ml-symbol-sig">{highlightCode(sym.signature, "up")}</div>
-                  <p className="ml-muted">{sym.summary}</p>
-                  {sym.params && sym.params.length > 0 && (
-                    <div className="ml-member-list">
-                      {sym.params.map((p) => (
-                        <div key={p.name} className="ml-member-item ml-muted">
-                          <code>{p.name}</code>: {p.desc}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {sym.returns && (
-                    <p className="ml-muted" style={{ marginTop: 8 }}>
-                      <strong>Returns:</strong> {sym.returns}
-                    </p>
-                  )}
-                  {sym.example && (
-                    <div style={{ marginTop: 12 }}>
-                      <CodeBlock title="Example" lang="up" code={sym.example} />
-                    </div>
-                  )}
-                  {sym.members && sym.members.length > 0 && (
-                    <div className="ml-member-list">
-                      {sym.members.map((mem) => (
-                        <div key={mem.id} className="ml-member-item">
-                          <div className="ml-symbol-sig" style={{ fontSize: 12, marginBottom: 4 }}>
-                            {highlightCode(sym.kind === "enum" ? mem.signature : `${sym.name}.${mem.signature.replace(/^func\s+/, "")}`, "up")}
-                          </div>
-                          {mem.summary && <p className="ml-muted">{mem.summary}</p>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </section>
-          ))}
-          {remainingSymbols > 0 && (
-            <div className="ml-demo-actions" style={{ justifyContent: "center", marginTop: 8, marginBottom: 24 }}>
-              <button
-                type="button"
-                className="ml-btn ml-btn-primary"
-                onClick={() => setVisibleLimit((prev) => prev + PAGE_BATCH)}
-              >
-                Show {Math.min(PAGE_BATCH, remainingSymbols)} more ({remainingSymbols} remaining)
-              </button>
-              <button
-                type="button"
-                className="ml-btn ml-btn-secondary"
-                onClick={() => setVisibleLimit(filtered.totalSymbols)}
-              >
-                Show all ({filtered.totalSymbols})
-              </button>
+            <div className="ml-kpi-strip" style={{ marginBottom: 24 }}>
+              <div className="ml-kpi">
+                <div className="ml-kpi-val tnum">{referenceStats.moduleCount}</div>
+                <div className="ml-kpi-label">Module Pages</div>
+              </div>
+              <div className="ml-kpi">
+                <div className="ml-kpi-val tnum">{referenceStats.totalSymbols}</div>
+                <div className="ml-kpi-label">Documented Symbols</div>
+              </div>
+              <div className="ml-kpi">
+                <div className="ml-kpi-val tnum">{referenceGroups.length}</div>
+                <div className="ml-kpi-label">Topic Namespaces</div>
+              </div>
+              <div className="ml-kpi">
+                <div className="ml-kpi-val tnum">{referenceStats.coveragePct}%</div>
+                <div className="ml-kpi-label">Doc + Demo Coverage</div>
+              </div>
             </div>
+
+            <div className="ml-ref-controls">
+              <input
+                ref={searchRef}
+                type="search"
+                className="ml-ref-search"
+                placeholder="Search any class, layer, loss, optimizer, or function... (press /)"
+                value={globalQuery}
+                onChange={(e) => setGlobalQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && globalQuery) {
+                    e.preventDefault();
+                    setGlobalQuery("");
+                  }
+                }}
+                aria-label="Search all up.ml API symbols"
+              />
+              {globalQuery.trim().length > 0 && (
+                <button type="button" className="ml-chip" onClick={() => setGlobalQuery("")}>
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {deferredGlobal.trim().length > 0 ? (
+              <section className="ml-ref-search-results" aria-live="polite">
+                <p className="ml-muted tnum" style={{ marginBottom: 14 }}>
+                  {globalResults.length === 0
+                    ? `No symbols matched "${deferredGlobal}".`
+                    : `Showing ${globalResults.length} matching API symbols across all modules`}
+                </p>
+                <div className="ml-ref-result-list">
+                  {globalResults.map((item) => (
+                    <a
+                      key={item.sym.id}
+                      href={`/reference/${item.modId}#${item.sym.id}`}
+                      className="ml-ref-result-card"
+                      onClick={(e) => go(e, `/reference/${item.modId}`, item.sym.id)}
+                    >
+                      <div className="ml-ref-result-head">
+                        <span className="ml-ref-kind-badge">{item.sym.kind}</span>
+                        <code className="ml-ref-result-name">{item.sym.name}</code>
+                        <span className="ml-ref-result-mod">{item.modTitle}</span>
+                      </div>
+                      <p className="ml-muted">{item.sym.summary}</p>
+                    </a>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <div className="ml-ref-overview-groups">
+                {referenceGroups.map((grp) => (
+                  <section key={grp.id} id={`group-${grp.id}`} className="ml-ref-group-section">
+                    <HeadingAnchor id={`group-${grp.id}`} as="h2" title={grp.title} className="ml-h2">
+                      {grp.title}
+                    </HeadingAnchor>
+                    <p className="ml-muted" style={{ marginBottom: 16 }}>{grp.description}</p>
+                    <div className="ml-ref-group-grid">
+                      {grp.modules.map((mid) => {
+                        const m = moduleMap[mid];
+                        if (!m) return null;
+                        const topSyms = m.symbols.slice(0, 4);
+                        return (
+                          <a
+                            key={m.id}
+                            href={`/reference/${m.id}`}
+                            className="ml-ref-mod-card"
+                            onClick={(e) => go(e, `/reference/${m.id}`)}
+                          >
+                            <div className="ml-ref-mod-card-head">
+                              <h3 className="ml-h3" style={{ margin: 0 }}>{m.title}</h3>
+                              <span className="ml-badge-pill tnum">{m.symbols.length} APIs</span>
+                            </div>
+                            <code className="ml-ref-mod-file">{m.file}</code>
+                            <p className="ml-muted" style={{ marginTop: 8 }}>{m.summary}</p>
+                            <div className="ml-ref-mod-chips">
+                              {topSyms.map((s) => (
+                                <span key={s.id} className="ml-ref-mini-chip">{s.name}</span>
+                              ))}
+                              {m.symbols.length > 4 && (
+                                <span className="ml-ref-mini-chip">+{m.symbols.length - 4} more</span>
+                              )}
+                            </div>
+                          </a>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div>
+            {/* Breadcrumb */}
+            <nav className="ml-ref-breadcrumb" aria-label="Breadcrumb">
+              <a href="/reference" onClick={(e) => go(e, "/reference")}>Reference</a>
+              <span aria-hidden="true">/</span>
+              {activeGroup && (
+                <>
+                  <a href={`/reference#group-${activeGroup.id}`} onClick={(e) => go(e, "/reference", `group-${activeGroup.id}`)}>
+                    {activeGroup.title}
+                  </a>
+                  <span aria-hidden="true">/</span>
+                </>
+              )}
+              <span aria-current="page">{activeMod.title}</span>
+            </nav>
+
+            <div className="ml-ref-mod-header">
+              <h1 className="ml-h1" style={{ marginBottom: 10 }}>{activeMod.title}</h1>
+              <p className="ml-lead" style={{ marginBottom: 14 }}>{activeMod.summary}</p>
+              <div className="ml-badge-row">
+                <span className="ml-badge-pill">{activeMod.file}</span>
+                <span className="ml-badge-pill tnum">{activeMod.symbols.length} symbols</span>
+                {activeGroup && <span className="ml-badge-pill">{activeGroup.title}</span>}
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <CodeBlock title="Import" lang="up" code={sampleImports} />
+              </div>
+            </div>
+
+            {/* Module Quickstart Demo */}
+            {activeMod.quickstart && (
+              <section id="quickstart" className="ml-ref-section">
+                <HeadingAnchor id="quickstart" as="h2" title="Quickstart Demo" className="ml-h2">
+                  Quickstart Demo
+                </HeadingAnchor>
+                <CodeBlock title={`${activeMod.id} quickstart`} lang="up" code={activeMod.quickstart} />
+              </section>
+            )}
+
+            {/* PyTorch-style API Autosummary Table */}
+            <section id="api-summary" className="ml-ref-section">
+              <HeadingAnchor id="api-summary" as="h2" title="API Summary" className="ml-h2">
+                API Summary
+              </HeadingAnchor>
+              <div className="ml-table-wrap">
+                <table className="ml-table ml-ref-summary-table">
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th>Kind</th>
+                      <th>Description</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeMod.symbols.map((sym) => (
+                      <tr key={sym.id}>
+                        <td>
+                          <a
+                            href={`#${sym.id}`}
+                            className="ml-ref-table-link"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              const el = document.getElementById(sym.id);
+                              if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+                              if (typeof window !== "undefined") window.history.replaceState({}, "", `/reference/${activeMod.id}#${sym.id}`);
+                            }}
+                          >
+                            <code>{sym.name}</code>
+                          </a>
+                        </td>
+                        <td><span className="ml-ref-kind-badge">{sym.kind}</span></td>
+                        <td>{sym.summary}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            {/* In-module filter & detailed symbol cards */}
+            <section id="api-details" className="ml-ref-section">
+              <HeadingAnchor id="api-details" as="h2" title="API Reference" className="ml-h2">
+                API Reference
+              </HeadingAnchor>
+
+              <div className="ml-ref-controls">
+                <input
+                  ref={searchRef}
+                  type="search"
+                  className="ml-ref-search"
+                  placeholder={`Filter ${activeMod.symbols.length} symbols in ${activeMod.id}... (press /)`}
+                  value={localQuery}
+                  onChange={(e) => setLocalQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && localQuery) {
+                      e.preventDefault();
+                      setLocalQuery("");
+                    }
+                  }}
+                  aria-label={`Filter symbols in ${activeMod.title}`}
+                />
+              </div>
+
+              <div className="ml-ref-kind-row" role="group" aria-label="Filter by symbol kind">
+                {KIND_FILTERS.map((k) => (
+                  <button
+                    key={k.id}
+                    type="button"
+                    className={selectedKind === k.id ? "ml-chip is-active" : "ml-chip"}
+                    aria-pressed={selectedKind === k.id}
+                    onClick={() => setSelectedKind(k.id)}
+                  >
+                    {k.label}
+                  </button>
+                ))}
+                <span className="ml-ref-status tnum" role="status" aria-live="polite">
+                  Showing {activeModSymbols.length} of {activeMod.symbols.length} symbols
+                </span>
+              </div>
+
+              {activeModSymbols.length === 0 ? (
+                <div className="ml-demo-card">
+                  <p className="ml-muted" style={{ marginBottom: 10 }}>
+                    No symbols matched your filter in <code>{activeMod.id}</code>.
+                  </p>
+                  <button
+                    type="button"
+                    className="ml-chip is-active"
+                    onClick={() => { setLocalQuery(""); setSelectedKind("all"); }}
+                  >
+                    Reset filter
+                  </button>
+                </div>
+              ) : (
+                activeModSymbols.map((sym) => (
+                  <article key={sym.id} className="ml-symbol-card">
+                    <div className="ml-symbol-meta">
+                      <HeadingAnchor id={sym.id} as="h3" title={sym.name} className="ml-symbol-title">
+                        <span className="ml-ref-kind-badge">{sym.kind}</span> <code>{sym.name}</code>
+                      </HeadingAnchor>
+                      <span className="tnum">{sym.file}:{sym.line}</span>
+                    </div>
+
+                    <div className="ml-symbol-sig-box">
+                      {highlightCode(sym.constructorSig ? `${sym.signature}  // constructor: ${sym.constructorSig}` : sym.signature, "up")}
+                    </div>
+
+                    <p className="ml-ref-desc">{sym.summary}</p>
+
+                    {sym.params && sym.params.length > 0 && (
+                      <div className="ml-ref-subblock">
+                        <h4 className="ml-ref-subhead">
+                          {sym.kind === "class" || sym.kind === "struct" ? "Constructor Parameters" : "Parameters"}
+                        </h4>
+                        <dl className="ml-ref-param-list">
+                          {sym.params.map((p) => (
+                            <div key={p.name} className="ml-ref-param-row">
+                              <dt className="ml-ref-param-term">
+                                <code>{p.name}</code>
+                                {p.type && <span className="ml-ref-type-pill">{p.type}</span>}
+                                {p.defaultVal && <span className="ml-ref-default-pill">{"= " + p.defaultVal}</span>}
+                              </dt>
+                              <dd className="ml-ref-param-desc">{p.desc}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    )}
+
+                    {(sym.returns || sym.returnType) && (
+                      <div className="ml-ref-subblock">
+                        <h4 className="ml-ref-subhead">Returns</h4>
+                        <p className="ml-ref-return-line">
+                          {sym.returnType && <span className="ml-ref-type-pill">{sym.returnType}</span>}
+                          <span>{sym.returns || `Returns ${sym.returnType}.`}</span>
+                        </p>
+                      </div>
+                    )}
+
+                    {sym.example && (
+                      <div className="ml-ref-subblock">
+                        <h4 className="ml-ref-subhead">Example</h4>
+                        <CodeBlock title={`${sym.name} demo`} lang="up" code={sym.example} />
+                      </div>
+                    )}
+
+                    {sym.members && sym.members.length > 0 && (
+                      <div className="ml-ref-subblock">
+                        <h4 className="ml-ref-subhead">
+                          {sym.kind === "enum" ? `Variants (${sym.members.length})` : `Methods (${sym.members.length})`}
+                        </h4>
+                        {sym.kind === "enum" ? (
+                          <div className="ml-ref-enum-variants">
+                            {sym.members.map((mem) => (
+                              <code key={mem.id} id={mem.id} className="ml-ref-variant-pill">{mem.signature}</code>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="ml-member-list">
+                            {sym.members.map((mem) => (
+                              <div key={mem.id} id={mem.id} className="ml-member-item">
+                                <div className="ml-symbol-sig" style={{ fontSize: 12.5, marginBottom: 4 }}>
+                                  {highlightCode(`${sym.name}.${mem.signature.replace(/^func\s+/, "")}`, "up")}
+                                </div>
+                                {mem.summary && <p className="ml-muted">{mem.summary}</p>}
+                                {mem.params && mem.params.length > 0 && (
+                                  <div className="ml-member-params">
+                                    {mem.params.map((mp) => (
+                                      <div key={mp.name} className="ml-member-param-item">
+                                        <code>{mp.name}</code>
+                                        {mp.type && <span className="ml-ref-type-pill">{mp.type}</span>}
+                                        <span className="ml-muted">— {mp.desc}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                                {mem.returns && (
+                                  <p className="ml-muted" style={{ marginTop: 4, fontSize: 12 }}>
+                                    <strong>Returns:</strong> {mem.returnType && <span className="ml-ref-type-pill">{mem.returnType}</span>} {mem.returns}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                ))
+              )}
+            </section>
+
+            {/* Previous / Next Module Pager */}
+            <nav className="ml-ref-pager" aria-label="Module pagination">
+              {prevMod ? (
+                <a
+                  href={`/reference/${prevMod.id}`}
+                  className="ml-ref-pager-card"
+                  onClick={(e) => go(e, `/reference/${prevMod.id}`)}
+                >
+                  <span className="ml-ref-pager-dir">← Previous</span>
+                  <span className="ml-ref-pager-title">{prevMod.title}</span>
+                </a>
+              ) : <div />}
+              {nextMod ? (
+                <a
+                  href={`/reference/${nextMod.id}`}
+                  className="ml-ref-pager-card is-next"
+                  onClick={(e) => go(e, `/reference/${nextMod.id}`)}
+                >
+                  <span className="ml-ref-pager-dir">Next →</span>
+                  <span className="ml-ref-pager-title">{nextMod.title}</span>
+                </a>
+              ) : <div />}
+            </nav>
+          </div>
+        )}
+      </article>
+
+      {/* Desktop Right "On This Page" TOC */}
+      <aside className="ml-ref-toc" aria-label="On this page">
+        <div className="ml-ref-toc-inner">
+          <div className="ml-ref-toc-title">On this page</div>
+          {!activeMod ? (
+            <ul className="ml-ref-toc-list">
+              {referenceGroups.map((grp) => (
+                <li key={grp.id}>
+                  <a href={`#group-${grp.id}`} className="ml-ref-toc-link">{grp.title}</a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul className="ml-ref-toc-list">
+              {activeMod.quickstart && (
+                <li><a href="#quickstart" className="ml-ref-toc-link">Quickstart Demo</a></li>
+              )}
+              <li><a href="#api-summary" className="ml-ref-toc-link">API Summary</a></li>
+              <li><a href="#api-details" className="ml-ref-toc-link">API Reference</a></li>
+              {activeMod.symbols.map((sym) => (
+                <li key={sym.id}>
+                  <a href={`#${sym.id}`} className="ml-ref-toc-link is-symbol">{sym.name}</a>
+                </li>
+              ))}
+            </ul>
           )}
-        </>
-      )}
+        </div>
+      </aside>
     </div>
   );
 }

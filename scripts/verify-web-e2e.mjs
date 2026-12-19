@@ -199,6 +199,13 @@ try {
     "/examples/",
     "/playground/",
     "/reference/",
+    "/reference/tensor-core/",
+    "/reference/nn-modules/",
+    "/reference/losses-v2/",
+    "/reference/optim-v2/",
+    "/reference/dataloader/",
+    "/reference/quant/",
+    "/reference/onnx/",
   ];
   const auditViewports = [
     { name: "Desktop 1440x900", width: 1440, height: 900, mobile: false, scale: 1 },
@@ -428,6 +435,191 @@ try {
       console.error(`FAIL ${vp.name} (${loadMs}ms):`, JSON.stringify({ errs: errs.length, badHttp: badHttp.length, report }));
     } else {
       console.log(`PASS ${vp.name.padEnd(24)} (${loadMs}ms) — 6/6 tabs (bar ${report.tabBarHeight}px), ${report.sliderCount} sliders, ${report.progressBarCount} progressbars, skip+live+stop+reset OK, 0 ov, 0 errs`);
+    }
+  }
+
+  // =========================================================================
+  // Real Browser MNIST Digit Recognition E2E (All 0-9 Presets + Freehand Pointer Drawing)
+  // =========================================================================
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  cdp.events.length = 0;
+  await cdp.send("Page.navigate", { url: baseUrl + "/examples/" });
+  // Wait until React has hydrated AND initial preset 3 has evaluated on the canvas
+  await cdp.eval(`(async () => {
+    for (let i = 0; i < 120; i++) {
+      const p = document.querySelector('[data-testid="digit-pred"]')?.textContent?.trim();
+      if (p === "3" && document.querySelector('.ml-draw-canvas')) return true;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    return false;
+  })()`);
+
+  const mnistReport = await cdp.eval(`(async () => {
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const toolbarBtns = Array.from(document.querySelectorAll('.ml-lab-toolbar button'));
+    const predEl = () => document.querySelector('[data-testid="digit-pred"]')?.textContent?.trim();
+
+    // 1. Test all 10 preset buttons (0..9)
+    const presetResults = [];
+    for (let d = 0; d < 10; d++) {
+      const btn = toolbarBtns.find(b => b.textContent.trim() === String(d));
+      if (btn) btn.click();
+      await wait(45);
+      presetResults.push({ digit: d, pred: Number(predEl()) });
+    }
+
+    // 2. Test realistic hand-drawn pointer strokes (including narrow 4, 8, 2, 7 and open/closed styles)
+    const clearBtn = toolbarBtns.find(b => b.textContent.trim() === 'Clear');
+    const canvas = document.querySelector('.ml-draw-canvas');
+    const drawHand = async (strokes) => {
+      clearBtn.click();
+      await wait(35);
+      const rect = canvas.getBoundingClientRect();
+      for (const poly of strokes) {
+        for (let i = 0; i < poly.length; i++) {
+          const clientX = rect.left + poly[i][0] * rect.width;
+          const clientY = rect.top + poly[i][1] * rect.height;
+          if (i === 0) {
+            canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX, clientY }));
+          } else {
+            // Interpolate intermediate move events like real mouse/finger drag
+            const prev = poly[i - 1];
+            const steps = 6;
+            for (let s = 1; s <= steps; s++) {
+              const mx = rect.left + (prev[0] + (poly[i][0] - prev[0]) * (s / steps)) * rect.width;
+              const my = rect.top + (prev[1] + (poly[i][1] - prev[1]) * (s / steps)) * rect.height;
+              canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: mx, clientY: my }));
+            }
+          }
+        }
+        const last = poly[poly.length - 1];
+        canvas.dispatchEvent(new PointerEvent('pointerup', {
+          bubbles: true, pointerId: 1,
+          clientX: rect.left + last[0] * rect.width,
+          clientY: rect.top + last[1] * rect.height,
+        }));
+      }
+      await wait(55);
+      return Number(predEl());
+    };
+
+    const freehandCases = [
+      { label: "0_oval", expected: 0, strokes: [[[0.50,0.18],[0.32,0.32],[0.30,0.68],[0.50,0.82],[0.70,0.68],[0.68,0.32],[0.50,0.18]]] },
+      { label: "1_line", expected: 1, strokes: [[[0.50,0.18],[0.50,0.84]]] },
+      { label: "2_narrow", expected: 2, strokes: [[[0.34,0.28],[0.48,0.16],[0.64,0.24],[0.64,0.42],[0.48,0.62],[0.32,0.82],[0.68,0.82]]] },
+      { label: "3_curved", expected: 3, strokes: [[[0.34,0.20],[0.56,0.16],[0.68,0.30],[0.50,0.48],[0.68,0.64],[0.58,0.84],[0.34,0.80]]] },
+      { label: "4_open_narrow", expected: 4, strokes: [[[0.36,0.18],[0.34,0.52],[0.68,0.52]], [[0.60,0.18],[0.60,0.84]]] },
+      { label: "4_closed", expected: 4, strokes: [[[0.62,0.16],[0.28,0.56],[0.76,0.56]], [[0.62,0.16],[0.62,0.84]]] },
+      { label: "5_hand", expected: 5, strokes: [[[0.68,0.18],[0.34,0.18],[0.32,0.46],[0.58,0.48],[0.68,0.64],[0.56,0.82],[0.32,0.78]]] },
+      { label: "6_hand", expected: 6, strokes: [[[0.60,0.16],[0.34,0.42],[0.32,0.76],[0.54,0.84],[0.70,0.68],[0.56,0.50],[0.34,0.56]]] },
+      { label: "7_narrow", expected: 7, strokes: [[[0.32,0.18],[0.68,0.18],[0.46,0.84]]] },
+      { label: "8_two_circle_narrow", expected: 8, strokes: [[[0.50,0.18],[0.38,0.28],[0.40,0.42],[0.50,0.48],[0.62,0.42],[0.62,0.28],[0.50,0.18]], [[0.50,0.48],[0.36,0.58],[0.38,0.78],[0.50,0.84],[0.64,0.78],[0.64,0.58],[0.50,0.48]]] },
+      { label: "8_figure8", expected: 8, strokes: [[[0.50,0.16],[0.32,0.28],[0.38,0.44],[0.64,0.56],[0.68,0.74],[0.50,0.84],[0.32,0.74],[0.36,0.56],[0.62,0.44],[0.66,0.28],[0.50,0.16]]] },
+      { label: "9_hand", expected: 9, strokes: [[[0.68,0.32],[0.52,0.16],[0.32,0.28],[0.34,0.46],[0.52,0.50],[0.68,0.36],[0.64,0.84]]] },
+    ];
+    const freehandResults = [];
+    for (const tc of freehandCases) {
+      const pred = await drawHand(tc.strokes);
+      freehandResults.push({ label: tc.label, expected: tc.expected, pred, ok: pred === tc.expected });
+    }
+    return { presetResults, freehandResults };
+  })()`);
+
+  const presetOk = mnistReport.presetResults.filter(r => r.digit === r.pred).length;
+  const freehandOk = mnistReport.freehandResults.filter(r => r.ok).length;
+  if (presetOk !== 10 || freehandOk !== mnistReport.freehandResults.length) {
+    failures++;
+    console.error("FAIL MNIST Digit Demo E2E:", JSON.stringify(mnistReport));
+  } else {
+    console.log(`PASS MNIST Digit Demo E2E — presets ${presetOk}/10, freehand pointer strokes ${freehandOk}/${mnistReport.freehandResults.length} (0 bias to 1)`);
+  }
+
+  // =========================================================================
+  // PyTorch-Style Multi-Page Reference E2E (Light + Dark, Desktop + Mobile)
+  // =========================================================================
+  for (const mode of ["light", "dark"]) {
+    for (const rvp of [
+      { name: "Desktop 1440", width: 1440, height: 900, mobile: false, scale: 1 },
+      { name: "Mobile 375", width: 375, height: 812, mobile: true, scale: 3 },
+    ]) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: rvp.width,
+        height: rvp.height,
+        deviceScaleFactor: rvp.scale,
+        mobile: rvp.mobile,
+      });
+      cdp.events.length = 0;
+      await cdp.send("Page.navigate", { url: baseUrl + "/reference/" });
+      // Wait for React client bundle hydration before SPA link interaction
+      await cdp.eval(`(async () => {
+        for (let i = 0; i < 120; i++) {
+          const inp = document.querySelector('.ml-ref-search');
+          if (inp && Object.keys(inp).some(k => k.startsWith('__reactProps'))) return true;
+          await new Promise(r => setTimeout(r, 50));
+        }
+        return false;
+      })()`);
+      await cdp.eval(`(() => {
+        document.documentElement.setAttribute("data-theme", ${JSON.stringify(mode)});
+        localStorage.setItem("ml-theme", ${JSON.stringify(mode)});
+      })()`);
+      await new Promise((r) => setTimeout(r, 120));
+
+      const refCheck = await cdp.eval(`(async () => {
+        const wait = (ms) => new Promise(r => setTimeout(r, ms));
+        const ovHub = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+        const groupCount = document.querySelectorAll('.ml-ref-group-section').length;
+        const modCardCount = document.querySelectorAll('.ml-ref-mod-card').length;
+
+        // Navigate into nn-modules individual reference page
+        const nnLink = document.querySelector('a[href="/reference/nn-modules"]');
+        if (nnLink) nnLink.click();
+        await wait(200);
+        const onNnMod = window.location.pathname === '/reference/nn-modules';
+        const ovMod = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+        const hasQuickstart = Boolean(document.getElementById('quickstart'));
+        const hasSummaryTable = document.querySelectorAll('.ml-ref-summary-table tbody tr').length >= 10;
+        const exampleCodeBlocks = document.querySelectorAll('.ml-symbol-card .code-block').length;
+        const paramBlocks = document.querySelectorAll('.ml-ref-param-list').length;
+
+        // Test mobile drawer if mobile
+        let mobileDrawerOk = true;
+        if (window.innerWidth <= 1024) {
+          const toggle = document.querySelector('.ml-ref-mobile-toggle');
+          if (!toggle) mobileDrawerOk = false;
+          else {
+            toggle.click();
+            await wait(80);
+            mobileDrawerOk = Boolean(document.querySelector('.ml-ref-mobile-drawer .ml-ref-side-link'));
+            toggle.click();
+          }
+        }
+        return { ovHub, groupCount, modCardCount, onNnMod, ovMod, hasQuickstart, hasSummaryTable, exampleCodeBlocks, paramBlocks, mobileDrawerOk };
+      })()`);
+
+      const ok =
+        refCheck.ovHub <= 0 &&
+        refCheck.ovMod <= 0 &&
+        refCheck.groupCount === 8 &&
+        refCheck.modCardCount === 55 &&
+        refCheck.onNnMod &&
+        refCheck.hasQuickstart &&
+        refCheck.hasSummaryTable &&
+        refCheck.exampleCodeBlocks >= 10 &&
+        refCheck.paramBlocks >= 5 &&
+        refCheck.mobileDrawerOk;
+
+      if (!ok) {
+        failures++;
+        console.error(`FAIL Reference E2E (${rvp.name}, ${mode}):`, JSON.stringify(refCheck));
+      } else {
+        console.log(`PASS Reference E2E (${rvp.name}, ${mode.padEnd(5)}) — 8 groups, 55 mod pages, /reference/nn-modules quickstart+table+${refCheck.exampleCodeBlocks} demos+${refCheck.paramBlocks} param specs, 0 ov`);
+      }
     }
   }
   ws.close();

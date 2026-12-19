@@ -4,50 +4,216 @@ import { DIGIT_MODEL } from '../data/digitWeights.upx'
 const PAD_SIZE = 224
 const GRID = DIGIT_MODEL.grid
 
-func runDigitInference(grid) {
-    const hidden = DIGIT_MODEL.hidden
-    const classes = DIGIT_MODEL.classes
-    const w1Scale = DIGIT_MODEL.w1Scale
-    const w1 = DIGIT_MODEL.w1
-    const b1 = DIGIT_MODEL.b1
-    const w2Scale = DIGIT_MODEL.w2Scale
-    const w2 = DIGIT_MODEL.w2
-    const b2 = DIGIT_MODEL.b2
+let cachedWeights = null
 
-    const h = []
-    for (let j = 0; j < hidden; j = j + 1) {
-        let sum = b1[j]
-        for (let i = 0; i < 144; i = i + 1) {
-            sum = sum + grid[i] * w1[i * hidden + j] * w1Scale
+func decodeInt8B64(b64, scale) {
+    let bytes = null
+    if typeof atob === "function" {
+        const bin = atob(b64)
+        bytes = new Uint8Array(bin.length)
+        for (let i = 0; i < bin.length; i = i + 1) {
+            bytes[i] = bin.charCodeAt(i)
         }
-        h.push(sum > 0 ? sum : 0)
+    } else {
+        bytes = Uint8Array.from(Buffer.from(b64, "base64"))
     }
+    const out = new Float32Array(bytes.length)
+    for (let i = 0; i < bytes.length; i = i + 1) {
+        const u = bytes[i]
+        const s = u > 127 ? u - 256 : u
+        out[i] = s * scale
+    }
+    return out
+}
+
+func getDecodedWeights() {
+    if cachedWeights != null { return cachedWeights }
+    cachedWeights = {
+        w1: decodeInt8B64(DIGIT_MODEL.w1B64, DIGIT_MODEL.w1Scale),
+        b1: DIGIT_MODEL.b1,
+        w2: decodeInt8B64(DIGIT_MODEL.w2B64, DIGIT_MODEL.w2Scale),
+        b2: DIGIT_MODEL.b2,
+        w3: decodeInt8B64(DIGIT_MODEL.w3B64, DIGIT_MODEL.w3Scale),
+        b3: DIGIT_MODEL.b3,
+        w4: decodeInt8B64(DIGIT_MODEL.w4B64, DIGIT_MODEL.w4Scale),
+        b4: DIGIT_MODEL.b4,
+        w5: decodeInt8B64(DIGIT_MODEL.w5B64, DIGIT_MODEL.w5Scale),
+        b5: DIGIT_MODEL.b5,
+    }
+    return cachedWeights
+}
+
+func runDigitInference(grid) {
+    const t0 = typeof performance !== "undefined" ? performance.now() : 0
+    const m = getDecodedWeights()
+    const C1 = DIGIT_MODEL.c1
+    const C2 = DIGIT_MODEL.c2
+    const C3 = DIGIT_MODEL.c3
+    const FC1 = DIGIT_MODEL.fc1
+    const CLASSES = DIGIT_MODEL.classes
+
+    // Conv1: 1x28x28 -> C1x14x14 (k=5, s=2, p=2) + ReLU
+    const c1 = new Float32Array(C1 * 196)
+    for (let oc = 0; oc < C1; oc = oc + 1) {
+        const wOff = oc * 25
+        const bias = m.b1[oc]
+        const oOff = oc * 196
+        for (let oy = 0; oy < 14; oy = oy + 1) {
+            const iy0 = oy * 2 - 2
+            for (let ox = 0; ox < 14; ox = ox + 1) {
+                const ix0 = ox * 2 - 2
+                let sum = bias
+                for (let ky = 0; ky < 5; ky = ky + 1) {
+                    const iy = iy0 + ky
+                    if iy >= 0 && iy < 28 {
+                        const xRow = iy * 28
+                        const kRow = wOff + ky * 5
+                        for (let kx = 0; kx < 5; kx = kx + 1) {
+                            const ix = ix0 + kx
+                            if ix >= 0 && ix < 28 {
+                                sum = sum + grid[xRow + ix] * m.w1[kRow + kx]
+                            }
+                        }
+                    }
+                }
+                c1[oOff + oy * 14 + ox] = sum > 0 ? sum : 0
+            }
+        }
+    }
+
+    // MaxPool 2x2: C1x14x14 -> C1x7x7
+    const p1 = new Float32Array(C1 * 49)
+    for (let oc = 0; oc < C1; oc = oc + 1) {
+        const inBase = oc * 196
+        const outBase = oc * 49
+        for (let py = 0; py < 7; py = py + 1) {
+            const y0 = py * 2
+            for (let px = 0; px < 7; px = px + 1) {
+                const x0 = px * 2
+                const a = c1[inBase + y0 * 14 + x0]
+                const b = c1[inBase + y0 * 14 + x0 + 1]
+                const c = c1[inBase + (y0 + 1) * 14 + x0]
+                const d = c1[inBase + (y0 + 1) * 14 + x0 + 1]
+                let mv = a
+                if b > mv { mv = b }
+                if c > mv { mv = c }
+                if d > mv { mv = d }
+                p1[outBase + py * 7 + px] = mv
+            }
+        }
+    }
+
+    // Conv2: C1x7x7 -> C2x7x7 (k=3, s=1, p=1) + ReLU
+    const c2 = new Float32Array(C2 * 49)
+    for (let oc = 0; oc < C2; oc = oc + 1) {
+        const bias = m.b2[oc]
+        const oBase = oc * 49
+        const wOcBase = oc * C1 * 9
+        for (let oy = 0; oy < 7; oy = oy + 1) {
+            for (let ox = 0; ox < 7; ox = ox + 1) {
+                let sum = bias
+                for (let ic = 0; ic < C1; ic = ic + 1) {
+                    const pBase = ic * 49
+                    const kBase = wOcBase + ic * 9
+                    for (let ky = -1; ky <= 1; ky = ky + 1) {
+                        const iy = oy + ky
+                        if iy >= 0 && iy < 7 {
+                            const pRow = pBase + iy * 7
+                            const kRow = kBase + (ky + 1) * 3 + 1
+                            for (let kx = -1; kx <= 1; kx = kx + 1) {
+                                const ix = ox + kx
+                                if ix >= 0 && ix < 7 {
+                                    sum = sum + p1[pRow + ix] * m.w2[kRow + kx]
+                                }
+                            }
+                        }
+                    }
+                }
+                c2[oBase + oy * 7 + ox] = sum > 0 ? sum : 0
+            }
+        }
+    }
+
+    // Conv3: C2x7x7 -> C3x4x4 (k=3, s=2, p=1) + ReLU
+    const c3 = new Float32Array(C3 * 16)
+    for (let oc = 0; oc < C3; oc = oc + 1) {
+        const bias = m.b3[oc]
+        const oBase = oc * 16
+        const wOcBase = oc * C2 * 9
+        for (let oy = 0; oy < 4; oy = oy + 1) {
+            const iy0 = oy * 2 - 1
+            for (let ox = 0; ox < 4; ox = ox + 1) {
+                const ix0 = ox * 2 - 1
+                let sum = bias
+                for (let ic = 0; ic < C2; ic = ic + 1) {
+                    const c2Base = ic * 49
+                    const kBase = wOcBase + ic * 9
+                    for (let ky = 0; ky < 3; ky = ky + 1) {
+                        const iy = iy0 + ky
+                        if iy >= 0 && iy < 7 {
+                            const c2Row = c2Base + iy * 7
+                            const kRow = kBase + ky * 3
+                            for (let kx = 0; kx < 3; kx = kx + 1) {
+                                const ix = ix0 + kx
+                                if ix >= 0 && ix < 7 {
+                                    sum = sum + c2[c2Row + ix] * m.w3[kRow + kx]
+                                }
+                            }
+                        }
+                    }
+                }
+                c3[oBase + oy * 4 + ox] = sum > 0 ? sum : 0
+            }
+        }
+    }
+
+    // FC1: 384 -> 32 + ReLU
+    const flatLen = C3 * 16
+    const fc1 = new Float32Array(FC1)
+    for (let j = 0; j < FC1; j = j + 1) {
+        let sum = m.b4[j]
+        const wRow = j * flatLen
+        for (let i = 0; i < flatLen; i = i + 1) {
+            sum = sum + c3[i] * m.w4[wRow + i]
+        }
+        fc1[j] = sum > 0 ? sum : 0
+    }
+
+    // FC2: 32 -> 10 + Softmax
     const logits = []
     let maxL = -1e9
-    for (let c = 0; c < classes; c = c + 1) {
-        let sum = b2[c]
-        for (let j = 0; j < hidden; j = j + 1) {
-            sum = sum + h[j] * w2[j * classes + c] * w2Scale
+    for (let c = 0; c < CLASSES; c = c + 1) {
+        let sum = m.b5[c]
+        const wRow = c * FC1
+        for (let j = 0; j < FC1; j = j + 1) {
+            sum = sum + fc1[j] * m.w5[wRow + j]
         }
         logits.push(sum)
         if sum > maxL { maxL = sum }
     }
     const probs = []
     let expSum = 0
-    for (let c = 0; c < classes; c = c + 1) {
+    for (let c = 0; c < CLASSES; c = c + 1) {
         const v = Math.exp(logits[c] - maxL)
         probs.push(v)
         expSum = expSum + v
     }
     let best = 0
-    for (let c = 0; c < classes; c = c + 1) {
+    for (let c = 0; c < CLASSES; c = c + 1) {
         probs[c] = probs[c] / expSum
         if probs[c] > probs[best] { best = c }
     }
-    return { probs, best }
+    const elapsedMs = typeof performance !== "undefined" ? performance.now() - t0 : 0
+    return { probs, best, elapsedMs }
 }
 
-func extractCenteredGrid(canvas) {
+// Canonical LeCun MNIST 28x28 preprocessing:
+// 1) Tight alpha bounding box crop
+// 2) Aspect-preserving fit into 20x20 inside 28x28 via 4x4 supersampling
+// 3) Mild 3x3 binomial anti-aliasing matching MNIST ink smoothness
+// 4) Center-of-mass (centroid) bilinear shift to (13.5, 13.5)
+// 5) Peak normalization to [0, 1]
+func extractMnist28(canvas) {
     const ctx = canvas.getContext("2d")
     const img = ctx.getImageData(0, 0, PAD_SIZE, PAD_SIZE).data
     let minX = PAD_SIZE
@@ -57,7 +223,7 @@ func extractCenteredGrid(canvas) {
     for (let y = 0; y < PAD_SIZE; y = y + 1) {
         for (let x = 0; x < PAD_SIZE; x = x + 1) {
             const a = img[(y * PAD_SIZE + x) * 4 + 3]
-            if a > 25 {
+            if a > 12 {
                 if x < minX { minX = x }
                 if x > maxX { maxX = x }
                 if y < minY { minY = y }
@@ -65,59 +231,140 @@ func extractCenteredGrid(canvas) {
             }
         }
     }
-    const grid = []
-    for (let i = 0; i < 144; i = i + 1) { grid.push(0) }
-    if maxX < minX { return { grid, empty: true } }
+    const out = new Float32Array(784)
+    if maxX < minX { return { grid: out, empty: true } }
 
-    const bw = Math.max(16, maxX - minX)
-    const bh = Math.max(16, maxY - minY)
+    const bw = Math.max(8, maxX - minX + 1)
+    const bh = Math.max(8, maxY - minY + 1)
     const boxSize = Math.max(bw, bh)
     const cx = (minX + maxX) * 0.5
     const cy = (minY + maxY) * 0.5
-    const margin = boxSize * 0.22
-    const x0 = cx - boxSize * 0.5 - margin
-    const y0 = cy - boxSize * 0.5 - margin
-    const span = boxSize + margin * 2
+    const span = boxSize * 1.4
+    const x0 = cx - span * 0.5
+    const y0 = cy - span * 0.5
 
-    let mx = 0.001
+    const raw = new Float32Array(784)
     for (let gy = 0; gy < GRID; gy = gy + 1) {
         for (let gx = 0; gx < GRID; gx = gx + 1) {
             let acc = 0
-            let cnt = 0
-            for (let sy = 0; sy < 3; sy = sy + 1) {
-                for (let sx = 0; sx < 3; sx = sx + 1) {
-                    const px = Math.round(x0 + ((gx + (sx + 0.5) / 3) / GRID) * span)
-                    const py = Math.round(y0 + ((gy + (sy + 0.5) / 3) / GRID) * span)
-                    if px >= 0 && px < PAD_SIZE && py >= 0 && py < PAD_SIZE {
-                        acc = acc + img[(py * PAD_SIZE + px) * 4 + 3] / 255
+            for (let sy = 0; sy < 4; sy = sy + 1) {
+                const py = Math.floor(y0 + ((gy + (sy + 0.5) * 0.25) / GRID) * span)
+                if py >= 0 && py < PAD_SIZE {
+                    for (let sx = 0; sx < 4; sx = sx + 1) {
+                        const px = Math.floor(x0 + ((gx + (sx + 0.5) * 0.25) / GRID) * span)
+                        if px >= 0 && px < PAD_SIZE {
+                            acc = acc + img[(py * PAD_SIZE + px) * 4 + 3] / 255
+                        }
                     }
-                    cnt = cnt + 1
                 }
             }
-            const v = acc / cnt
-            grid[gy * GRID + gx] = v
-            if v > mx { mx = v }
+            raw[gy * GRID + gx] = acc / 16
         }
     }
-    for (let i = 0; i < 144; i = i + 1) {
-        grid[i] = Math.min(1, grid[i] / mx)
+
+    // 3x3 binomial smoothing
+    const smooth = new Float32Array(784)
+    for (let y = 0; y < GRID; y = y + 1) {
+        for (let x = 0; x < GRID; x = x + 1) {
+            let s = 0
+            let w = 0
+            for (let dy = -1; dy <= 1; dy = dy + 1) {
+                const ny = y + dy
+                if ny >= 0 && ny < GRID {
+                    const wy = dy === 0 ? 2 : 1
+                    for (let dx = -1; dx <= 1; dx = dx + 1) {
+                        const nx = x + dx
+                        if nx >= 0 && nx < GRID {
+                            const k = wy * (dx === 0 ? 2 : 1)
+                            s = s + raw[ny * GRID + nx] * k
+                            w = w + k
+                        }
+                    }
+                }
+            }
+            smooth[y * GRID + x] = s / w
+        }
     }
-    return { grid, empty: false }
+
+    // Center-of-mass shift to (13.5, 13.5)
+    let mass = 0
+    let mx = 0
+    let my = 0
+    for (let y = 0; y < GRID; y = y + 1) {
+        for (let x = 0; x < GRID; x = x + 1) {
+            const v = smooth[y * GRID + x]
+            mass = mass + v
+            mx = mx + x * v
+            my = my + y * v
+        }
+    }
+    const shiftX = mass > 1e-6 ? Math.max(-4, Math.min(4, 13.5 - mx / mass)) : 0
+    const shiftY = mass > 1e-6 ? Math.max(-4, Math.min(4, 13.5 - my / mass)) : 0
+
+    let peak = 1e-5
+    for (let y = 0; y < GRID; y = y + 1) {
+        const sy = y - shiftY
+        const y0i = Math.floor(sy)
+        const fy = sy - y0i
+        for (let x = 0; x < GRID; x = x + 1) {
+            const sx = x - shiftX
+            const x0i = Math.floor(sx)
+            const fx = sx - x0i
+            let val = 0
+            for (let dy = 0; dy <= 1; dy = dy + 1) {
+                const yy = y0i + dy
+                if yy >= 0 && yy < GRID {
+                    const wy = dy === 0 ? 1 - fy : fy
+                    for (let dx = 0; dx <= 1; dx = dx + 1) {
+                        const xx = x0i + dx
+                        if xx >= 0 && xx < GRID {
+                            val = val + smooth[yy * GRID + xx] * wy * (dx === 0 ? 1 - fx : fx)
+                        }
+                    }
+                }
+            }
+            out[y * GRID + x] = val
+            if val > peak { peak = val }
+        }
+    }
+    const invPeak = 1 / peak
+    for (let i = 0; i < 784; i = i + 1) {
+        out[i] = Math.min(1, out[i] * invPeak)
+    }
+    return { grid: out, empty: false }
+}
+
+func renderPreview28(previewCanvas, grid, isDark) {
+    if !previewCanvas { return }
+    const ctx = previewCanvas.getContext("2d")
+    const imgData = ctx.createImageData(28, 28)
+    for (let i = 0; i < 784; i = i + 1) {
+        const v = grid ? Math.max(0, Math.min(1, grid[i])) : 0
+        const c = isDark ? Math.round(v * 255) : Math.round((1 - v) * 255)
+        imgData.data[i * 4] = c
+        imgData.data[i * 4 + 1] = c
+        imgData.data[i * 4 + 2] = c
+        imgData.data[i * 4 + 3] = 255
+    }
+    ctx.putImageData(imgData, 0, 0)
 }
 
 export func DigitDrawDemo({ theme }) {
     const canvasRef = useRef(null)
+    const previewRef = useRef(null)
     const drawingRef = useRef(false)
     const lastRef = useRef(null)
     const [result, setResult] = useState(null)
     const [activePreset, setActivePreset] = useState(3)
 
-    const inkColor = theme === "dark" ? "#ffffff" : "#101216"
+    const isDark = theme === "dark"
+    const inkColor = isDark ? "#ffffff" : "#101216"
 
     const evaluate = () => {
         const c = canvasRef.current
         if !c { return }
-        const { grid, empty } = extractCenteredGrid(c)
+        const { grid, empty } = extractMnist28(c)
+        renderPreview28(previewRef.current, empty ? null : grid, isDark)
         if empty {
             setResult(null)
             return
@@ -131,7 +378,7 @@ export func DigitDrawDemo({ theme }) {
         const ctx = c.getContext("2d")
         ctx.clearRect(0, 0, PAD_SIZE, PAD_SIZE)
         ctx.strokeStyle = inkColor
-        ctx.lineWidth = 14
+        ctx.lineWidth = 16
         ctx.lineCap = "round"
         ctx.lineJoin = "round"
         const strokes = DIGIT_MODEL.presets[digit]
@@ -157,6 +404,7 @@ export func DigitDrawDemo({ theme }) {
         const c = canvasRef.current
         if !c { return }
         c.getContext("2d").clearRect(0, 0, PAD_SIZE, PAD_SIZE)
+        renderPreview28(previewRef.current, null, isDark)
         setActivePreset(null)
         setResult(null)
     }
@@ -170,7 +418,11 @@ export func DigitDrawDemo({ theme }) {
     }
 
     const onDown = (e) => {
-        e.currentTarget.setPointerCapture(e.pointerId)
+        try {
+            if e.currentTarget && e.currentTarget.setPointerCapture {
+                e.currentTarget.setPointerCapture(e.pointerId)
+            }
+        } catch (err) {}
         drawingRef.current = true
         setActivePreset(null)
         const p = getPos(e)
@@ -178,7 +430,7 @@ export func DigitDrawDemo({ theme }) {
         const ctx = canvasRef.current.getContext("2d")
         ctx.fillStyle = inkColor
         ctx.beginPath()
-        ctx.arc(p.x, p.y, 7, 0, Math.PI * 2)
+        ctx.arc(p.x, p.y, 8, 0, Math.PI * 2)
         ctx.fill()
         evaluate()
     }
@@ -189,7 +441,7 @@ export func DigitDrawDemo({ theme }) {
         const prev = lastRef.current || p
         const ctx = canvasRef.current.getContext("2d")
         ctx.strokeStyle = inkColor
-        ctx.lineWidth = 14
+        ctx.lineWidth = 16
         ctx.lineCap = "round"
         ctx.lineJoin = "round"
         ctx.beginPath()
@@ -215,28 +467,46 @@ export func DigitDrawDemo({ theme }) {
                     width={PAD_SIZE}
                     height={PAD_SIZE}
                     className="ml-draw-canvas"
+                    aria-label="MNIST handwritten digit drawing pad"
                     onPointerDown={onDown}
                     onPointerMove={onMove}
                     onPointerUp={onUp}
                     onPointerCancel={onUp}
                 />
             </div>
-            <div className="ml-lab-toolbar">
+            <div className="ml-lab-toolbar" role="group" aria-label="Digit presets and canvas controls">
                 {digits.map((d) => <button
                     key={d}
                     type="button"
                     className={activePreset === d ? "ml-chip is-active" : "ml-chip"}
+                    aria-pressed={activePreset === d}
                     onClick={() => drawPreset(d)}
                 >
                     {String(d)}
                 </button>)}
                 <button type="button" className="ml-chip" onClick={clearCanvas}>Clear</button>
             </div>
+            <div className="ml-mnist-preview-row">
+                <canvas
+                    ref={previewRef}
+                    width={28}
+                    height={28}
+                    className="ml-mnist-preview-canvas"
+                    aria-label="Normalized 28x28 MNIST input tensor preview"
+                />
+                <div className="ml-mnist-preview-meta">
+                    <span className="ml-mnist-preview-title">Normalized Input [1, 28, 28]</span>
+                    <span className="ml-muted tnum">
+                        INT8 3-layer CNN · {String(DIGIT_MODEL.mnistTestAcc)}% MNIST 10k test
+                        {result ? " · " + result.elapsedMs.toFixed(1) + " ms" : ""}
+                    </span>
+                </div>
+            </div>
         </div>
 
-        <div className="ml-lab-right">
+        <div className="ml-lab-right" aria-live="polite">
             <div className="ml-pred-head">
-                <span className="ml-pred-num tnum">{result ? String(result.best) : "-"}</span>
+                <span className="ml-pred-num tnum" data-testid="digit-pred">{result ? String(result.best) : "-"}</span>
                 <span className="ml-pred-conf tnum">
                     {result ? Math.round(result.probs[result.best] * 100) + "% confidence" : "Draw 0-9"}
                 </span>

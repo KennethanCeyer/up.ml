@@ -289,21 +289,94 @@ function renderMlpBoundary(theme, frameIdx, totalFrames) {
 }
 
 // =========================================================================
-// 2. REAL INT8 HANDWRITTEN DIGIT INFERENCE
+// 2. REAL INT8 HANDWRITTEN DIGIT INFERENCE (28x28 3-layer CNN)
 // =========================================================================
+let _digitW = null;
+function decodeInt8B64(b64, scale) {
+  const bin = atob(b64);
+  const out = new Float32Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    const u = bin.charCodeAt(i);
+    out[i] = (u > 127 ? u - 256 : u) * scale;
+  }
+  return out;
+}
+function getDigitWeights() {
+  if (_digitW) return _digitW;
+  _digitW = {
+    w1: decodeInt8B64(DIGIT_MODEL.w1B64, DIGIT_MODEL.w1Scale), b1: DIGIT_MODEL.b1,
+    w2: decodeInt8B64(DIGIT_MODEL.w2B64, DIGIT_MODEL.w2Scale), b2: DIGIT_MODEL.b2,
+    w3: decodeInt8B64(DIGIT_MODEL.w3B64, DIGIT_MODEL.w3Scale), b3: DIGIT_MODEL.b3,
+    w4: decodeInt8B64(DIGIT_MODEL.w4B64, DIGIT_MODEL.w4Scale), b4: DIGIT_MODEL.b4,
+    w5: decodeInt8B64(DIGIT_MODEL.w5B64, DIGIT_MODEL.w5Scale), b5: DIGIT_MODEL.b5,
+  };
+  return _digitW;
+}
 function inferDigit(grid) {
-  const { hidden, classes, w1Scale, w1, b1, w2Scale, w2, b2 } = DIGIT_MODEL;
-  const h = new Float32Array(hidden);
-  for (let j = 0; j < hidden; j++) {
-    let s = b1[j];
-    for (let i = 0; i < 144; i++) s += grid[i] * w1[i * hidden + j] * w1Scale;
-    h[j] = s > 0 ? s : 0;
+  const { c1: C1, c2: C2, c3: C3, fc1: FC1, classes } = DIGIT_MODEL;
+  const m = getDigitWeights();
+  const c1 = new Float32Array(C1 * 196);
+  for (let oc = 0; oc < C1; oc++) {
+    const wOff = oc * 25, bias = m.b1[oc], oOff = oc * 196;
+    for (let oy = 0; oy < 14; oy++) for (let ox = 0; ox < 14; ox++) {
+      let s = bias;
+      for (let ky = 0; ky < 5; ky++) {
+        const iy = oy * 2 - 2 + ky;
+        if (iy < 0 || iy >= 28) continue;
+        for (let kx = 0; kx < 5; kx++) {
+          const ix = ox * 2 - 2 + kx;
+          if (ix >= 0 && ix < 28) s += grid[iy * 28 + ix] * m.w1[wOff + ky * 5 + kx];
+        }
+      }
+      c1[oOff + oy * 14 + ox] = s > 0 ? s : 0;
+    }
+  }
+  const p1 = new Float32Array(C1 * 49);
+  for (let oc = 0; oc < C1; oc++) for (let py = 0; py < 7; py++) for (let px = 0; px < 7; px++) {
+    const b = oc * 196;
+    p1[oc * 49 + py * 7 + px] = Math.max(
+      c1[b + py * 28 + px * 2], c1[b + py * 28 + px * 2 + 1],
+      c1[b + (py * 2 + 1) * 14 + px * 2], c1[b + (py * 2 + 1) * 14 + px * 2 + 1]
+    );
+  }
+  const c2 = new Float32Array(C2 * 49);
+  for (let oc = 0; oc < C2; oc++) for (let oy = 0; oy < 7; oy++) for (let ox = 0; ox < 7; ox++) {
+    let s = m.b2[oc];
+    for (let ic = 0; ic < C1; ic++) for (let ky = -1; ky <= 1; ky++) {
+      const iy = oy + ky;
+      if (iy < 0 || iy >= 7) continue;
+      for (let kx = -1; kx <= 1; kx++) {
+        const ix = ox + kx;
+        if (ix >= 0 && ix < 7) s += p1[ic * 49 + iy * 7 + ix] * m.w2[(oc * C1 + ic) * 9 + (ky + 1) * 3 + (kx + 1)];
+      }
+    }
+    c2[oc * 49 + oy * 7 + ox] = s > 0 ? s : 0;
+  }
+  const c3 = new Float32Array(C3 * 16);
+  for (let oc = 0; oc < C3; oc++) for (let oy = 0; oy < 4; oy++) for (let ox = 0; ox < 4; ox++) {
+    let s = m.b3[oc];
+    for (let ic = 0; ic < C2; ic++) for (let ky = 0; ky < 3; ky++) {
+      const iy = oy * 2 - 1 + ky;
+      if (iy < 0 || iy >= 7) continue;
+      for (let kx = 0; kx < 3; kx++) {
+        const ix = ox * 2 - 1 + kx;
+        if (ix >= 0 && ix < 7) s += c2[ic * 49 + iy * 7 + ix] * m.w3[(oc * C2 + ic) * 9 + ky * 3 + kx];
+      }
+    }
+    c3[oc * 16 + oy * 4 + ox] = s > 0 ? s : 0;
+  }
+  const flatLen = C3 * 16;
+  const fc1 = new Float32Array(FC1);
+  for (let j = 0; j < FC1; j++) {
+    let s = m.b4[j];
+    for (let i = 0; i < flatLen; i++) s += c3[i] * m.w4[j * flatLen + i];
+    fc1[j] = s > 0 ? s : 0;
   }
   const logits = new Float32Array(classes);
   let mx = -1e9;
   for (let c = 0; c < classes; c++) {
-    let s = b2[c];
-    for (let j = 0; j < hidden; j++) s += h[j] * w2[j * classes + c] * w2Scale;
+    let s = m.b5[c];
+    for (let j = 0; j < FC1; j++) s += fc1[j] * m.w5[c * FC1 + j];
     logits[c] = s;
     if (s > mx) mx = s;
   }
@@ -316,9 +389,8 @@ function inferDigit(grid) {
 }
 
 function rasterizePartial(strokes, progress) {
-  const GRID = 12;
-  const grid = new Float32Array(144);
-  // Count total segments
+  const GRID = 28;
+  const grid = new Float32Array(GRID * GRID);
   let segs = [];
   for (const poly of strokes) {
     for (let i = 0; i < poly.length - 1; i++) segs.push([poly[i], poly[i + 1]]);
@@ -330,7 +402,7 @@ function rasterizePartial(strokes, progress) {
   const drawSeg = (a, b, maxT) => {
     const x0 = a[0] * (GRID - 1), y0 = a[1] * (GRID - 1);
     const x1 = b[0] * (GRID - 1), y1 = b[1] * (GRID - 1);
-    const steps = 16;
+    const steps = 20;
     for (let k = 0; k <= steps; k++) {
       const u = (k / steps) * maxT;
       const px = x0 + (x1 - x0) * u;
@@ -338,7 +410,7 @@ function rasterizePartial(strokes, progress) {
       for (let gy = 0; gy < GRID; gy++) {
         for (let gx = 0; gx < GRID; gx++) {
           const d2 = (gx - px) ** 2 + (gy - py) ** 2;
-          const v = Math.exp(-d2 / (2 * 0.92 * 0.92));
+          const v = Math.exp(-d2 / (2 * 1.15 * 1.15));
           const idx = gy * GRID + gx;
           if (v > grid[idx]) grid[idx] = v;
         }
@@ -349,8 +421,8 @@ function rasterizePartial(strokes, progress) {
   for (let s = 0; s < Math.min(full, segs.length); s++) drawSeg(segs[s][0], segs[s][1], 1);
   if (full < segs.length && frac > 0) drawSeg(segs[full][0], segs[full][1], frac);
   let mx = 0.001;
-  for (let i = 0; i < 144; i++) if (grid[i] > mx) mx = grid[i];
-  for (let i = 0; i < 144; i++) grid[i] /= mx;
+  for (let i = 0; i < GRID * GRID; i++) if (grid[i] > mx) mx = grid[i];
+  for (let i = 0; i < GRID * GRID; i++) grid[i] /= mx;
   return grid;
 }
 
@@ -369,7 +441,7 @@ function renderDigitInference(theme, frameIdx, totalFrames) {
   const grid = rasterizePartial(strokes, drawProg);
   const { probs, best } = inferDigit(grid);
 
-  drawHeader(p, "INT8 MLP  144-28-10", "pred " + best + "   " + Math.round(probs[best] * 100) + "%");
+  drawHeader(p, "INT8 CNN  28x28", "pred " + best + "   " + Math.round(probs[best] * 100) + "%");
 
   // Left: 280x280 drawing pad with live raster heatmap + crisp vector ink
   const px = 28, py = 58, ps = 288;
@@ -377,15 +449,15 @@ function renderDigitInference(theme, frameIdx, totalFrames) {
   ctx.fillStyle = p.surf;
   ctx.fill();
 
-  const cell = ps / 12;
-  for (let gy = 0; gy < 12; gy++) {
-    for (let gx = 0; gx < 12; gx++) {
-      const v = grid[gy * 12 + gx];
+  const cell = ps / 28;
+  for (let gy = 0; gy < 28; gy++) {
+    for (let gx = 0; gx < 28; gx++) {
+      const v = grid[gy * 28 + gx];
       if (v > 0.04) {
         ctx.fillStyle = theme === "dark"
           ? "rgba(255,255,255," + (v * 0.24).toFixed(3) + ")"
           : "rgba(16,18,22," + (v * 0.16).toFixed(3) + ")";
-        ctx.fillRect(px + gx * cell + 2, py + gy * cell + 2, cell - 4, cell - 4);
+        ctx.fillRect(px + gx * cell, py + gy * cell, cell, cell);
       }
     }
   }

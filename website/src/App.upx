@@ -42,10 +42,18 @@ export func getRouteMeta(route) {
       description: "Interactive training loss curves, Llama, Qwen, and Gemma architecture explorer, and LoRA memory estimator.",
     };
   }
-  if (p === "/reference") {
+  if (p === "/reference" || p.startsWith("/reference/")) {
+    const modId = p === "/reference" ? "" : p.slice(11);
+    const mod = modId ? referenceModules.find((m) => m.id === modId) : null;
+    if (mod) {
+      return {
+        title: `${mod.title} (${mod.id}) | up.ml API Reference`,
+        description: `${mod.summary} Complete API reference, parameter types, return specs, and runnable up examples for src/${mod.file.replace(/^src\//, "")}.`,
+      };
+    }
     return {
       title: "API Reference | up.ml",
-      description: "Complete API reference across all 40 up.ml modules covering autograd, .upgraph/ONNX, checkpointing, tracking, artifacts, neural networks, LLMs, LoRA, RL, HPO, distributed training, and edge serving.",
+      description: `PyTorch-style modular API reference across all ${referenceModules.length} up.ml modules covering tensors, autograd, neural networks, optimizers, DataLoader, quantization, LLMs, RL, and ONNX.`,
     };
   }
   if (p === "/benchmarks") {
@@ -84,11 +92,18 @@ export func App({ initialPath }) {
     });
     const refItems = [];
     for (const mod of referenceModules) {
+      refItems.push({
+        title: `${mod.title} (${mod.id})`,
+        section: "API Reference / Modules",
+        href: `/reference/${mod.id}`,
+        snippet: mod.summary,
+        keywords: `${mod.id} ${mod.file} ${mod.title}`,
+      });
       for (const sym of mod.symbols) {
         refItems.push({
           title: `${sym.name} (${mod.id})`,
           section: `API Reference / ${mod.title}`,
-          href: `/reference#${sym.id}`,
+          href: `/reference/${mod.id}#${sym.id}`,
           snippet: sym.summary,
           keywords: `${sym.signature} ${sym.file} ${mod.id}`,
         });
@@ -166,8 +181,9 @@ export func App({ initialPath }) {
     page = <ExamplesPage theme={theme} />;
   } else if (route === "/playground") {
     page = <PlaygroundPage />;
-  } else if (route === "/reference") {
-    page = <ReferencePage />;
+  } else if (route === "/reference" || route.startsWith("/reference/")) {
+    const modId = route === "/reference" ? "" : route.slice(11);
+    page = <ReferencePage moduleId={modId} navigate={navigate} />;
   } else if (route === "/benchmarks") {
     page = <BenchmarksPage />;
   } else if (route === "/docs" || route.startsWith("/docs/")) {
