@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Records live PTY termrec SVG animations (minimal-dark + minimal-light) for up.ml examples and hero demo.
+// Records live PTY termrec SVG animations (uplight-dark + uplight-light) for up.ml examples and hero demo.
 // Usage:
 //   node scripts/record-termrecs.mjs                      # record all CLI example targets
 //   node scripts/record-termrecs.mjs 03_llm_architectures # record specific target(s)
@@ -72,7 +72,7 @@ try {
         "--rows",
         "20",
         "--theme",
-        "minimal-dark",
+        "uplight-dark",
         "--title",
         "up.ml",
         "--save-cast",
@@ -85,12 +85,28 @@ try {
 
     const ren = spawnSync(
       "termrec",
-      ["render", castPath, lightSvg, "--theme", "minimal-light", "--title", "up.ml"],
+      ["render", castPath, lightSvg, "--theme", "uplight-light", "--title", "up.ml"],
       { cwd: rootDir, stdio: "inherit", timeout: 60000 }
     );
     if (ren.status !== 0) throw new Error(`hero termrec render light failed (exit ${ren.status})`);
 
-    const castContent = fs.readFileSync(castPath, "utf8");
+    const rawLines = fs.readFileSync(castPath, "utf8").split("\n");
+    const hdr = JSON.parse(rawLines[0]);
+    hdr.theme = {
+      name: "uplight-dark",
+      bg: "#0A0C10",
+      fg: "#F2F5FA",
+      cursor: "#6EB8FF",
+      border: "#1C2028",
+      chromeBg: "#101217",
+      muted: "#7A8496",
+      palette: "#1A1E26:#F7969B:#A6E89F:#F7DA8C:#6EB8FF:#F7A6BE:#7FE5F2:#E2E8F2:#768092:#FBB5B9:#C2F2BC:#FCE8AD:#99CEFF:#FBC4D4:#A8F0F8:#F7FAFE",
+      fontFamily: "Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      fontSize: 14,
+    };
+    rawLines[0] = JSON.stringify(hdr);
+    const castContent = rawLines.join("\n");
+    fs.writeFileSync(castPath, castContent, "utf8");
     fs.writeFileSync(
       castUpx,
       "// Auto-generated from genuine termrec PTY capture in website/public/demos/ml-quickstart.cast\n" +
@@ -138,7 +154,7 @@ try {
         "--rows",
         String(t.rows),
         "--theme",
-        "minimal-dark",
+        "uplight-dark",
         "--title",
         t.title,
         "--save-cast",
@@ -158,7 +174,7 @@ try {
 
     const ren = spawnSync(
       "termrec",
-      ["render", castPath, lightSvg, "--theme", "minimal-light", "--title", t.title],
+      ["render", castPath, lightSvg, "--theme", "uplight-light", "--title", t.title],
       { cwd: rootDir, stdio: "inherit", timeout: 60000 }
     );
     if (ren.status !== 0) {

@@ -82,7 +82,6 @@ export func HomePage({ navigate, theme }) {
                 <div className="eco-hero-media">
                     <TermrecPlayer
                         cast={ML_DEMO_CAST}
-                        theme={theme}
                         title="up.ml"
                         mountPlayer={mountTermrecPlayer}
                     />

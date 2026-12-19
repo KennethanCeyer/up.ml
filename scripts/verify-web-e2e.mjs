@@ -712,6 +712,45 @@ try {
       console.log(`PASS Docs v2 E2E (${dvp.name}, ${dvp.mode.padEnd(5)}) — 30 guides, 6 groups, liveRun=true, verifiedOut=${docsCheck.verifiedOutputs}, math=${docsCheck.mathCards}, liveDemo=${docsCheck.liveCards}, related=${docsCheck.relatedCards}, 0 ov`);
     }
   }
+
+  // Dedicated UpLight TermrecPlayer auto-sync check on /
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await cdp.send("Page.navigate", { url: `${baseUrl}/` });
+  const trpCheck = await cdp.eval(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (let i = 0; i < 120; i++) {
+      if (document.querySelector('.trp-root')) break;
+      await wait(50);
+    }
+    const read = () => {
+      const el = document.querySelector('.trp-root');
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return {
+        mode: el.getAttribute('data-theme'),
+        bg: el.style.getPropertyValue('--trp-bg').trim().toUpperCase(),
+        fg: el.style.getPropertyValue('--trp-fg').trim().toUpperCase(),
+        computedBg: cs.backgroundColor,
+      };
+    };
+    document.documentElement.setAttribute('data-theme', 'dark');
+    await wait(150);
+    const dark = read();
+    document.documentElement.setAttribute('data-theme', 'light');
+    await wait(150);
+    const light = read();
+    return { dark, light };
+  })()`);
+  const trpOk =
+    trpCheck &&
+    trpCheck.dark && trpCheck.dark.mode === "dark" && trpCheck.dark.bg === "#0A0C10" && trpCheck.dark.fg === "#F2F5FA" &&
+    trpCheck.light && trpCheck.light.mode === "light" && trpCheck.light.bg === "#FFFFFF" && trpCheck.light.fg === "#0E131B";
+  if (!trpOk) {
+    failures++;
+    console.error("FAIL TermrecPlayer UpLight Auto-Sync:", JSON.stringify(trpCheck));
+  } else {
+    console.log("PASS TermrecPlayer UpLight Auto-Sync — dark=(#0A0C10/#F2F5FA), light=(#FFFFFF/#0E131B)");
+  }
   ws.close();
 } finally {
   chrome.kill("SIGKILL");

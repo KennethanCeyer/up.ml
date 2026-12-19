@@ -76,172 +76,172 @@ text { font-family: Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, 
 @keyframes k35 { 0%, 68.118% { opacity: 0; } 68.119%, 100% { opacity: 1; } }
 #f35 { animation: k35 5.646s linear infinite; }
 </style>
-<rect x="0.5" y="0.5" width="920" height="322" rx="10" fill="#000000" stroke="#262626" stroke-width="1"/>
-<path d="M 1 10.5 Q 1 1 10.5 1 L 910 1 Q 920 1 920 10.5 L 920 38 L 1 38 Z" fill="#111111"/>
-<line x1="1" y1="38" x2="920" y2="38" stroke="#262626" stroke-width="1"/>
-<circle cx="20" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
-<circle cx="35" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
-<circle cx="50" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
-<text x="460" y="23" text-anchor="middle" fill="#ffffff" opacity="0.62" font-size="12">up.ml: MLP Tracking, Artifacts &amp; Report</text>
+<rect x="0.5" y="0.5" width="920" height="322" rx="10" fill="#0A0C10" stroke="#1C2028" stroke-width="1"/>
+<path d="M 1 10.5 Q 1 1 10.5 1 L 910 1 Q 920 1 920 10.5 L 920 38 L 1 38 Z" fill="#101217"/>
+<line x1="1" y1="38" x2="920" y2="38" stroke="#1C2028" stroke-width="1"/>
+<circle cx="20" cy="19" r="4.5" fill="#F2F5FA" opacity="0.22"/>
+<circle cx="35" cy="19" r="4.5" fill="#F2F5FA" opacity="0.22"/>
+<circle cx="50" cy="19" r="4.5" fill="#F2F5FA" opacity="0.22"/>
+<text x="460" y="23" text-anchor="middle" fill="#F2F5FA" opacity="0.62" font-size="12">up.ml: MLP Tracking, Artifacts &amp; Report</text>
 <g id="f0" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$</text>
-<rect x="38.9" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$</text>
+<rect x="38.9" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f1" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text>
-<rect x="55.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text>
+<rect x="55.7" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f2" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">r</text>
-<rect x="72.6" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">r</text>
+<rect x="72.6" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f3" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text>
-<rect x="89.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text>
+<rect x="89.4" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f4" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-</text>
-<rect x="106.3" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-</text>
+<rect x="106.3" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f5" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text>
-<rect x="123.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text>
+<rect x="123.1" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f6" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> e</text>
-<rect x="140.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> e</text>
+<rect x="140.0" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f7" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> exa</text>
-<rect x="156.8" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> exa</text>
+<rect x="156.8" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f8" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examp</text>
-<rect x="173.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examp</text>
+<rect x="173.7" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f9" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> example</text>
-<rect x="190.6" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> example</text>
+<rect x="190.6" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f10" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/</text>
-<rect x="207.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/</text>
+<rect x="207.4" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f11" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14</text>
-<rect x="224.3" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14</text>
+<rect x="224.3" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f12" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_e</text>
-<rect x="241.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_e</text>
+<rect x="241.1" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f13" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_exp</text>
-<rect x="258.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_exp</text>
+<rect x="258.0" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f14" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_exper</text>
-<rect x="274.8" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_exper</text>
+<rect x="274.8" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f15" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experim</text>
-<rect x="291.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experim</text>
+<rect x="291.7" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f16" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experimen</text>
-<rect x="308.6" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experimen</text>
+<rect x="308.6" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f17" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_</text>
-<rect x="325.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_</text>
+<rect x="325.4" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f18" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tr</text>
-<rect x="342.3" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tr</text>
+<rect x="342.3" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f19" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_trac</text>
-<rect x="359.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_trac</text>
+<rect x="359.1" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f20" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracki</text>
-<rect x="376.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracki</text>
+<rect x="376.0" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f21" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking</text>
-<rect x="392.8" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking</text>
+<rect x="392.8" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f22" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_a</text>
-<rect x="409.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_a</text>
+<rect x="409.7" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f23" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and</text>
-<rect x="426.5" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and</text>
+<rect x="426.5" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f24" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_r</text>
-<rect x="443.4" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_r</text>
+<rect x="443.4" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f25" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_rep</text>
-<rect x="460.3" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_rep</text>
+<rect x="460.3" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f26" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_repor</text>
-<rect x="477.1" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_repor</text>
+<rect x="477.1" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f27" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_report/</text>
-<rect x="494.0" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_report/</text>
+<rect x="494.0" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f28" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_report/ma</text>
-<rect x="510.8" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_report/ma</text>
+<rect x="510.8" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f29" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_report/main</text>
-<rect x="527.7" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_report/main</text>
+<rect x="527.7" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f30" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_report/main.u</text>
-<rect x="544.5" y="58.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_report/main.u</text>
+<rect x="544.5" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f31" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_report/main.up</text>
-<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_report/main.up</text>
+<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f32" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_report/main.up</text>
-<text x="22.0" y="90.7" fill="#ffffff">run_id=silu_mlp_v1_281740 status=completed epochs=25</text>
-<text x="22.0" y="111.4" fill="#ffffff">train_loss=0.6753 -&gt; 0.0061 val_loss=0.0090</text>
-<rect x="22.0" y="120.2" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_report/main.up</text>
+<text x="22.0" y="90.7" fill="#F2F5FA">run_id=silu_mlp_v1_281740 status=completed epochs=25</text>
+<text x="22.0" y="111.4" fill="#F2F5FA">train_loss=0.6753 -&gt; 0.0061 val_loss=0.0090</text>
+<rect x="22.0" y="120.2" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f33" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_report/main.up</text>
-<text x="22.0" y="90.7" fill="#ffffff">run_id=silu_mlp_v1_281740 status=completed epochs=25</text>
-<text x="22.0" y="111.4" fill="#ffffff">train_loss=0.6753 -&gt; 0.0061 val_loss=0.0090</text>
-<text x="22.0" y="132.2" fill="#ffffff">artifact_verified=true files_attached=3 web_report_html_bytes=6043</text>
-<text x="22.0" y="152.9" fill="#ffffff">artifact_infer q0=[0.85, 0.30, 0.60, -0.40] -&gt; logits=[0.947, 0.137] pred_class=0 (expected=0)</text>
-<rect x="22.0" y="161.6" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_report/main.up</text>
+<text x="22.0" y="90.7" fill="#F2F5FA">run_id=silu_mlp_v1_281740 status=completed epochs=25</text>
+<text x="22.0" y="111.4" fill="#F2F5FA">train_loss=0.6753 -&gt; 0.0061 val_loss=0.0090</text>
+<text x="22.0" y="132.2" fill="#F2F5FA">artifact_verified=true files_attached=3 web_report_html_bytes=6043</text>
+<text x="22.0" y="152.9" fill="#F2F5FA">artifact_infer q0=[0.85, 0.30, 0.60, -0.40] -&gt; logits=[0.947, 0.137] pred_class=0 (expected=0)</text>
+<rect x="22.0" y="161.6" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f34" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_report/main.up</text>
-<text x="22.0" y="90.7" fill="#ffffff">run_id=silu_mlp_v1_281740 status=completed epochs=25</text>
-<text x="22.0" y="111.4" fill="#ffffff">train_loss=0.6753 -&gt; 0.0061 val_loss=0.0090</text>
-<text x="22.0" y="132.2" fill="#ffffff">artifact_verified=true files_attached=3 web_report_html_bytes=6043</text>
-<text x="22.0" y="152.9" fill="#ffffff">artifact_infer q0=[0.85, 0.30, 0.60, -0.40] -&gt; logits=[0.947, 0.137] pred_class=0 (expected=0)</text>
-<text x="22.0" y="173.6" fill="#ffffff">artifact_infer q1=[-0.80, -0.50, -0.40, 0.70] -&gt; logits=[0.098, 1.069] pred_class=1 (expected=1)</text>
-<rect x="22.0" y="182.3" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_report/main.up</text>
+<text x="22.0" y="90.7" fill="#F2F5FA">run_id=silu_mlp_v1_281740 status=completed epochs=25</text>
+<text x="22.0" y="111.4" fill="#F2F5FA">train_loss=0.6753 -&gt; 0.0061 val_loss=0.0090</text>
+<text x="22.0" y="132.2" fill="#F2F5FA">artifact_verified=true files_attached=3 web_report_html_bytes=6043</text>
+<text x="22.0" y="152.9" fill="#F2F5FA">artifact_infer q0=[0.85, 0.30, 0.60, -0.40] -&gt; logits=[0.947, 0.137] pred_class=0 (expected=0)</text>
+<text x="22.0" y="173.6" fill="#F2F5FA">artifact_infer q1=[-0.80, -0.50, -0.40, 0.70] -&gt; logits=[0.098, 1.069] pred_class=1 (expected=1)</text>
+<rect x="22.0" y="182.3" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f35" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ </text><text x="38.9" y="70.0" fill="#ffffff" class="b">up</text><text x="55.7" y="70.0" fill="#ffffff"> </text><text x="64.1" y="70.0" fill="#22d3ee">run</text><text x="89.4" y="70.0" fill="#ffffff"> </text><text x="97.9" y="70.0" fill="#eab308">-O3</text><text x="123.1" y="70.0" fill="#ffffff"> examples/14_experiment_tracking_and_report/main.up</text>
-<text x="22.0" y="90.7" fill="#ffffff">run_id=silu_mlp_v1_281740 status=completed epochs=25</text>
-<text x="22.0" y="111.4" fill="#ffffff">train_loss=0.6753 -&gt; 0.0061 val_loss=0.0090</text>
-<text x="22.0" y="132.2" fill="#ffffff">artifact_verified=true files_attached=3 web_report_html_bytes=6043</text>
-<text x="22.0" y="152.9" fill="#ffffff">artifact_infer q0=[0.85, 0.30, 0.60, -0.40] -&gt; logits=[0.947, 0.137] pred_class=0 (expected=0)</text>
-<text x="22.0" y="173.6" fill="#ffffff">artifact_infer q1=[-0.80, -0.50, -0.40, 0.70] -&gt; logits=[0.098, 1.069] pred_class=1 (expected=1)</text>
-<text x="22.0" y="194.3" fill="#ffffff">$</text>
-<rect x="38.9" y="182.3" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#F2F5FA">$ </text><text x="38.9" y="70.0" fill="#F2F5FA" class="b">up</text><text x="55.7" y="70.0" fill="#F2F5FA"> </text><text x="64.1" y="70.0" fill="#7FE5F2">run</text><text x="89.4" y="70.0" fill="#F2F5FA"> </text><text x="97.9" y="70.0" fill="#F7DA8C">-O3</text><text x="123.1" y="70.0" fill="#F2F5FA"> examples/14_experiment_tracking_and_report/main.up</text>
+<text x="22.0" y="90.7" fill="#F2F5FA">run_id=silu_mlp_v1_281740 status=completed epochs=25</text>
+<text x="22.0" y="111.4" fill="#F2F5FA">train_loss=0.6753 -&gt; 0.0061 val_loss=0.0090</text>
+<text x="22.0" y="132.2" fill="#F2F5FA">artifact_verified=true files_attached=3 web_report_html_bytes=6043</text>
+<text x="22.0" y="152.9" fill="#F2F5FA">artifact_infer q0=[0.85, 0.30, 0.60, -0.40] -&gt; logits=[0.947, 0.137] pred_class=0 (expected=0)</text>
+<text x="22.0" y="173.6" fill="#F2F5FA">artifact_infer q1=[-0.80, -0.50, -0.40, 0.70] -&gt; logits=[0.098, 1.069] pred_class=1 (expected=1)</text>
+<text x="22.0" y="194.3" fill="#F2F5FA">$</text>
+<rect x="38.9" y="182.3" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 </svg>
