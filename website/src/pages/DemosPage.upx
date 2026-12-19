@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SegmentedControl, Tabs } from 'wrapup'
+import { DigitDrawDemo } from '../components/DigitDrawDemo.upx'
 import { ParamSlider as StepSlider } from '../components/ParamSlider.upx'
 import { deviceAuto } from '../../../src/device.up'
 import {
@@ -122,6 +123,7 @@ const ACT_OPTS = [
 const ACT_NAMES = ["GELU", "ReLU", "SiLU"];
 
 const DEMO_TABS = [
+  { id: "mnist", label: "MNIST 0–9 (INT8 CNN)" },
   { id: "classical", label: "Classical ML (5)" },
   { id: "neural", label: "Neural & CNN (4)" },
   { id: "seq-tr", label: "RNN & Transformer (5)" },
@@ -1970,9 +1972,24 @@ func EdgeGraphDemosTab({ onStatus }) {
   );
 }
 
-export func DemosPage() {
-  const [activeTab, setActiveTab] = useState("classical");
-  const [liveStatus, setLiveStatus] = useState("Ready — all 17 up.ml models run live via uptrans ES2022.");
+func MnistDemoTab({ theme }) {
+  return (
+    <div className="ml-demo-card">
+      <div className="ml-demo-head">
+        <h2 className="ml-h3">0. MNIST Handwritten Digit Recognition (28×28 INT8 3-Layer CNN)</h2>
+        <span className="ml-badge-pill tnum">98.78% MNIST 10k · 26.9 KB INT8</span>
+      </div>
+      <p className="ml-muted" style={{ marginBottom: 14 }}>
+        Draw any digit <strong>0–9</strong> directly on the pad (or pick a preset). Applies canonical LeCun MNIST preprocessing (aspect-preserving 20×20 fit + 3×3 anti-aliasing + center-of-mass <code>(13.5, 13.5)</code> shift) and runs a quantized 3-layer Conv2d + MaxPool2d + Linear CNN trained on 60,000 official MNIST samples + canvas handwriting augmentations.
+      </p>
+      <DigitDrawDemo theme={theme} />
+    </div>
+  );
+}
+
+export func DemosPage({ theme }) {
+  const [activeTab, setActiveTab] = useState("mnist");
+  const [liveStatus, setLiveStatus] = useState("Ready — MNIST 0–9 INT8 CNN + all 17 up.ml models run live in your browser.");
   const modelCount = useMemo(() => webDemoCatalog().length, []);
   const runtimeDevice = useMemo(() => deviceAuto().toStr(), []);
   const onStatus = useCallback((msg) => {
@@ -1984,7 +2001,7 @@ export func DemosPage() {
       <div className="ml-demo-badge">
         <span>up.ml via uptrans ES2022</span>
         <span>|</span>
-        <span>{modelCount} Model Suites</span>
+        <span>MNIST + {modelCount} Model Suites</span>
         <span>|</span>
         <span>Device: {runtimeDevice}</span>
         <span>|</span>
@@ -1992,7 +2009,7 @@ export func DemosPage() {
       </div>
       <h1 className="ml-h1">Live Browser ML Inference Demos</h1>
       <p className="ml-lead">
-        Every demo below executes the real up.ml .up source transpiled to ES2022 via uptrans directly in your browser. Adjust parameter sliders, train or stop live runs, draw on the CNN canvas, and inspect real-time metrics.
+        Draw digits 0–9 for live 28×28 INT8 CNN classification or switch tabs to execute all 17 up.ml model suites transpiled via uptrans ES2022 directly in your browser.
       </p>
 
       <div className="ml-live-status" role="status" aria-live="polite" aria-atomic="true">
@@ -2011,6 +2028,7 @@ export func DemosPage() {
         ariaLabel="Live ML model demo categories"
       />
       <div style={{ marginTop: 20 }}>
+        {activeTab === "mnist" && <MnistDemoTab theme={theme} />}
         {activeTab === "classical" && <ClassicalDemosTab onStatus={onStatus} />}
         {activeTab === "neural" && <NeuralDemosTab onStatus={onStatus} />}
         {activeTab === "seq-tr" && <SeqTransformerDemosTab onStatus={onStatus} />}

@@ -302,7 +302,7 @@ try {
     await cdp.eval(`(async () => {
       for (let i = 0; i < 80; i++) {
         const tabs = document.querySelectorAll('[role="tab"]');
-        if (tabs.length === 6 && document.body.innerText.includes("Device: web:0")) {
+        if (tabs.length === 7 && document.body.innerText.includes("Device: web:0")) {
           tabs[1].click();
           await new Promise(r => setTimeout(r, 40));
           if (tabs[1].getAttribute("aria-selected") === "true") {
@@ -349,8 +349,16 @@ try {
         tabResults.push({ label, ov: docSw - docCw, hasNaN, hasUndefined, hasEntityLeak, clipped: clipped.length });
       }
 
+      // Interactive test 0: MNIST 0-9 default tab on /demos
+      tabs[0].click();
+      await wait(90);
+      const hasMnistOnDemos = Boolean(
+        document.querySelector('.ml-draw-canvas') &&
+        document.querySelector('[data-testid="digit-pred"]')?.textContent?.trim() === '3'
+      );
+
       // Interactive test 1: CNN 8x8 pixel click + sliders + progressbar + Stop/Reset + aria-live
-      tabs[1].click();
+      tabs[2].click();
       await wait(90);
       const cnnBefore = document.querySelector('.ml-demo-card')?.innerText || '';
       const px = document.querySelectorAll('.ml-pixel-cell');
@@ -370,7 +378,7 @@ try {
       const hasResetBtn = Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === 'Reset');
 
       // Interactive test 2: LLM Resample
-      tabs[3].click();
+      tabs[4].click();
       await wait(90);
       const llmBefore = document.querySelector('.ml-demo-card')?.innerText || '';
       const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Resample'));
@@ -385,6 +393,7 @@ try {
 
       return {
         hasWebDevice,
+        hasMnistOnDemos,
         tabCount: tabs.length,
         tabResults,
         cnnChanged,
@@ -423,7 +432,8 @@ try {
       errs.length === 0 &&
       badHttp.length === 0 &&
       report.hasWebDevice &&
-      report.tabCount === 6 &&
+      report.hasMnistOnDemos &&
+      report.tabCount === 7 &&
       report.cnnChanged &&
       report.llmChanged &&
       tabBarOk &&
@@ -434,7 +444,7 @@ try {
       failures++;
       console.error(`FAIL ${vp.name} (${loadMs}ms):`, JSON.stringify({ errs: errs.length, badHttp: badHttp.length, report }));
     } else {
-      console.log(`PASS ${vp.name.padEnd(24)} (${loadMs}ms) — 6/6 tabs (bar ${report.tabBarHeight}px), ${report.sliderCount} sliders, ${report.progressBarCount} progressbars, skip+live+stop+reset OK, 0 ov, 0 errs`);
+      console.log(`PASS ${vp.name.padEnd(24)} (${loadMs}ms) — 7/7 tabs incl. MNIST (bar ${report.tabBarHeight}px), ${report.sliderCount} sliders, ${report.progressBarCount} progressbars, skip+live+stop+reset OK, 0 ov, 0 errs`);
     }
   }
 
@@ -713,15 +723,19 @@ try {
     }
   }
 
-  // Dedicated UpLight TermrecPlayer auto-sync check on /
+  // Dedicated UpLight TermrecPlayer auto-sync & Home MNIST default live demo check on /
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await cdp.send("Page.navigate", { url: `${baseUrl}/` });
   const trpCheck = await cdp.eval(`(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     for (let i = 0; i < 120; i++) {
-      if (document.querySelector('.trp-root')) break;
+      if (document.querySelector('.trp-root') && document.querySelector('[data-testid="digit-pred"]')?.textContent?.trim() === '3') break;
       await wait(50);
     }
+    const homeMnistOk = Boolean(
+      document.querySelector('.ml-draw-canvas') &&
+      document.querySelector('[data-testid="digit-pred"]')?.textContent?.trim() === '3'
+    );
     const read = () => {
       const el = document.querySelector('.trp-root');
       if (!el) return null;
@@ -739,17 +753,18 @@ try {
     document.documentElement.setAttribute('data-theme', 'light');
     await wait(150);
     const light = read();
-    return { dark, light };
+    return { homeMnistOk, dark, light };
   })()`);
   const trpOk =
     trpCheck &&
+    trpCheck.homeMnistOk &&
     trpCheck.dark && trpCheck.dark.mode === "dark" && trpCheck.dark.bg === "#0A0C10" && trpCheck.dark.fg === "#F2F5FA" &&
     trpCheck.light && trpCheck.light.mode === "light" && trpCheck.light.bg === "#FFFFFF" && trpCheck.light.fg === "#0E131B";
   if (!trpOk) {
     failures++;
-    console.error("FAIL TermrecPlayer UpLight Auto-Sync:", JSON.stringify(trpCheck));
+    console.error("FAIL Home MNIST + TermrecPlayer UpLight Auto-Sync:", JSON.stringify(trpCheck));
   } else {
-    console.log("PASS TermrecPlayer UpLight Auto-Sync — dark=(#0A0C10/#F2F5FA), light=(#FFFFFF/#0E131B)");
+    console.log("PASS Home MNIST Default + TermrecPlayer UpLight Auto-Sync — mnist=ok, dark=(#0A0C10/#F2F5FA), light=(#FFFFFF/#0E131B)");
   }
   ws.close();
 } finally {

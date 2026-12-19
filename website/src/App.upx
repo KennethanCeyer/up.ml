@@ -176,7 +176,7 @@ export func App({ initialPath }) {
 
   let page = <HomePage navigate={navigate} theme={theme} />;
   if (route === "/demos") {
-    page = <DemosPage />;
+    page = <DemosPage theme={theme} />;
   } else if (route === "/examples") {
     page = <ExamplesPage theme={theme} />;
   } else if (route === "/playground") {

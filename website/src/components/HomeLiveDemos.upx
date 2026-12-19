@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SegmentedControl } from 'wrapup'
+import { DigitDrawDemo } from './DigitDrawDemo.upx'
 import { ParamSlider as StepSlider } from './ParamSlider.upx'
 import {
   WebCnnSession,
@@ -17,6 +18,7 @@ const LLM_VOCAB = [
 ];
 
 const HOME_MODES = [
+  { id: "mnist", label: "MNIST 0–9 CNN" },
   { id: "cnn", label: "Draw 8×8 CNN" },
   { id: "mlp", label: "Train MLP (XOR)" },
   { id: "llm", label: "LLM + KV-Cache" },
@@ -35,8 +37,8 @@ func timed(fn) {
   return { data, ms: Math.max(0.01, t1 - t0) };
 }
 
-export func HomeLiveDemos({ navigate }) {
-  const [mode, setMode] = useState("cnn");
+export func HomeLiveDemos({ navigate, theme }) {
+  const [mode, setMode] = useState("mnist");
 
   // Live SimpleCnn session (trained once via up.ml AutogradEngine, sub-ms eng.inference on every stroke)
   const cnnSessionRef = useRef(null);
@@ -45,13 +47,14 @@ export func HomeLiveDemos({ navigate }) {
   const [pixels, setPixels] = useState(() => webDemoCnnPreset(2));
 
   const cnnPred = useMemo(() => {
+    if (mode !== "cnn") return null;
     if (!cnnSessionRef.current) {
       const sess = new WebCnnSession(101);
       sess.train(14);
       cnnSessionRef.current = sess;
     }
     return timed(() => cnnSessionRef.current.predict(pixels));
-  }, [pixels]);
+  }, [mode, pixels]);
 
   const paintCell = (idx, val) => {
     setPixels((prev) => {
@@ -136,7 +139,7 @@ export func HomeLiveDemos({ navigate }) {
     return { gen, top5 };
   }, [llmRes]);
 
-  const activeMs = mode === "cnn" ? cnnPred.ms : mode === "mlp" ? (xorRes ? xorRes.ms : 0) : (llmRes ? llmRes.ms : 0);
+  const activeMs = mode === "cnn" ? (cnnPred ? cnnPred.ms : 0) : mode === "mlp" ? (xorRes ? xorRes.ms : 0) : (llmRes ? llmRes.ms : 0);
 
   return (
     <div className="ml-home-live">
@@ -155,11 +158,24 @@ export func HomeLiveDemos({ navigate }) {
             </button>
           ))}
         </div>
-        <span className="ml-badge-pill tnum">Live up.ml ES2022 · {activeMs.toFixed(2)} ms</span>
+        <span className="ml-badge-pill tnum">
+          {mode === "mnist"
+            ? "Live INT8 3-layer CNN · 98.78% MNIST 10k"
+            : `Live up.ml ES2022 · ${activeMs.toFixed(2)} ms`}
+        </span>
       </div>
 
       <div className="ml-home-live-stage">
-        {mode === "cnn" && (
+        {mode === "mnist" && (
+          <div>
+            <p className="ml-muted" style={{ marginBottom: 12 }}>
+              Draw any handwritten digit <strong>0–9</strong> (or pick a preset) to run a real 26.9 KB 3-layer INT8 CNN trained on 60,000 official MNIST samples with standard LeCun 20×20 + center-of-mass preprocessing.
+            </p>
+            <DigitDrawDemo theme={theme} />
+          </div>
+        )}
+
+        {mode === "cnn" && cnnPred && (
           <div className="ml-grid-2" style={{ alignItems: "center" }}>
             <div className="ml-home-cnn-left">
               <p className="ml-muted" style={{ marginBottom: 10 }}>
