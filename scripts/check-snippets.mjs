@@ -337,7 +337,7 @@ function normalizeComparableOutput(raw) {
         .replace(/\b(Active backend:\s*)(?:cpu|<DEV>)\b/g, "$1<DEV>")
         .replace(/^(?:cpu|<DEV>)$/, "<DEV>")
         .replace(/\b(?:native-simd|pure-up)\b/g, "<BACKEND>")
-        .replace(/\b(nativeSimd:\s*|enabled:\s*|supportsBf16=)(?:true|false)\b/g, "$1<BOOL>")
+        .replace(/\b(nativeSimd[:=]\s*|enabled[:=]\s*|supportsBf16[:=]\s*)(?:true|false)\b/g, "$1<BOOL>")
         .replace(/\b(availableCount=|available:\s*)\d+\b/g, "$1<N>")
         .replace(/\d+(?:\.\d+)?\s+it\/s\s+eta\s+\d+(?:\.\d+)?s/g, "<RATE>")
         .replace(/\b(report_bytes=)\d+\b/g, "$1<BYTES>")
