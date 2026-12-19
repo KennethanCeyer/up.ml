@@ -11,7 +11,7 @@ import {
   toggleThemeValue,
 } from 'wrapup'
 import { ECOSYSTEM_SITES, FOOTER_LINKS, REPO_URL, SITE_BRAND, SITE_NAV } from './data/site.upx'
-import { DOC_CHAPTERS, DOC_GROUPS } from './data/docs.upx'
+import { DOC_CHAPTERS, DOC_GROUPS, resolveDocSlug } from './data/docs.upx'
 import { referenceModules } from './data/reference.upx'
 import { HomePage } from './pages/HomePage.upx'
 import { DocsPage } from './pages/DocsPage.upx'
@@ -63,7 +63,7 @@ export func getRouteMeta(route) {
     };
   }
   if (p === "/docs" || p.startsWith("/docs/")) {
-    const slug = p === "/docs" ? "getting-started" : p.slice(6);
+    const slug = resolveDocSlug(p === "/docs" ? "getting-started" : p.slice(6));
     const ch = DOC_CHAPTERS.find((c) => c.slug === slug) || DOC_CHAPTERS[0];
     return {
       title: `${ch.title} | up.ml Docs`,

@@ -1,6 +1,6 @@
 import { renderToString } from 'react-dom/server'
 import { App, getRouteMeta } from './App.upx'
-import { DOC_CHAPTERS } from './data/docs.upx'
+import { DOC_CHAPTERS, DOC_SLUG_ALIASES } from './data/docs.upx'
 import { referenceModules } from './data/reference.upx'
 
 export func getPrerenderRoutes() {
@@ -10,6 +10,7 @@ export func getPrerenderRoutes() {
     "/demos",
     "/examples",
     ...DOC_CHAPTERS.map((c) => "/docs/" + c.slug),
+    ...Object.keys(DOC_SLUG_ALIASES).map((a) => "/docs/" + a),
     "/playground",
     "/reference",
     ...referenceModules.map((m) => "/reference/" + m.id),

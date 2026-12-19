@@ -622,6 +622,96 @@ try {
       }
     }
   }
+
+  // =========================================================================
+  // Docs Standard v2 E2E (30 Single-Concept Chapters, Live Run, Output, Related)
+  // =========================================================================
+  for (const dvp of [
+    { name: "Desktop 1440", width: 1440, height: 900, mobile: false, scale: 1, mode: "light" },
+    { name: "Mobile 375", width: 375, height: 812, mobile: true, scale: 3, mode: "dark" },
+    { name: "Mobile 320", width: 320, height: 568, mobile: true, scale: 2, mode: "light" },
+  ]) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: dvp.width,
+      height: dvp.height,
+      deviceScaleFactor: dvp.scale,
+      mobile: dvp.mobile,
+    });
+    cdp.events.length = 0;
+    await cdp.send("Page.navigate", { url: baseUrl + "/docs/autograd-engine/" });
+    await cdp.eval(`(async () => {
+      for (let i = 0; i < 120; i++) {
+        const btn = document.querySelector('.code-run-btn');
+        if (btn && Object.keys(btn).some(k => k.startsWith('__reactProps'))) return true;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      return false;
+    })()`);
+    await cdp.eval(`(() => {
+      document.documentElement.setAttribute("data-theme", ${JSON.stringify(dvp.mode)});
+      localStorage.setItem("ml-theme", ${JSON.stringify(dvp.mode)});
+    })()`);
+    await new Promise((r) => setTimeout(r, 120));
+
+    const docsCheck = await cdp.eval(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms));
+      const ov1 = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+      const sidebarGuides = document.querySelectorAll('.docs-sidebar .docs-nav-btn').length;
+      const sidebarGroups = document.querySelectorAll('.docs-sidebar .docs-group').length;
+      const verifiedOutputs = document.querySelectorAll('.docs-verified-output').length;
+      const mathCards = document.querySelectorAll('.ml-math-card').length;
+      const pitfalls = document.querySelectorAll('.docs-pitfalls').length;
+      const liveCards = document.querySelectorAll('.docs-live-card').length;
+      const relatedCards = document.querySelectorAll('.docs-related-card').length;
+
+      // Click the real Run button inside CodeBlock to execute live up.ml ES2022 code
+      let liveRunOk = false;
+      const runBtn = document.querySelector('.code-run-btn');
+      if (runBtn) {
+        runBtn.click();
+        await wait(250);
+        const outEl = document.querySelector('.code-output-pre');
+        const metaEl = document.querySelector('.code-output-time');
+        liveRunOk = Boolean(
+          outEl && outEl.textContent && outEl.textContent.includes('initLoss=') &&
+          metaEl && metaEl.textContent && metaEl.textContent.includes('uptrans ES2022')
+        );
+      }
+
+      // Click a Related Docs card to navigate
+      let relatedNavOk = false;
+      const firstRel = document.querySelector('.docs-related-card');
+      const targetHref = firstRel ? firstRel.getAttribute('href') : '';
+      if (firstRel) {
+        firstRel.click();
+        await wait(200);
+        relatedNavOk = window.location.pathname === targetHref;
+      }
+      const ov2 = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+
+      return { ov1, ov2, sidebarGuides, sidebarGroups, verifiedOutputs, mathCards, pitfalls, liveCards, relatedCards, liveRunOk, relatedNavOk };
+    })()`);
+
+    const ok =
+      docsCheck.ov1 <= 0 &&
+      docsCheck.ov2 <= 0 &&
+      docsCheck.sidebarGuides === 30 &&
+      docsCheck.sidebarGroups === 6 &&
+      docsCheck.verifiedOutputs >= 1 &&
+      docsCheck.mathCards >= 1 &&
+      docsCheck.pitfalls >= 1 &&
+      docsCheck.liveCards >= 1 &&
+      docsCheck.relatedCards >= 2 &&
+      docsCheck.liveRunOk &&
+      docsCheck.relatedNavOk;
+
+    if (!ok) {
+      failures++;
+      console.error(`FAIL Docs v2 E2E (${dvp.name}, ${dvp.mode}):`, JSON.stringify(docsCheck));
+    } else {
+      console.log(`PASS Docs v2 E2E (${dvp.name}, ${dvp.mode.padEnd(5)}) — 30 guides, 6 groups, liveRun=true, verifiedOut=${docsCheck.verifiedOutputs}, math=${docsCheck.mathCards}, liveDemo=${docsCheck.liveCards}, related=${docsCheck.relatedCards}, 0 ov`);
+    }
+  }
   ws.close();
 } finally {
   chrome.kill("SIGKILL");
