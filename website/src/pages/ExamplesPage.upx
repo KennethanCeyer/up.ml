@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { CodeBlock, CopyButton, ImageLightbox } from 'wrapup'
 import { DemoGallery } from '../components/DemoGallery.upx'
-import { InteractiveMLDemos } from '../components/InteractiveMLDemos.upx'
 import { SHOWCASE_EXAMPLES } from '../data/examples.upx'
 
-const VALID_TABS = ["digit", "conv", "mlp", "attn"]
+const LEGACY_PLAYGROUND_HASHES = {
+    digit: "/playground/vision",
+    conv: "/playground/vision",
+    mlp: "/playground/neural",
+    attn: "/playground/sequence",
+}
 
-export func ExamplesPage({ theme }) {
-    const [labTab, setLabTab] = useState("digit")
+export func ExamplesPage({ theme, navigate }) {
     const [activeCat, setActiveCat] = useState("all")
     const [mediaMode, setMediaMode] = useState({})
     const [codeMode, setCodeMode] = useState({})
@@ -16,15 +19,17 @@ export func ExamplesPage({ theme }) {
     useEffect(() => {
         if typeof window === "undefined" { return }
         const h = window.location.hash ? window.location.hash.slice(1) : ""
-        if VALID_TABS.indexOf(h) >= 0 {
-            setLabTab(h)
-        } else if h !== "" {
+        if h && LEGACY_PLAYGROUND_HASHES[h] && navigate {
+            navigate(LEGACY_PLAYGROUND_HASHES[h])
+            return
+        }
+        if h !== "" {
             const target = document.getElementById(h)
             if target && target.scrollIntoView {
                 target.scrollIntoView({ behavior: "smooth", block: "start" })
             }
         }
-    }, [])
+    }, [navigate])
 
     const categories = ["all"]
     for (let i = 0; i < SHOWCASE_EXAMPLES.length; i = i + 1) {
@@ -36,11 +41,14 @@ export func ExamplesPage({ theme }) {
         ? SHOWCASE_EXAMPLES
         : SHOWCASE_EXAMPLES.filter((e) => e.category === activeCat)
 
-    const onSelectDemo = (item) => {
-        setLabTab(item.tab)
-        if typeof window !== "undefined" {
-            const el = document.getElementById("interactive-lab")
-            if el && el.scrollIntoView { el.scrollIntoView({ behavior: "smooth", block: "start" }) }
+    const onSelectRecording = (item) => {
+        const targetId = item.exampleId || ""
+        setActiveCat("all")
+        if typeof window !== "undefined" && targetId !== "" {
+            setTimeout(() => {
+                const el = document.getElementById(targetId)
+                if el && el.scrollIntoView { el.scrollIntoView({ behavior: "smooth", block: "start" }) }
+            }, 40)
         }
     }
 
@@ -56,23 +64,33 @@ export func ExamplesPage({ theme }) {
         setCodeMode(next)
     }
 
-    return <div className="eco-page-wrap">
-        <section id="interactive-lab" className="ml-ex-block">
-            <h1 className="eco-h2" style={{ marginBottom: 20 }}>Interactive ML</h1>
-            <InteractiveMLDemos theme={theme} activeTab={labTab} onChangeTab={setLabTab} />
-        </section>
+    const goPlayground = (e) => {
+        if navigate {
+            e.preventDefault()
+            navigate("/playground")
+        }
+    }
 
+    return <div className="eco-page-wrap">
         <section className="ml-ex-block">
-            <h2 className="eco-h2" style={{ marginBottom: 8 }}>Captured CLI Recordings</h2>
-            <p className="ml-muted" style={{ marginBottom: 20 }}>
-                Pre-recorded animated outputs from native compiled <code>up run</code> CLI runs. Click any tile to jump to the live interactive lab above.
-            </p>
-            <DemoGallery theme={theme} onSelect={onSelectDemo} />
+            <div className="ml-ex-hero">
+                <div>
+                    <p className="ml-eyebrow">CLI Cookbook</p>
+                    <h1 className="ml-h1" style={{ marginBottom: 8 }}>Runnable CLI Examples</h1>
+                    <p className="ml-lead" style={{ marginBottom: 0 }}>
+                        {String(SHOWCASE_EXAMPLES.length)} complete native <code>up run</code> programs covering autograd, CNN/RNN, Llama/Qwen/Gemma LLMs, LoRA/RL, checkpoints, <code>.upgraph</code>/ONNX, and edge serving — each with verified stdout, <code>termrec</code> captures, and <code>up.plot</code> charts.
+                    </p>
+                </div>
+                <a href="/playground" onClick={goPlayground} className="ml-btn ml-btn-primary ml-ex-cta">
+                    <i className="ri-play-circle-line" aria-hidden="true" />
+                    <span>Open Interactive Playground</span>
+                </a>
+            </div>
         </section>
 
         <section className="ml-ex-block">
             <div className="eco-section-head">
-                <h2 className="eco-h2">Runnable CLI Examples</h2>
+                <h2 className="eco-h2">All CLI Programs</h2>
                 <div className="eco-tab-strip" role="tablist" aria-label="Filter CLI examples">
                     {categories.map((cat) => <button
                         key={cat}
@@ -186,6 +204,20 @@ export func ExamplesPage({ theme }) {
                     </article>
                 })}
             </div>
+        </section>
+
+        <section className="ml-ex-block">
+            <div className="eco-section-head">
+                <h2 className="eco-h2">Captured CLI Recordings</h2>
+                <a href="/playground" onClick={goPlayground} className="eco-text-link">
+                    <span>Run live in Playground</span>
+                    <i className="ri-arrow-right-line" aria-hidden="true" />
+                </a>
+            </div>
+            <p className="ml-muted" style={{ marginBottom: 20 }}>
+                Animated visual outputs captured from native compiled <code>up run</code> executions. Click any tile to jump to its CLI source above.
+            </p>
+            <DemoGallery theme={theme} onSelect={onSelectRecording} />
         </section>
 
         <ImageLightbox

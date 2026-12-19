@@ -1,17 +1,19 @@
 import { renderToString } from 'react-dom/server'
 import { App, getRouteMeta } from './App.upx'
 import { DOC_CHAPTERS, DOC_SLUG_ALIASES } from './data/docs.upx'
+import { PLAYGROUND_SECTIONS } from './pages/PlaygroundPage.upx'
 import { referenceModules } from './data/reference.upx'
 
 export func getPrerenderRoutes() {
   const paths = [
     "/",
     "/docs",
+    "/playground",
+    ...PLAYGROUND_SECTIONS.map((s) => "/playground/" + s.id),
     "/demos",
     "/examples",
     ...DOC_CHAPTERS.map((c) => "/docs/" + c.slug),
     ...Object.keys(DOC_SLUG_ALIASES).map((a) => "/docs/" + a),
-    "/playground",
     "/reference",
     ...referenceModules.map((m) => "/reference/" + m.id),
     "/benchmarks",

@@ -170,7 +170,7 @@ func svgPointFromEvent(e, vbW, vbH) {
   };
 }
 
-func ClassicalDemosTab({ onStatus }) {
+export func ClassicalDemosTab({ onStatus }) {
   // 1. LinearRegression (interactive click-to-add points)
   const [linPts, setLinPts] = useState(DEFAULT_LINREG);
   const [linXRaw, setLinXRaw] = useState(60);
@@ -573,7 +573,7 @@ func ClassicalDemosTab({ onStatus }) {
   );
 }
 
-func NeuralDemosTab({ onStatus }) {
+export func SimpleCnnDemoCard({ onStatus }) {
   // 6. SimpleCnn with stateful WebCnnSession + pointer drag-to-draw + live Auto Train / Stop / Reset
   const cnnSessionRef = useRef(null);
   const paintValRef = useRef(1.0);
@@ -582,25 +582,6 @@ func NeuralDemosTab({ onStatus }) {
   const [cnnStats, setCnnStats] = useState({ epochs: 14, loss: 0.0007, acc: 1.0, trainMs: 0 });
   const [cnnHistory, setCnnHistory] = useState(() => [{ ep: 1, loss: 1.32 }, { ep: 14, loss: 0.0007 }]);
   const [cnnPlaying, setCnnPlaying] = useState(false);
-
-  // 7. Autograd MLP XOR
-  const [xorEp, setXorEp] = useState(70);
-  const [xorLrRaw, setXorLrRaw] = useState(6);
-  const [xorX0, setXorX0] = useState(-8);
-  const [xorX1, setXorX1] = useState(8);
-  const [xorPlaying, setXorPlaying] = useState(false);
-
-  // 8. Autograd MLP Sine
-  const [sinEp, setSinEp] = useState(70);
-  const [sinX, setSinX] = useState(5);
-  const [sinPlaying, setSinPlaying] = useState(false);
-  const [sinHistory, setSinHistory] = useState(() => []);
-
-  // 9. Sequential.infer() live dropout + seed comparison
-  const [seqIn0, setSeqIn0] = useState(4);
-  const [seqIn1, setSeqIn1] = useState(-3);
-  const [seqDropRaw, setSeqDropRaw] = useState(40);
-  const [seqSeed, setSeqSeed] = useState(29);
 
   const ensureCnn = () => {
     if (!cnnSessionRef.current) {
@@ -712,60 +693,8 @@ func NeuralDemosTab({ onStatus }) {
     }
   };
 
-  useEffect(() => {
-    if (!xorPlaying) return;
-    const id = setInterval(() => {
-      setXorEp((prev) => {
-        if (prev >= 110) {
-          setXorPlaying(false);
-          onStatus("Autograd MLP XOR training completed at 110 epochs.");
-          return 110;
-        }
-        return prev + 10;
-      });
-    }, 220);
-    return () => clearInterval(id);
-  }, [xorPlaying]);
-
-  useEffect(() => {
-    if (!sinPlaying) return;
-    const id = setInterval(() => {
-      setSinEp((prev) => {
-        if (prev >= 110) {
-          setSinPlaying(false);
-          onStatus("Autograd MLP Sine regression training completed at 110 epochs.");
-          return 110;
-        }
-        return prev + 10;
-      });
-    }, 220);
-    return () => clearInterval(id);
-  }, [sinPlaying]);
-
-  const xorRes = useMemo(
-    () => timedRun(() => webDemoMlpXor(xorEp, xorLrRaw / 100, xorX0 / 10, xorX1 / 10)),
-    [xorEp, xorLrRaw, xorX0, xorX1]
-  );
-  const sinRes = useMemo(
-    () => timedRun(() => webDemoMlpSine(sinEp, 0.05, sinX / 10)),
-    [sinEp, sinX]
-  );
-  const seqInfRes = useMemo(
-    () => timedRun(() => webDemoSequentialInferLive(seqIn0 / 10, seqIn1 / 10, 0.7, -0.2, seqDropRaw / 100, seqSeed)),
-    [seqIn0, seqIn1, seqDropRaw, seqSeed]
-  );
-
-  useEffect(() => {
-    const mseVal = sinRes.data[2] || 0;
-    setSinHistory((prev) => {
-      if (prev.length > 0 && prev[prev.length - 1].ep === sinEp) return prev;
-      return [...prev.slice(-11), { ep: sinEp, mse: mseVal }];
-    });
-  }, [sinEp, sinRes]);
-
   return (
-    <div>
-      <div className="ml-demo-card">
+      <div id="lab-simple-cnn" className="ml-demo-card">
         <div className="ml-demo-head">
           <h2 className="ml-h3">6. SimpleCnn (Conv2d + ReLU + MaxPool2d + Linear)</h2>
           <span className="ml-badge-pill tnum">infer {cnnRes.ms.toFixed(2)} ms · {cnnStats.epochs} ep (loss {cnnStats.loss.toFixed(4)})</span>
@@ -919,8 +848,83 @@ func NeuralDemosTab({ onStatus }) {
           </div>
         </div>
       </div>
+  );
+}
 
-      <div className="ml-grid-2">
+export func NeuralMlpSeqTab({ onStatus }) {
+  // 7. Autograd MLP XOR
+  const [xorEp, setXorEp] = useState(70);
+  const [xorLrRaw, setXorLrRaw] = useState(6);
+  const [xorX0, setXorX0] = useState(-8);
+  const [xorX1, setXorX1] = useState(8);
+  const [xorPlaying, setXorPlaying] = useState(false);
+
+  // 8. Autograd MLP Sine
+  const [sinEp, setSinEp] = useState(70);
+  const [sinX, setSinX] = useState(5);
+  const [sinPlaying, setSinPlaying] = useState(false);
+  const [sinHistory, setSinHistory] = useState(() => []);
+
+  // 9. Sequential.infer() live dropout + seed comparison
+  const [seqIn0, setSeqIn0] = useState(4);
+  const [seqIn1, setSeqIn1] = useState(-3);
+  const [seqDropRaw, setSeqDropRaw] = useState(40);
+  const [seqSeed, setSeqSeed] = useState(29);
+
+  useEffect(() => {
+    if (!xorPlaying) return;
+    const id = setInterval(() => {
+      setXorEp((prev) => {
+        if (prev >= 110) {
+          setXorPlaying(false);
+          onStatus("Autograd MLP XOR training completed at 110 epochs.");
+          return 110;
+        }
+        return prev + 10;
+      });
+    }, 220);
+    return () => clearInterval(id);
+  }, [xorPlaying]);
+
+  useEffect(() => {
+    if (!sinPlaying) return;
+    const id = setInterval(() => {
+      setSinEp((prev) => {
+        if (prev >= 110) {
+          setSinPlaying(false);
+          onStatus("Autograd MLP Sine regression training completed at 110 epochs.");
+          return 110;
+        }
+        return prev + 10;
+      });
+    }, 220);
+    return () => clearInterval(id);
+  }, [sinPlaying]);
+
+  const xorRes = useMemo(
+    () => timedRun(() => webDemoMlpXor(xorEp, xorLrRaw / 100, xorX0 / 10, xorX1 / 10)),
+    [xorEp, xorLrRaw, xorX0, xorX1]
+  );
+  const sinRes = useMemo(
+    () => timedRun(() => webDemoMlpSine(sinEp, 0.05, sinX / 10)),
+    [sinEp, sinX]
+  );
+  const seqInfRes = useMemo(
+    () => timedRun(() => webDemoSequentialInferLive(seqIn0 / 10, seqIn1 / 10, 0.7, -0.2, seqDropRaw / 100, seqSeed)),
+    [seqIn0, seqIn1, seqDropRaw, seqSeed]
+  );
+
+  useEffect(() => {
+    const mseVal = sinRes.data[2] || 0;
+    setSinHistory((prev) => {
+      if (prev.length > 0 && prev[prev.length - 1].ep === sinEp) return prev;
+      return [...prev.slice(-11), { ep: sinEp, mse: mseVal }];
+    });
+  }, [sinEp, sinRes]);
+
+  return (
+    <div>
+      <div id="lab-mlp-xor" className="ml-grid-2">
         <div className="ml-demo-card">
           <div className="ml-demo-head">
             <h2 className="ml-h3">7. Autograd MLP: XOR (Train + eng.inference)</h2>
@@ -1196,7 +1200,7 @@ func NeuralDemosTab({ onStatus }) {
   );
 }
 
-func SeqTransformerDemosTab({ onStatus }) {
+export func SeqTransformerDemosTab({ onStatus }) {
   const [wav0, setWav0] = useState(2);
   const [wav1, setWav1] = useState(6);
   const [wav2, setWav2] = useState(-3);
@@ -1353,7 +1357,7 @@ func SeqTransformerDemosTab({ onStatus }) {
   );
 }
 
-func LlmDemosTab({ onStatus }) {
+export func LlmDemosTab({ onStatus }) {
   const [llmFamily, setLlmFamily] = useState("1");
   const [promptIds, setPromptIds] = useState([0, 1, 2, 7]);
   const [llmMaxNew, setLlmMaxNew] = useState(6);
@@ -1542,24 +1546,13 @@ func LlmDemosTab({ onStatus }) {
   );
 }
 
-func PeftRlDemosTab({ onStatus }) {
+export func PeftDemoCard({ onStatus }) {
   // 13. PEFT Adapters (live training of LoRA, DoRA, QLoRA)
   const [peftRank, setPeftRank] = useState(2);
   const [peftAlpha, setPeftAlpha] = useState(4);
   const [peftSteps, setPeftSteps] = useState(8);
   const [peftTargetRaw, setPeftTargetRaw] = useState(10);
   const [peftPlaying, setPeftPlaying] = useState(false);
-
-  // 14. RL GridWorld with live rollout animation
-  const [rlGwAlgo, setRlGwAlgo] = useState("0");
-  const [rlGwEp, setRlGwEp] = useState(80);
-  const [gwAnimIdx, setGwAnimIdx] = useState(-1);
-  const [gwPlaying, setGwPlaying] = useState(false);
-
-  // 15. RL Control (4 real trained algorithms: DQN, PPO, SAC, Bandit)
-  const [rlCtrlAlgo, setRlCtrlAlgo] = useState("1");
-  const [rlCtrlEp, setRlCtrlEp] = useState(6);
-  const [rlCtrlSteps, setRlCtrlSteps] = useState(16);
 
   useEffect(() => {
     if (!peftPlaying) return;
@@ -1580,52 +1573,6 @@ func PeftRlDemosTab({ onStatus }) {
     () => timedRun(() => webDemoPeftAdaptersLive(peftRank, peftAlpha, peftSteps, peftTargetRaw / 10, 0.5)),
     [peftRank, peftAlpha, peftSteps, peftTargetRaw]
   );
-  const rlGwRes = useMemo(
-    () => timedRun(() => webDemoRlGridWorld(Number(rlGwAlgo), rlGwEp)),
-    [rlGwAlgo, rlGwEp]
-  );
-  const rlCtrlRes = useMemo(
-    () => timedRun(() => webDemoRlControlLive(Number(rlCtrlAlgo), rlCtrlEp, rlCtrlSteps)),
-    [rlCtrlAlgo, rlCtrlEp, rlCtrlSteps]
-  );
-
-  // Trace greedy path on 4x4 GridWorld (actions: 0=up, 1=right, 2=down, 3=left)
-  const gwPath = useMemo(() => {
-    const path = [0];
-    let cur = 0;
-    for (let step = 0; step < 20; step++) {
-      if (cur === 15) break;
-      const a = Math.trunc(rlGwRes.data[3 + cur] || 0);
-      let r = Math.floor(cur / 4);
-      let c = cur % 4;
-      if (a === 0 && r > 0) {
-        r -= 1;
-      } else if (a === 1 && c < 3) {
-        c += 1;
-      } else if (a === 2 && r < 3) {
-        r += 1;
-      } else if (a === 3 && c > 0) {
-        c -= 1;
-      }
-      cur = r * 4 + c;
-      path.push(cur);
-    }
-    return path;
-  }, [rlGwRes]);
-
-  useEffect(() => {
-    if (!gwPlaying) return;
-    const id = setInterval(() => {
-      setGwAnimIdx((prev) => {
-        if (prev + 1 >= gwPath.length) {
-          setGwPlaying(false);
-          return gwPath.length - 1;
-        }
-        return prev + 1;
-      });
-    }, 280);
-    return () => clearInterval(id);
-  }, [gwPlaying, gwPath]);
 
   const targetScalar = peftTargetRaw / 10;
   const peftRows = [
@@ -1636,8 +1583,7 @@ func PeftRlDemosTab({ onStatus }) {
   ];
 
   return (
-    <div>
-      <div className="ml-demo-card">
+      <div id="lab-peft" className="ml-demo-card">
         <div className="ml-demo-head">
           <h2 className="ml-h3">13. PEFT Adapters (Live LoRA, DoRA, QLoRA, RewardModel & DPO)</h2>
           <span className="ml-badge-pill tnum">{peftRes.ms.toFixed(2)} ms</span>
@@ -1718,8 +1664,70 @@ func PeftRlDemosTab({ onStatus }) {
           <span className="ml-badge-pill tnum">Trainable: {peftRes.data[9].toFixed(1)}%</span>
         </div>
       </div>
+  );
+}
 
-      <div className="ml-grid-2">
+export func RlDemosGrid({ onStatus }) {
+  // 14. RL GridWorld with live rollout animation
+  const [rlGwAlgo, setRlGwAlgo] = useState("0");
+  const [rlGwEp, setRlGwEp] = useState(80);
+  const [gwAnimIdx, setGwAnimIdx] = useState(-1);
+  const [gwPlaying, setGwPlaying] = useState(false);
+
+  // 15. RL Control (4 real trained algorithms: DQN, PPO, SAC, Bandit)
+  const [rlCtrlAlgo, setRlCtrlAlgo] = useState("1");
+  const [rlCtrlEp, setRlCtrlEp] = useState(6);
+  const [rlCtrlSteps, setRlCtrlSteps] = useState(16);
+
+  const rlGwRes = useMemo(
+    () => timedRun(() => webDemoRlGridWorld(Number(rlGwAlgo), rlGwEp)),
+    [rlGwAlgo, rlGwEp]
+  );
+  const rlCtrlRes = useMemo(
+    () => timedRun(() => webDemoRlControlLive(Number(rlCtrlAlgo), rlCtrlEp, rlCtrlSteps)),
+    [rlCtrlAlgo, rlCtrlEp, rlCtrlSteps]
+  );
+
+  // Trace greedy path on 4x4 GridWorld (actions: 0=up, 1=right, 2=down, 3=left)
+  const gwPath = useMemo(() => {
+    const path = [0];
+    let cur = 0;
+    for (let step = 0; step < 20; step++) {
+      if (cur === 15) break;
+      const a = Math.trunc(rlGwRes.data[3 + cur] || 0);
+      let r = Math.floor(cur / 4);
+      let c = cur % 4;
+      if (a === 0 && r > 0) {
+        r -= 1;
+      } else if (a === 1 && c < 3) {
+        c += 1;
+      } else if (a === 2 && r < 3) {
+        r += 1;
+      } else if (a === 3 && c > 0) {
+        c -= 1;
+      }
+      cur = r * 4 + c;
+      path.push(cur);
+    }
+    return path;
+  }, [rlGwRes]);
+
+  useEffect(() => {
+    if (!gwPlaying) return;
+    const id = setInterval(() => {
+      setGwAnimIdx((prev) => {
+        if (prev + 1 >= gwPath.length) {
+          setGwPlaying(false);
+          return gwPath.length - 1;
+        }
+        return prev + 1;
+      });
+    }, 280);
+    return () => clearInterval(id);
+  }, [gwPlaying, gwPath]);
+
+  return (
+      <div id="lab-rl" className="ml-grid-2">
         <div className="ml-demo-card">
           <div className="ml-demo-head">
             <h2 className="ml-h3">14. RL GridWorld (Q-Learning & SARSA)</h2>
@@ -1850,11 +1858,10 @@ func PeftRlDemosTab({ onStatus }) {
           </svg>
         </div>
       </div>
-    </div>
   );
 }
 
-func EdgeGraphDemosTab({ onStatus }) {
+export func EdgeGraphDemosTab({ onStatus }) {
   const [qGroup, setQGroup] = useState("16");
   const [qX0, setQX0] = useState(5);
   const [qX1, setQX1] = useState(-4);
@@ -1972,11 +1979,11 @@ func EdgeGraphDemosTab({ onStatus }) {
   );
 }
 
-func MnistDemoTab({ theme }) {
+export func MnistDemoCard({ theme }) {
   return (
-    <div className="ml-demo-card">
+    <div id="lab-mnist" className="ml-demo-card">
       <div className="ml-demo-head">
-        <h2 className="ml-h3">0. MNIST Handwritten Digit Recognition (28×28 INT8 3-Layer CNN)</h2>
+        <h2 className="ml-h3">MNIST Handwritten Digit Recognition (28×28 INT8 3-Layer CNN)</h2>
         <span className="ml-badge-pill tnum">98.78% MNIST 10k · 26.9 KB INT8</span>
       </div>
       <p className="ml-muted" style={{ marginBottom: 14 }}>
@@ -2028,12 +2035,22 @@ export func DemosPage({ theme }) {
         ariaLabel="Live ML model demo categories"
       />
       <div style={{ marginTop: 20 }}>
-        {activeTab === "mnist" && <MnistDemoTab theme={theme} />}
+        {activeTab === "mnist" && <MnistDemoCard theme={theme} />}
         {activeTab === "classical" && <ClassicalDemosTab onStatus={onStatus} />}
-        {activeTab === "neural" && <NeuralDemosTab onStatus={onStatus} />}
+        {activeTab === "neural" && (
+          <div>
+            <SimpleCnnDemoCard onStatus={onStatus} />
+            <NeuralMlpSeqTab onStatus={onStatus} />
+          </div>
+        )}
         {activeTab === "seq-tr" && <SeqTransformerDemosTab onStatus={onStatus} />}
         {activeTab === "llm" && <LlmDemosTab onStatus={onStatus} />}
-        {activeTab === "peft-rl" && <PeftRlDemosTab onStatus={onStatus} />}
+        {activeTab === "peft-rl" && (
+          <div>
+            <PeftDemoCard onStatus={onStatus} />
+            <RlDemosGrid onStatus={onStatus} />
+          </div>
+        )}
         {activeTab === "edge" && <EdgeGraphDemosTab onStatus={onStatus} />}
       </div>
     </div>

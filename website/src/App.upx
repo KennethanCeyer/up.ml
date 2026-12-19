@@ -15,31 +15,39 @@ import { DOC_CHAPTERS, DOC_GROUPS, resolveDocSlug } from './data/docs.upx'
 import { referenceModules } from './data/reference.upx'
 import { HomePage } from './pages/HomePage.upx'
 import { DocsPage } from './pages/DocsPage.upx'
-import { DemosPage } from './pages/DemosPage.upx'
 import { ExamplesPage } from './pages/ExamplesPage.upx'
-import { PlaygroundPage } from './pages/PlaygroundPage.upx'
+import { PLAYGROUND_SECTIONS, PlaygroundPage, resolvePlaygroundSection } from './pages/PlaygroundPage.upx'
 import { ReferencePage } from './pages/ReferencePage.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 import { BrandMark } from './components/BrandMark.upx'
 
 export func getRouteMeta(route) {
   const p = normalizePath(route);
-  if (p === "/demos") {
+  if (p === "/playground" || p.startsWith("/playground/") || p === "/demos" || p.startsWith("/demos/")) {
+    const rawSec = p.startsWith("/playground/")
+      ? p.slice(12)
+      : p.startsWith("/demos/")
+        ? p.slice(7)
+        : "";
+    if (rawSec) {
+      const secId = resolvePlaygroundSection(rawSec);
+      const sec = PLAYGROUND_SECTIONS.find((s) => s.id === secId);
+      if (sec) {
+        return {
+          title: `${sec.shortTitle} | up.ml`,
+          description: sec.description,
+        };
+      }
+    }
     return {
-      title: "Live Browser ML Demos | up.ml",
-      description: "Run all 17 up.ml model families live in the browser via uptrans ES2022 transpilation: Classical ML, Autograd MLP, SimpleCnn, RNN/LSTM/GRU, Flash Attention, Llama/Qwen/Gemma LLMs, LoRA/DoRA/QLoRA, RL, INT8/INT4 Serving, and .upgraph/ONNX.",
+      title: "ML Playground | up.ml",
+      description: "Run MNIST 0–9 INT8 CNN, Image Conv2d, Autograd MLPs, Classical ML, Flash Attention, Llama/Qwen/Gemma LLMs, LoRA/QLoRA, RL, Edge Serving, and VRAM estimators live in the browser.",
     };
   }
   if (p === "/examples") {
     return {
-      title: "Examples | up.ml",
-      description: "14 runnable ML, LLM, Checkpointing, .upgraph/ONNX, Tracking/Artifacts, Model Hub, LoRA, RL, HPO, distributed, and edge serving examples rendered with up.plot.",
-    };
-  }
-  if (p === "/playground") {
-    return {
-      title: "ML Playground | up.ml",
-      description: "Interactive training loss curves, Llama, Qwen, and Gemma architecture explorer, and LoRA memory estimator.",
+      title: "Runnable CLI Examples | up.ml",
+      description: "14 standalone native up run CLI examples covering autograd, CNN/RNN, Llama/Qwen/Gemma LLMs, LoRA, RL, checkpoints, .upgraph/ONNX, and edge serving.",
     };
   }
   if (p === "/reference" || p.startsWith("/reference/")) {
@@ -109,10 +117,17 @@ export func App({ initialPath }) {
         });
       }
     }
+    const playgroundItems = PLAYGROUND_SECTIONS.map((s) => ({
+      title: `Playground: ${s.label}`,
+      section: "Playground",
+      href: s.id === "vision" ? "/playground" : `/playground/${s.id}`,
+      snippet: s.description,
+      keywords: `playground demo live ${s.id} ${s.label}`,
+    }));
     return [
       ...docItems,
-      { title: "Live Browser ML Demos (All 17 Models)", section: "Interactive", href: "/demos", snippet: "Run up.ml models in the browser via uptrans: Linear/Logistic/KMeans/PCA/KNN, MLP, SimpleCnn, RNN/LSTM/GRU, Transformer/Flash, Llama/Qwen/Gemma LLMs, LoRA/DoRA/QLoRA, RL, INT8/INT4, and .upgraph." },
-      { title: "ML Playground", section: "Interactive", href: "/playground", snippet: "Training curves, LLM architecture explorer, and LoRA VRAM budget estimator." },
+      ...playgroundItems,
+      { title: "Runnable CLI Examples (14)", section: "Examples", href: "/examples", snippet: "14 standalone native up run CLI programs with termrec captures, up.plot charts, verified stdout, and full source." },
       { title: "Benchmarks", section: "Performance", href: "/benchmarks", snippet: "Reproducible up build -O3 latency, throughput, and memory results." },
       ...refItems,
     ];
@@ -175,12 +190,15 @@ export func App({ initialPath }) {
   };
 
   let page = <HomePage navigate={navigate} theme={theme} />;
-  if (route === "/demos") {
-    page = <DemosPage theme={theme} />;
+  if (route === "/playground" || route.startsWith("/playground/") || route === "/demos" || route.startsWith("/demos/")) {
+    const sec = route.startsWith("/playground/")
+      ? route.slice(12)
+      : route.startsWith("/demos/")
+        ? route.slice(7)
+        : "vision";
+    page = <PlaygroundPage section={sec} theme={theme} navigate={navigate} />;
   } else if (route === "/examples") {
-    page = <ExamplesPage theme={theme} />;
-  } else if (route === "/playground") {
-    page = <PlaygroundPage />;
+    page = <ExamplesPage theme={theme} navigate={navigate} />;
   } else if (route === "/reference" || route.startsWith("/reference/")) {
     const modId = route === "/reference" ? "" : route.slice(11);
     page = <ReferencePage moduleId={modId} navigate={navigate} />;

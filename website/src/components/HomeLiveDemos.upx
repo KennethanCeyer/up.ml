@@ -346,18 +346,18 @@ export func HomeLiveDemos({ navigate, theme }) {
       </div>
 
       <div className="ml-home-live-foot">
-        <span className="ml-muted">All 17 model suites run directly in your browser with verified CLI parity ({"< 1e-6"}).</span>
+        <span className="ml-muted">All interactive models, Conv2d explorer, and VRAM estimators run directly in your browser.</span>
         <a
-          href="/demos"
+          href="/playground"
           onClick={(e) => {
             if (navigate) {
               e.preventDefault();
-              navigate("/demos");
+              navigate("/playground");
             }
           }}
           className="eco-text-link"
         >
-          <span>Open full 17-model suite</span>
+          <span>Explore full Playground</span>
           <i className="ri-arrow-right-line" aria-hidden="true" />
         </a>
       </div>

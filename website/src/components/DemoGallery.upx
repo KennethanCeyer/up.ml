@@ -4,18 +4,19 @@ export func DemoGallery({ theme, onSelect, navigate }) {
     return <div className="ml-demo-grid">
         {LIVE_WEBP_DEMOS.map((item) => {
             const src = theme === "dark" ? item.dark : item.light
+            const targetAnchor = item.exampleId || item.id
             const handleClick = (e) => {
                 if onSelect {
                     e.preventDefault()
                     onSelect(item)
                 } else if navigate {
                     e.preventDefault()
-                    navigate("/examples", item.tab)
+                    navigate("/examples", targetAnchor)
                 }
             }
             return <a
                 key={item.id}
-                href={"/examples#" + item.tab}
+                href={"/examples#" + targetAnchor}
                 onClick={handleClick}
                 className="ml-demo-tile"
             >

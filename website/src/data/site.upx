@@ -7,9 +7,8 @@ export const SITE_BRAND = {
 
 export const SITE_NAV = [
   { label: "Docs", href: "/docs/getting-started", matchPrefix: true, aliases: ["/docs"], isDocs: true },
-  { label: "Live Demos", href: "/demos", matchPrefix: true },
+  { label: "Playground", href: "/playground", matchPrefix: true, aliases: ["/demos"] },
   { label: "Examples", href: "/examples", matchPrefix: true },
-  { label: "Playground", href: "/playground", matchPrefix: true },
   { label: "Reference", href: "/reference", matchPrefix: true },
   { label: "Benchmarks", href: "/benchmarks", matchPrefix: true },
   { label: "up", href: "https://uplang.dev", external: true },
@@ -21,9 +20,8 @@ export const INSTALL_CMD = "up pkg add up.ml";
 
 export const FOOTER_LINKS = [
   { label: "Docs", href: "/docs/getting-started" },
-  { label: "Live Demos", href: "/demos" },
-  { label: "Examples", href: "/examples" },
   { label: "Playground", href: "/playground" },
+  { label: "Examples", href: "/examples" },
   { label: "Reference", href: "/reference" },
   { label: "Benchmarks", href: "/benchmarks" },
   { label: "GitHub", href: REPO_URL, external: true },

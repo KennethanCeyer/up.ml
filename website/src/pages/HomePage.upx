@@ -52,15 +52,15 @@ export func HomePage({ navigate, theme }) {
                         <CopyButton text="up pkg add up.ml" />
                     </div>
                     <div className="eco-hero-actions">
-                        <a href="/demos" onClick={go("/demos")} className="eco-btn-primary">
+                        <a href="/playground" onClick={go("/playground")} className="eco-btn-primary">
                             <i className="ri-play-circle-line" aria-hidden="true" />
-                            <span>Live Browser Demos</span>
+                            <span>Open Playground</span>
                         </a>
                         <a href="/docs" onClick={go("/docs")} className="eco-btn-secondary">
                             <span>Docs</span>
                         </a>
-                        <a href="/benchmarks" onClick={go("/benchmarks")} className="eco-btn-secondary">
-                            <span>Benchmarks</span>
+                        <a href="/examples" onClick={go("/examples")} className="eco-btn-secondary">
+                            <span>Examples</span>
                         </a>
                     </div>
                     <div className="eco-hero-stats">
@@ -92,9 +92,9 @@ export func HomePage({ navigate, theme }) {
         <section className="eco-section">
             <div className="eco-container">
                 <div className="eco-section-head">
-                    <h2 className="eco-h2">Live Demos</h2>
-                    <a href="/demos" onClick={go("/demos")} className="eco-text-link">
-                        <span>Run all 17 models in browser</span>
+                    <h2 className="eco-h2">Interactive Playground</h2>
+                    <a href="/playground" onClick={go("/playground")} className="eco-text-link">
+                        <span>Open full Playground (6 categories)</span>
                         <i className="ri-arrow-right-line" aria-hidden="true" />
                     </a>
                 </div>

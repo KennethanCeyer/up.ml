@@ -198,6 +198,10 @@ try {
     "/benchmarks/",
     "/examples/",
     "/playground/",
+    "/playground/neural/",
+    "/playground/llm/",
+    "/playground/edge/",
+    "/demos/",
     "/reference/",
     "/reference/tensor-core/",
     "/reference/nn-modules/",
@@ -288,6 +292,30 @@ try {
     }
   }
 
+  // Verify consolidated top-level navigation hierarchy (Docs | Playground | Examples | Reference | Benchmarks | up)
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await cdp.send("Page.navigate", { url: baseUrl + "/" });
+  await new Promise((r) => setTimeout(r, 450));
+  const navAudit = await cdp.eval(`(() => {
+    const links = Array.from(document.querySelectorAll('header nav a')).map(a => a.textContent.trim()).filter(Boolean);
+    return { links };
+  })()`);
+  const expectedNav = ["Docs", "Playground", "Examples", "Reference", "Benchmarks", "up"];
+  const navOk =
+    navAudit.links.length === expectedNav.length &&
+    expectedNav.every((lbl, idx) => navAudit.links[idx] === lbl);
+  if (!navOk) {
+    failures++;
+    console.error("FAIL Header Navigation Hierarchy:", JSON.stringify({ got: navAudit.links, expected: expectedNav }));
+  } else {
+    console.log(`PASS Header Navigation Hierarchy — ${navAudit.links.join(" | ")} (0 duplicate menus)`);
+  }
+
   for (const vp of viewports) {
     cdp.events.length = 0;
     await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -297,12 +325,12 @@ try {
       mobile: vp.mobile,
     });
     const t0 = Date.now();
-    await cdp.send("Page.navigate", { url: baseUrl + "/demos" });
+    await cdp.send("Page.navigate", { url: baseUrl + "/playground" });
     // Wait until SSR is mounted AND client React bundle has hydrated interactive tab handlers
     await cdp.eval(`(async () => {
       for (let i = 0; i < 80; i++) {
         const tabs = document.querySelectorAll('[role="tab"]');
-        if (tabs.length === 7 && document.body.innerText.includes("Device: web:0")) {
+        if (tabs.length === 6 && document.body.innerText.includes("Device: web:0")) {
           tabs[1].click();
           await new Promise(r => setTimeout(r, 40));
           if (tabs[1].getAttribute("aria-selected") === "true") {
@@ -346,28 +374,27 @@ try {
             if (!scrollable) clipped.push({ tag: el.tagName, right: Math.round(r.right), cw: docCw });
           }
         }
-        tabResults.push({ label, ov: docSw - docCw, hasNaN, hasUndefined, hasEntityLeak, clipped: clipped.length });
+        tabResults.push({ label, path: window.location.pathname, ov: docSw - docCw, hasNaN, hasUndefined, hasEntityLeak, clipped: clipped.length });
       }
 
-      // Interactive test 0: MNIST 0-9 default tab on /demos
+      // Interactive test 0 & 1 (Vision tab): MNIST 0-9 default + Conv2d + 8x8 SimpleCnn pixel click
       tabs[0].click();
       await wait(90);
-      const hasMnistOnDemos = Boolean(
+      const hasMnistOnPlayground = Boolean(
         document.querySelector('.ml-draw-canvas') &&
         document.querySelector('[data-testid="digit-pred"]')?.textContent?.trim() === '3'
       );
-
-      // Interactive test 1: CNN 8x8 pixel click + sliders + progressbar + Stop/Reset + aria-live
-      tabs[2].click();
-      await wait(90);
-      const cnnBefore = document.querySelector('.ml-demo-card')?.innerText || '';
+      const cnnCard = document.getElementById('lab-simple-cnn');
+      const cnnBefore = cnnCard?.innerText || '';
       const px = document.querySelectorAll('.ml-pixel-cell');
       if (px.length === 64) { px[0].click(); px[1].click(); px[2].click(); }
       await wait(90);
-      const cnnAfter = document.querySelector('.ml-demo-card')?.innerText || '';
+      const cnnAfter = cnnCard?.innerText || '';
       const cnnChanged = px.length === 64 && cnnBefore !== cnnAfter;
 
-      // Verify ParamSlider rendering, progress bars, Stop/Reset controls, skip-link, and aria-live
+      // Interactive test 2 (Neural tab): ParamSlider, progress bars, Stop/Reset, skip-link, aria-live
+      tabs[1].click();
+      await wait(90);
       const sliderCount = document.querySelectorAll('input[type="range"].ml-slider-input').length;
       const sliderValCount = document.querySelectorAll('output.ml-slider-val').length;
       const progressBarCount = document.querySelectorAll('[role="progressbar"]').length;
@@ -377,7 +404,7 @@ try {
       const hasStopBtn = Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === 'Stop');
       const hasResetBtn = Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === 'Reset');
 
-      // Interactive test 2: LLM Resample
+      // Interactive test 3 (LLM tab): LLM Resample + VRAM Estimator
       tabs[4].click();
       await wait(90);
       const llmBefore = document.querySelector('.ml-demo-card')?.innerText || '';
@@ -386,6 +413,7 @@ try {
       await wait(90);
       const llmAfter = document.querySelector('.ml-demo-card')?.innerText || '';
       const llmChanged = Boolean(btn) && llmBefore !== llmAfter;
+      const hasVramEst = Boolean(document.getElementById('lab-vram'));
 
       // Mobile ergonomics check: tab bar stays compact single-row scrollable on narrow viewports
       const tabBar = document.querySelector('[role="tablist"]');
@@ -393,11 +421,12 @@ try {
 
       return {
         hasWebDevice,
-        hasMnistOnDemos,
+        hasMnistOnPlayground,
         tabCount: tabs.length,
         tabResults,
         cnnChanged,
         llmChanged,
+        hasVramEst,
         tabBarHeight,
         sliderCount,
         sliderValCount,
@@ -423,17 +452,18 @@ try {
     const uxOk =
       report.sliderCount >= 5 &&
       report.sliderValCount >= 5 &&
-      report.progressBarCount >= 3 &&
+      report.progressBarCount >= 2 &&
       report.hasSkipLink &&
       report.hasAriaLive &&
       report.hasStopBtn &&
-      report.hasResetBtn;
+      report.hasResetBtn &&
+      report.hasVramEst;
     const vpOk =
       errs.length === 0 &&
       badHttp.length === 0 &&
       report.hasWebDevice &&
-      report.hasMnistOnDemos &&
-      report.tabCount === 7 &&
+      report.hasMnistOnPlayground &&
+      report.tabCount === 6 &&
       report.cnnChanged &&
       report.llmChanged &&
       tabBarOk &&
@@ -444,8 +474,30 @@ try {
       failures++;
       console.error(`FAIL ${vp.name} (${loadMs}ms):`, JSON.stringify({ errs: errs.length, badHttp: badHttp.length, report }));
     } else {
-      console.log(`PASS ${vp.name.padEnd(24)} (${loadMs}ms) — 7/7 tabs incl. MNIST (bar ${report.tabBarHeight}px), ${report.sliderCount} sliders, ${report.progressBarCount} progressbars, skip+live+stop+reset OK, 0 ov, 0 errs`);
+      console.log(`PASS ${vp.name.padEnd(24)} (${loadMs}ms) — 6/6 Playground tabs incl. MNIST+VRAM (bar ${report.tabBarHeight}px), ${report.sliderCount} sliders, skip+live+stop+reset OK, 0 ov, 0 errs`);
     }
+  }
+
+  // Verify /examples is dedicated to 14 Runnable CLI Examples (no duplicate Interactive ML tabs)
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await cdp.send("Page.navigate", { url: baseUrl + "/examples/" });
+  await new Promise((r) => setTimeout(r, 450));
+  const examplesAudit = await cdp.eval(`(() => {
+    const cliRows = document.querySelectorAll('.ml-cli-row').length;
+    const hasDupInteractive = Boolean(document.getElementById('interactive-lab'));
+    const hasPgCta = Boolean(document.querySelector('a[href="/playground"]'));
+    return { cliRows, hasDupInteractive, hasPgCta };
+  })()`);
+  if (examplesAudit.cliRows !== 14 || examplesAudit.hasDupInteractive || !examplesAudit.hasPgCta) {
+    failures++;
+    console.error("FAIL /examples CLI Cookbook audit:", JSON.stringify(examplesAudit));
+  } else {
+    console.log(`PASS /examples CLI Cookbook — 14/14 CLI examples, 0 duplicate interactive labs, Playground CTA OK`);
   }
 
   // =========================================================================
@@ -458,7 +510,7 @@ try {
     mobile: false,
   });
   cdp.events.length = 0;
-  await cdp.send("Page.navigate", { url: baseUrl + "/examples/" });
+  await cdp.send("Page.navigate", { url: baseUrl + "/playground/" });
   // Wait until React has hydrated AND initial preset 3 has evaluated on the canvas
   await cdp.eval(`(async () => {
     for (let i = 0; i < 120; i++) {
