@@ -107,13 +107,13 @@ for (const rel of mdFiles) {
   }
 }
 
-// 5. website/src/pages/PlaygroundPage.upx dynamic templates
+// 5. website/src/components/PlaygroundTools.upx dynamic templates
 {
-  const pgTxt = fs.readFileSync(path.join(ROOT, "website/src/pages/PlaygroundPage.upx"), "utf8");
+  const pgTxt = fs.readFileSync(path.join(ROOT, "website/src/components/PlaygroundTools.upx"), "utf8");
   const extractTemplate = (varName) => {
     const startMarker = `const ${varName} = \``;
     const start = pgTxt.indexOf(startMarker);
-    if (start < 0) throw new Error(`Missing template ${varName} in PlaygroundPage.upx`);
+    if (start < 0) throw new Error(`Missing template ${varName} in PlaygroundTools.upx`);
     let i = start + startMarker.length;
     let depth = 0;
     while (i < pgTxt.length) {
@@ -132,12 +132,11 @@ for (const rel of mdFiles) {
       }
       i++;
     }
-    throw new Error(`Unterminated template ${varName} in PlaygroundPage.upx`);
+    throw new Error(`Unterminated template ${varName} in PlaygroundTools.upx`);
   };
 
   const trainTpl = extractTemplate("trainCode");
   const llmTpl = extractTemplate("llmCode");
-  const samplingTpl = extractTemplate("samplingCode");
 
   const evalTpl = (tpl, env) => {
     const keys = Object.keys(env);
@@ -153,7 +152,7 @@ for (const rel of mdFiles) {
     ["sine", "sgd", "cosine", 0.05],
   ]) {
     snippets.push({
-      source: `PlaygroundPage:trainCode(${task},${optKind},${schedKind})`,
+      source: `PlaygroundTools:trainCode(${task},${optKind},${schedKind})`,
       code: evalTpl(trainTpl, { task, optKind, schedKind, lrVal }).trim(),
       compileOnly: false,
     });
@@ -167,25 +166,11 @@ for (const rel of mdFiles) {
   ]) {
     const llmCalc = { spec: { hidden: 256, layers: 4, heads: 4, kvHeads: 2 } };
     snippets.push({
-      source: `PlaygroundPage:llmCode(${family},${precision},r=${loraRank})`,
+      source: `PlaygroundTools:llmCode(${family},${precision},r=${loraRank})`,
       code: evalTpl(llmTpl, { family, precision, loraRank, llmCalc }).trim(),
       compileOnly: false,
     });
   }
-
-  // Test samplingCode
-  snippets.push({
-    source: `PlaygroundPage:samplingCode`,
-    code: evalTpl(samplingTpl, {
-      temperature: 0.7,
-      topK: 5,
-      topP: 0.9,
-      sampleSeed: 42,
-      quantGroup: "16",
-      liveQuant: [0, 0, 0, 0, 0, 3.56, 5.33],
-    }).trim(),
-    compileOnly: false,
-  });
 }
 
 // 6. website/src/data/examples.upx (all 14 showcase core snippets displayed in examples/*/README.md & /examples)
