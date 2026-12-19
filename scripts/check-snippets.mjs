@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 /**
- * Exhaustively extracts and compiles/executes every `up` code snippet across:
- *   - README.md, docs/GUIDE.md, docs/guides/*.md
- *   - website/src/data/docs.upx
- *   - website/src/pages/HomePage.upx
- *   - website/src/pages/PlaygroundPage.upx (dynamic template combinations)
- *   - website/src/data/reference.upx (generated from src/**\/*.up @example tags)
+ * Exhaustive 100% per-snippet execution & output-assertion gate for up.ml.
  *
- * Self-contained snippets are executed with `up run`.
- * Host-filesystem snippets tagged ```up no-run are compile-verified with `up build`.
- * Exits non-zero if any snippet fails to compile or run.
+ * Verifies ZERO skips (`no-run` / `skip` is forbidden) across:
+ *   1. README.md and ALL docs/**\/*.md (recursively, including docs/GUIDE.md, docs/REFERENCE.md, docs/guides/*.md)
+ *   2. website/src/data/homeSnippet.upx (HomePage Quickstart) + exact output assertion
+ *   3. website/src/data/docs.upx (all 30 Docs chapters) + exact output assertion
+ *   4. website/src/data/reference.upx (all 55 module quickstarts + all verified sym.example) + exact output assertion
+ *   5. website/src/data/examples.upx (all 14 showcase snippets) + exact output assertion
+ *   6. website/src/components/PlaygroundTools.upx (all trainCode & llmCode template combinations) + output assertion
+ *
+ * Also enforces static compliance gates:
+ *   - Every `<CodeBlock ... lang="up">` across website/src/**\/*.upx has BOTH `runnable` and `output` (0 copy-only .up blocks)
+ *   - Zero `box-shadow` declarations in website/src/styles/ (flat monochrome `up` design system)
+ *   - Clean `up` snippet syntax (no `//` comments, no HTML entity leaks `&amp;amp;`)
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -19,67 +23,142 @@ import { spawn } from "node:child_process";
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "upml-snippets-"));
 
-const snippets = [];
+function walkFiles(dir, ext, out = []) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, ent.name);
+    if (ent.isDirectory()) walkFiles(p, ext, out);
+    else if (ent.name.endsWith(ext)) out.push(p);
+  }
+  return out.sort();
+}
 
-// 1. Markdown docs (README.md, docs/GUIDE.md, docs/guides/*.md)
+// ============================================================================
+// Gate A: Static UI & Design System Compliance (0 copy-only .up CodeBlocks, 0 box-shadow)
+// ============================================================================
+let staticFailures = 0;
+
+for (const cssFile of walkFiles(path.join(ROOT, "website/src/styles"), ".css")) {
+  const txt = fs.readFileSync(cssFile, "utf8");
+  const matches = [...txt.matchAll(/box-shadow\s*:/gi)];
+  if (matches.length > 0) {
+    staticFailures++;
+    console.error(`STATIC FAIL [box-shadow]: ${path.relative(ROOT, cssFile)} contains ${matches.length} box-shadow declaration(s)`);
+  }
+}
+
+for (const upxFile of walkFiles(path.join(ROOT, "website/src"), ".upx")) {
+  const rel = path.relative(ROOT, upxFile);
+  if (rel.endsWith("components/CodeBlock.upx")) continue;
+  const txt = fs.readFileSync(upxFile, "utf8");
+  let idx = 0;
+  while ((idx = txt.indexOf("<CodeBlock", idx)) >= 0) {
+    // Scan forward to matching "/>" respecting braces
+    let i = idx + 10;
+    let braceDepth = 0;
+    let end = -1;
+    while (i < txt.length - 1) {
+      const ch = txt[i];
+      if (ch === "{") braceDepth++;
+      else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+      else if (braceDepth === 0 && ch === "/" && txt[i + 1] === ">") {
+        end = i + 2;
+        break;
+      }
+      i++;
+    }
+    const tag = end > idx ? txt.slice(idx, end) : txt.slice(idx, idx + 300);
+    idx = end > idx ? end : idx + 10;
+    const isBash = /lang\s*=\s*"(?:bash|sh|shell)"/.test(tag);
+    if (!isBash) {
+      if (!/\brunnable\s*=/.test(tag)) {
+        staticFailures++;
+        console.error(`STATIC FAIL [CodeBlock]: ${rel} has a .up <CodeBlock> without runnable prop:\n  ${tag.slice(0, 140)}`);
+      }
+      if (!/\boutput\s*=/.test(tag)) {
+        staticFailures++;
+        console.error(`STATIC FAIL [CodeBlock]: ${rel} has a .up <CodeBlock> without output prop:\n  ${tag.slice(0, 140)}`);
+      }
+    }
+  }
+}
+
+if (staticFailures > 0) {
+  console.error(`\ncheck-snippets: FAILED ${staticFailures} static compliance check(s).`);
+  process.exit(1);
+}
+console.log("PASS [static]: 0 copy-only .up <CodeBlock> usages, 0 box-shadow declarations in website/src/styles/");
+
+// ============================================================================
+// Gate B: Exhaustively Collect 100% of .up Snippets (ZERO Skips / ZERO no-run)
+// ============================================================================
+const entries = [];
+
+// 1. README.md and ALL docs/**/*.md recursively
 const mdFiles = [
-  "README.md",
-  "docs/GUIDE.md",
-  ...fs
-    .readdirSync(path.join(ROOT, "docs/guides"))
-    .filter((f) => f.endsWith(".md"))
-    .sort()
-    .map((f) => `docs/guides/${f}`),
+  path.join(ROOT, "README.md"),
+  ...walkFiles(path.join(ROOT, "docs"), ".md"),
 ];
 
-for (const rel of mdFiles) {
-  const txt = fs.readFileSync(path.join(ROOT, rel), "utf8");
+for (const absPath of mdFiles) {
+  const rel = path.relative(ROOT, absPath).replace(/\\/g, "/");
+  const txt = fs.readFileSync(absPath, "utf8");
   const re = /```up([^\n]*)\n([\s\S]*?)```/g;
   let m;
   let idx = 0;
   while ((m = re.exec(txt)) !== null) {
     idx++;
     const flags = m[1].trim();
-    const compileOnly = /\bno-run\b/.test(flags);
-    snippets.push({
+    if (/\b(?:no-run|skip|ignore)\b/i.test(flags)) {
+      console.error(`FAIL [forbidden skip]: ${rel}#${idx} uses forbidden fence flag "${flags}". Every .up snippet must execute.`);
+      process.exit(1);
+    }
+    entries.push({
       source: `${rel}#${idx}`,
       code: m[2].trim(),
-      compileOnly,
+      expectedOutput: null,
+      outputPattern: null,
     });
   }
 }
 
-// 2. website/src/data/docs.upx
+// 2. website/src/data/homeSnippet.upx (HomePage Quickstart)
+{
+  const txt = fs.readFileSync(path.join(ROOT, "website/src/data/homeSnippet.upx"), "utf8");
+  const codeM = txt.match(/code:\s*`([\s\S]*?)`,\s*\n\s*output:\s*`([\s\S]*?)`/);
+  if (!codeM) throw new Error("Could not parse HOME_QUICKSTART in website/src/data/homeSnippet.upx");
+  entries.push({
+    source: "website:home/quickstart_xor.up",
+    code: codeM[1].trim(),
+    expectedOutput: codeM[2].trim(),
+    outputPattern: null,
+  });
+}
+
+// 3. website/src/data/docs.upx (all 30 Docs chapters + displayed output)
 {
   const txt = fs.readFileSync(path.join(ROOT, "website/src/data/docs.upx"), "utf8");
-  const re = /codeTitle:\s*"([^"]+)",\s*\n\s*codeLang:\s*"up",\s*\n\s*code:\s*`([\s\S]*?)`/g;
+  const re = /codeTitle:\s*"([^"]+)",\s*\n\s*codeLang:\s*"up",\s*\n\s*code:\s*`([\s\S]*?)`,([\s\S]*?)(?=\n      \})/g;
   let m;
   let idx = 0;
   while ((m = re.exec(txt)) !== null) {
     idx++;
-    snippets.push({
-      source: `website/src/data/docs.upx:${m[1]}#${idx}`,
-      code: m[2].trim(),
-      compileOnly: false,
+    const tail = m[3];
+    const outM = tail.match(/output:\s*`([\s\S]*?)`/);
+    if (!outM || !outM[1].trim()) {
+      console.error(`FAIL [missing output]: website/src/data/docs.upx:${m[1]}#${idx} has no verified output.`);
+      process.exit(1);
+    }
+    const unesc = (s) => s.replace(/\\`/g, "`").replace(/\\\$\{/g, "${").replace(/\\\\/g, "\\");
+    entries.push({
+      source: `website:docs/${m[1]}#${idx}`,
+      code: unesc(m[2]).trim(),
+      expectedOutput: unesc(outM[1]).trim(),
+      outputPattern: null,
     });
   }
 }
 
-// 3. website/src/pages/HomePage.upx
-{
-  const txt = fs.readFileSync(path.join(ROOT, "website/src/pages/HomePage.upx"), "utf8");
-  const re = /<CodeBlock\s+title="([^"]+)"\s+lang="up"\s+code=\{`([\s\S]*?)`\}/g;
-  let m;
-  while ((m = re.exec(txt)) !== null) {
-    snippets.push({
-      source: `website/src/pages/HomePage.upx:${m[1]}`,
-      code: m[2].trim(),
-      compileOnly: false,
-    });
-  }
-}
-
-// 4. website/src/data/reference.upx (module quickstarts + @example & featured API demos)
+// 4. website/src/data/reference.upx (all 55 module quickstarts + all sym.example + displayed outputs)
 {
   const refTxt = fs.readFileSync(path.join(ROOT, "website/src/data/reference.upx"), "utf8");
   const marker = "export const referenceModules = ";
@@ -89,25 +168,35 @@ for (const rel of mdFiles) {
   const refJson = JSON.parse(arrSlice);
   for (const mod of refJson) {
     if (mod.quickstart && mod.quickstart.trim()) {
-      snippets.push({
-        source: `reference:quickstart:${mod.id || mod.file}`,
+      if (!mod.quickstartOutput || !mod.quickstartOutput.trim()) {
+        console.error(`FAIL [missing output]: reference:quickstart:${mod.id} has no quickstartOutput.`);
+        process.exit(1);
+      }
+      entries.push({
+        source: `website:reference/quickstart:${mod.id}`,
         code: mod.quickstart.trim(),
-        compileOnly: false,
+        expectedOutput: mod.quickstartOutput.trim(),
+        outputPattern: null,
       });
     }
     for (const sym of mod.symbols) {
       if (sym.example && sym.example.trim()) {
-        snippets.push({
-          source: `reference:${mod.id || mod.file}:${sym.name}`,
+        if (!sym.exampleOutput || !sym.exampleOutput.trim()) {
+          console.error(`FAIL [missing output]: reference:${mod.id}:${sym.name} has no exampleOutput.`);
+          process.exit(1);
+        }
+        entries.push({
+          source: `website:reference/${mod.id}:${sym.name}`,
           code: sym.example.trim(),
-          compileOnly: false,
+          expectedOutput: sym.exampleOutput.trim(),
+          outputPattern: null,
         });
       }
     }
   }
 }
 
-// 5. website/src/components/PlaygroundTools.upx dynamic templates
+// 5. website/src/components/PlaygroundTools.upx dynamic templates (Playground & Demos)
 {
   const pgTxt = fs.readFileSync(path.join(ROOT, "website/src/components/PlaygroundTools.upx"), "utf8");
   const extractTemplate = (varName) => {
@@ -137,67 +226,136 @@ for (const rel of mdFiles) {
 
   const trainTpl = extractTemplate("trainCode");
   const llmTpl = extractTemplate("llmCode");
+  const evalTpl = (tpl, env) => new Function(...Object.keys(env), `return \`${tpl}\`;`)(...Object.values(env));
 
-  const evalTpl = (tpl, env) => {
-    const keys = Object.keys(env);
-    const vals = Object.values(env);
-    return new Function(...keys, `return \`${tpl}\`;`)(...vals);
-  };
-
-  // Test trainCode combinations (xor/sine x sgd/adamw x constant/cosine)
   for (const [task, optKind, schedKind, lrVal] of [
     ["xor", "adamw", "cosine", 0.08],
     ["sine", "sgd", "constant", 0.05],
     ["xor", "adam", "constant", 0.08],
     ["sine", "sgd", "cosine", 0.05],
   ]) {
-    snippets.push({
-      source: `PlaygroundTools:trainCode(${task},${optKind},${schedKind})`,
+    entries.push({
+      source: `website:playground/trainCode(${task},${optKind},${schedKind})`,
       code: evalTpl(trainTpl, { task, optKind, schedKind, lrVal }).trim(),
-      compileOnly: false,
+      expectedOutput: null,
+      outputPattern: /^final_loss=\d+\.\d{4}$/,
     });
   }
 
-  // Test llmCode combinations (llama/qwen3/gemma3 x int8/int4)
   for (const [family, precision, loraRank] of [
     ["llama", "int8", 8],
     ["qwen3", "int4", 16],
     ["gemma3", "int8", 4],
   ]) {
     const llmCalc = { spec: { hidden: 256, layers: 4, heads: 4, kvHeads: 2 } };
-    snippets.push({
-      source: `PlaygroundTools:llmCode(${family},${precision},r=${loraRank})`,
+    entries.push({
+      source: `website:playground/llmCode(${family},${precision},r=${loraRank})`,
       code: evalTpl(llmTpl, { family, precision, loraRank, llmCalc }).trim(),
-      compileOnly: false,
+      expectedOutput: null,
+      outputPattern: /^layers=4 lora_params=2 ratio=\d+\.\d{2}x$/,
     });
   }
 }
 
-// 6. website/src/data/examples.upx (all 14 showcase core snippets displayed in examples/*/README.md & /examples)
+// 6. website/src/data/examples.upx (all 14 showcase snippets + displayed snippetOutput)
 {
   const exTxt = fs.readFileSync(path.join(ROOT, "website/src/data/examples.upx"), "utf8");
   const exJson = JSON.parse(exTxt.slice(exTxt.indexOf("["), exTxt.lastIndexOf("]") + 1));
   for (const ex of exJson) {
     if (ex.snippet && ex.snippet.trim()) {
-      snippets.push({
-        source: `examples.upx:${ex.id}`,
+      if (!ex.snippetOutput || !ex.snippetOutput.trim()) {
+        console.error(`FAIL [missing output]: examples.upx:${ex.id} has no snippetOutput.`);
+        process.exit(1);
+      }
+      entries.push({
+        source: `website:examples/${ex.id}`,
         code: ex.snippet.trim(),
-        compileOnly: false,
+        expectedOutput: ex.snippetOutput.trim(),
+        outputPattern: null,
       });
     }
   }
 }
 
-// Note: examples/0* and examples/1* import up.plot via examples/upkg.toml and are
-// compiled & executed at -O3 by scripts/sync-examples.mjs --run --check.
+// Lint every snippet for formatting/escaping hygiene before compiling
+for (const e of entries) {
+  if (e.code.includes("&amp;amp;")) {
+    console.error(`FAIL [entity leak]: ${e.source}`);
+    process.exit(1);
+  }
+  const lines = e.code.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const stripped = lines[i]
+      .replace(/"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|'(?:\\.|[^'\\])*'/g, '""')
+      .replace(/#.*$/, "");
+    if (/^\s*\/\//.test(stripped) || /\s\/\/\s+[A-Za-z]/.test(stripped)) {
+      console.error(`FAIL [comment syntax]: ${e.source}:${i + 1} uses '//' instead of '#': ${lines[i].trim()}`);
+      process.exit(1);
+    }
+  }
+}
 
-let passed = 0;
+// Group identical snippet bodies so docs/REFERENCE.md (exact mirror of reference.upx) doesn't
+// double-compile identical bytes while STILL asserting every source's expectedOutput independently.
+const uniqueRuns = [];
+const codeToRun = new Map();
+for (const e of entries) {
+  let grp = codeToRun.get(e.code);
+  if (!grp) {
+    grp = { code: e.code, refs: [] };
+    codeToRun.set(e.code, grp);
+    uniqueRuns.push(grp);
+  }
+  grp.refs.push(e);
+}
+
+console.log(`check-snippets: executing ${uniqueRuns.length} unique .up programs covering ${entries.length} total snippet occurrences (0 skips)...`);
+
+function cleanAnsi(raw) {
+  return String(raw || "")
+    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
+    .replace(/\r/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Normalize ONLY environment-dependent hardware/timing probe values (e.g. vulkan:0 vs cpu,
+ * native-simd vs pure-up, live ProgressBar it/s rate, tempDir report byte length) while
+ * strictly preserving all deterministic numeric outputs, shapes, and text lines.
+ */
+function normalizeComparableOutput(raw) {
+  return cleanAnsi(raw)
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) =>
+      line
+        .trimEnd()
+        .replace(/\b(?:vulkan|cuda|mps|tpu|rocm|xpu):\d+\b/g, "<DEV>")
+        .replace(/\b(device:\s*)(?:cpu|<DEV>)\b/g, "$1<DEV>")
+        .replace(/\b(autoDevice=)(?:cpu|<DEV>)\b/g, "$1<DEV>")
+        .replace(/\b(Active backend:\s*)(?:cpu|<DEV>)\b/g, "$1<DEV>")
+        .replace(/^(?:cpu|<DEV>)$/, "<DEV>")
+        .replace(/\b(?:native-simd|pure-up)\b/g, "<BACKEND>")
+        .replace(/\b(nativeSimd:\s*|enabled:\s*|supportsBf16=)(?:true|false)\b/g, "$1<BOOL>")
+        .replace(/\b(availableCount=|available:\s*)\d+\b/g, "$1<N>")
+        .replace(/\d+(?:\.\d+)?\s+it\/s\s+eta\s+\d+(?:\.\d+)?s/g, "<RATE>")
+        .replace(/\b(report_bytes=)\d+\b/g, "$1<BYTES>")
+        .replace(/\b(maxAbsErr=)[0-9.eE+-]+\b/g, "$1<ERR>")
+        .replace(/\b(maxAbsErr:\s*)[0-9.eE+-]+\b/g, "$1<ERR>")
+    )
+    .join("\n")
+    .trim();
+}
+
+let passedRuns = 0;
+let passedRefs = 0;
 let failed = 0;
 
 function runOne(i) {
   return new Promise((resolve) => {
-    const s = snippets[i];
-    const rewritten = s.code
+    const grp = uniqueRuns[i];
+    const rewritten = grp.code
       .replace(/^import\s+up\.ml\.hub\.huggingface\b/gm, "import src.hub.huggingface")
       .replace(/^import\s+up\.ml\.hub\.kaggle\b/gm, "import src.hub.kaggle")
       .replace(/^import\s+up\.ml\.hub\b/gm, "import src.hub.mod")
@@ -209,13 +367,13 @@ function runOne(i) {
     const tmpFile = path.join(TMP_DIR, `snip_${i}.up`);
     fs.writeFileSync(tmpFile, rewritten + "\n");
 
-    const args = s.compileOnly
-      ? ["build", "-O0", "-o", path.join(TMP_DIR, `snip_${i}.bin`), tmpFile]
+    const optArgs = process.env.UP_SNIPPET_OPT
+      ? ["run", process.env.UP_SNIPPET_OPT, tmpFile]
       : ["run", tmpFile];
 
-    const child = spawn("up", args, {
+    const child = spawn(process.env.UP_BIN || "up", optArgs, {
       cwd: ROOT,
-      env: { ...process.env, UP_ML_OFFLINE_DEMO: "1" },
+      env: { ...process.env, UP_ML_OFFLINE_DEMO: "1", UP_NO_AUTO_DISPATCH: "1" },
     });
     let out = "";
     let err = "";
@@ -224,13 +382,46 @@ function runOne(i) {
     const timer = setTimeout(() => { child.kill("SIGTERM"); }, 90000);
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (code === 0) {
-        passed++;
-        console.log(`PASS [${s.compileOnly ? "build" : "run "}]: ${s.source}`);
-      } else {
-        failed++;
-        const msg = (err || out || `exit code ${code}`).trim().split("\n").slice(0, 6).join("\n  ");
-        console.error(`FAIL [${s.compileOnly ? "build" : "run "}]: ${s.source}\n  ${msg}`);
+      const primarySrc = grp.refs.map((r) => r.source).join(" + ");
+      if (code !== 0) {
+        failed += grp.refs.length;
+        const msg = (err || out || `exit code ${code}`).trim().split("\n").slice(0, 8).join("\n  ");
+        console.error(`FAIL [run]: ${primarySrc}\n  ${msg}`);
+        resolve();
+        return;
+      }
+
+      const actualClean = cleanAnsi(out);
+      const actualNorm = normalizeComparableOutput(out);
+      let refMismatch = false;
+
+      for (const ref of grp.refs) {
+        if (ref.expectedOutput !== null) {
+          const expNorm = normalizeComparableOutput(ref.expectedOutput);
+          if (actualNorm !== expNorm) {
+            refMismatch = true;
+            failed++;
+            console.error(
+              `FAIL [output mismatch]: ${ref.source}\n  expected: ${JSON.stringify(expNorm.slice(0, 220))}\n  actual:   ${JSON.stringify(actualNorm.slice(0, 220))}`
+            );
+            continue;
+          }
+        }
+        if (ref.outputPattern !== null && !ref.outputPattern.test(actualClean)) {
+          refMismatch = true;
+          failed++;
+          console.error(
+            `FAIL [output pattern]: ${ref.source}\n  pattern: ${ref.outputPattern}\n  actual:  ${JSON.stringify(actualClean.slice(0, 220))}`
+          );
+          continue;
+        }
+        passedRefs++;
+      }
+
+      if (!refMismatch) {
+        passedRuns++;
+        const preview = actualClean.split("\n")[0]?.slice(0, 72) || "(ok)";
+        console.log(`PASS [run+assert]: ${primarySrc} -> ${preview}`);
       }
       resolve();
     });
@@ -241,7 +432,7 @@ const CONCURRENCY = Math.max(1, Math.min(4, os.cpus().length));
 let nextIdx = 0;
 await Promise.all(
   Array.from({ length: CONCURRENCY }, async () => {
-    while (nextIdx < snippets.length) {
+    while (nextIdx < uniqueRuns.length) {
       const idx = nextIdx++;
       await runOne(idx);
     }
@@ -250,7 +441,7 @@ await Promise.all(
 
 fs.rmSync(TMP_DIR, { recursive: true, force: true });
 
-console.log(`\ncheck-snippets: ${passed}/${snippets.length} passed, ${failed} failed`);
+console.log(`\ncheck-snippets: ${passedRefs}/${entries.length} snippet assertions passed (${passedRuns}/${uniqueRuns.length} unique executions, 0 skips, ${failed} failed)`);
 if (failed > 0) {
   process.exit(1);
 }

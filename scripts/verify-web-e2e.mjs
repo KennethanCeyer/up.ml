@@ -228,8 +228,17 @@ try {
     for (const route of auditedRoutes) {
       cdp.events.length = 0;
       await cdp.send("Page.navigate", { url: baseUrl + route });
-      await new Promise((r) => setTimeout(r, 420));
-      await cdp.eval(`Promise.all(Array.from(document.images).map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; setTimeout(r, 1200); })))`);
+      await cdp.eval(`(async () => {
+        for (let i = 0; i < 60; i++) {
+          const sheetsLoaded = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+            .filter(l => !l.href || l.href.startsWith(location.origin))
+            .every(l => Boolean(l.sheet));
+          if (document.readyState !== 'loading' && sheetsLoaded) break;
+          await new Promise(r => setTimeout(r, 25));
+        }
+        await new Promise(r => setTimeout(r, 40));
+      })()`);
+      await cdp.eval(`Promise.all(Array.from(document.images).filter(img => img.loading !== 'lazy').map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; setTimeout(r, 400); })))`);
       const errs = cdp.events.filter(
         (e) =>
           e.method === "Runtime.exceptionThrown" ||
@@ -486,7 +495,12 @@ try {
     mobile: false,
   });
   await cdp.send("Page.navigate", { url: baseUrl + "/examples/" });
-  await new Promise((r) => setTimeout(r, 450));
+  await cdp.eval(`(async () => {
+    for (let i = 0; i < 80; i++) {
+      if (document.readyState !== 'loading' && document.querySelectorAll('.ml-cli-row').length >= 14) break;
+      await new Promise(r => setTimeout(r, 40));
+    }
+  })()`);
   const examplesAudit = await cdp.eval(`(() => {
     const cliRows = document.querySelectorAll('.ml-cli-row').length;
     const hasDupInteractive = Boolean(document.getElementById('interactive-lab'));
@@ -720,7 +734,7 @@ try {
       const ov1 = document.documentElement.scrollWidth - document.documentElement.clientWidth;
       const sidebarGuides = document.querySelectorAll('.docs-sidebar .docs-nav-btn').length;
       const sidebarGroups = document.querySelectorAll('.docs-sidebar .docs-group').length;
-      const verifiedOutputs = document.querySelectorAll('.docs-verified-output').length;
+      const verifiedOutputs = document.querySelectorAll('.code-output-verified').length;
       const mathCards = document.querySelectorAll('.ml-math-card').length;
       const pitfalls = document.querySelectorAll('.docs-pitfalls').length;
       const liveCards = document.querySelectorAll('.docs-live-card').length;
@@ -732,12 +746,18 @@ try {
       if (runBtn) {
         runBtn.click();
         await wait(250);
-        const outEl = document.querySelector('.code-output-pre');
-        const metaEl = document.querySelector('.code-output-time');
+        const outEl = document.querySelector('.code-output-live .code-output-pre');
+        const metaEl = document.querySelector('.code-output-live .code-output-time');
+        const resetBtn = Array.from(document.querySelectorAll('.code-output-live button')).find(b => b.textContent.trim() === 'Reset');
         liveRunOk = Boolean(
           outEl && outEl.textContent && outEl.textContent.includes('initLoss=') &&
-          metaEl && metaEl.textContent && metaEl.textContent.includes('uptrans ES2022')
+          metaEl && metaEl.textContent && metaEl.textContent.includes('uptrans ES2022') &&
+          resetBtn
         );
+        if (resetBtn) {
+          resetBtn.click();
+          await wait(60);
+        }
       }
 
       // Click a Related Docs card to navigate
@@ -817,6 +837,131 @@ try {
     console.error("FAIL Home MNIST + TermrecPlayer UpLight Auto-Sync:", JSON.stringify(trpCheck));
   } else {
     console.log("PASS Home MNIST Default + TermrecPlayer UpLight Auto-Sync — mnist=ok, dark=(#0A0C10/#F2F5FA), light=(#FFFFFF/#0E131B)");
+  }
+
+  // =========================================================================
+  // Canonical CodeBlock Run + Verified Output + Re-run/Reset + Flat Monochrome Gate
+  // =========================================================================
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  const snippetPages = [
+    { route: "/", name: "Home" },
+    { route: "/docs/getting-started/", name: "Docs" },
+    { route: "/reference/nn-modules/", name: "Reference" },
+    { route: "/examples/", name: "Examples" },
+    { route: "/playground/neural/", name: "Playground/Neural" },
+    { route: "/playground/llm/", name: "Playground/LLM" },
+  ];
+  for (const sp of snippetPages) {
+    cdp.events.length = 0;
+    await cdp.send("Page.navigate", { url: `${baseUrl}${sp.route}` });
+    await cdp.eval(`(async () => {
+      for (let i = 0; i < 120; i++) {
+        const btn = document.querySelector('.code-run-btn');
+        if (btn && Object.keys(btn).some(k => k.startsWith('__reactProps'))) return true;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      return false;
+    })()`);
+    const cbRes = await cdp.eval(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms));
+      const blocks = Array.from(document.querySelectorAll('.code-block'));
+      let missingRun = 0;
+      let missingOut = 0;
+      for (const b of blocks) {
+        const title = (b.querySelector('.code-title')?.textContent || '').trim();
+        if (title.endsWith('.sh') || title === 'terminal' || title === 'upkg.toml') continue;
+        if (!b.querySelector('.code-run-btn')) missingRun++;
+        if (!b.querySelector('.code-output')) missingOut++;
+      }
+      // Click first Run button and verify live output + elapsed ms + Re-run + Reset
+      const firstRun = document.querySelector('.code-run-btn');
+      let liveOk = false;
+      let resetOk = false;
+      if (firstRun) {
+        firstRun.click();
+        await wait(250);
+        const livePane = document.querySelector('.code-output-live');
+        const liveText = livePane?.querySelector('.code-output-pre')?.textContent?.trim() || '';
+        const timeText = livePane?.querySelector('.code-output-time')?.textContent?.trim() || '';
+        const rerunBtn = Array.from(livePane?.querySelectorAll('button') || []).find(b => b.textContent.trim() === 'Re-run');
+        const resetBtn = Array.from(livePane?.querySelectorAll('button') || []).find(b => b.textContent.trim() === 'Reset');
+        liveOk = Boolean(livePane && liveText.length > 0 && timeText.includes('ms') && rerunBtn && resetBtn);
+        if (resetBtn) {
+          resetBtn.click();
+          await wait(80);
+          resetOk = Boolean(!document.querySelector('.code-output-live') && document.querySelector('.code-output-verified'));
+        }
+      }
+      return { totalBlocks: blocks.length, missingRun, missingOut, liveOk, resetOk };
+    })()`);
+    const errs = cdp.events.filter(
+      (e) =>
+        e.method === "Runtime.exceptionThrown" ||
+        (e.method === "Runtime.consoleAPICalled" && e.params?.type === "error")
+    );
+    const cbOk =
+      errs.length === 0 &&
+      cbRes.totalBlocks >= 1 &&
+      cbRes.missingRun === 0 &&
+      cbRes.missingOut === 0 &&
+      cbRes.liveOk &&
+      cbRes.resetOk;
+    if (!cbOk) {
+      failures++;
+      console.error(`FAIL CodeBlock Run+Output (${sp.name} ${sp.route}):`, JSON.stringify({ errs: errs.length, cbRes }));
+    } else {
+      console.log(`PASS CodeBlock Run+Output (${sp.name.padEnd(17)}) — ${cbRes.totalBlocks} block(s), 0 copy-only, live Run+Re-run+Reset OK`);
+    }
+  }
+
+  // Flat monochrome zero-shadow & chart token compliance across light + dark themes on /benchmarks/
+  await cdp.send("Page.navigate", { url: `${baseUrl}/benchmarks/` });
+  await new Promise((r) => setTimeout(r, 350));
+  const themeAudit = await cdp.eval(`(async () => {
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const check = (mode) => {
+      document.documentElement.setAttribute('data-theme', mode);
+      const cs = getComputedStyle(document.documentElement);
+      const shadows = [];
+      for (const el of document.querySelectorAll('.eco-chart-panel, .ml-btn, .ml-skip-link, .code-block, .code-output, .ml-demo-card')) {
+        const bs = getComputedStyle(el).boxShadow;
+        if (bs && bs !== 'none') shadows.push({ cls: el.className, bs });
+      }
+      return {
+        bgCanvas: cs.getPropertyValue('--bg-canvas').trim().toLowerCase(),
+        bgSubtle: cs.getPropertyValue('--bg-subtle').trim().toLowerCase(),
+        textPrimary: cs.getPropertyValue('--text-primary').trim().toLowerCase(),
+        barPrimary: cs.getPropertyValue('--bar-primary').trim().toLowerCase(),
+        barSecondary: cs.getPropertyValue('--bar-secondary').trim().toLowerCase(),
+        barTrack: cs.getPropertyValue('--bar-track').trim().toLowerCase(),
+        shadows,
+      };
+    };
+    const light = check('light');
+    await wait(60);
+    const dark = check('dark');
+    return { light, dark };
+  })()`);
+  const monoOk =
+    themeAudit.light.bgCanvas === "#ffffff" &&
+    themeAudit.light.bgSubtle === "#fafafa" &&
+    themeAudit.light.textPrimary === "#101216" &&
+    themeAudit.light.barPrimary === "#101216" &&
+    themeAudit.light.barSecondary === "#a1a1aa" &&
+    themeAudit.light.barTrack === "#f0f0f2" &&
+    themeAudit.light.shadows.length === 0 &&
+    themeAudit.dark.bgCanvas === "#000000" &&
+    themeAudit.dark.bgSubtle === "#111111" &&
+    themeAudit.dark.textPrimary === "#ffffff" &&
+    themeAudit.dark.barPrimary === "#ffffff" &&
+    themeAudit.dark.barSecondary === "#52525b" &&
+    themeAudit.dark.barTrack === "#18181b" &&
+    themeAudit.dark.shadows.length === 0;
+  if (!monoOk) {
+    failures++;
+    console.error("FAIL Monochrome Design & Zero-Shadow Audit:", JSON.stringify(themeAudit));
+  } else {
+    console.log("PASS Monochrome Design & Zero-Shadow Audit — light (#fff/#fafafa/#101216) & dark (#000/#111/#fff), --bar-* tokens OK, 0 box-shadows");
   }
   ws.close();
 } finally {

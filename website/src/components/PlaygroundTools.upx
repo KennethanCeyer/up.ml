@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CodeBlock, SegmentedControl } from 'wrapup'
+import { SegmentedControl } from 'wrapup'
+import { CodeBlock } from './CodeBlock.upx'
 import { ParamSlider as StepSlider } from './ParamSlider.upx'
+import { executePlaygroundLlmConfigLive, executePlaygroundTrainLive } from '../lib/snippetRunner.upx'
 
 const TASK_OPTS = [
   { value: "xor", label: "XOR 2D Boundary" },
@@ -360,6 +362,11 @@ ${schedKind === "cosine" ? "        opt.lr = sched.step()\n" : ""}        opt.st
     print("final_loss=" + formatFloat(lastLoss, 4))
 }`;
 
+  const trainVerifiedOutput = useMemo(
+    () => executePlaygroundTrainLive(task, optKind, schedKind, lrVal).output,
+    [task, optKind, schedKind, lrVal]
+  );
+
   return (
     <div id="lab-optimizer" className="ml-demo-card">
       <div className="ml-demo-head">
@@ -496,7 +503,15 @@ ${schedKind === "cosine" ? "        opt.lr = sched.step()\n" : ""}        opt.st
         </div>
       </div>
 
-      <CodeBlock title="equivalent_train.up" lang="up" code={trainCode} />
+      <CodeBlock
+        title="equivalent_train.up"
+        lang="up"
+        code={trainCode}
+        runnable={true}
+        output={trainVerifiedOutput}
+        verifiedLabel="verified with up.ml (CLI parity)"
+        onExecute={() => executePlaygroundTrainLive(task, optKind, schedKind, lrVal)}
+      />
     </div>
   );
 }
@@ -547,6 +562,11 @@ func main() {
     qProj = ${precision === "int4" ? "QuantizedLinearInt4(weights, 256, 256, 32)" : "QuantizedLinearInt8(weights, 256, 256)"}
     print("layers=" + str(cfg.numLayers) + " lora_params=" + str(len(lora.trainableParams())) + " ratio=" + formatFloat(qProj.compressionRatio(), 2) + "x")
 }`;
+
+  const llmVerifiedOutput = useMemo(
+    () => executePlaygroundLlmConfigLive(family, precision, loraRank, llmCalc.spec).output,
+    [family, precision, loraRank, llmCalc.spec]
+  );
 
   return (
     <div id="lab-vram" className="ml-demo-card">
@@ -650,7 +670,15 @@ func main() {
         </div>
       </div>
 
-      <CodeBlock title="llm_lora_config.up" lang="up" code={llmCode} />
+      <CodeBlock
+        title="llm_lora_config.up"
+        lang="up"
+        code={llmCode}
+        runnable={true}
+        output={llmVerifiedOutput}
+        verifiedLabel="verified with up.ml (CLI parity)"
+        onExecute={() => executePlaygroundLlmConfigLive(family, precision, loraRank, llmCalc.spec)}
+      />
     </div>
   );
 }

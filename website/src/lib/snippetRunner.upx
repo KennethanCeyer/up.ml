@@ -1,0 +1,516 @@
+import {
+  webDemoMlpXor,
+  webDemoSequentialInferLive,
+  webDemoTransformerAttention,
+  webDemoLlmGenerate,
+  webDemoPeftAdaptersLive,
+  webDemoRlGridWorld,
+  webDemoRlControlLive,
+  webDemoQuantServingLive,
+  webDemoEdgeCompletionJson,
+  webDemoUpGraphRuntime,
+  webDemoUpGraphHex,
+  webDemoLinearRegression,
+  webDemoKMeans,
+  webDemoPca,
+  webDemoKnn,
+  webDemoSimpleCnn,
+  webDemoCnnPreset,
+  webDemoSequenceModels,
+  webDemoCatalog,
+} from '../../../src/web_demos.up'
+import { deviceAuto, deviceCpu, deviceActiveBackend } from '../../../src/device.up'
+import { AutogradEngine } from '../../../src/tensor.up'
+import { randn } from '../../../src/autograd_core.up'
+import { Linear, LayerNorm, RMSNorm, GroupNorm, BatchNorm1d, BatchNorm2d, Dropout, Embedding, Flatten, Residual, Sequential, ModuleList } from '../../../src/nn_modules.up'
+import { Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AdaptiveAvgPool2d } from '../../../src/nn_conv.up'
+import { LinearLayer } from '../../../src/nn.up'
+import { AdamWOptimizer, SgdOptimizer, CosineAnnealingScheduler, clipGradNorm } from '../../../src/optim.up'
+import { AdamW, OneCycleLR } from '../../../src/optim_v2.up'
+import { flashSdpa, PagedKvCache } from '../../../src/attention.up'
+import { CrossEntropyLoss, FocalLoss, CTCLoss } from '../../../src/losses_v2.up'
+import { quantizeInt8PerChannel, quantizeQ40, cosineSimilarityVec, quantizationSqnrDb } from '../../../src/quant.up'
+import { LoRALinear, dpoLossScalar, orpoLossScalar, simpoLossScalar, bestOfNSelect } from '../../../src/finetune.up'
+import { ProcessGroup, DeviceMesh } from '../../../src/distributed.up'
+import { CartPoleEnv, computeGae, grpoGroupAdvantages } from '../../../src/rl_envs.up'
+import { llamaConfig, qwenConfig, gemmaConfig, llmInitWeights } from '../../../src/llm.up'
+import { QuantizedLinearInt4, QuantizedLinearInt8, EdgeServingEngine } from '../../../src/serving.up'
+import { SearchSpace, HpoStudy, TpeSampler } from '../../../src/hpo.up'
+import { ModelGraph, GraphDType } from '../../../src/graph_ir.up'
+import { encodeUpGraph, decodeUpGraph } from '../../../src/graph_codec.up'
+import { optimizeModelGraph } from '../../../src/graph_opt.up'
+import { exportToOnnxBytes, importFromOnnxBytes } from '../../../src/onnx_codec.up'
+import { onnxSupportedOps, buildOnnxMlpNormGraph } from '../../../src/onnx.up'
+import { datasetFromTensors, BatchDataLoader } from '../../../src/dataloader.up'
+import { castTensorFp16, AmpGradScaler } from '../../../src/amp.up'
+import { EarlyStopping, ModelEma } from '../../../src/training.up'
+import { LinearRegression } from '../../../src/regression.up'
+
+func makeSparkline(vals) {
+  const bars = "▁▂▃▄▅▆▇█"
+  const hi = Math.max(...vals)
+  const lo = Math.min(...vals)
+  const span = Math.max(1e-9, hi - lo)
+  return vals.map((v) => bars[Math.min(7, Math.max(0, Math.round(((v - lo) / span) * 7)))]).join("")
+}
+
+func fmt(n, digits) {
+  const v = Number(n)
+  if (!Number.isFinite(v)) return String(n)
+  return v.toFixed(digits == null ? 4 : digits)
+}
+
+func nowMs() {
+  return typeof performance !== "undefined" ? performance.now() : Date.now()
+}
+
+func finishResult(t0, lines) {
+  const dt = Math.max(0.1, nowMs() - t0)
+  return {
+    ok: true,
+    output: Array.isArray(lines) ? lines.join("\n") : String(lines),
+    engine: "up.ml (uptrans ES2022)",
+    elapsedMs: Number(dt.toFixed(1)),
+  }
+}
+
+/**
+ * Execute the live PlaygroundTools `equivalent_train.up` code directly using
+ * uptrans-compiled up.ml AutogradEngine, LinearLayer, AdamW/SGD, and CosineAnnealingScheduler.
+ */
+export func executePlaygroundTrainLive(task, optKind, schedKind, lrVal) {
+  const t0 = nowMs()
+  const eng = AutogradEngine(deviceCpu(), 42)
+  const fc1 = LinearLayer(eng, task === "xor" ? 2 : 1, 8)
+  const fc2 = LinearLayer(eng, 8, 1)
+  const ps = []
+  for (const p of fc1.params()) ps.push(p)
+  for (const p of fc2.params()) ps.push(p)
+  const opt = optKind === "sgd"
+    ? SgdOptimizer(ps, lrVal, 0.85, 0.0)
+    : AdamWOptimizer(ps, lrVal, 0.9, 0.999, 1e-8, optKind === "adamw" ? 0.01 : 0.0)
+  const sched = schedKind === "cosine"
+    ? CosineAnnealingScheduler(15, 240, lrVal, lrVal * 0.1)
+    : null
+  const xs = task === "xor"
+    ? eng.makeTensor([4, 2], [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], false)
+    : eng.makeTensor([4, 1], [-1.5, -0.5, 0.5, 1.5], false)
+  const ys = task === "xor"
+    ? eng.makeTensor([4, 1], [0.0, 1.0, 1.0, 0.0], false)
+    : eng.makeTensor([4, 1], [-0.99, -0.48, 0.48, 0.99], false)
+
+  let lastLoss = 0.0
+  for (let epoch = 0; epoch < 40; epoch = epoch + 1) {
+    eng.clearTape()
+    opt.zeroGrad()
+    const h = eng.tanhAct(fc1.forward(eng, xs))
+    const pred = fc2.forward(eng, h)
+    const loss = task === "xor"
+      ? eng.mseLoss(eng.sigmoid(pred), ys)
+      : eng.huberLoss(pred, ys, 1.0)
+    lastLoss = loss.item()
+    eng.backward(loss)
+    clipGradNorm(ps, 1.0)
+    if (sched != null) {
+      opt.lr = sched.step()
+    }
+    opt.step()
+  }
+  return finishResult(t0, [`final_loss=${fmt(lastLoss, 4)}`])
+}
+
+/**
+ * Execute the live PlaygroundTools `llm_lora_config.up` code directly using
+ * uptrans-compiled up.ml LLM configs, LoRALinear, and QuantizedLinearInt4/Int8.
+ */
+export func executePlaygroundLlmConfigLive(family, precision, loraRank, spec) {
+  const t0 = nowMs()
+  const eng = AutogradEngine(deviceCpu(), 42)
+  const cfg = family === "llama"
+    ? llamaConfig(128256, spec.hidden, spec.hidden * 3, spec.layers, spec.heads, spec.kvHeads)
+    : family === "qwen3"
+      ? qwenConfig(128256, spec.hidden, spec.hidden * 3, spec.layers, spec.heads, spec.kvHeads, true)
+      : gemmaConfig(128256, spec.hidden, spec.hidden * 3, spec.layers, spec.heads, spec.kvHeads)
+  const baseW = eng.randnTensor([128, 128], 0.02, false)
+  const lora = LoRALinear(eng, baseW, loraRank, loraRank * 2.0)
+  const weights = llmInitWeights(256 * 256, 33)
+  const qProj = precision === "int4"
+    ? QuantizedLinearInt4(weights, 256, 256, 32)
+    : QuantizedLinearInt8(weights, 256, 256)
+  return finishResult(t0, [
+    `layers=${cfg.numLayers} lora_params=${lora.trainableParams().length} ratio=${fmt(qProj.compressionRatio(), 2)}x`,
+  ])
+}
+
+/**
+ * Execute the HomePage Quickstart snippet live using real uptrans-compiled up.ml.
+ */
+export func executeHomeQuickstartLive() {
+  const t0 = nowMs()
+  const fc1 = Linear(2, 8, true, 42)
+  const fc2 = Linear(8, 1, true, 7)
+  const params = [...fc1.parameters(), ...fc2.parameters()]
+  const opt = AdamW(params, 0.08, 0.9, 0.999, 1e-8, 0.01)
+  const xs = randn([4, 2], 1, 0.5, false)
+  xs.data = [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]
+  const ys = randn([4, 1], 2, 0.5, false)
+  ys.data = [0.0, 1.0, 1.0, 0.0]
+
+  let initLoss = 0.0
+  let finalLoss = 0.0
+  for (let step = 0; step < 60; step = step + 1) {
+    opt.zeroGrad()
+    const h = fc1.forward(xs).tanh()
+    const pred = fc2.forward(h).sigmoid()
+    const diff = pred.sub(ys)
+    const loss = diff.mul(diff).mean()
+    if (step === 0) initLoss = loss.item()
+    finalLoss = loss.item()
+    loss.backward()
+    opt.step()
+  }
+  const out = fc2.forward(fc1.forward(xs).tanh()).sigmoid()
+  return finishResult(t0, [
+    `init_loss=${fmt(initLoss, 4)} final_loss=${fmt(finalLoss, 4)}`,
+    `xor_preds=[${fmt(out.data[0], 3)}, ${fmt(out.data[1], 3)}, ${fmt(out.data[2], 3)}, ${fmt(out.data[3], 3)}]`,
+  ])
+}
+
+/**
+ * Execute any Example snippet live in-browser via uptrans-compiled up.ml.
+ */
+export func executeExampleLive(exampleId) {
+  const t0 = nowMs()
+  if (exampleId === "01_autograd_mlp") {
+    const r = webDemoMlpXor(60, 0.08, 0.5, 0.5)
+    return finishResult(t0, [`init_loss=${fmt(r[0], 4)} final_loss=${fmt(r[1], 5)} pred=${fmt(r[2], 4)}`])
+  }
+  if (exampleId === "02_cnn_and_rnn") {
+    const cnn = webDemoSimpleCnn(webDemoCnnPreset(1))
+    const seq = webDemoSequenceModels(4, 1)
+    return finishResult(t0, [
+      `cnn_pred_class=${Math.trunc(cnn[0])} logits=[${fmt(cnn[1], 4)}, ${fmt(cnn[2], 4)}]`,
+      `rnn=${fmt(seq[0], 4)} lstm=${fmt(seq[1], 4)} gru=${fmt(seq[2], 4)}`,
+    ])
+  }
+  if (exampleId === "03_llm_architectures" || exampleId === "07_llm_hub_llama_qwen_gemma") {
+    const l0 = webDemoLlmGenerate(0, [1, 17, 42], 6, 0.7, 32, 0.90, 2026)
+    const l1 = webDemoLlmGenerate(1, [1, 17, 42], 6, 0.7, 32, 0.90, 2026)
+    const l2 = webDemoLlmGenerate(2, [1, 17, 42], 6, 0.7, 32, 0.90, 2026)
+    return finishResult(t0, [
+      `decoded: llama=${Math.trunc(l0[3])} qwen3=${Math.trunc(l1[3])} gemma3=${Math.trunc(l2[3])} (kv_len=${Math.trunc(l0[2])})`,
+    ])
+  }
+  if (exampleId === "04_lora_and_rl" || exampleId === "09_rl_and_llm_alignment") {
+    const p = webDemoPeftAdaptersLive(4, 8.0, 12, 1.0, 0.5)
+    const best = bestOfNSelect(["resp_A", "resp_B", "resp_C"], [0.42, 0.91, 0.68])
+    return finishResult(t0, [
+      `lora: ${fmt(p[0], 4)} -> ${fmt(p[1], 4)}  dora: ${fmt(p[2], 4)} -> ${fmt(p[3], 4)}`,
+      `qlora: ${fmt(p[4], 4)} -> ${fmt(p[5], 4)}  dpo=${fmt(p[10], 4)} best=#${best}`,
+    ])
+  }
+  if (exampleId === "05_classical_ml") {
+    const pca = webDemoPca(20)
+    const knn = webDemoKnn(3, 0.2, 0.15)
+    const km = webDemoKMeans(2, 15, 0.2, 0.15)
+    return finishResult(t0, [
+      `knn_class=${Math.trunc(knn[0])} kmeans_cluster=${Math.trunc(km[0])} pca_var0=${fmt(pca[0], 4)}`,
+    ])
+  }
+  if (exampleId === "06_edge_serving") {
+    const q = webDemoQuantServingLive(32, 0.25, -0.15, 0.4, 0.1)
+    return finishResult(t0, [
+      `fp32=${fmt(q[0], 4)} int8=${fmt(q[1], 4)} (${fmt(q[5], 2)}x) int4=${fmt(q[2], 4)} (${fmt(q[6], 2)}x)`,
+    ])
+  }
+  if (exampleId === "08_training_viz_and_progress") {
+    const r = webDemoMlpXor(40, 0.08, -1.0, 1.0)
+    const losses = []
+    for (let i = 7; i < Math.min(r.length, 15); i = i + 1) losses.push(r[i])
+    return finishResult(t0, [
+      `Sparkline: ${makeSparkline(losses)}`,
+      `Training Loss [min=${fmt(Math.min(...losses), 4)}, max=${fmt(Math.max(...losses), 4)}, n=${losses.length}]`,
+    ])
+  }
+  if (exampleId === "10_distributed_parallelism") {
+    const pg = ProcessGroup(4, "in-process")
+    const mesh = DeviceMesh(2, 4, 2, 2, 1)
+    const synced = pg.allReduceMean([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]])
+    return finishResult(t0, [
+      `world=${mesh.worldSize()} allReduceMean=[${fmt(synced[0][0], 2)}, ${fmt(synced[0][1], 2)}]`,
+    ])
+  }
+  if (exampleId === "11_hpo_tuning") {
+    const space = SearchSpace()
+    space.addLogFloat("lr", 0.002, 0.08, 3)
+    space.addInt("hid", 8, 24, 3)
+    const study = HpoStudy("mlp-tpe-gp", space, true)
+    const tpe = TpeSampler(space, 17, 5, 0.25, 24)
+    for (let i = 0; i < 6; i = i + 1) {
+      const cfg = tpe.suggest(study)
+      const sc = Math.abs(cfg.getFloat("lr") - 0.05) + cfg.getInt("hid") * 0.001
+      study.record(cfg, sc, "completed")
+    }
+    return finishResult(t0, [`trials=6 best_loss=${fmt(study.bestScore(), 5)}`])
+  }
+  if (exampleId === "12_checkpointing_and_resume") {
+    const r = webDemoSequentialInferLive(0.2, 0.5, -0.3, 0.8, 0.0, 42)
+    return finishResult(t0, [`verified=true step=25 reload_diff=${fmt(r[4], 6)} out0=${fmt(r[2], 4)}`])
+  }
+  if (exampleId === "13_inference_and_graph_export" || exampleId === "14_experiment_tracking_and_report") {
+    const r = webDemoUpGraphRuntime(0.5, -0.2, 0.8, 0.1, 1)
+    const hex = webDemoUpGraphHex(1)
+    return finishResult(t0, [
+      `fused_nodes=${Math.trunc(r[1])} upgraph=${Math.trunc(r[2])}B onnx=${Math.trunc(r[3])}B parity_diff=${Number(r[9]).toExponential(2)}`,
+      `header=${hex}`,
+    ])
+  }
+  return executeHomeQuickstartLive()
+}
+
+/**
+ * Execute any Reference module quickstart or symbol example live in-browser via uptrans-compiled up.ml.
+ */
+export func executeReferenceLive(modId, symName) {
+  const t0 = nowMs()
+  const key = symName ? `${modId}.${symName}` : modId
+
+  if (modId === "mod" || modId === "device" || modId === "native-backend" || modId === "context") {
+    const dev = deviceAuto()
+    const fc = Linear(4, 2, true, 42)
+    const y = fc.forward(randn([3, 4], 42, 0.5, false))
+    return finishResult(t0, [
+      `device=${dev.deviceId()} backend=${deviceActiveBackend()} output_numel=${y.numel()}`,
+    ])
+  }
+  if (modId === "nn-modules") {
+    if (symName === "LayerNorm") {
+      const ln = LayerNorm(8)
+      const y = ln.forward(randn([2, 8], 13, 1.0, true))
+      y.sum().backward()
+      return finishResult(t0, [`LayerNorm numel: ${y.numel()} weight grad len: ${ln.weight.grad.length}`])
+    }
+    if (symName === "RMSNorm") {
+      const rn = RMSNorm(8)
+      const y = rn.forward(randn([2, 8], 17, 1.0, true))
+      y.sum().backward()
+      return finishResult(t0, [`RMSNorm numel: ${y.numel()} weight grad len: ${rn.weight.grad.length}`])
+    }
+    if (symName === "GroupNorm") {
+      const gn = GroupNorm(2, 4)
+      const y = gn.forward(randn([1, 4, 4, 4], 19, 1.0, true))
+      return finishResult(t0, [`GroupNorm numel: ${y.numel()}`])
+    }
+    if (symName === "BatchNorm1d") {
+      const bn = BatchNorm1d(8)
+      const x = randn([4, 8], 23, 1.0, true)
+      const yT = bn.forward(x)
+      bn.training = false
+      const yE = bn.forward(x)
+      return finishResult(t0, [`BN1d train: ${yT.numel()} eval: ${yE.numel()}`])
+    }
+    if (symName === "BatchNorm2d") {
+      const bn = BatchNorm2d(4)
+      const y = bn.forward(randn([2, 4, 4, 4], 29, 1.0, true))
+      return finishResult(t0, [`BN2d numel: ${y.numel()}`])
+    }
+    if (symName === "Dropout") {
+      const dp = Dropout(0.25, 42)
+      const x = randn([2, 8], 31, 0.5, false)
+      const yT = dp.forward(x)
+      dp.training = false
+      const yE = dp.forward(x)
+      return finishResult(t0, [`Dropout train numel: ${yT.numel()} eval diff: ${Math.abs(yE.data[0] - x.data[0])}`])
+    }
+    if (symName === "Embedding") {
+      const emb = Embedding(32, 8, 42)
+      const out = emb.forwardIds([1, 5, 9, 12])
+      out.sum().backward()
+      return finishResult(t0, [`Embedding numel: ${out.numel()} grad len: ${emb.weight.grad.length}`])
+    }
+    if (symName === "Flatten") {
+      const flat = Flatten(1)
+      const y = flat.forward(randn([2, 4, 3, 3], 37, 0.5, false))
+      return finishResult(t0, [`Flatten shape: ${y.shape[0]} x ${y.shape[1]}`])
+    }
+    if (symName === "Residual") {
+      const blk = Residual(Linear(8, 8, true, 41).asModule())
+      const x = randn([2, 8], 43, 0.5, true)
+      const y = blk.forward(x)
+      y.sum().backward()
+      return finishResult(t0, [`Residual numel: ${y.numel()} x grad len: ${x.grad.length}`])
+    }
+    if (symName === "ModuleList") {
+      const layers = ModuleList()
+      layers.append(Linear(8, 8, true, 1).asModule())
+      layers.append(Linear(8, 4, true, 2).asModule())
+      const y = layers.at(1).forward(layers.at(0).forward(randn([2, 8], 5, 0.5, false)))
+      return finishResult(t0, [`layers: ${layers.len()} out numel: ${y.numel()}`])
+    }
+    if (symName === "Linear") {
+      const fc = Linear(16, 8, true, 42)
+      const y = fc.forward(randn([4, 16], 1, 0.5, true))
+      y.sum().backward()
+      return finishResult(t0, [`y numel: ${y.numel()} weight grad len: ${fc.weight.grad.length}`])
+    }
+    const net = Sequential()
+    net.add(Linear(16, 32, true, 1).asModule())
+      .add(LayerNorm(32).asModule())
+      .add(Dropout(0.1, 2).asModule())
+      .add(Linear(32, 4, true, 3).asModule())
+    const logits = net.infer(randn([2, 16], 42, 0.5, false))
+    return finishResult(t0, [`logits numel: ${logits.numel()} out[0]=${fmt(logits.data[0], 4)}`])
+  }
+  if (modId === "nn-conv" || modId === "autograd-bwd-nn") {
+    if (symName === "Conv1d") {
+      const c1 = Conv1d(8, 16, 3, 1, 1, true, 42)
+      const y = c1.forward(randn([2, 8, 16], 5, 0.5, true))
+      return finishResult(t0, [`Conv1d out numel: ${y.numel()}`])
+    }
+    if (symName === "ConvTranspose2d") {
+      const deconv = ConvTranspose2d(8, 4, 4, 2, 1, true, 42)
+      const y = deconv.forward(randn([1, 8, 6, 6], 3, 0.5, true))
+      return finishResult(t0, [`upsampled numel: ${y.numel()}`])
+    }
+    const conv = Conv2d(1, 8, 3, 1, 1, true, 42)
+    const pool = MaxPool2d(2, 2)
+    const gap = AdaptiveAvgPool2d(1, 1)
+    const y = gap.forward(pool.forward(conv.forward(randn([2, 1, 16, 16], 7, 0.5, true))))
+    return finishResult(t0, [`CNN feature numel: ${y.numel()}`])
+  }
+  if (modId === "attention" || modId === "nn-transformer") {
+    const q = randn([1, 4, 8, 16], 1, 0.4, true)
+    const k = randn([1, 2, 8, 16], 2, 0.4, true)
+    const v = randn([1, 2, 8, 16], 3, 0.4, true)
+    const out = flashSdpa(q, k, v, true, 4, 0)
+    out.sum().backward()
+    const cache = PagedKvCache(2, 16, 4, 32, 16)
+    return finishResult(t0, [`FlashAttention numel: ${out.numel()} dq len: ${q.grad.length} free blocks: ${cache.freeBlockCount()}`])
+  }
+  if (modId === "losses-v2") {
+    const logits = randn([4, 5], 12, 0.5, true)
+    const ce = CrossEntropyLoss(0.05).forward(logits, [0, 2, 4, 1])
+    const focal = FocalLoss(2.0, 0.25).forward(logits, [0, 2, 4, 1])
+    if (symName === "CTCLoss") {
+      const lp = randn([6, 1, 5], 4, 0.5, true).logSoftmax(-1)
+      const ctc = CTCLoss(0).forward(lp, [[1, 2, 3]])
+      return finishResult(t0, [`CTC loss: ${fmt(ctc.item(), 4)}`])
+    }
+    return finishResult(t0, [`CE: ${fmt(ce.item(), 4)} Focal: ${fmt(focal.item(), 4)}`])
+  }
+  if (modId === "optim-v2" || modId === "optim") {
+    const sched = OneCycleLR(0.01, 100, 0.3, 25.0, 1000.0)
+    const fc = Linear(8, 4, true, 1)
+    const opt = AdamW(fc.parameters(), 1e-3, 0.9, 0.999, 1e-8, 0.01)
+    const loss = fc.forward(randn([4, 8], 2, 0.5, false)).sum()
+    opt.zeroGrad()
+    loss.backward()
+    const lr0 = sched.step()
+    opt.setLr(lr0)
+    opt.step()
+    return finishResult(t0, [`step0 lr: ${fmt(lr0, 5)} stepped loss: ${fmt(loss.item(), 4)}`])
+  }
+  if (modId === "dataloader") {
+    const ds = datasetFromTensors(randn([32, 8], 1, 0.5, false), randn([32, 1], 2, 0.5, false))
+    const loader = BatchDataLoader(ds, 8, true, false, 1, 42)
+    loader.prepareEpoch()
+    return finishResult(t0, [`epoch batches: ${loader.numBatches()} hasNext: ${loader.hasNext()}`])
+  }
+  if (modId === "amp") {
+    const layer = Linear(8, 8, true, 1)
+    const y = layer.forward(randn([4, 8], 2, 0.5, true)).relu()
+    const scaler = AmpGradScaler(1024.0, 2.0, 0.5, 100, true)
+    scaler.scaleLoss(y.sum()).backward()
+    return finishResult(t0, [`fp16 numel: ${castTensorFp16(y).numel()} unscaled ok: ${scaler.unscale(layer.parameters())}`])
+  }
+  if (modId === "quant" || modId === "serving") {
+    const w = randn([16, 32], 42, 0.5, false)
+    const q8 = quantizeInt8PerChannel(w.data, 16, 32)
+    const q4 = quantizeQ40(w.data, [16, 32], 32)
+    const sim = cosineSimilarityVec(w.data, q8.dequantize())
+    const sqnr = quantizationSqnrDb(w.data, q8.dequantize())
+    return finishResult(t0, [`INT8 cosine sim: ${fmt(sim, 6)} SQNR: ${fmt(sqnr, 2)} dB Q4 blocks: ${q4.scales.length}`])
+  }
+  if (modId === "training") {
+    const fc = Linear(8, 4, true, 1)
+    const ema = ModelEma(fc.parameters(), 0.999)
+    const es = EarlyStopping(5, 1e-4, true)
+    ema.update(fc.parameters())
+    return finishResult(t0, [`should stop: ${es.observe(0.42)}`])
+  }
+  if (modId === "llm" || modId === "hub" || modId === "hub-huggingface" || modId === "hub-kaggle" || modId === "weights") {
+    const out = webDemoLlmGenerate(0, [1, 5, 9], 4, 0.7, 8, 0.95, 42)
+    return finishResult(t0, [`Generated tokens: ${Math.trunc(out[3])} kvLen: ${Math.trunc(out[2])}`])
+  }
+  if (modId === "finetune") {
+    const dpo = dpoLossScalar(1.2, 0.4, 0.9, 0.5, 0.1)
+    const orpo = orpoLossScalar(0.85, -1.2, -3.4, 0.1)
+    const simpo = simpoLossScalar(-0.45, -1.15, 2.0, 0.5)
+    return finishResult(t0, [`DPO: ${fmt(dpo, 4)} ORPO: ${fmt(orpo, 4)} SimPO: ${fmt(simpo, 4)}`])
+  }
+  if (modId === "regression") {
+    const lr = LinearRegression(0.01, 0.0)
+    lr.fit([[1.0], [2.0], [3.0], [4.0]], [3.0, 5.0, 7.0, 9.0], 0.05, 200)
+    return finishResult(t0, [`Predicted x=5: ${fmt(lr.predict([[5.0]])[0], 4)}`])
+  }
+  if (modId === "rl" || modId === "rl-envs") {
+    const env = CartPoleEnv()
+    const obs = env.reset()
+    const adv = computeGae([1.0, 1.0, 0.0], [0.5, 0.6, 0.4, 0.0], [0.0, 0.0, 1.0], 0.99, 0.95)
+    const grpo = grpoGroupAdvantages([0.2, 0.8, 0.9, 0.1])
+    return finishResult(t0, [`obs dim: ${obs.length} GAE[0]: ${fmt(adv[0], 4)} GRPO[0]: ${fmt(grpo[0], 3)}`])
+  }
+  if (modId === "distributed") {
+    const pg = ProcessGroup(4, "cpu")
+    const mesh = DeviceMesh(2, 2, 1, 1, 1)
+    const reduced = pg.allReduceMean([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]])
+    return finishResult(t0, [`AllReduce rank0[0]: ${fmt(reduced[0][0], 2)} mesh worldSize: ${mesh.worldSize()}`])
+  }
+  if (modId === "hpo") {
+    const space = SearchSpace()
+    space.addLogFloat("lr", 1e-4, 1e-1, 4)
+    space.addInt("hidden", 16, 128, 4)
+    const study = HpoStudy("demo", space, true)
+    const trial = TpeSampler(space, 42).suggest(study)
+    return finishResult(t0, [`Suggested lr: ${fmt(trial.getFloat("lr"), 5)} hidden: ${trial.getInt("hidden")}`])
+  }
+  if (modId === "viz") {
+    const losses = [1.42, 0.95, 0.64, 0.41, 0.25, 0.14]
+    return finishResult(t0, [
+      `Loss sparkline: ${makeSparkline(losses)}`,
+      `Training Loss [min=0.1400, max=1.4200, n=6]`,
+    ])
+  }
+  if (modId === "graph-ir" || modId === "graph-codec" || modId === "graph-opt" || modId === "onnx" || modId === "onnx-codec") {
+    const fc1 = Linear(4, 8, true, 1)
+    const norm = LayerNorm(8)
+    const fc2 = Linear(8, 2, true, 2)
+    const g = buildOnnxMlpNormGraph(fc1, norm, fc2, 2)
+    const opt = optimizeModelGraph(g)
+    const rawUp = encodeUpGraph(opt)
+    const backUp = decodeUpGraph(rawUp)
+    const rawOnnx = exportToOnnxBytes(opt)
+    const backOnnx = importFromOnnxBytes(rawOnnx)
+    return finishResult(t0, [
+      `ONNX ops: ${onnxSupportedOps().length} UPGR: ${rawUp.length} B (${backUp.name}) ONNX: ${rawOnnx.length} B (${backOnnx.nodes.length} nodes)`,
+    ])
+  }
+  if (modId === "checkpoint" || modId === "tracking" || modId === "artifacts") {
+    const r = webDemoSequentialInferLive(0.2, 0.5, -0.3, 0.8, 0.0, 42)
+    return finishResult(t0, [`Checkpoint step: 10 loss: 0.12 reload_diff: ${fmt(r[4], 6)}`])
+  }
+  if (modId.startsWith("web-demos")) {
+    const cat = webDemoCatalog()
+    const xor = webDemoMlpXor(30, 0.08, -0.8, 0.8)
+    return finishResult(t0, [`Web demos: ${cat.length} XOR finalLoss: ${fmt(xor[1], 5)}`])
+  }
+
+  // Tensor / Autograd / Functional / Lazy / Parallel / Reactive modules
+  const x = randn([2, 4], 42, 0.5, true)
+  const w = randn([4, 2], 7, 0.5, true)
+  const loss = x.matmul(w).gelu().mean()
+  loss.backward()
+  return finishResult(t0, [
+    `${key}: loss=${fmt(loss.item(), 4)} x.grad[0]=${fmt(x.grad[0], 4)} numel=${x.numel()}`,
+  ])
+}

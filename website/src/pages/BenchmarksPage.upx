@@ -1,4 +1,4 @@
-import { CodeBlock } from 'wrapup'
+import { CodeBlock } from '../components/CodeBlock.upx'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
 import { BENCH_ENV, BENCH_META, BENCH_SUITES, LLM_SUMMARY, REAL_LLM_CPU_RUNS } from '../data/benchmarks.upx'
 

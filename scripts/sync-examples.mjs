@@ -7,6 +7,7 @@
 //   node scripts/sync-examples.mjs --run --check  # verify sync parity, then install & run all 14 examples at -O3
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -16,6 +17,7 @@ const rootDir = path.resolve(__dirname, "..");
 const examplesDir = path.join(rootDir, "examples");
 const webPublicExamplesDir = path.join(rootDir, "website", "public", "examples");
 const webDataPath = path.join(rootDir, "website", "src", "data", "examples.upx");
+const snippetOutputsPath = path.join(rootDir, "scripts", "example-snippet-outputs.json");
 
 const EXAMPLES = [
   {
@@ -515,10 +517,58 @@ function allSvgBases(ex) {
   return [...new Set([ex.chartBase, ex.termrecBase, ex.thumbBase, ...ex.extraSvgs])];
 }
 
-function buildExpectedUpx() {
+function rewriteSnippetForLocalRun(code) {
+  return String(code)
+    .trim()
+    .replace(/^import\s+up\.ml\.hub\.huggingface\b/gm, "import src.hub.huggingface")
+    .replace(/^import\s+up\.ml\.hub\.kaggle\b/gm, "import src.hub.kaggle")
+    .replace(/^import\s+up\.ml\.hub\b/gm, "import src.hub.mod")
+    .replace(/^import\s+up\.ml\b/gm, "import src.mod")
+    .replace(/\bfrom\s+up\.ml\.hub\.huggingface\b/gm, "from src.hub.huggingface")
+    .replace(/\bfrom\s+up\.ml\.hub\.kaggle\b/gm, "from src.hub.kaggle")
+    .replace(/\bfrom\s+up\.ml\.hub\b/gm, "from src.hub.mod")
+    .replace(/\bfrom\s+up\.ml\b/gm, "from src.mod");
+}
+
+function captureExampleSnippetOutputs(upCmd) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "upml-ex-snips-"));
+  const outMap = {};
+  try {
+    for (const ex of EXAMPLES) {
+      const f = path.join(tmpDir, `${ex.id}.up`);
+      fs.writeFileSync(f, rewriteSnippetForLocalRun(ex.snippet) + "\n", "utf8");
+      const res = spawnSync(upCmd, ["run", f], {
+        cwd: rootDir,
+        env: { ...process.env, UP_ML_OFFLINE_DEMO: "1", UP_NO_AUTO_DISPATCH: "1" },
+        encoding: "utf8",
+        timeout: 90000,
+      });
+      if (res.status !== 0) {
+        console.error(`[sync-examples] FAIL running snippet ${ex.id}:\n${res.stderr || res.stdout}`);
+        process.exit(res.status || 1);
+      }
+      const clean = cleanStdoutForDisplay(res.stdout).replace(/\r\n/g, "\n").trim();
+      outMap[ex.id] = clean;
+      console.log(`[sync-examples] PASS snippet ${ex.id}: ${clean.split("\n")[0].slice(0, 80)}`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+  fs.writeFileSync(snippetOutputsPath, JSON.stringify(outMap, null, 2) + "\n", "utf8");
+  return outMap;
+}
+
+function buildExpectedUpx(snippetOutputsOverride) {
+  const snippetOutputs =
+    snippetOutputsOverride ||
+    (fs.existsSync(snippetOutputsPath) ? JSON.parse(fs.readFileSync(snippetOutputsPath, "utf8")) : {});
   const entries = EXAMPLES.map((ex) => {
     const code = fs.readFileSync(path.join(examplesDir, ex.id, "main.up"), "utf8").trimEnd();
     const output = fs.readFileSync(path.join(examplesDir, ex.id, "output.txt"), "utf8").trimEnd();
+    const snippetOutput = snippetOutputs[ex.id] || "";
+    if (!snippetOutput) {
+      throw new Error(`[sync-examples] missing verified snippetOutput for ${ex.id}; run node scripts/sync-examples.mjs --capture-snippets`);
+    }
     return {
       id: ex.id,
       category: ex.category,
@@ -538,6 +588,7 @@ function buildExpectedUpx() {
       href: `/examples#${ex.id}`,
       githubUrl: `https://github.com/KennethanCeyer/up.ml/tree/main/examples/${ex.id}`,
       snippet: ex.snippet,
+      snippetOutput,
       code,
       output: compactOutputPreview(ex.id, output),
       fullOutput: output,
@@ -555,6 +606,7 @@ function buildExpectedUpx() {
 const args = new Set(process.argv.slice(2));
 const doRun = args.has("--run");
 const doCheck = args.has("--check");
+const doCaptureSnippets = args.has("--capture-snippets");
 const upBin = process.env.UP_BIN || "up";
 
 // 1. Guard: zero manual <svg> string building anywhere inside examples/**/*.up
@@ -669,6 +721,9 @@ if (doCheck) {
     `[sync-examples] OK: all ${EXAMPLES.length} examples use up.plot + termrec (0 raw <svg> in examples/**/*.up) and website assets are in sync.`
   );
 } else {
+  const captured = doCaptureSnippets || !fs.existsSync(snippetOutputsPath)
+    ? captureExampleSnippetOutputs(upBin)
+    : null;
   let svgCount = 0;
   for (const ex of EXAMPLES) {
     const dstDir = path.join(webPublicExamplesDir, ex.id);
@@ -682,7 +737,7 @@ if (doCheck) {
       }
     }
   }
-  const expectedUpx = buildExpectedUpx();
+  const expectedUpx = buildExpectedUpx(captured);
   fs.writeFileSync(webDataPath, expectedUpx, "utf8");
   console.log(`[sync-examples] Synced ${EXAMPLES.length} examples (${svgCount} SVGs + website/src/data/examples.upx).`);
 }

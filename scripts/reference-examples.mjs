@@ -656,6 +656,105 @@ func main() {
     print("logits numel:", logits.numel())
 }`,
 
+  'nn-modules.ModuleList': `import { ModuleList, Linear, randn } from up.ml
+
+func main() {
+    layers = ModuleList()
+    _ = layers.append(Linear(8, 8, true, 1).asModule())
+    _ = layers.append(Linear(8, 4, true, 2).asModule())
+    h = layers.at(0).forward(randn([2, 8], 5))
+    y = layers.at(1).forward(h)
+    print("layers:", layers.len(), "out numel:", y.numel())
+}`,
+
+  'nn-modules.LayerNorm': `import { LayerNorm, randn } from up.ml
+
+func main() {
+    ln = LayerNorm(8)
+    x = randn([2, 8], 13, 1.0, true)
+    y = ln.forward(x)
+    y.sum().backward()
+    print("LayerNorm numel:", y.numel(), "weight grad len:", len(ln.weight.grad))
+}`,
+
+  'nn-modules.RMSNorm': `import { RMSNorm, randn } from up.ml
+
+func main() {
+    rn = RMSNorm(8)
+    x = randn([2, 8], 17, 1.0, true)
+    y = rn.forward(x)
+    y.sum().backward()
+    print("RMSNorm numel:", y.numel(), "weight grad len:", len(rn.weight.grad))
+}`,
+
+  'nn-modules.GroupNorm': `import { GroupNorm, randn } from up.ml
+
+func main() {
+    gn = GroupNorm(2, 4)
+    x = randn([1, 4, 4, 4], 19, 1.0, true)
+    y = gn.forward(x)
+    print("GroupNorm numel:", y.numel())
+}`,
+
+  'nn-modules.BatchNorm1d': `import { BatchNorm1d, randn } from up.ml
+
+func main() {
+    bn = BatchNorm1d(8)
+    x = randn([4, 8], 23, 1.0, true)
+    yTrain = bn.forward(x)
+    bn.training = false
+    yEval = bn.forward(x)
+    print("BN1d train:", yTrain.numel(), "eval:", yEval.numel())
+}`,
+
+  'nn-modules.BatchNorm2d': `import { BatchNorm2d, randn } from up.ml
+
+func main() {
+    bn = BatchNorm2d(4)
+    x = randn([2, 4, 4, 4], 29, 1.0, true)
+    y = bn.forward(x)
+    print("BN2d numel:", y.numel())
+}`,
+
+  'nn-modules.Dropout': `import { Dropout, randn } from up.ml
+
+func main() {
+    dp = Dropout(0.25, 42)
+    x = randn([2, 8], 31, 0.5, false)
+    yTrain = dp.forward(x)
+    dp.training = false
+    yEval = dp.forward(x)
+    print("Dropout train numel:", yTrain.numel(), "eval diff:", abs(yEval.data[0] - x.data[0]))
+}`,
+
+  'nn-modules.Embedding': `import { Embedding } from up.ml
+
+func main() {
+    emb = Embedding(32, 8, 42)
+    out = emb.forwardIds([1, 5, 9, 12])
+    out.sum().backward()
+    print("Embedding numel:", out.numel(), "grad len:", len(emb.weight.grad))
+}`,
+
+  'nn-modules.Flatten': `import { Flatten, randn } from up.ml
+
+func main() {
+    flat = Flatten(1)
+    x = randn([2, 4, 3, 3], 37)
+    y = flat.forward(x)
+    print("Flatten shape:", y.shape[0], "x", y.shape[1])
+}`,
+
+  'nn-modules.Residual': `import { Residual, Linear, randn } from up.ml
+
+func main() {
+    block = Residual(Linear(8, 8, true, 41).asModule())
+    x = randn([2, 8], 43, 0.5, true)
+    y = block.forward(x)
+    y.sum().backward()
+    print("Residual numel:", y.numel(), "x grad len:", len(x.grad))
+}`,
+
   'nn-conv.Conv2d': `import { Conv2d, randn } from up.ml
 
 func main() {

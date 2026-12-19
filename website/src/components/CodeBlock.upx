@@ -1,0 +1,193 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { highlightLine, highlightCode } from 'wrapup'
+import { executeHomeQuickstartLive } from '../lib/snippetRunner.upx'
+
+export { highlightLine, highlightCode }
+
+export func CodeBlock({
+  code,
+  title,
+  lang,
+  runnable,
+  output,
+  verifiedLabel,
+  onExecute,
+  onRun,
+  actionLabel,
+  onAction,
+  className,
+}) {
+  const [copied, setCopied] = useState(false)
+  const [running, setRunning] = useState(false)
+  const [runResult, setRunResult] = useState(null)
+  const runSeqRef = useRef(0)
+
+  const source = String(code == null ? "" : code)
+  const resolvedLang = lang || "up"
+  const highlighted = useMemo(() => highlightCode(source, resolvedLang), [source, resolvedLang])
+
+  useEffect(() => {
+    runSeqRef.current = runSeqRef.current + 1
+    setRunning(false)
+    setRunResult(null)
+  }, [source])
+
+  const handleCopy = () => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(source).catch(() => {})
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1600)
+  }
+
+  const handleRun = async () => {
+    if (running || !runnable) { return }
+    const seq = runSeqRef.current + 1
+    runSeqRef.current = seq
+    setRunning(true)
+    try {
+      const executor = onExecute ? onExecute : executeHomeQuickstartLive
+      const res = await executor(source)
+      if (runSeqRef.current !== seq) { return }
+      setRunResult(res)
+    } catch (err) {
+      if (runSeqRef.current !== seq) { return }
+      setRunResult({
+        ok: false,
+        output: "",
+        error: String(err && err.message ? err.message : err),
+        engine: "up.ml (uptrans ES2022)",
+        elapsedMs: 0,
+      })
+    }
+    setRunning(false)
+  }
+
+  const hasVerifiedOutput = typeof output === "string" && output.trim().length > 0
+  const isShell = resolvedLang === "bash" || resolvedLang === "sh" || resolvedLang === "shell"
+  const blockCls = className ? ("code-block " + className) : "code-block"
+  const secondaryAction = onAction || onRun
+  const secondaryLabel = actionLabel || (onRun ? "Playground" : "")
+
+  return (
+    <div className={blockCls}>
+      <div className="code-header">
+        <span className="code-title">
+          <i className={isShell ? "ri-terminal-line" : "ri-file-code-line"} aria-hidden="true" />
+          <span>{title || resolvedLang}</span>
+        </span>
+        <div className="code-actions">
+          {runnable && (
+            <button
+              type="button"
+              className="code-action-btn code-run-btn"
+              onClick={handleRun}
+              disabled={running}
+              aria-busy={running}
+              aria-label={running ? "Running code snippet" : runResult != null ? "Re-run code snippet" : "Run code snippet"}
+            >
+              <i className={running ? "ri-loader-4-line" : runResult != null ? "ri-refresh-line" : "ri-play-fill"} aria-hidden="true" />
+              <span>{running ? "Running..." : runResult != null ? "Re-run" : "Run"}</span>
+            </button>
+          )}
+          {runnable && secondaryAction && secondaryLabel && (
+            <button
+              type="button"
+              className="code-action-btn code-pg-btn"
+              onClick={() => secondaryAction(source)}
+              aria-label={"Open in " + secondaryLabel}
+            >
+              <i className="ri-external-link-line" aria-hidden="true" />
+              <span className="code-action-label-pg">{secondaryLabel}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="code-action-btn"
+            onClick={handleCopy}
+            aria-label={copied ? "Code copied" : "Copy code"}
+          >
+            <i className={copied ? "ri-check-line" : "ri-file-copy-line"} aria-hidden="true" />
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </button>
+        </div>
+      </div>
+
+      <pre className="code-pre"><code>{highlighted}</code></pre>
+
+      {runResult != null && (
+        <div className="code-output code-output-live" role="region" aria-label="Execution output" aria-live="polite">
+          <div className="code-output-bar">
+            <div className="code-output-meta">
+              <i className={runResult.ok ? "ri-terminal-line" : "ri-error-warning-line"} aria-hidden="true" />
+              <span>{runResult.ok ? "Output" : "Error"}</span>
+              <span className="code-output-time tnum">
+                {(runResult.engine || "up.ml (uptrans ES2022)") + " | " + String(runResult.elapsedMs || 0) + " ms"}
+              </span>
+            </div>
+            <div className="code-actions">
+              {runnable && (
+                <button
+                  type="button"
+                  className="code-action-btn"
+                  onClick={handleRun}
+                  disabled={running}
+                  aria-label="Re-run code snippet"
+                >
+                  <i className="ri-refresh-line" aria-hidden="true" />
+                  <span>Re-run</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="code-action-btn"
+                onClick={() => setRunResult(null)}
+                aria-label={hasVerifiedOutput ? "Reset to verified output" : "Clear output"}
+              >
+                <i className="ri-close-line" aria-hidden="true" />
+                <span>{hasVerifiedOutput ? "Reset" : "Clear"}</span>
+              </button>
+            </div>
+          </div>
+          <pre className="code-output-pre">
+            {runResult.output}
+            {!runResult.ok && (
+              <div className="pg-error">
+                {runResult.output ? "\n" : ""}Error: {runResult.error}
+              </div>
+            )}
+          </pre>
+        </div>
+      )}
+
+      {runResult == null && hasVerifiedOutput && (
+        <div className="code-output code-output-verified" role="region" aria-label="Verified compiler output">
+          <div className="code-output-bar">
+            <div className="code-output-meta">
+              <i className="ri-check-double-line" aria-hidden="true" />
+              <span>Output</span>
+              <span className="code-output-time tnum">
+                {verifiedLabel || "verified with up run -O3 (up 0.4.2)"}
+              </span>
+            </div>
+            {runnable && (
+              <div className="code-actions">
+                <button
+                  type="button"
+                  className="code-action-btn"
+                  onClick={handleRun}
+                  disabled={running}
+                  aria-label="Run code snippet live in browser"
+                >
+                  <i className="ri-play-line" aria-hidden="true" />
+                  <span>Run</span>
+                </button>
+              </div>
+            )}
+          </div>
+          <pre className="code-output-pre">{output}</pre>
+        </div>
+      )}
+    </div>
+  )
+}

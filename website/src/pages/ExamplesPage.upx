@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { CodeBlock, CopyButton, ImageLightbox } from 'wrapup'
+import { CopyButton, ImageLightbox } from 'wrapup'
+import { CodeBlock } from '../components/CodeBlock.upx'
 import { DemoGallery } from '../components/DemoGallery.upx'
 import { SHOWCASE_EXAMPLES } from '../data/examples.upx'
+import { executeExampleLive } from '../lib/snippetRunner.upx'
 
 const LEGACY_PLAYGROUND_HASHES = {
     digit: "/playground/vision",
@@ -190,15 +192,31 @@ export func ExamplesPage({ theme, navigate }) {
                                     </button>
                                 </div>
 
-                                {cMode === "snippet" && <div className="ml-cli-stack">
-                                    <CodeBlock title={ex.repoPath} lang="up" code={ex.snippet} />
-                                    <div className="ml-cli-outwrap">
-                                        <span className="ml-cli-outlbl">Verified stdout</span>
-                                        <pre className="eco-stdout">{ex.output}</pre>
-                                    </div>
-                                </div>}
+                                {cMode === "snippet" && (
+                                    <CodeBlock
+                                        title={ex.repoPath}
+                                        lang="up"
+                                        code={ex.snippet}
+                                        runnable={true}
+                                        output={ex.snippetOutput || ex.output}
+                                        onExecute={() => executeExampleLive(ex.id)}
+                                        actionLabel="Playground"
+                                        onAction={() => navigate && navigate("/playground")}
+                                    />
+                                )}
 
-                                {cMode === "full" && <CodeBlock title={ex.repoPath} lang="up" code={ex.code} />}
+                                {cMode === "full" && (
+                                    <CodeBlock
+                                        title={ex.repoPath}
+                                        lang="up"
+                                        code={ex.code}
+                                        runnable={true}
+                                        output={ex.output}
+                                        onExecute={() => executeExampleLive(ex.id)}
+                                        actionLabel="Playground"
+                                        onAction={() => navigate && navigate("/playground")}
+                                    />
+                                )}
                             </div>
                         </div>
                     </article>

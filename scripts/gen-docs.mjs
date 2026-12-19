@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   REFERENCE_GROUPS,
@@ -8,7 +10,6 @@ import {
   FEATURED_EXAMPLES,
   parseSignatureTypes,
   mergeParams,
-  buildSymbolExample,
 } from './reference-examples.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +17,7 @@ const ROOT = path.resolve(__dirname, '..');
 const SRC_DIR = path.join(ROOT, 'src');
 const OUT_MD = path.join(ROOT, 'docs', 'REFERENCE.md');
 const OUT_UPX = path.join(ROOT, 'website', 'src', 'data', 'reference.upx');
+const REF_OUTPUTS_FILE = path.join(ROOT, 'scripts', 'reference-outputs.json');
 
 const MODULE_META = [
   { file: 'mod.up', id: 'mod', title: 'Entry Point', summary: 'Unified module re-exports and package version query.' },
@@ -249,7 +251,7 @@ function parseModule(meta) {
     }
   }
 
-  // Enrich class constructors & attach verified examples (sym.example) + signature-matched usage (sym.usage)
+  // Enrich class constructors & attach ONLY verified runnable examples (sym.example)
   for (const sym of symbols) {
     if ((sym.kind === 'class' || sym.kind === 'struct') && sym.params.length === 0) {
       const initM = sym.members.find((m) => m.name === 'init');
@@ -258,19 +260,98 @@ function parseModule(meta) {
         if (initM.params.length > 0) sym.params = initM.params;
       }
     }
-    const synthesized = buildSymbolExample(meta, sym);
     if (sym.example && sym.example.trim()) {
-      sym.usage = '';
+      sym.example = sym.example.trim();
     } else if (FEATURED_EXAMPLES[sym.id]) {
-      sym.example = FEATURED_EXAMPLES[sym.id];
-      sym.usage = '';
+      sym.example = FEATURED_EXAMPLES[sym.id].trim();
     } else {
       sym.example = '';
-      sym.usage = synthesized;
     }
+    sym.exampleOutput = '';
   }
 
   return { ...meta, symbols, missingDocs };
+}
+
+function rewriteForLocalRun(code) {
+  return String(code)
+    .trim()
+    .replace(/^import\s+up\.ml\.hub\.huggingface\b/gm, 'import src.hub.huggingface')
+    .replace(/^import\s+up\.ml\.hub\.kaggle\b/gm, 'import src.hub.kaggle')
+    .replace(/^import\s+up\.ml\.hub\b/gm, 'import src.hub.mod')
+    .replace(/^import\s+up\.ml\b/gm, 'import src.mod')
+    .replace(/\bfrom\s+up\.ml\.hub\.huggingface\b/gm, 'from src.hub.huggingface')
+    .replace(/\bfrom\s+up\.ml\.hub\.kaggle\b/gm, 'from src.hub.kaggle')
+    .replace(/\bfrom\s+up\.ml\.hub\b/gm, 'from src.hub.mod')
+    .replace(/\bfrom\s+up\.ml\b/gm, 'from src.mod');
+}
+
+async function captureVerifiedOutputs(modules) {
+  const tasks = [];
+  for (const m of modules) {
+    const qs = MODULE_QUICKSTARTS[m.id] || '';
+    if (qs.trim()) {
+      tasks.push({ key: `quickstart:${m.id}`, code: qs.trim() });
+    }
+    for (const sym of m.symbols) {
+      if (sym.example && sym.example.trim()) {
+        tasks.push({ key: `symbol:${sym.id}`, code: sym.example.trim() });
+      }
+    }
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'upml-ref-out-'));
+  const outputs = {};
+  let failed = 0;
+  const upBin = process.env.UP_BIN || 'up';
+
+  const runTask = (idx) => new Promise((resolve) => {
+    const t = tasks[idx];
+    const tmpFile = path.join(tmpDir, `ref_${idx}.up`);
+    fs.writeFileSync(tmpFile, rewriteForLocalRun(t.code) + '\n', 'utf8');
+    const optArgs = process.env.UP_SNIPPET_OPT ? ['run', process.env.UP_SNIPPET_OPT, tmpFile] : ['run', tmpFile];
+    const child = spawn(upBin, optArgs, {
+      cwd: ROOT,
+      env: { ...process.env, UP_ML_OFFLINE_DEMO: '1', UP_NO_AUTO_DISPATCH: '1' },
+    });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    const timer = setTimeout(() => { child.kill('SIGTERM'); }, 90000);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) {
+        const clean = out.replace(/\r\n/g, '\n').trim();
+        outputs[t.key] = clean || '(completed with no output)';
+        console.log(`PASS [ref -O3] ${t.key}: ${outputs[t.key].split('\n')[0].slice(0, 88)}`);
+      } else {
+        failed++;
+        console.error(`FAIL [ref -O3] ${t.key}:\n${(err || out || `exit ${code}`).trim()}`);
+      }
+      resolve();
+    });
+  });
+
+  const concurrency = Math.max(1, Math.min(4, os.cpus().length));
+  let cursor = 0;
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (cursor < tasks.length) {
+      const i = cursor++;
+      await runTask(i);
+    }
+  }));
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  if (failed > 0) {
+    throw new Error(`gen-docs --capture-outputs: ${failed}/${tasks.length} reference snippets failed`);
+  }
+
+  const sorted = {};
+  for (const k of Object.keys(outputs).sort()) sorted[k] = outputs[k];
+  fs.writeFileSync(REF_OUTPUTS_FILE, JSON.stringify(sorted, null, 2) + '\n', 'utf8');
+  console.log(`gen-docs: captured ${Object.keys(sorted).length} verified up run -O3 outputs -> scripts/reference-outputs.json`);
+  return sorted;
 }
 
 function generateMarkdown(modules, stats) {
@@ -315,9 +396,9 @@ function generateMarkdown(modules, stats) {
         lines.push(`Returns: ${sym.returns}`);
         lines.push('');
       }
-      if (sym.example || sym.usage) {
+      if (sym.example) {
         lines.push('```up');
-        lines.push(sym.example || sym.usage);
+        lines.push(sym.example);
         lines.push('```');
         lines.push('');
       }
@@ -351,7 +432,7 @@ function generateMarkdown(modules, stats) {
   return lines.join('\n').trimEnd() + '\n';
 }
 
-function generateUpx(modules, stats) {
+function generateUpx(modules, stats, refOutputs) {
   const modGroupMap = new Map();
   for (const grp of REFERENCE_GROUPS) {
     for (const mid of grp.modules) modGroupMap.set(mid, grp.id);
@@ -361,15 +442,24 @@ function generateUpx(modules, stats) {
       throw new Error(`gen-docs: module "${m.id}" is not assigned to any REFERENCE_GROUPS entry`);
     }
   }
-  const serializedMods = modules.map((m) => ({
-    id: m.id,
-    group: modGroupMap.get(m.id),
-    file: `src/${m.file}`,
-    title: m.title,
-    summary: m.summary,
-    quickstart: MODULE_QUICKSTARTS[m.id] || '',
-    symbols: m.symbols,
-  }));
+  const serializedMods = modules.map((m) => {
+    const qs = MODULE_QUICKSTARTS[m.id] || '';
+    const qsOut = qs ? (refOutputs[`quickstart:${m.id}`] || '') : '';
+    const syms = m.symbols.map((s) => ({
+      ...s,
+      exampleOutput: s.example ? (refOutputs[`symbol:${s.id}`] || '') : '',
+    }));
+    return {
+      id: m.id,
+      group: modGroupMap.get(m.id),
+      file: `src/${m.file}`,
+      title: m.title,
+      summary: m.summary,
+      quickstart: qs,
+      quickstartOutput: qsOut,
+      symbols: syms,
+    };
+  });
   const modLines = serializedMods.map((m) => '  ' + JSON.stringify(m)).join(',\n');
   return [
     '// Auto-generated by scripts/gen-docs.mjs from src/**/*.up docstrings. Do not edit manually.',
@@ -380,8 +470,9 @@ function generateUpx(modules, stats) {
   ].join('\n');
 }
 
-function main() {
+async function main() {
   const checkOnly = process.argv.includes('--check');
+  const captureOutputs = process.argv.includes('--capture-outputs');
 
   // Verify every .up file in src/ (including nested subdirs like src/hub/) is registered in MODULE_META
   const walkUpFiles = (dir, prefix = '') => {
@@ -431,8 +522,32 @@ function main() {
     process.exit(1);
   }
 
+  let refOutputs = {};
+  if (captureOutputs) {
+    refOutputs = await captureVerifiedOutputs(modules);
+  } else if (fs.existsSync(REF_OUTPUTS_FILE)) {
+    refOutputs = JSON.parse(fs.readFileSync(REF_OUTPUTS_FILE, 'utf8'));
+  }
+
+  // Verify every quickstart and sym.example has a non-empty verified output
+  const missingOutputs = [];
+  for (const m of modules) {
+    if (MODULE_QUICKSTARTS[m.id] && !refOutputs[`quickstart:${m.id}`]) {
+      missingOutputs.push(`quickstart:${m.id}`);
+    }
+    for (const s of m.symbols) {
+      if (s.example && !refOutputs[`symbol:${s.id}`]) {
+        missingOutputs.push(`symbol:${s.id}`);
+      }
+    }
+  }
+  if (missingOutputs.length > 0) {
+    console.error(`gen-docs: missing verified up run -O3 outputs for ${missingOutputs.length} snippet(s): ${missingOutputs.slice(0, 8).join(', ')}. Run \`node scripts/gen-docs.mjs --capture-outputs\`.`);
+    process.exit(1);
+  }
+
   const mdContent = generateMarkdown(modules, stats);
-  const upxContent = generateUpx(modules, stats);
+  const upxContent = generateUpx(modules, stats, refOutputs);
 
   if (checkOnly) {
     let outOfSync = false;
@@ -445,7 +560,7 @@ function main() {
       outOfSync = true;
     }
     if (outOfSync) process.exit(1);
-    console.log(`gen-docs --check: PASS (${documentedSymbols}/${totalSymbols} symbols, 100% coverage, generated files in sync)`);
+    console.log(`gen-docs --check: PASS (${documentedSymbols}/${totalSymbols} symbols, 100% coverage, ${Object.keys(refOutputs).length} verified outputs in sync)`);
     return;
   }
 
@@ -453,7 +568,10 @@ function main() {
   fs.mkdirSync(path.dirname(OUT_UPX), { recursive: true });
   fs.writeFileSync(OUT_MD, mdContent, 'utf8');
   fs.writeFileSync(OUT_UPX, upxContent, 'utf8');
-  console.log(`gen-docs: generated docs/REFERENCE.md and website/src/data/reference.upx (${documentedSymbols}/${totalSymbols} symbols, 100% coverage)`);
+  console.log(`gen-docs: generated docs/REFERENCE.md and website/src/data/reference.upx (${documentedSymbols}/${totalSymbols} symbols, 100% coverage, ${Object.keys(refOutputs).length} verified outputs)`);
 }
 
-main();
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

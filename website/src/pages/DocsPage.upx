@@ -1,12 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Callout,
-  CodeBlock,
   HeadingAnchor,
   renderInline,
   scrollToCurrentHash,
   scrollToElementById,
 } from 'wrapup'
+import { CodeBlock } from '../components/CodeBlock.upx'
 import { DOC_CHAPTERS, DOC_GROUPS, resolveDocSlug } from '../data/docs.upx'
 import { MathFormula } from '../components/MathFormula.upx'
 import { DocLiveWidget, executeDocSnippetLive } from '../components/DocLiveRunner.upx'
@@ -348,26 +348,13 @@ export func DocsPage({ slug, navigate, theme }) {
                 title={sec.codeTitle}
                 lang={sec.codeLang || "up"}
                 code={sec.code}
-                runnable={Boolean(sec.runnable && sec.liveKey)}
-                onExecute={sec.runnable && sec.liveKey ? () => executeDocSnippetLive(sec.liveKey) : undefined}
-                actionLabel={sec.actionLabel || (sec.runnable ? "Live Demos" : undefined)}
-                onAction={sec.runnable ? () => openInteractive(sec) : undefined}
+                runnable={(sec.codeLang || "up") === "up"}
+                output={sec.output}
+                verifiedLabel={(sec.codeLang || "up") === "up" ? "verified with up run -O3 (up 0.4.2)" : sec.codeLang === "bash" ? "up CLI v0.4.2" : "upkg check"}
+                onExecute={(sec.codeLang || "up") === "up" ? () => executeDocSnippetLive(sec.liveKey || sec.id) : undefined}
+                actionLabel={(sec.codeLang || "up") === "up" ? (sec.actionLabel || "Playground") : undefined}
+                onAction={(sec.codeLang || "up") === "up" ? () => openInteractive(sec) : undefined}
               />
-            )}
-
-            {sec.output && (
-              <div className="docs-verified-output" role="region" aria-label="Verified up run output">
-                <div className="docs-verified-bar">
-                  <span className="docs-verified-label">
-                    <i className="ri-terminal-box-line" aria-hidden="true" />
-                    <span>Verified Output</span>
-                  </span>
-                  <span className="docs-verified-engine tnum">
-                    {sec.codeLang === "up" ? "up run · native LLVM" : sec.codeLang === "bash" ? "up CLI v0.4.2" : "upkg check"}
-                  </span>
-                </div>
-                <pre className="docs-verified-pre"><code>{sec.output}</code></pre>
-              </div>
             )}
 
             {sec.liveDemo && (

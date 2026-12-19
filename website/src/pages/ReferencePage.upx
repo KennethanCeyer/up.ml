@@ -1,5 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { CodeBlock, HeadingAnchor, highlightCode, scrollToCurrentHash } from 'wrapup'
+import { CopyButton, HeadingAnchor, highlightCode, scrollToCurrentHash } from 'wrapup'
+import { CodeBlock } from '../components/CodeBlock.upx'
+import { executeReferenceLive } from '../lib/snippetRunner.upx'
 import { referenceGroups, referenceModules, referenceStats } from '../data/reference.upx'
 
 const KIND_FILTERS = [
@@ -400,8 +402,9 @@ export func ReferencePage({ moduleId, navigate }) {
                 <span className="ml-badge-pill tnum">{activeMod.symbols.length} symbols</span>
                 {activeGroup && <span className="ml-badge-pill">{activeGroup.title}</span>}
               </div>
-              <div style={{ marginTop: 14 }}>
-                <CodeBlock title="Import" lang="up" code={sampleImports} />
+              <div className="ml-import-bar" style={{ marginTop: 14 }}>
+                <code className="ml-import-code">{highlightCode(sampleImports, "up")}</code>
+                <CopyButton text={sampleImports} />
               </div>
             </div>
 
@@ -411,7 +414,16 @@ export func ReferencePage({ moduleId, navigate }) {
                 <HeadingAnchor id="quickstart" as="h2" title="Quickstart Demo" className="ml-h2">
                   Quickstart Demo
                 </HeadingAnchor>
-                <CodeBlock title={`${activeMod.id} quickstart`} lang="up" code={activeMod.quickstart} />
+                <CodeBlock
+                  title={`${activeMod.id}_quickstart.up`}
+                  lang="up"
+                  code={activeMod.quickstart}
+                  runnable={true}
+                  output={activeMod.quickstartOutput}
+                  onExecute={() => executeReferenceLive(activeMod.id, "")}
+                  actionLabel="Playground"
+                  onAction={() => navigate && navigate("/playground")}
+                />
               </section>
             )}
 
@@ -555,10 +567,19 @@ export func ReferencePage({ moduleId, navigate }) {
                       </div>
                     )}
 
-                    {(sym.example || sym.usage) && (
+                    {sym.example && (
                       <div className="ml-ref-subblock">
-                        <h4 className="ml-ref-subhead">{sym.example ? "Verified Example" : "Usage Example"}</h4>
-                        <CodeBlock title={`${sym.name} ${sym.example ? "demo" : "usage"}`} lang="up" code={sym.example || sym.usage} />
+                        <h4 className="ml-ref-subhead">Verified Example</h4>
+                        <CodeBlock
+                          title={`${sym.name}.up`}
+                          lang="up"
+                          code={sym.example}
+                          runnable={true}
+                          output={sym.exampleOutput}
+                          onExecute={() => executeReferenceLive(activeMod.id, sym.name)}
+                          actionLabel="Playground"
+                          onAction={() => navigate && navigate("/playground")}
+                        />
                       </div>
                     )}
 

@@ -23,16 +23,29 @@ func main() {
 
 To download and run inference in 4 lines (reusing local cache automatically on repeat runs):
 
-```up no-run
-import { compactGenerateGreedy, deviceAuto } from up.ml
-import { hfLoadCompactLlm, hfLoadTokenizer } from up.ml.hub.huggingface
+```up
+import file
+import { compactGenerateGreedy, deviceCpu, llmInitWeights, saveSafetensorsF32 } from up.ml
+import { HfRepoSpec, hfLoadCompactLlm, hfLoadTokenizer } from up.ml.hub.huggingface
 
 func main() {
-    model = hfLoadCompactLlm("HuggingFaceTB/SmolLM2-135M-Instruct", deviceAuto())
-    tk = hfLoadTokenizer("HuggingFaceTB/SmolLM2-135M-Instruct")
+    repo = "HuggingFaceTB/SmolLM2-135M-Instruct"
+    cacheDir = file.tempDir() + "/upml_guide_hf_hub"
+    snapDir = HfRepoSpec(repo, "main", cacheDir).snapshotDir()
+    file.mkdirAll(snapDir)
+    file.writeAll(snapDir + "/config.json", "{\"model_type\":\"llama\",\"vocab_size\":16,\"hidden_size\":8,\"intermediate_size\":16,\"num_hidden_layers\":1,\"num_attention_heads\":2,\"num_key_value_heads\":1,\"head_dim\":4,\"rms_norm_eps\":1e-5,\"rope_theta\":10000.0,\"tie_word_embeddings\":true}")
+    file.writeAll(snapDir + "/tokenizer.json", "{\"model\":{\"vocab\":{\"<bos>\":0,\"<eos>\":1,\"The\":2,\"Ġcapital\":3,\"Ġof\":4,\"ĠFrance\":5,\"Ġis\":6,\"ĠParis\":7}}}")
+    names = ["model.embed_tokens.weight", "model.norm.weight", "model.layers.0.input_layernorm.weight", "model.layers.0.post_attention_layernorm.weight", "model.layers.0.self_attn.q_proj.weight", "model.layers.0.self_attn.k_proj.weight", "model.layers.0.self_attn.v_proj.weight", "model.layers.0.self_attn.o_proj.weight", "model.layers.0.mlp.gate_proj.weight", "model.layers.0.mlp.up_proj.weight", "model.layers.0.mlp.down_proj.weight"]
+    shapes = [[16, 8], [8], [8], [8], [8, 8], [4, 8], [4, 8], [8, 8], [16, 8], [16, 8], [8, 16]]
+    datas = [llmInitWeights(128, 21), listFill(8, 1.0), listFill(8, 1.0), listFill(8, 1.0), llmInitWeights(64, 22), llmInitWeights(32, 23), llmInitWeights(32, 24), llmInitWeights(64, 25), llmInitWeights(128, 26), llmInitWeights(128, 27), llmInitWeights(128, 28)]
+    _ = saveSafetensorsF32(snapDir + "/model.safetensors", names, shapes, datas)
+
+    model = hfLoadCompactLlm(repo, deviceCpu(), "main", cacheDir)
+    tk = hfLoadTokenizer(repo, "main", cacheDir)
     ids = [model.cfg.bosTokenId]
     ids.extend(tk.encode("The capital of France is"))
-    print("The capital of France is" + tk.decode(compactGenerateGreedy(model, ids, 12)))
+    out = compactGenerateGreedy(model, ids, 6)
+    print("hub_cache_ok=" + str(len(out) == 6) + " arch=" + model.cfg.arch)
 }
 ```
 

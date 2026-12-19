@@ -97,16 +97,26 @@ func main() {
 - **Packed BF16 execution**: `CompactLlmModel` stores weights in compact raw byte buffers and decodes BF16 via a precomputed 65,536 entry lookup table during matrix-vector products, keeping peak resident memory compact on CPU deployments.
 - **Architecture parity**: Supports Grouped-Query Attention (GQA), Rotary Position Embeddings (RoPE with configurable theta), Qwen3 QK-Norm, Gemma3 Pre+Post RMSNorm (`+1` offset), SwiGLU/GeGLU MLPs, and incremental `KvCache` decoding with greedy, Top-K, and Top-P sampling.
 
-```up no-run
-import { compactGenerateGreedy, deviceAuto, loadCompactLlm, loadHfTokenizer } from up.ml
+```up
+import file
+import { compactGenerateGreedy, deviceCpu, llmInitWeights, loadCompactLlm, loadHfTokenizer, saveSafetensorsF32 } from up.ml
 
 func main() {
-    tk = loadHfTokenizer("./model/tokenizer.json")
-    model = loadCompactLlm("./model", deviceAuto())
+    dir = file.tempDir() + "/upml_guide_compact_llm"
+    file.mkdirAll(dir)
+    file.writeAll(dir + "/config.json", "{\"model_type\":\"llama\",\"vocab_size\":16,\"hidden_size\":8,\"intermediate_size\":16,\"num_hidden_layers\":1,\"num_attention_heads\":2,\"num_key_value_heads\":1,\"head_dim\":4,\"rms_norm_eps\":1e-5,\"rope_theta\":10000.0,\"tie_word_embeddings\":true}")
+    file.writeAll(dir + "/tokenizer.json", "{\"model\":{\"vocab\":{\"<bos>\":0,\"<eos>\":1,\"Explain\":2,\"Ġautograd\":3,\"Ġtensors\":4}}}")
+    names = ["model.embed_tokens.weight", "model.norm.weight", "model.layers.0.input_layernorm.weight", "model.layers.0.post_attention_layernorm.weight", "model.layers.0.self_attn.q_proj.weight", "model.layers.0.self_attn.k_proj.weight", "model.layers.0.self_attn.v_proj.weight", "model.layers.0.self_attn.o_proj.weight", "model.layers.0.mlp.gate_proj.weight", "model.layers.0.mlp.up_proj.weight", "model.layers.0.mlp.down_proj.weight"]
+    shapes = [[16, 8], [8], [8], [8], [8, 8], [4, 8], [4, 8], [8, 8], [16, 8], [16, 8], [8, 16]]
+    datas = [llmInitWeights(128, 1), listFill(8, 1.0), listFill(8, 1.0), listFill(8, 1.0), llmInitWeights(64, 2), llmInitWeights(32, 3), llmInitWeights(32, 4), llmInitWeights(64, 5), llmInitWeights(128, 6), llmInitWeights(128, 7), llmInitWeights(128, 8)]
+    _ = saveSafetensorsF32(dir + "/model.safetensors", names, shapes, datas)
+
+    tk = loadHfTokenizer(dir + "/tokenizer.json")
+    model = loadCompactLlm(dir, deviceCpu())
     ids = [model.cfg.bosTokenId]
-    ids.extend(tk.encode("Explain reverse-mode autograd:"))
-    outIds = compactGenerateGreedy(model, ids, 24)
-    print(tk.decode(outIds))
+    ids.extend(tk.encode("Explain autograd"))
+    outIds = compactGenerateGreedy(model, ids, 6)
+    print("arch=" + model.cfg.arch + " decoded=" + str(len(outIds)) + " text=" + tk.decode(outIds))
 }
 ```
 

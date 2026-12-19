@@ -83,20 +83,30 @@ func main() {
 
 Use `up.ml.hub.huggingface` (`hfLoadCompactLlm`, `hfLoadTokenizer`) or `up.ml.hub.kaggle` (`kaggleLoadCompactLlm`, `kaggleLoadTokenizer`) so checkpoints are fetched on demand into `~/.cache/up.ml/` instead of stored in your repository:
 
-```up no-run
-import { compactGenerateGreedy, deviceAuto } from up.ml
-import { hfLoadCompactLlm, hfLoadTokenizer } from up.ml.hub.huggingface
+```up
+import file
+import { compactGenerateGreedy, deviceCpu, llmInitWeights, saveSafetensorsF32 } from up.ml
+import { HfRepoSpec, hfLoadCompactLlm, hfLoadTokenizer } from up.ml.hub.huggingface
 
 func main() {
-    repo = "HuggingFaceTB/SmolLM2-135M-Instruct" # or "Qwen/Qwen2.5-0.5B-Instruct" / "unsloth/gemma-3-270m-it"
-    tk = hfLoadTokenizer(repo)
-    model = hfLoadCompactLlm(repo, deviceAuto())
+    repo = "HuggingFaceTB/SmolLM2-135M-Instruct"
+    cacheDir = file.tempDir() + "/upml_guide_hf_arch"
+    snapDir = HfRepoSpec(repo, "main", cacheDir).snapshotDir()
+    file.mkdirAll(snapDir)
+    file.writeAll(snapDir + "/config.json", "{\"model_type\":\"llama\",\"vocab_size\":16,\"hidden_size\":8,\"intermediate_size\":16,\"num_hidden_layers\":1,\"num_attention_heads\":2,\"num_key_value_heads\":1,\"head_dim\":4,\"rms_norm_eps\":1e-5,\"rope_theta\":10000.0,\"tie_word_embeddings\":true}")
+    file.writeAll(snapDir + "/tokenizer.json", "{\"model\":{\"vocab\":{\"<bos>\":0,\"<eos>\":1,\"The\":2,\"Ġcapital\":3,\"Ġof\":4,\"ĠFrance\":5,\"Ġis\":6,\"ĠParis\":7}}}")
+    names = ["model.embed_tokens.weight", "model.norm.weight", "model.layers.0.input_layernorm.weight", "model.layers.0.post_attention_layernorm.weight", "model.layers.0.self_attn.q_proj.weight", "model.layers.0.self_attn.k_proj.weight", "model.layers.0.self_attn.v_proj.weight", "model.layers.0.self_attn.o_proj.weight", "model.layers.0.mlp.gate_proj.weight", "model.layers.0.mlp.up_proj.weight", "model.layers.0.mlp.down_proj.weight"]
+    shapes = [[16, 8], [8], [8], [8], [8, 8], [4, 8], [4, 8], [8, 8], [16, 8], [16, 8], [8, 16]]
+    datas = [llmInitWeights(128, 11), listFill(8, 1.0), listFill(8, 1.0), listFill(8, 1.0), llmInitWeights(64, 12), llmInitWeights(32, 13), llmInitWeights(32, 14), llmInitWeights(64, 15), llmInitWeights(128, 16), llmInitWeights(128, 17), llmInitWeights(128, 18)]
+    _ = saveSafetensorsF32(snapDir + "/model.safetensors", names, shapes, datas)
 
+    tk = hfLoadTokenizer(repo, "main", cacheDir)
+    model = hfLoadCompactLlm(repo, deviceCpu(), "main", cacheDir)
     prompt = "The capital of France is"
     ids = [model.cfg.bosTokenId]
     ids.extend(tk.encode(prompt))
-    out = compactGenerateGreedy(model, ids, 12)
-    print(prompt + tk.decode(out))
+    out = compactGenerateGreedy(model, ids, 6)
+    print("repo=" + repo + " decoded=" + str(len(out)))
 }
 ```
 

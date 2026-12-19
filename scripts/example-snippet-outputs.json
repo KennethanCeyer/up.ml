@@ -1,0 +1,16 @@
+{
+  "01_autograd_mlp": "unseen_pred=0.9811",
+  "02_cnn_and_rnn": "cnn_logits=[-0.3575, 0.8714] lstm0=0.2103 gru0=0.0732 tb0=0.8882",
+  "03_llm_architectures": "decoded: 24 24 24",
+  "04_lora_and_rl": "pre=-0.0223 post=-0.0223",
+  "05_classical_ml": "preds=0,1 pc0=-1.75",
+  "06_edge_serving": "y0=5.7694 int8=3.88x int4=6.40x",
+  "07_llm_hub_llama_qwen_gemma": "llama=https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/resolve/main/model.safetensors\nqwen=https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/resolve/main/model.safetensors\ngemma=https://www.kaggle.com/api/v1/models/google/gemma-3/transformers/gemma-3-1b-it/1/download",
+  "08_training_viz_and_progress": "⠙ mlp-train [█▓░░░░░░░░░░░░░░] 1/10 (10.0%) 1000.0 it/s eta 0.0s | loss=0.2134\n⠹ mlp-train [███▓░░░░░░░░░░░░] 2/10 (20.0%) 2000.0 it/s eta 0.0s █▁ | loss=0.0908\n⠸ mlp-train [████▓░░░░░░░░░░░] 3/10 (30.0%) 3000.0 it/s eta 0.0s █▃▁ | loss=0.0280\n⠼ mlp-train [██████▓░░░░░░░░░] 4/10 (40.0%) 4000.0 it/s eta 0.0s █▄▁▁ | loss=0.0099\n⠴ mlp-train [████████▓░░░░░░░] 5/10 (50.0%) 5000.0 it/s eta 0.0s █▄▁▁▁ | loss=0.0202\n⠦ mlp-train [█████████▓░░░░░░] 6/10 (60.0%) 6000.0 it/s eta 0.0s █▄▁▁▁▂ | loss=0.0356\n⠧ mlp-train [███████████▓░░░░] 7/10 (70.0%) 7000.0 it/s eta 0.0s █▄▁▁▁▂▂ | loss=0.0407\n⠇ mlp-train [████████████▓░░░] 8/10 (80.0%) 8000.0 it/s eta 0.0s █▄▁▁▁▂▂▁ | loss=0.0353\n⠏ mlp-train [██████████████▓░] 9/10 (90.0%) 9000.0 it/s eta 0.0s █▄▁▁▁▂▂▁▁ | loss=0.0247\n✓ mlp-train [████████████████] 10/10 (100.0%) 10000.0 it/s eta 0.0s █▄▁▁▁▂▂▁▁▁ | loss=0.0143\n✓ mlp-train [████████████████] 10/10 (100.0%) 10000.0 it/s eta 0.0s █▄▁▁▁▂▂▁▁▁ | done\nTraining Huber Loss  [min=0.0099, max=0.2134, n=10]\n   0.213 ┤●●                                  \n   0.163 ┤││                                  \n   0.112 ┤││●●●●                              \n   0.061 ┤││││││            ●●●●●●●●          \n   0.010 ┤││││││●●●●●●●●●●●●││││││││●●●●●●●●●●\n         └────────────────────────────────────\n\nConfusion Matrix (rows=true, cols=pred)\n        c0    c1  \n  c0 |    1     0 \n  c1 |    0     1",
+  "09_rl_and_llm_alignment": "dora_params=3 qlora=5.33x dpo=0.6349 best=#1",
+  "10_distributed_parallelism": "tp_y0=0.0010 bubble=0.158 world=32 fsdp_gb=13.0",
+  "11_hpo_tuning": "best_loss=0.01238",
+  "12_checkpointing_and_resume": "verified=true step=25",
+  "13_inference_and_graph_export": "fused=1 up0=-0.0286 onnx0=-0.0286",
+  "14_experiment_tracking_and_report": "report_bytes=4768"
+}
