@@ -65,12 +65,14 @@ Complete API reference across all 55 modules in `up.ml`.
 Source: `src/mod.up`. Unified module re-exports and package version query.
 
 ```up
-import { upMlVersion, deviceCpu, randn, Linear } from up.ml
+import { upMlVersion, randn, Linear } from up.ml
 
-print("up.ml version:", upMlVersion())
-layer = Linear(4, 2)
-y = layer.forward(randn([3, 4], 42))
-print("output shape:", y.shape)
+func main() {
+    print("up.ml version:", upMlVersion())
+    layer = Linear(4, 2)
+    y = layer.forward(randn([3, 4], 42))
+    print("output shape:", len(y.data))
+}
 ```
 
 ### `func upMlVersion() -> str`
@@ -91,12 +93,14 @@ func main() {
 Source: `src/device.up`. Hardware backend probing (CPU, CUDA, MPS, TPU, ROCm, Vulkan, XPU) and lexical device scopes.
 
 ```up
-import { deviceCpu, bestDevice, availableDevices, withDevice } from up.ml
+import { DeviceContext, deviceCpu, deviceAuto, listAvailableDevices, withDevice } from up.ml
 
-dev = bestDevice()
-print("Active backend:", dev.name(), "available:", len(availableDevices()))
-withDevice(deviceCpu()) {
-    print("Running inside CPU scope")
+func main() {
+    dev = deviceAuto()
+    ctx = DeviceContext()
+    scope = withDevice(ctx, deviceCpu())
+    print("Active backend:", dev.deviceId(), "scoped:", ctx.current.deviceId(), "available:", len(listAvailableDevices()))
+    scope.close()
 }
 ```
 
@@ -107,8 +111,10 @@ Hardware backend kind identifier for device placement and probing.
 ```up
 import { BackendKind } from up.ml
 
-mode = BackendKind.Cpu # also: BackendKind.Cuda, BackendKind.Mps
-print("selected:", mode)
+func main() {
+    mode = BackendKind.Cpu # also: BackendKind.Cuda, BackendKind.Mps
+    print("selected:", mode)
+}
 ```
 
 Variants: `Cpu`, `Cuda`, `Mps`, `Tpu`, `Rocm`, `Vulkan`, `Xpu`, `Web`
@@ -130,9 +136,11 @@ Parameters:
 ```up
 import { Device } from up.ml
 
-obj = Device(8, 8, "demo", false, false, false, false)
-res = obj.deviceId()
-print(res)
+func main() {
+    obj = Device(8, 8, "demo", false, false, false, false)
+    res = obj.deviceId()
+    print(res)
+}
 ```
 
 #### `Device.init(kind: int, index: int, name: str, available: bool, fp16: bool, bf16: bool, int8: bool)`
@@ -182,8 +190,10 @@ Returns: True if CUDA is available or forced via UP_ML_FORCE_CUDA=1.
 ```up
 import { probeCudaAvailable } from up.ml
 
-out = probeCudaAvailable()
-print(out)
+func main() {
+    out = probeCudaAvailable()
+    print(out)
+}
 ```
 
 ### `func probeMpsAvailable() -> bool`
@@ -195,8 +205,10 @@ Returns: True if MPS is available or forced via UP_ML_FORCE_MPS=1.
 ```up
 import { probeMpsAvailable } from up.ml
 
-out = probeMpsAvailable()
-print(out)
+func main() {
+    out = probeMpsAvailable()
+    print(out)
+}
 ```
 
 ### `func probeTpuAvailable() -> bool`
@@ -208,8 +220,10 @@ Returns: True if TPU is available or forced via UP_ML_FORCE_TPU=1.
 ```up
 import { probeTpuAvailable } from up.ml
 
-out = probeTpuAvailable()
-print(out)
+func main() {
+    out = probeTpuAvailable()
+    print(out)
+}
 ```
 
 ### `func probeRocmAvailable() -> bool`
@@ -221,8 +235,10 @@ Returns: True if ROCm is available or forced via UP_ML_FORCE_ROCM=1.
 ```up
 import { probeRocmAvailable } from up.ml
 
-out = probeRocmAvailable()
-print(out)
+func main() {
+    out = probeRocmAvailable()
+    print(out)
+}
 ```
 
 ### `func probeVulkanAvailable() -> bool`
@@ -234,8 +250,10 @@ Returns: True if Vulkan is available or forced via UP_ML_FORCE_VULKAN=1.
 ```up
 import { probeVulkanAvailable } from up.ml
 
-out = probeVulkanAvailable()
-print(out)
+func main() {
+    out = probeVulkanAvailable()
+    print(out)
+}
 ```
 
 ### `func probeXpuAvailable() -> bool`
@@ -247,8 +265,10 @@ Returns: True if Intel XPU is available or forced via UP_ML_FORCE_XPU=1.
 ```up
 import { probeXpuAvailable } from up.ml
 
-out = probeXpuAvailable()
-print(out)
+func main() {
+    out = probeXpuAvailable()
+    print(out)
+}
 ```
 
 ### `func probeWebAvailable() -> bool`
@@ -260,8 +280,10 @@ Returns: True when os.platform() == "web" or forced via UP_ML_FORCE_WEB=1.
 ```up
 import { probeWebAvailable } from up.ml
 
-out = probeWebAvailable()
-print(out)
+func main() {
+    out = probeWebAvailable()
+    print(out)
+}
 ```
 
 ### `func deviceCpu() -> Device`
@@ -273,8 +295,10 @@ Returns: CPU Device instance.
 ```up
 import { deviceCpu } from up.ml
 
-out = deviceCpu()
-print(out)
+func main() {
+    out = deviceCpu()
+    print(out)
+}
 ```
 
 ### `func deviceWeb() -> Device`
@@ -286,8 +310,10 @@ Returns: Web Device instance.
 ```up
 import { deviceWeb } from up.ml
 
-out = deviceWeb()
-print(out)
+func main() {
+    out = deviceWeb()
+    print(out)
+}
 ```
 
 ### `func deviceCuda(index: int) -> Device`
@@ -303,8 +329,10 @@ Returns: CUDA Device instance.
 ```up
 import { deviceCuda } from up.ml
 
-out = deviceCuda(8)
-print(out)
+func main() {
+    out = deviceCuda(8)
+    print(out)
+}
 ```
 
 ### `func deviceMps() -> Device`
@@ -316,8 +344,10 @@ Returns: MPS Device instance.
 ```up
 import { deviceMps } from up.ml
 
-out = deviceMps()
-print(out)
+func main() {
+    out = deviceMps()
+    print(out)
+}
 ```
 
 ### `func deviceActiveBackend() -> str => mlAccelBackend()`
@@ -329,8 +359,10 @@ Returns: Canonical active backend identifier.
 ```up
 import { deviceActiveBackend } from up.ml
 
-out = deviceActiveBackend()
-print(out)
+func main() {
+    out = deviceActiveBackend()
+    print(out)
+}
 ```
 
 ### `func deviceTpu(index: int) -> Device`
@@ -346,8 +378,10 @@ Returns: TPU Device instance.
 ```up
 import { deviceTpu } from up.ml
 
-out = deviceTpu(8)
-print(out)
+func main() {
+    out = deviceTpu(8)
+    print(out)
+}
 ```
 
 ### `func deviceRocm(index: int) -> Device`
@@ -363,8 +397,10 @@ Returns: ROCm Device instance.
 ```up
 import { deviceRocm } from up.ml
 
-out = deviceRocm(8)
-print(out)
+func main() {
+    out = deviceRocm(8)
+    print(out)
+}
 ```
 
 ### `func deviceVulkan(index: int) -> Device`
@@ -380,8 +416,10 @@ Returns: Vulkan Device instance.
 ```up
 import { deviceVulkan } from up.ml
 
-out = deviceVulkan(8)
-print(out)
+func main() {
+    out = deviceVulkan(8)
+    print(out)
+}
 ```
 
 ### `func deviceXpu(index: int) -> Device`
@@ -397,8 +435,10 @@ Returns: XPU Device instance.
 ```up
 import { deviceXpu } from up.ml
 
-out = deviceXpu(8)
-print(out)
+func main() {
+    out = deviceXpu(8)
+    print(out)
+}
 ```
 
 ### `func deviceAuto() -> Device`
@@ -424,8 +464,10 @@ Returns: List of available Device descriptors.
 ```up
 import { listAvailableDevices } from up.ml
 
-out = listAvailableDevices()
-print(out)
+func main() {
+    out = listAvailableDevices()
+    print(out)
+}
 ```
 
 ### `class DeviceContext`
@@ -435,8 +477,10 @@ Mutable stack tracking the active compute device for scoped placement.
 ```up
 import { DeviceContext } from up.ml
 
-obj = DeviceContext()
-obj.push(deviceCpu())
+func main() {
+    obj = DeviceContext()
+    obj.push(deviceCpu())
+}
 ```
 
 #### `DeviceContext.init()`
@@ -467,8 +511,10 @@ Parameters:
 ```up
 import { DeviceScope, deviceCpu } from up.ml
 
-obj = DeviceScope(ctx, deviceCpu())
-obj.close()
+func main() {
+    obj = DeviceScope(ctx, deviceCpu())
+    obj.close()
+}
 ```
 
 #### `DeviceScope.init(ctx: DeviceContext, dev: Device)`
@@ -499,8 +545,10 @@ Returns: Value clamped to [lo, hi].
 ```up
 import { mlClamp } from up.ml
 
-out = mlClamp(0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlClamp(0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func withDevice(ctx: DeviceContext, dev: Device) -> DeviceScope`
@@ -529,13 +577,12 @@ func main() {
 Source: `src/native_backend.up`. Optional runtime C11/AVX-512/AVX2/NEON SIMD kernel accelerator with automatic pure-up fallback and Padé tanh.
 
 ```up
-import { mlNativeAvailable, mlNativeBackendName, mlNativeMatmulF64 } from up.ml
+import { mlNativeIsAvailable, mlNativeBackend, mlPadeTanh } from up.ml
 
-print("SIMD backend:", mlNativeBackendName(), "enabled:", mlNativeAvailable())
-a = [1.0, 2.0, 3.0, 4.0]
-b = [5.0, 6.0, 7.0, 8.0]
-c = mlNativeMatmulF64(a, b, 2, 2, 2)
-print("2x2 matmul:", c)
+func main() {
+    print("SIMD backend:", mlNativeBackend(), "enabled:", mlNativeIsAvailable())
+    print("Padé tanh(0.5):", mlPadeTanh(0.5))
+}
 ```
 
 ### `func extUpmlNativeVersion() -> int32`
@@ -1212,8 +1259,10 @@ Returns: Mode code: 2 when native SIMD kernels are active, or 1 for pure-up fall
 ```up
 import { mlNativeProbeMode } from up.ml
 
-out = mlNativeProbeMode()
-print(out)
+func main() {
+    out = mlNativeProbeMode()
+    print(out)
+}
 ```
 
 ### `func mlResetNativeProbe() -> nil`
@@ -1223,7 +1272,9 @@ Reset the cached native SIMD backend probe state (useful after toggling UP_ML_NO
 ```up
 import { mlResetNativeProbe } from up.ml
 
-mlResetNativeProbe()
+func main() {
+    mlResetNativeProbe()
+}
 ```
 
 ### `func mlSetForcePureUp(force: bool) -> nil`
@@ -1237,7 +1288,9 @@ Parameters:
 ```up
 import { mlSetForcePureUp } from up.ml
 
-mlSetForcePureUp(false)
+func main() {
+    mlSetForcePureUp(false)
+}
 ```
 
 ### `func mlNativeIsAvailable() -> bool => mlNativeProbeMode() >= 2 ## Return the active up.ml CPU kernel backend identifier ("native-simd" or "pure-up"). ## @return Active backend name. func mlNativeBackend() -> str`
@@ -1249,8 +1302,10 @@ Returns: True when native SIMD kernels are active.
 ```up
 import { mlNativeIsAvailable } from up.ml
 
-out = mlNativeIsAvailable()
-print(out)
+func main() {
+    out = mlNativeIsAvailable()
+    print(out)
+}
 ```
 
 ### `func mlNativeBackend() -> str`
@@ -1262,8 +1317,10 @@ Returns: Active backend name.
 ```up
 import { mlNativeBackend } from up.ml
 
-out = mlNativeBackend()
-print(out)
+func main() {
+    out = mlNativeBackend()
+    print(out)
+}
 ```
 
 ### `func mlAccelKind() -> int`
@@ -1275,8 +1332,10 @@ Returns: Integer accelerator kind code.
 ```up
 import { mlAccelKind } from up.ml
 
-out = mlAccelKind()
-print(out)
+func main() {
+    out = mlAccelKind()
+    print(out)
+}
 ```
 
 ### `func mlNativeHasCuda() -> bool`
@@ -1288,8 +1347,10 @@ Returns: True when CUDA cuBLAS is active.
 ```up
 import { mlNativeHasCuda } from up.ml
 
-out = mlNativeHasCuda()
-print(out)
+func main() {
+    out = mlNativeHasCuda()
+    print(out)
+}
 ```
 
 ### `func mlNativeHasMps() -> bool`
@@ -1301,8 +1362,10 @@ Returns: True when Apple Accelerate AMX / Metal MPS is active.
 ```up
 import { mlNativeHasMps } from up.ml
 
-out = mlNativeHasMps()
-print(out)
+func main() {
+    out = mlNativeHasMps()
+    print(out)
+}
 ```
 
 ### `func mlAccelBackend() -> str`
@@ -1314,8 +1377,10 @@ Returns: Canonical active execution backend string.
 ```up
 import { mlAccelBackend } from up.ml
 
-out = mlAccelBackend()
-print(out)
+func main() {
+    out = mlAccelBackend()
+    print(out)
+}
 ```
 
 ### `func mlAccelName() -> str`
@@ -1327,8 +1392,10 @@ Returns: Detected hardware backend name (for example, GPU or CPU SIMD model).
 ```up
 import { mlAccelName } from up.ml
 
-out = mlAccelName()
-print(out)
+func main() {
+    out = mlAccelName()
+    print(out)
+}
 ```
 
 ### `func mlAccelDispatchCount() -> int`
@@ -1340,8 +1407,10 @@ Returns: Hardware accelerator dispatch count.
 ```up
 import { mlAccelDispatchCount } from up.ml
 
-out = mlAccelDispatchCount()
-print(out)
+func main() {
+    out = mlAccelDispatchCount()
+    print(out)
+}
 ```
 
 ### `func mlAccelResetStats() -> nil`
@@ -1351,7 +1420,9 @@ Reset the hardware accelerator dispatch counter to zero.
 ```up
 import { mlAccelResetStats } from up.ml
 
-mlAccelResetStats()
+func main() {
+    mlAccelResetStats()
+}
 ```
 
 ### `func mlAccelSetGpuThreshold(threshold: int) -> nil`
@@ -1365,7 +1436,9 @@ Parameters:
 ```up
 import { mlAccelSetGpuThreshold } from up.ml
 
-mlAccelSetGpuThreshold(4)
+func main() {
+    mlAccelSetGpuThreshold(4)
+}
 ```
 
 ### `func mlPadeTanh(x: float) -> float`
@@ -1381,8 +1454,10 @@ Returns: Approximated tanh(x) in [-1.0, 1.0].
 ```up
 import { mlPadeTanh } from up.ml
 
-out = mlPadeTanh(0.5)
-print(out)
+func main() {
+    out = mlPadeTanh(0.5)
+    print(out)
+}
 ```
 
 ## Tensor Core Storage & Views {#tensor-core}
@@ -1392,8 +1467,10 @@ Source: `src/tensor_core.up`. Core N-dimensional Tensor class, contiguous/stride
 ```up
 import { Tensor, deviceCpu } from up.ml
 
-x = Tensor(-1, [2, 3], [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], true, deviceCpu())
-print("shape:", x.shape, "numel:", x.numel(), "contiguous:", x.isContiguous)
+func main() {
+    x = Tensor(-1, [2, 3], [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], true, deviceCpu())
+    print("numel:", x.numel(), "contiguous:", x.isContiguous())
+}
 ```
 
 ### `enum OpKind`
@@ -1403,8 +1480,10 @@ Operation tag recorded on the reverse-mode autograd tape.
 ```up
 import { OpKind } from up.ml
 
-mode = OpKind.Add # also: OpKind.Sub, OpKind.Mul
-print("selected:", mode)
+func main() {
+    mode = OpKind.Add # also: OpKind.Sub, OpKind.Mul
+    print("selected:", mode)
+}
 ```
 
 Variants: `Add`, `Sub`, `Mul`, `Scale`, `Matmul`, `AddBias`, `Linear`, `Relu`, `Gelu`, `Silu`, `Sigmoid`, `Tanh`, `Sum`, `Mean`, `Reshape`, `Transpose2D`, `Softmax`, `LayerNorm`, `RmsNorm`, `Embedding`, `Conv2d`, `MaxPool2d`, `MseLoss`, `HuberLoss`, `CrossEntropy`, `LeakyRelu`, `LogSoftmax`, `ConcatRows`, `L1Loss`, `BceWithLogits`, `KlDiv`
@@ -1422,8 +1501,10 @@ Returns: Product of all dimension sizes.
 ```up
 import { mlComputeSize } from up.ml
 
-out = mlComputeSize([2, 4])
-print(out)
+func main() {
+    out = mlComputeSize([2, 4])
+    print(out)
+}
 ```
 
 ### `func mlComputeStrides(shape: List<int>) -> List<int>`
@@ -1439,8 +1520,10 @@ Returns: Stride list matching the rank of shape.
 ```up
 import { mlComputeStrides } from up.ml
 
-out = mlComputeStrides([2, 4])
-print(out)
+func main() {
+    out = mlComputeStrides([2, 4])
+    print(out)
+}
 ```
 
 ### `func mlIsContiguousStrides(shape: List<int>, strides: List<int>) -> bool`
@@ -1457,8 +1540,10 @@ Returns: True if contiguous in C-order.
 ```up
 import { mlIsContiguousStrides } from up.ml
 
-out = mlIsContiguousStrides([2, 4], [1, 2, 3, 4])
-print(out)
+func main() {
+    out = mlIsContiguousStrides([2, 4], [1, 2, 3, 4])
+    print(out)
+}
 ```
 
 ### `func mlIdentityTensor(t: Tensor) -> Tensor`
@@ -1474,9 +1559,11 @@ Returns: Same Tensor unchanged.
 ```up
 import { mlIdentityTensor, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = mlIdentityTensor(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = mlIdentityTensor(x)
+    print(out)
+}
 ```
 
 ### `class Tensor`
@@ -1494,8 +1581,10 @@ Parameters:
 ```up
 import { Tensor, deviceCpu } from up.ml
 
-x = Tensor(-1, [2, 3], [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], true, deviceCpu())
-print("shape:", x.shape, "numel:", x.numel())
+func main() {
+    x = Tensor(-1, [2, 3], [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], true, deviceCpu())
+    print("numel:", x.numel(), "contiguous:", x.isContiguous())
+}
 ```
 
 #### `Tensor.init(id: int, shape: List<int>, data: List<float>, requiresGrad: bool, dev: Device)`
@@ -1627,8 +1716,10 @@ Parameters:
 ```up
 import { TapeNode } from up.ml
 
-obj = TapeNode(4, 4, 4, 8, 0.5, [1, 2, 3, 4], [0.1, 0.2, 0.3, 0.4])
-print(obj)
+func main() {
+    obj = TapeNode(4, 4, 4, 8, 0.5, [1, 2, 3, 4], [0.1, 0.2, 0.3, 0.4])
+    print(obj)
+}
 ```
 
 #### `TapeNode.init(op: int, a: int, b: int, outId: int, sc: float, ints: List<int>, floats: List<float>)`
@@ -1650,12 +1741,14 @@ Parameters:
 Source: `src/tensor_io.up`. Shape diagnostic formatting, OOM element checks, UPTN binary serialization, and JSON export.
 
 ```up
-import { randn, mlFormatShape, tensorToBytes, tensorFromBytes } from up.ml
+import { randn, mlFormatShape, tensorSerializeBytes, tensorDeserializeBytes } from up.ml
 
-x = randn([2, 4], 11)
-raw = tensorToBytes(x)
-restored = tensorFromBytes(raw)
-print("shape:", mlFormatShape(restored.shape), "bytes:", len(raw))
+func main() {
+    x = randn([2, 4], 11)
+    raw = tensorSerializeBytes(x)
+    restored = tensorDeserializeBytes(raw)
+    print("shape:", mlFormatShape(restored.shape), "bytes:", len(raw))
+}
 ```
 
 ### `func mlFormatShape(shape: List<int>) -> str`
@@ -1671,8 +1764,10 @@ Returns: Formatted shape string.
 ```up
 import { mlFormatShape } from up.ml
 
-out = mlFormatShape([2, 4])
-print(out)
+func main() {
+    out = mlFormatShape([2, 4])
+    print(out)
+}
 ```
 
 ### `func mlShapeDiagnostic(layerName: str, expected: str, actual: List<int>) -> str`
@@ -1690,8 +1785,10 @@ Returns: Formatted diagnostic error message string.
 ```up
 import { mlShapeDiagnostic } from up.ml
 
-out = mlShapeDiagnostic("demo", "sample", [1, 2, 3, 4])
-print(out)
+func main() {
+    out = mlShapeDiagnostic("demo", "sample", [1, 2, 3, 4])
+    print(out)
+}
 ```
 
 ### `func mlCheckedElementCount(layerName: str, shape: List<int>, maxElements: int = 268435456) -> int`
@@ -1709,8 +1806,10 @@ Returns: Validated total element count.
 ```up
 import { mlCheckedElementCount } from up.ml
 
-out = mlCheckedElementCount("demo", [2, 4], 268435456)
-print(out)
+func main() {
+    out = mlCheckedElementCount("demo", [2, 4], 268435456)
+    print(out)
+}
 ```
 
 ### `func tensorFormatSummary(t: Tensor) -> str`
@@ -1726,9 +1825,11 @@ Returns: Human-readable summary string.
 ```up
 import { tensorFormatSummary, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = tensorFormatSummary(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = tensorFormatSummary(x)
+    print(out)
+}
 ```
 
 ### `func tensorSerializeBytes(t: Tensor) -> Bytes`
@@ -1744,9 +1845,11 @@ Returns: Binary Bytes payload.
 ```up
 import { tensorSerializeBytes, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = tensorSerializeBytes(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = tensorSerializeBytes(x)
+    print(out)
+}
 ```
 
 ### `func tensorDeserializeBytes(raw: Bytes, requiresGrad: bool = false, dev: Device = deviceCpu()) -> Tensor`
@@ -1764,8 +1867,10 @@ Returns: Reconstructed Tensor.
 ```up
 import { tensorDeserializeBytes, deviceCpu } from up.ml
 
-out = tensorDeserializeBytes(rawBytes, false, deviceCpu())
-print(out)
+func main() {
+    out = tensorDeserializeBytes(rawBytes, false, deviceCpu())
+    print(out)
+}
 ```
 
 ### `func tensorToJson(t: Tensor) -> str`
@@ -1781,9 +1886,11 @@ Returns: JSON string representation.
 ```up
 import { tensorToJson, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = tensorToJson(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = tensorToJson(x)
+    print(out)
+}
 ```
 
 ## Tensor Broadcasting & Strided Indexing {#tensor-index}
@@ -1791,13 +1898,15 @@ print(out)
 Source: `src/tensor_index.up`. N-D broadcast shape/stride calculation, zero-copy transpose views, contiguous materialization, slicing, gather, and scatter.
 
 ```up
-import { randn, tensorBroadcastShape, tensorTransposeView, tensorContiguous } from up.ml
+import { randn, tensorBroadcastShapes, tensorTransposeView, tensorContiguous } from up.ml
 
-x = randn([2, 3], 7)
-t = tensorTransposeView(x, 0, 1)
-c = tensorContiguous(t)
-print("broadcast [2,1] + [1,3]:", tensorBroadcastShape([2, 1], [1, 3]))
-print("transposed contiguous shape:", c.shape)
+func main() {
+    x = randn([2, 3], 7)
+    t = tensorTransposeView(x, 0, 1)
+    c = tensorContiguous(t)
+    bc = tensorBroadcastShapes([2, 1], [1, 3])
+    print("broadcast rank:", len(bc), "transposed numel:", c.numel())
+}
 ```
 
 ### `func tensorBroadcastShapes(shapeA: List<int>, shapeB: List<int>) -> List<int>`
@@ -1814,8 +1923,10 @@ Returns: Broadcast output shape.
 ```up
 import { tensorBroadcastShapes } from up.ml
 
-out = tensorBroadcastShapes([2, 4], [2, 4])
-print(out)
+func main() {
+    out = tensorBroadcastShapes([2, 4], [2, 4])
+    print(out)
+}
 ```
 
 ### `func tensorBroadcastStrides(srcShape: List<int>, targetShape: List<int>) -> List<int>`
@@ -1832,8 +1943,10 @@ Returns: Stride list of length len(targetShape) with 0 along broadcast axes.
 ```up
 import { tensorBroadcastStrides } from up.ml
 
-out = tensorBroadcastStrides([2, 4], [2, 4])
-print(out)
+func main() {
+    out = tensorBroadcastStrides([2, 4], [2, 4])
+    print(out)
+}
 ```
 
 ### `func mlFlatToCoords(flatIdx: int, shape: List<int>) -> List<int>`
@@ -1850,8 +1963,10 @@ Returns: Coordinate list matching len(shape).
 ```up
 import { mlFlatToCoords } from up.ml
 
-out = mlFlatToCoords(4, [2, 4])
-print(out)
+func main() {
+    out = mlFlatToCoords(4, [2, 4])
+    print(out)
+}
 ```
 
 ### `func mlCoordsToFlat(coords: List<int>, strides: List<int>) -> int`
@@ -1868,8 +1983,10 @@ Returns: Linear element offset.
 ```up
 import { mlCoordsToFlat } from up.ml
 
-out = mlCoordsToFlat([1, 2, 3, 4], [1, 2, 3, 4])
-print(out)
+func main() {
+    out = mlCoordsToFlat([1, 2, 3, 4], [1, 2, 3, 4])
+    print(out)
+}
 ```
 
 ### `func tensorTransposeView(t: Tensor, dim0: int, dim1: int) -> Tensor`
@@ -1887,9 +2004,11 @@ Returns: Strided (possibly non-contiguous) Tensor view sharing t.data.
 ```up
 import { tensorTransposeView, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = tensorTransposeView(x, 8, 8)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = tensorTransposeView(x, 8, 8)
+    print(out)
+}
 ```
 
 ### `func tensorContiguous(t: Tensor) -> Tensor`
@@ -1905,9 +2024,11 @@ Returns: Contiguous Tensor with identical logical elements.
 ```up
 import { tensorContiguous, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = tensorContiguous(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = tensorContiguous(x)
+    print(out)
+}
 ```
 
 ### `func tensorSliceView(t: Tensor, axis: int, start: int, end: int, step: int = 1) -> Tensor`
@@ -1927,9 +2048,11 @@ Returns: Contiguous sliced Tensor.
 ```up
 import { tensorSliceView, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = tensorSliceView(x, -1, 4, 4, 1)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = tensorSliceView(x, -1, 4, 4, 1)
+    print(out)
+}
 ```
 
 ### `func tensorGather(t: Tensor, axis: int, indices: List<int>) -> Tensor`
@@ -1947,9 +2070,11 @@ Returns: Contiguous gathered Tensor.
 ```up
 import { tensorGather, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = tensorGather(x, -1, [1, 2, 3, 4])
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = tensorGather(x, -1, [1, 2, 3, 4])
+    print(out)
+}
 ```
 
 ### `func tensorScatterAdd(dst: Tensor, axis: int, indices: List<int>, src: Tensor) -> Tensor`
@@ -1968,9 +2093,11 @@ Returns: New Tensor containing dst + scattered src.
 ```up
 import { tensorScatterAdd, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = tensorScatterAdd(x, -1, [1, 2, 3, 4], x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = tensorScatterAdd(x, -1, [1, 2, 3, 4], x)
+    print(out)
+}
 ```
 
 ## Tape Autograd Backward Kernels {#tensor-bwd}
@@ -1980,12 +2107,13 @@ Source: `src/tensor_bwd.up`. Modular reverse-mode VJP kernels for tape arithmeti
 ```up
 import { AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-x = eng.makeTensor([2, 2], [1.0, -2.0, 3.0, 0.5], true)
-y = eng.relu(x)
-loss = eng.mean(y)
-eng.backward(loss)
-print("dLoss/dx:", x.grad)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    x = eng.makeTensor([2, 2], [1.0, -2.0, 3.0, 0.5], true)
+    loss = eng.mean(eng.relu(x))
+    eng.backward(loss)
+    print("dLoss/dx[0]:", x.grad[0])
+}
 ```
 
 ### `func mlConv2dFwdKernel(x: Tensor, w: Tensor, stride: int, pad: int, oh: int, ow: int) -> List<float>`
@@ -2006,10 +2134,12 @@ Returns: Flat output buffer of length C_out * oh * ow.
 ```up
 import { mlConv2dFwdKernel, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-weight = randn([4, 4], 2, true)
-out = mlConv2dFwdKernel(x, weight, 1, 0, 4, 4)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    weight = randn([4, 4], 2, 0.5, true)
+    out = mlConv2dFwdKernel(x, weight, 1, 0, 4, 4)
+    print(out)
+}
 ```
 
 ### `func mlTapeBackwardArith(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> bool`
@@ -2028,9 +2158,11 @@ Returns: True if op was handled.
 ```up
 import { mlTapeBackwardArith, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = mlTapeBackwardArith([x], nd, x, x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = mlTapeBackwardArith([x], nd, x, x)
+    print(out)
+}
 ```
 
 ### `func mlTapeBackwardLinear(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> nil`
@@ -2047,8 +2179,10 @@ Parameters:
 ```up
 import { mlTapeBackwardLinear, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-mlTapeBackwardLinear([x], nd, x, x)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    mlTapeBackwardLinear([x], nd, x, x)
+}
 ```
 
 ### `func mlTapeBackwardActNorm(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> bool`
@@ -2067,9 +2201,11 @@ Returns: True if op was handled.
 ```up
 import { mlTapeBackwardActNorm, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = mlTapeBackwardActNorm([x], nd, x, x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = mlTapeBackwardActNorm([x], nd, x, x)
+    print(out)
+}
 ```
 
 ### `func mlTapeBackwardSpatialLoss(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: Tensor) -> nil`
@@ -2086,8 +2222,10 @@ Parameters:
 ```up
 import { mlTapeBackwardSpatialLoss, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-mlTapeBackwardSpatialLoss([x], nd, x, x)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    mlTapeBackwardSpatialLoss([x], nd, x, x)
+}
 ```
 
 ## Autograd & Tensors (Core Tape) {#tensor}
@@ -2097,12 +2235,14 @@ Source: `src/tensor.up`. Reverse-mode tape AutogradEngine and scoped NoGradGuard
 ```up
 import { AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-w = eng.randnTensor([4, 2], 0.2, true)
-x = eng.makeTensor([2, 4], [1.0, 0.5, -0.2, 0.8, 0.3, -0.4, 0.9, 0.1], false)
-loss = eng.mean(eng.matmul(x, w))
-eng.backward(loss)
-print("loss:", loss.item(), "grad len:", len(w.grad))
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    w = eng.randnTensor([4, 2], 0.2, true)
+    x = eng.makeTensor([2, 4], [1.0, 0.5, -0.2, 0.8, 0.3, -0.4, 0.9, 0.1], false)
+    loss = eng.mean(eng.matmul(x, w))
+    eng.backward(loss)
+    print("loss:", loss.item(), "grad len:", len(w.grad))
+}
 ```
 
 ### `class AutogradEngine`
@@ -2117,12 +2257,14 @@ Parameters:
 ```up
 import { AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-a = eng.makeTensor([2, 2], [1.0, 2.0, 3.0, 4.0], true)
-b = eng.makeTensor([2, 2], [0.5, -0.5, 1.0, 2.0], true)
-loss = eng.mean(eng.matmul(a, b))
-eng.backward(loss)
-print("loss:", loss.item(), "da:", a.grad)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    a = eng.makeTensor([2, 2], [1.0, 2.0, 3.0, 4.0], true)
+    b = eng.makeTensor([2, 2], [0.5, -0.5, 1.0, 2.0], true)
+    loss = eng.mean(eng.matmul(a, b))
+    eng.backward(loss)
+    print("loss:", loss.item(), "da[0]:", a.grad[0])
+}
 ```
 
 #### `AutogradEngine.init(dev: Device, seed: int)`
@@ -2627,9 +2769,11 @@ Parameters:
 ```up
 import { NoGradGuard, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = NoGradGuard(eng)
-obj.close()
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = NoGradGuard(eng)
+    obj.close()
+}
 ```
 
 #### `NoGradGuard.init(eng: AutogradEngine)`
@@ -2657,9 +2801,11 @@ Returns: NoGradGuard whose close method restores gradient tracking.
 ```up
 import { noGrad, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-out = noGrad(eng)
-print(out)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    out = noGrad(eng)
+    print(out)
+}
 ```
 
 ## N-D Dynamic Autograd Core {#autograd-core}
@@ -2667,17 +2813,19 @@ print(out)
 Source: `src/autograd_core.up`. Fluent Tensor receiver extensions ([float].toTensor, NdArrayView.toTensor), scoped trailing blocks (noGradScope, autocastScope, withDeviceScope), N-D broadcasting arithmetic, matmul, bmm, and einsum.
 
 ```up
-import { randn, tensorFromList, noGradScope } from up.ml
+import { randn, noGradScope } from up.ml
 
-x = tensorFromList([1.0, 2.0, 3.0, 4.0], [2, 2], true)
-w = randn([2, 2], 42, true)
-loss = x.matmul(w).mul(x).sum()
-loss.backward()
-print("x.grad:", x.grad)
+func main() {
+    x = randn([2, 2], 1, 0.5, true)
+    w = randn([2, 2], 42, 0.5, true)
+    loss = x.matmul(w).mul(x).sum()
+    loss.backward()
+    print("x.grad[0]:", x.grad[0])
 
-noGradScope {
-    pred = x.matmul(w)
-    print("inference requiresGrad:", pred.requiresGrad)
+    noGradScope { _ =>
+        pred = x.matmul(w)
+        print("inference requiresGrad:", pred.requiresGrad)
+    }
 }
 ```
 
@@ -2688,8 +2836,10 @@ Dynamic autograd graph operation tags stored on Tensor.opTag.
 ```up
 import { DynOp } from up.ml
 
-mode = DynOp.Leaf # also: DynOp.Add, DynOp.AddScalar
-print("selected:", mode)
+func main() {
+    mode = DynOp.Leaf # also: DynOp.Add, DynOp.AddScalar
+    print("selected:", mode)
+}
 ```
 
 Variants: `Leaf`, `Add`, `AddScalar`, `Sub`, `Mul`, `Scale`, `Div`, `Pow`, `Neg`, `Matmul`, `Bmm`, `Einsum`, `Reshape`, `Transpose`, `Permute`, `Slice`, `Gather`, `Scatter`, `IndexSelect`, `MaskedFill`, `Where`, `Cat`, `Expand`, `Repeat`, `Clamp`, `Abs`, `Exp`, `Log`, `Sqrt`, `Rsqrt`, `Sin`, `Cos`, `Tanh`, `Sigmoid`, `Relu`, `LeakyRelu`, `Gelu`, `Silu`, `Dropout`, `Softmax`, `LogSoftmax`, `LayerNorm`, `RmsNorm`, `Sum`, `Mean`, `Var`, `Norm`, `Conv1d`, `Conv2d`, `ConvTranspose2d`, `MaxPool2d`, `AvgPool2d`, `CrossEntropy`, `BceWithLogits`, `MseLoss`, `L1Loss`, `SmoothL1Loss`, `KlDivLoss`, `FocalLoss`, `CtcLoss`, `FlashSdpa`, `Checkpoint`
@@ -2703,8 +2853,10 @@ Returns: True unless inside a noGradScope or inferenceScope block.
 ```up
 import { mlIsGradEnabled } from up.ml
 
-out = mlIsGradEnabled()
-print(out)
+func main() {
+    out = mlIsGradEnabled()
+    print(out)
+}
 ```
 
 ### `func mlIsInferenceMode() -> bool`
@@ -2716,8 +2868,10 @@ Returns: True inside an inferenceScope block.
 ```up
 import { mlIsInferenceMode } from up.ml
 
-out = mlIsInferenceMode()
-print(out)
+func main() {
+    out = mlIsInferenceMode()
+    print(out)
+}
 ```
 
 ### `func mlCurrentAutocast() -> str`
@@ -2729,8 +2883,10 @@ Returns: Active autocast dtype string.
 ```up
 import { mlCurrentAutocast } from up.ml
 
-out = mlCurrentAutocast()
-print(out)
+func main() {
+    out = mlCurrentAutocast()
+    print(out)
+}
 ```
 
 ### `func mlCurrentDevice() -> Device`
@@ -2742,8 +2898,10 @@ Returns: Active Device descriptor.
 ```up
 import { mlCurrentDevice } from up.ml
 
-out = mlCurrentDevice()
-print(out)
+func main() {
+    out = mlCurrentDevice()
+    print(out)
+}
 ```
 
 ### `func noGradScope(body: (int) -> nil) -> nil`
@@ -2776,7 +2934,9 @@ Parameters:
 ```up
 import { inferenceScope } from up.ml
 
-inferenceScope()
+func main() {
+    inferenceScope()
+}
 ```
 
 ### `func enableGradScope(body: (int) -> nil) -> nil`
@@ -2790,7 +2950,9 @@ Parameters:
 ```up
 import { enableGradScope } from up.ml
 
-enableGradScope()
+func main() {
+    enableGradScope()
+}
 ```
 
 ### `func withDeviceScope(dev: Device, body: (int) -> nil) -> nil`
@@ -2805,7 +2967,9 @@ Parameters:
 ```up
 import { withDeviceScope } from up.ml
 
-withDeviceScope()
+func main() {
+    withDeviceScope()
+}
 ```
 
 ### `func autocastScope(dtype: str = "bf16", body: (int) -> nil) -> nil`
@@ -2820,7 +2984,9 @@ Parameters:
 ```up
 import { autocastScope } from up.ml
 
-autocastScope()
+func main() {
+    autocastScope()
+}
 ```
 
 ### `func mlDynTensor(shape: List<int>, data: List<float>, requiresGrad: bool, op: int, parents: List<Tensor>, auxInts: List<int>, auxFloats: List<float>) -> Tensor`
@@ -2842,8 +3008,10 @@ Returns: Newly allocated dynamic Tensor.
 ```up
 import { mlDynTensor } from up.ml
 
-out = mlDynTensor([2, 4], [0.1, 0.2, 0.3, 0.4], true, 4, [x], [1, 2, 3, 4], [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = mlDynTensor([2, 4], [0.1, 0.2, 0.3, 0.4], true, 4, [x], [1, 2, 3, 4], [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func mlWrapNoGradTensor(shape: List<int>, data: List<float>) -> Tensor`
@@ -2860,8 +3028,10 @@ Returns: Non-differentiable Tensor wrapping data.
 ```up
 import { mlWrapNoGradTensor } from up.ml
 
-out = mlWrapNoGradTensor([2, 4], [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = mlWrapNoGradTensor([2, 4], [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func mlNormDim(dim: int, ndim: int) -> int`
@@ -2878,8 +3048,10 @@ Returns: Normalized axis index in [0, ndim - 1].
 ```up
 import { mlNormDim } from up.ml
 
-out = mlNormDim(8, 8)
-print(out)
+func main() {
+    out = mlNormDim(8, 8)
+    print(out)
+}
 ```
 
 ### `func tensor(data: List<float>, shape: List<int>, requiresGrad: bool = false) -> Tensor`
@@ -2897,8 +3069,10 @@ Returns: Newly constructed Tensor.
 ```up
 import { tensor } from up.ml
 
-out = tensor([0.1, 0.2, 0.3, 0.4], [2, 4], false)
-print(out)
+func main() {
+    out = tensor([0.1, 0.2, 0.3, 0.4], [2, 4], false)
+    print(out)
+}
 ```
 
 ### `func zeros(shape: List<int>, requiresGrad: bool = false) -> Tensor`
@@ -2915,8 +3089,10 @@ Returns: Zero-filled Tensor.
 ```up
 import { zeros } from up.ml
 
-out = zeros([2, 4], false)
-print(out)
+func main() {
+    out = zeros([2, 4], false)
+    print(out)
+}
 ```
 
 ### `func ones(shape: List<int>, requiresGrad: bool = false) -> Tensor`
@@ -2933,8 +3109,10 @@ Returns: One-filled Tensor.
 ```up
 import { ones } from up.ml
 
-out = ones([2, 4], false)
-print(out)
+func main() {
+    out = ones([2, 4], false)
+    print(out)
+}
 ```
 
 ### `func full(shape: List<int>, value: float, requiresGrad: bool = false) -> Tensor`
@@ -2952,8 +3130,10 @@ Returns: Constant-filled Tensor.
 ```up
 import { full } from up.ml
 
-out = full([2, 4], 0.5, false)
-print(out)
+func main() {
+    out = full([2, 4], 0.5, false)
+    print(out)
+}
 ```
 
 ### `func randn(shape: List<int>, seed: int = 42, scale: float = 1.0, requiresGrad: bool = false) -> Tensor`
@@ -2972,8 +3152,10 @@ Returns: Gaussian random Tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([4, 8], 42, true)
-print("shape:", x.shape, "requiresGrad:", x.requiresGrad)
+func main() {
+    x = randn([4, 8], 42, 0.5, true)
+    print("numel:", x.numel(), "requiresGrad:", x.requiresGrad)
+}
 ```
 
 ### `func rand(shape: List<int>, seed: int = 42, requiresGrad: bool = false) -> Tensor`
@@ -2991,8 +3173,10 @@ Returns: Uniform random Tensor.
 ```up
 import { rand } from up.ml
 
-out = rand([2, 4], 42, false)
-print(out)
+func main() {
+    out = rand([2, 4], 42, false)
+    print(out)
+}
 ```
 
 ### `func arange(start: float, end: float, step: float = 1.0) -> Tensor`
@@ -3010,8 +3194,10 @@ Returns: 1D range Tensor.
 ```up
 import { arange } from up.ml
 
-out = arange(0.5, 0.5, 1.0)
-print(out)
+func main() {
+    out = arange(0.5, 0.5, 1.0)
+    print(out)
+}
 ```
 
 ### `func linspace(start: float, end: float, steps: int) -> Tensor`
@@ -3029,8 +3215,10 @@ Returns: 1D linspace Tensor.
 ```up
 import { linspace } from up.ml
 
-out = linspace(0.5, 0.5, 4)
-print(out)
+func main() {
+    out = linspace(0.5, 0.5, 4)
+    print(out)
+}
 ```
 
 ### `func eye(n: int, requiresGrad: bool = false) -> Tensor`
@@ -3047,8 +3235,10 @@ Returns: Identity Tensor of shape [n, n].
 ```up
 import { eye } from up.ml
 
-out = eye(4, false)
-print(out)
+func main() {
+    out = eye(4, false)
+    print(out)
+}
 ```
 
 ### `func [float].toTensor(shape: List<int> = List<int>(), requiresGrad: bool = false) -> Tensor`
@@ -3083,9 +3273,11 @@ Returns: 2D dynamic Tensor of shape [rows, cols].
 ```up
 import { Tensor } from up.ml
 
-vals = [1.0, 2.0, 3.0, 4.0]
-t = vals.toTensor(false)
-print(t.shape)
+func main() {
+    vals = [1.0, 2.0, 3.0, 4.0]
+    t = vals.toTensor(false)
+    print(t.numel())
+}
 ```
 
 ### `func [int].toTensor(requiresGrad: bool = false) -> Tensor`
@@ -3101,9 +3293,11 @@ Returns: 1D dynamic Tensor.
 ```up
 import { Tensor } from up.ml
 
-vals = [1.0, 2.0, 3.0, 4.0]
-t = vals.toTensor(false)
-print(t.shape)
+func main() {
+    vals = [1.0, 2.0, 3.0, 4.0]
+    t = vals.toTensor(false)
+    print(t.numel())
+}
 ```
 
 ### `func NdArrayView.toTensor(requiresGrad: bool = false) -> Tensor`
@@ -3119,8 +3313,10 @@ Returns: Dynamic Tensor sharing shape and data with this view.
 ```up
 import { NdArrayView } from up.ml
 
-res = obj.toTensor(false)
-print(res)
+func main() {
+    res = obj.toTensor(false)
+    print(res)
+}
 ```
 
 ### `func Tensor.toNdArrayView() -> NdArrayView`
@@ -3132,9 +3328,11 @@ Returns: Zero-copy NdArrayView over this Tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.toNdArrayView()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.toNdArrayView()
+    print(y.numel())
+}
 ```
 
 ### `func mlBroadcastShape(aShape: List<int>, bShape: List<int>) -> List<int>`
@@ -3151,8 +3349,10 @@ Returns: Broadcasted output shape.
 ```up
 import { mlBroadcastShape } from up.ml
 
-out = mlBroadcastShape([2, 4], [2, 4])
-print(out)
+func main() {
+    out = mlBroadcastShape([2, 4], [2, 4])
+    print(out)
+}
 ```
 
 ### `func mlBroadcastStrides(shape: List<int>, outNdim: int) -> List<int>`
@@ -3169,8 +3369,10 @@ Returns: Aligned stride list of length outNdim.
 ```up
 import { mlBroadcastStrides } from up.ml
 
-out = mlBroadcastStrides([2, 4], 8)
-print(out)
+func main() {
+    out = mlBroadcastStrides([2, 4], 8)
+    print(out)
+}
 ```
 
 ### `func mlAccumBroadcastGrad(dst: Tensor, gradOut: List<float>, outShape: List<int>) -> nil`
@@ -3186,8 +3388,10 @@ Parameters:
 ```up
 import { mlAccumBroadcastGrad, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-mlAccumBroadcastGrad(x, [0.1, 0.2, 0.3, 0.4], [2, 4])
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    mlAccumBroadcastGrad(x, [0.1, 0.2, 0.3, 0.4], [2, 4])
+}
 ```
 
 ### `func Tensor.add(other: Tensor) -> Tensor`
@@ -3203,9 +3407,11 @@ Returns: Sum tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.add(x)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.add(x)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.addScalar(s: float) -> Tensor`
@@ -3221,9 +3427,11 @@ Returns: Shifted tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.addScalar(0.5)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.addScalar(0.5)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.sub(other: Tensor) -> Tensor`
@@ -3239,9 +3447,11 @@ Returns: Difference tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.sub(x)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.sub(x)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.mul(other: Tensor) -> Tensor`
@@ -3257,9 +3467,11 @@ Returns: Product tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.mul(x)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.mul(x)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.scale(s: float) -> Tensor`
@@ -3275,9 +3487,11 @@ Returns: Scaled tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.scale(0.5)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.scale(0.5)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.div(other: Tensor) -> Tensor`
@@ -3293,9 +3507,11 @@ Returns: Quotient tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.div(x)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.div(x)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.pow(exp: float) -> Tensor`
@@ -3311,9 +3527,11 @@ Returns: Element-wise power tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.pow(0.5)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.pow(0.5)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.neg() -> Tensor`
@@ -3325,9 +3543,11 @@ Returns: Negated tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.neg()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.neg()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.matmul(other: Tensor) -> Tensor`
@@ -3343,9 +3563,11 @@ Returns: Matrix product tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.matmul(x)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.matmul(x)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.bmm(other: Tensor) -> Tensor`
@@ -3361,9 +3583,11 @@ Returns: Batched product tensor of shape [B, M, N].
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.bmm(x)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.bmm(x)
+    print(y.numel())
+}
 ```
 
 ### `func einsum(equation: str, a: Tensor, b: Tensor = zeros([1])) -> Tensor`
@@ -3381,9 +3605,11 @@ Returns: Contracted output tensor.
 ```up
 import { einsum, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = einsum("sample", x, zeros([1]))
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = einsum("sample", x, zeros([1]))
+    print(out)
+}
 ```
 
 ### `func mlTransposeAxes(x: Tensor, dim0: int, dim1: int) -> Tensor`
@@ -3401,9 +3627,11 @@ Returns: Transposed tensor.
 ```up
 import { mlTransposeAxes, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = mlTransposeAxes(x, 8, 8)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = mlTransposeAxes(x, 8, 8)
+    print(out)
+}
 ```
 
 ## N-D Shape, Indexing & Activations {#autograd-ops}
@@ -3411,13 +3639,16 @@ print(out)
 Source: `src/autograd_ops.up`. Differentiable N-D reshape, transpose, permute, squeeze/unsqueeze, sliceAxis, gather, scatter, indexSelect, maskedFill, whereTensor, cat, stack, chunk, splitAxis, expand, repeatTensor, and math/activations.
 
 ```up
-import { randn, catTensors, stackTensors, geluTensor } from up.ml
+import { randn, cat, stack } from up.ml
 
-a = randn([2, 4], 1, true)
-b = randn([2, 4], 2, true)
-joined = catTensors([a, b], 0)
-act = geluTensor(joined)
-print("cat + gelu shape:", act.shape)
+func main() {
+    a = randn([2, 4], 1, 0.5, true)
+    b = randn([2, 4], 2, 0.5, true)
+    joined = cat([a, b], 0)
+    stacked = stack([a, b], 0)
+    act = joined.gelu()
+    print("cat+gelu numel:", act.numel(), "stacked numel:", stacked.numel())
+}
 ```
 
 ### `func Tensor.reshape(newShape: List<int>) -> Tensor`
@@ -3433,9 +3664,11 @@ Returns: Reshaped tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.reshape([2, 4])
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.reshape([2, 4])
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.transpose(dim0: int = 0, dim1: int = 1) -> Tensor`
@@ -3452,9 +3685,11 @@ Returns: Transposed tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.transpose(0, 1)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.transpose(0, 1)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.permute(dims: List<int>) -> Tensor`
@@ -3470,9 +3705,11 @@ Returns: Permuted tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.permute([1, 2, 3, 4])
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.permute([1, 2, 3, 4])
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.squeeze(dim: int = -999) -> Tensor`
@@ -3488,9 +3725,11 @@ Returns: Squeezed tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.squeeze(-999)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.squeeze(-999)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.unsqueeze(dim: int) -> Tensor`
@@ -3506,9 +3745,11 @@ Returns: Unsqueezed tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.unsqueeze(8)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.unsqueeze(8)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.flatten(startDim: int = 0, endDim: int = -1) -> Tensor`
@@ -3525,9 +3766,11 @@ Returns: Flattened tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.flatten(0, -1)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.flatten(0, -1)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.sliceAxis(dim: int, start: int, end: int) -> Tensor`
@@ -3545,9 +3788,11 @@ Returns: Sliced sub-tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.sliceAxis(8, 4, 4)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.sliceAxis(8, 4, 4)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.gather(dim: int, indices: List<int>, indexShape: List<int>) -> Tensor`
@@ -3565,9 +3810,11 @@ Returns: Gathered tensor of shape indexShape.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.gather(8, [1, 2, 3, 4], [2, 4])
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.gather(8, [1, 2, 3, 4], [2, 4])
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.scatter(dim: int, indices: List<int>, indexShape: List<int>, src: Tensor) -> Tensor`
@@ -3586,9 +3833,11 @@ Returns: Tensor with scattered values.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.scatter(8, [1, 2, 3, 4], [2, 4], x)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.scatter(8, [1, 2, 3, 4], [2, 4], x)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.indexSelect(dim: int, indices: List<int>) -> Tensor`
@@ -3605,9 +3854,11 @@ Returns: Indexed tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.indexSelect(8, [1, 2, 3, 4])
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.indexSelect(8, [1, 2, 3, 4])
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.maskedFill(mask: List<int>, value: float) -> Tensor`
@@ -3624,9 +3875,11 @@ Returns: Masked tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.maskedFill([1, 2, 3, 4], 0.5)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.maskedFill([1, 2, 3, 4], 0.5)
+    print(y.numel())
+}
 ```
 
 ### `func whereTensor(cond: List<int>, x: Tensor, y: Tensor) -> Tensor`
@@ -3644,9 +3897,11 @@ Returns: Selected tensor.
 ```up
 import { whereTensor, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = whereTensor([1, 2, 3, 4], x, x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = whereTensor([1, 2, 3, 4], x, x)
+    print(out)
+}
 ```
 
 ### `func cat(tensors: List<Tensor>, dim: int = 0) -> Tensor`
@@ -3663,8 +3918,10 @@ Returns: Concatenated tensor.
 ```up
 import { cat } from up.ml
 
-out = cat([x], 0)
-print(out)
+func main() {
+    out = cat([x], 0)
+    print(out)
+}
 ```
 
 ### `func stack(tensors: List<Tensor>, dim: int = 0) -> Tensor`
@@ -3681,8 +3938,10 @@ Returns: Stacked tensor.
 ```up
 import { stack } from up.ml
 
-out = stack([x], 0)
-print(out)
+func main() {
+    out = stack([x], 0)
+    print(out)
+}
 ```
 
 ### `func Tensor.chunk(chunks: int, dim: int = 0) -> List<Tensor>`
@@ -3699,9 +3958,11 @@ Returns: List of chunk tensors.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.chunk(3, 0)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.chunk(3, 0)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.splitAxis(splitSize: int, dim: int = 0) -> List<Tensor>`
@@ -3718,9 +3979,11 @@ Returns: List of split sub-tensors.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.splitAxis(4, 0)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.splitAxis(4, 0)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.expand(targetShape: List<int>) -> Tensor`
@@ -3736,9 +3999,11 @@ Returns: Expanded tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.expand([2, 4])
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.expand([2, 4])
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.repeatTensor(repeats: List<int>) -> Tensor`
@@ -3754,9 +4019,11 @@ Returns: Tiled tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.repeatTensor([1, 2, 3, 4])
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.repeatTensor([1, 2, 3, 4])
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.clamp(minVal: float = -1e30, maxVal: float = 1e30) -> Tensor`
@@ -3773,9 +4040,11 @@ Returns: Clamped tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.clamp(-1e30, 1e30)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.clamp(-1e30, 1e30)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.absVal() -> Tensor`
@@ -3787,9 +4056,11 @@ Returns: Absolute-value tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.absVal()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.absVal()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.exp() -> Tensor`
@@ -3801,9 +4072,11 @@ Returns: Exponential tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.exp()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.exp()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.log() -> Tensor`
@@ -3815,9 +4088,11 @@ Returns: Logarithm tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.log()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.log()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.sqrtVal() -> Tensor`
@@ -3829,9 +4104,11 @@ Returns: Square-root tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.sqrtVal()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.sqrtVal()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.rsqrt(eps: float = 1e-12) -> Tensor`
@@ -3847,9 +4124,11 @@ Returns: Reciprocal square-root tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.rsqrt(1e-12)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.rsqrt(1e-12)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.sin() -> Tensor`
@@ -3861,9 +4140,11 @@ Returns: Sine tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.sin()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.sin()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.cos() -> Tensor`
@@ -3875,9 +4156,11 @@ Returns: Cosine tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.cos()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.cos()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.tanh() -> Tensor`
@@ -3889,9 +4172,11 @@ Returns: Tanh tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.tanh()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.tanh()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.sigmoid() -> Tensor`
@@ -3903,9 +4188,11 @@ Returns: Sigmoid tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.sigmoid()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.sigmoid()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.relu() -> Tensor`
@@ -3917,9 +4204,11 @@ Returns: ReLU tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.relu()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.relu()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.leakyRelu(negativeSlope: float = 0.01) -> Tensor`
@@ -3935,9 +4224,11 @@ Returns: LeakyReLU tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.leakyRelu(0.01)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.leakyRelu(0.01)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.gelu() -> Tensor`
@@ -3949,9 +4240,11 @@ Returns: GELU tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.gelu()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.gelu()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.silu() -> Tensor`
@@ -3963,9 +4256,11 @@ Returns: SiLU tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.silu()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.silu()
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.dropout(p: float = 0.1, training: bool = true, seed: int = 42) -> Tensor`
@@ -3983,9 +4278,11 @@ Returns: Dropped-out tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.dropout(0.1, true, 42)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.dropout(0.1, true, 42)
+    print(y.numel())
+}
 ```
 
 ## N-D Softmax, Norms & Reductions {#autograd-reduce}
@@ -3993,12 +4290,14 @@ print(y)
 Source: `src/autograd_reduce.up`. Differentiable N-D softmax, logSoftmax, layerNorm, rmsNorm, sum, mean, variance, std, norm, argmax, argmin, topk, and sortTensor.
 
 ```up
-import { randn, softmaxTensor, layerNormTensor, sumTensor } from up.ml
+import { randn, ones, zeros } from up.ml
 
-x = randn([2, 6], 19, true)
-probs = softmaxTensor(x, -1)
-normed = layerNormTensor(x, 1e-5)
-print("row0 sum:", sumTensor(probs, -1, false).data[0], "normed shape:", normed.shape)
+func main() {
+    x = randn([2, 6], 19, 0.5, true)
+    probs = x.softmax(-1)
+    normed = x.layerNorm(ones([6]), zeros([6]), 1e-5)
+    print("row0 prob sum:", probs.sum(-1, false).data[0], "normed numel:", normed.numel())
+}
 ```
 
 ### `class TopKResult`
@@ -4013,9 +4312,11 @@ Parameters:
 ```up
 import { TopKResult, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = TopKResult(x, [1, 2, 3, 4])
-print(obj)
+func main() {
+    x = randn([2, 4], 1)
+    obj = TopKResult(x, [1, 2, 3, 4])
+    print(obj)
+}
 ```
 
 #### `TopKResult.init(values: Tensor, indices: List<int>)`
@@ -4040,9 +4341,11 @@ Returns: Probability tensor matching this.shape.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.softmax(-1)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.softmax(-1)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.logSoftmax(dim: int = -1) -> Tensor`
@@ -4058,9 +4361,11 @@ Returns: Log-probability tensor matching this.shape.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.logSoftmax(-1)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.logSoftmax(-1)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.layerNorm(gamma: Tensor, beta: Tensor, eps: float = 1e-5) -> Tensor`
@@ -4078,10 +4383,12 @@ Returns: Normalized tensor matching this.shape.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-bias = randn([4], 3, true)
-y = x.layerNorm(x, bias, 1e-5)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    bias = randn([4], 3, 0.1, true)
+    y = x.layerNorm(x, bias, 1e-5)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.rmsNorm(weight: Tensor, eps: float = 1e-5) -> Tensor`
@@ -4098,10 +4405,12 @@ Returns: Normalized tensor matching this.shape.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-weight = randn([4, 4], 2, true)
-y = x.rmsNorm(weight, 1e-5)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    weight = randn([4, 4], 2, 0.5, true)
+    y = x.rmsNorm(weight, 1e-5)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.sum(dim: int = -999, keepDim: bool = false) -> Tensor`
@@ -4118,9 +4427,11 @@ Returns: Reduced sum tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.sum(-999, false)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.sum(-999, false)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.mean(dim: int = -999, keepDim: bool = false) -> Tensor`
@@ -4137,9 +4448,11 @@ Returns: Reduced mean tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.mean(-999, false)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.mean(-999, false)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.variance(dim: int = -999, unbiased: bool = false, keepDim: bool = false) -> Tensor`
@@ -4157,9 +4470,11 @@ Returns: Variance tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.variance(-999, false, false)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.variance(-999, false, false)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.std(dim: int = -999, unbiased: bool = false, keepDim: bool = false) -> Tensor`
@@ -4177,9 +4492,11 @@ Returns: Standard deviation tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.std(-999, false, false)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.std(-999, false, false)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.norm(p: float = 2.0, dim: int = -999, keepDim: bool = false) -> Tensor`
@@ -4197,9 +4514,11 @@ Returns: Norm tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.norm(2.0, -999, false)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.norm(2.0, -999, false)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.argmax(dim: int = -1) -> List<int>`
@@ -4215,9 +4534,11 @@ Returns: Flat list of argmax integer indices.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.argmax(-1)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.argmax(-1)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.argmin(dim: int = -1) -> List<int>`
@@ -4233,9 +4554,11 @@ Returns: Flat list of argmin integer indices.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.argmin(-1)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.argmin(-1)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.topk(k: int, dim: int = -1, largest: bool = true) -> TopKResult`
@@ -4253,9 +4576,11 @@ Returns: TopKResult containing values tensor and indices list.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.topk(3, -1, true)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.topk(3, -1, true)
+    print(y.numel())
+}
 ```
 
 ### `func Tensor.sortTensor(dim: int = -1, descending: bool = false) -> TopKResult`
@@ -4272,9 +4597,11 @@ Returns: TopKResult with sorted values tensor and permutation indices.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.sortTensor(-1, false)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.sortTensor(-1, false)
+    print(y.numel())
+}
 ```
 
 ## Dynamic DAG Backward & gradCheck {#autograd-bwd}
@@ -4282,11 +4609,13 @@ print(y)
 Source: `src/autograd_bwd.up`. Topological reverse-mode Tensor.backward() engine and finite-difference vs analytic gradCheck verifier.
 
 ```up
-import { randn, gradCheck } from up.ml
+import { Tensor, randn, gradCheck } from up.ml
 
-x = randn([2, 3], 7, true)
-ok = gradCheck(x, 1e-5, 1e-4) { t => t.mul(t).sum() }
-print("finite-diff gradcheck passed:", ok)
+func main() {
+    x = randn([2, 3], 7, 0.5, true)
+    rep = gradCheck(func(t: Tensor) -> Tensor { return t.mul(t).sum() }, x, 1e-5, 1e-4, 1e-3)
+    print("finite-diff gradcheck passed:", rep.passed, "maxAbsErr:", rep.maxAbsError)
+}
 ```
 
 ### `func mlTopoDfs(node: Tensor, topo: List<Tensor>) -> nil`
@@ -4301,8 +4630,10 @@ Parameters:
 ```up
 import { mlTopoDfs, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-mlTopoDfs(x, [x])
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    mlTopoDfs(x, [x])
+}
 ```
 
 ### `func mlDynBwdArithMatmul(nd: Tensor) -> bool`
@@ -4318,9 +4649,11 @@ Returns: True if op was handled, false otherwise.
 ```up
 import { mlDynBwdArithMatmul, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = mlDynBwdArithMatmul(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = mlDynBwdArithMatmul(x)
+    print(out)
+}
 ```
 
 ### `func mlDynBwdShapeIndex(nd: Tensor) -> bool`
@@ -4336,9 +4669,11 @@ Returns: True if op was handled, false otherwise.
 ```up
 import { mlDynBwdShapeIndex, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = mlDynBwdShapeIndex(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = mlDynBwdShapeIndex(x)
+    print(out)
+}
 ```
 
 ### `func mlDynBwdElemAct(nd: Tensor) -> bool`
@@ -4354,9 +4689,11 @@ Returns: True if op was handled, false otherwise.
 ```up
 import { mlDynBwdElemAct, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = mlDynBwdElemAct(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = mlDynBwdElemAct(x)
+    print(out)
+}
 ```
 
 ### `func mlDynBwdNormReduce(nd: Tensor) -> bool`
@@ -4372,9 +4709,11 @@ Returns: True if op was handled, false otherwise.
 ```up
 import { mlDynBwdNormReduce, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = mlDynBwdNormReduce(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = mlDynBwdNormReduce(x)
+    print(out)
+}
 ```
 
 ### `func Tensor.backward(gradOut: List<float> = List<float>()) -> nil`
@@ -4388,8 +4727,10 @@ Parameters:
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-x.backward(List<float>())
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    x.backward(List<float>())
+}
 ```
 
 ### `func gradCheck(fn: (Tensor) -> Tensor, x: Tensor, eps: float = 1e-4, atol: float = 1e-3, rtol: float = 1e-2) -> GradCheckReport`
@@ -4409,7 +4750,9 @@ Returns: GradCheckReport summarizing maxAbsError, maxRelError, and pass/fail sta
 ```up
 import { gradCheck } from up.ml
 
-gradCheck()
+func main() {
+    gradCheck()
+}
 ```
 
 ## NN & Loss Backward Kernels {#autograd-bwd-nn}
@@ -4419,11 +4762,13 @@ Source: `src/autograd_bwd_nn.up`. Reverse-mode VJP kernels for Conv1d, Conv2d, C
 ```up
 import { randn, Conv2d } from up.ml
 
-conv = Conv2d(1, 4, 3, 1, 1, true, 42)
-x = randn([1, 1, 8, 8], 9, true)
-loss = conv.forward(x).sum()
-loss.backward()
-print("conv weight grad len:", len(conv.weight.grad))
+func main() {
+    conv = Conv2d(1, 4, 3, 1, 1, true, 42)
+    x = randn([1, 1, 8, 8], 9, 0.5, true)
+    loss = conv.forward(x).sum()
+    loss.backward()
+    print("conv weight grad len:", len(conv.weight.grad))
+}
 ```
 
 ### `func mlDynBwdConvPool(nd: Tensor) -> bool`
@@ -4439,9 +4784,11 @@ Returns: True if op was handled.
 ```up
 import { mlDynBwdConvPool, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = mlDynBwdConvPool(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = mlDynBwdConvPool(x)
+    print(out)
+}
 ```
 
 ### `func mlDynBwdFlashSdpa(nd: Tensor) -> nil`
@@ -4455,8 +4802,10 @@ Parameters:
 ```up
 import { mlDynBwdFlashSdpa, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-mlDynBwdFlashSdpa(x)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    mlDynBwdFlashSdpa(x)
+}
 ```
 
 ### `func mlDynBwdLosses(nd: Tensor) -> nil`
@@ -4470,8 +4819,10 @@ Parameters:
 ```up
 import { mlDynBwdLosses, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-mlDynBwdLosses(x)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    mlDynBwdLosses(x)
+}
 ```
 
 ### `func mlDynBackwardNn(nd: Tensor) -> nil`
@@ -4485,8 +4836,10 @@ Parameters:
 ```up
 import { mlDynBackwardNn, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-mlDynBackwardNn(x)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    mlDynBackwardNn(x)
+}
 ```
 
 ## FlashAttention SDPA & Paged KV-Cache {#attention}
@@ -4496,14 +4849,16 @@ Source: `src/attention.up`. O(N) block-tiled FlashAttention SDPA with causal mas
 ```up
 import { randn, flashSdpa, PagedKvCache } from up.ml
 
-q = randn([1, 4, 8, 16], 1, true)
-k = randn([1, 2, 8, 16], 2, true)   # GQA: 4 query heads, 2 KV heads
-v = randn([1, 2, 8, 16], 3, true)
-out = flashSdpa(q, k, v, true, 4, 0) # causal + block size 4
-out.sum().backward()
+func main() {
+    q = randn([1, 4, 8, 16], 1, 0.4, true)
+    k = randn([1, 2, 8, 16], 2, 0.4, true) # GQA: 4 Q heads, 2 KV heads
+    v = randn([1, 2, 8, 16], 3, 0.4, true)
+    out = flashSdpa(q, k, v, true, 4, 0)
+    out.sum().backward()
 
-cache = PagedKvCache(2, 16, 4, 32, 16)
-print("FlashAttention out:", out.shape, "free KV blocks:", cache.freeBlockCount())
+    cache = PagedKvCache(2, 16, 4, 32, 16)
+    print("FlashAttention numel:", out.numel(), "free KV blocks:", cache.freeBlockCount())
+}
 ```
 
 ### `func mlNormAttnShape4D(shape: List<int>) -> List<int>`
@@ -4519,8 +4874,10 @@ Returns: Four-element list [B, H, T, D].
 ```up
 import { mlNormAttnShape4D } from up.ml
 
-out = mlNormAttnShape4D([2, 4])
-print(out)
+func main() {
+    out = mlNormAttnShape4D([2, 4])
+    print(out)
+}
 ```
 
 ### `func flashSdpa(q: Tensor, k: Tensor, v: Tensor, causal: bool = false, blockSize: int = 16, windowSize: int = 0) -> Tensor`
@@ -4541,12 +4898,14 @@ Returns: Context Tensor matching q.shape with full O(N) FlashAttention-2 autogra
 ```up
 import { randn, flashSdpa } from up.ml
 
-q = randn([1, 4, 16, 32], 1, true)
-k = randn([1, 2, 16, 32], 2, true)  # Grouped-Query Attention (2:1)
-v = randn([1, 2, 16, 32], 3, true)
-out = flashSdpa(q, k, v, true, 8, 0) # causal, blockSize=8
-out.sum().backward()
-print("out:", out.shape, "dq len:", len(q.grad))
+func main() {
+    q = randn([1, 4, 8, 16], 1, 0.4, true)
+    k = randn([1, 2, 8, 16], 2, 0.4, true) # Grouped-Query Attention (2:1)
+    v = randn([1, 2, 8, 16], 3, 0.4, true)
+    out = flashSdpa(q, k, v, true, 4, 0)
+    out.sum().backward()
+    print("out numel:", out.numel(), "dq len:", len(q.grad))
+}
 ```
 
 ### `class PagedKvBlock`
@@ -4562,8 +4921,10 @@ Parameters:
 ```up
 import { PagedKvBlock } from up.ml
 
-obj = PagedKvBlock(3, 3, 8)
-obj.writeSlot(4, [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+func main() {
+    obj = PagedKvBlock(3, 3, 8)
+    obj.writeSlot(4, [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+}
 ```
 
 #### `PagedKvBlock.init(blockId: int, blockSize: int, kvDim: int)`
@@ -4601,10 +4962,11 @@ Parameters:
 ```up
 import { PagedKvCache } from up.ml
 
-cache = PagedKvCache(2, 16, 4, 16, 8)
-seqId = cache.createSequence()
-cache.appendToken(seqId, listFill(32, 0.1), listFill(32, 0.2))
-print("seq tokens:", cache.seqLength(seqId), "free blocks:", cache.freeBlockCount())
+func main() {
+    cache = PagedKvCache(2, 16, 4, 16, 8)
+    cache.appendToken(0, listFill(32, 0.1), listFill(32, 0.2))
+    print("seq tokens:", cache.seqLen(0), "free blocks:", cache.freeBlockCount())
+}
 ```
 
 #### `PagedKvCache.init(numKvHeads: int, headDim: int, blockSize: int = 16, maxBlocks: int = 64, windowSize: int = 0)`
@@ -4686,13 +5048,15 @@ Returns: Context vector of length numQHeads * headDim.
 Source: `src/functional.up`. Stateless PRNGKey, PyTree, grad, valueAndGrad, jacrev, jacfwd, vmap, scan, and unified neural functional dispatch (fnLinear, fnConv1d/2d/Transpose2d, fnLayerNorm/RmsNorm/GroupNorm, fnSdpa).
 
 ```up
-import { randn, fnLinear, fnLayerNorm, valueAndGrad } from up.ml
+import { randn, fnLinear } from up.ml
 
-x = randn([2, 4], 10, true)
-w = randn([3, 4], 11, true)
-b = randn([3], 12, true)
-y = fnLinear(x, w, b, true)
-print("fnLinear shape:", y.shape)
+func main() {
+    x = randn([2, 4], 10, 0.5, true)
+    w = randn([4, 3], 11, 0.5, true)
+    b = randn([3], 12, 0.1, true)
+    y = fnLinear(x, w, b, true)
+    print("fnLinear numel:", y.numel())
+}
 ```
 
 ### `class PRNGKey`
@@ -4707,9 +5071,11 @@ Parameters:
 ```up
 import { PRNGKey } from up.ml
 
-obj = PRNGKey(4, 4)
-res = obj.mixAt(4)
-print(res)
+func main() {
+    obj = PRNGKey(4, 4)
+    res = obj.mixAt(4)
+    print(res)
+}
 ```
 
 #### `PRNGKey.init(s0: int, s1: int)`
@@ -4828,8 +5194,10 @@ Parameters:
 ```up
 import { PyTreeDef } from up.ml
 
-obj = PyTreeDef(["a", "b"])
-print(obj)
+func main() {
+    obj = PyTreeDef(["a", "b"])
+    print(obj)
+}
 ```
 
 #### `PyTreeDef.init(keys: List<str>)`
@@ -4847,10 +5215,12 @@ Named parameter tree container supporting treeMap, treeFlatten, and treeUnflatte
 ```up
 import { PyTree, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = PyTree()
-res = obj.set("sample", x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = PyTree()
+    res = obj.set("sample", x)
+    print(res)
+}
 ```
 
 #### `PyTree.init()`
@@ -4896,8 +5266,10 @@ Parameters:
 ```up
 import { FlattenedTree } from up.ml
 
-obj = FlattenedTree([x], treedef)
-print(obj)
+func main() {
+    obj = FlattenedTree([x], treedef)
+    print(obj)
+}
 ```
 
 #### `FlattenedTree.init(leaves: List<Tensor>, treedef: PyTreeDef)`
@@ -4922,8 +5294,10 @@ Returns: List of leaf Tensors.
 ```up
 import { treeLeaves } from up.ml
 
-out = treeLeaves(tree)
-print(out)
+func main() {
+    out = treeLeaves(tree)
+    print(out)
+}
 ```
 
 ### `func treeFlatten(tree: PyTree) -> FlattenedTree`
@@ -4939,8 +5313,10 @@ Returns: FlattenedTree containing leaves and treedef.
 ```up
 import { treeFlatten } from up.ml
 
-out = treeFlatten(tree)
-print(out)
+func main() {
+    out = treeFlatten(tree)
+    print(out)
+}
 ```
 
 ### `func treeUnflatten(treedef: PyTreeDef, leaves: List<Tensor>) -> PyTree`
@@ -4957,8 +5333,10 @@ Returns: Reconstructed PyTree.
 ```up
 import { treeUnflatten } from up.ml
 
-out = treeUnflatten(treedef, [x])
-print(out)
+func main() {
+    out = treeUnflatten(treedef, [x])
+    print(out)
+}
 ```
 
 ### `func treeMap(fn: (Tensor) -> Tensor, tree: PyTree) -> PyTree`
@@ -4975,7 +5353,9 @@ Returns: Transformed PyTree with identical structure.
 ```up
 import { treeMap } from up.ml
 
-treeMap()
+func main() {
+    treeMap()
+}
 ```
 
 ### `func treeMap2(fn: (Tensor, Tensor) -> Tensor, treeA: PyTree, treeB: PyTree) -> PyTree`
@@ -4993,7 +5373,9 @@ Returns: Combined PyTree.
 ```up
 import { treeMap2 } from up.ml
 
-treeMap2()
+func main() {
+    treeMap2()
+}
 ```
 
 ### `func treeParamCount(tree: PyTree) -> int`
@@ -5009,8 +5391,10 @@ Returns: Total scalar parameter count.
 ```up
 import { treeParamCount } from up.ml
 
-out = treeParamCount(tree)
-print(out)
+func main() {
+    out = treeParamCount(tree)
+    print(out)
+}
 ```
 
 ### `class ValueGradResult`
@@ -5025,9 +5409,11 @@ Parameters:
 ```up
 import { ValueGradResult, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = ValueGradResult(x, x)
-print(obj)
+func main() {
+    x = randn([2, 4], 1)
+    obj = ValueGradResult(x, x)
+    print(obj)
+}
 ```
 
 #### `ValueGradResult.init(value: Tensor, gradVal: Tensor)`
@@ -5053,7 +5439,9 @@ Returns: ValueGradResult containing value and grad.
 ```up
 import { valueAndGrad } from up.ml
 
-valueAndGrad()
+func main() {
+    valueAndGrad()
+}
 ```
 
 ### `func grad(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor`
@@ -5070,7 +5458,9 @@ Returns: Gradient Tensor matching x.shape.
 ```up
 import { grad } from up.ml
 
-grad()
+func main() {
+    grad()
+}
 ```
 
 ### `class TreeValueGradResult`
@@ -5085,9 +5475,11 @@ Parameters:
 ```up
 import { TreeValueGradResult, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = TreeValueGradResult(x, [x])
-print(obj)
+func main() {
+    x = randn([2, 4], 1)
+    obj = TreeValueGradResult(x, [x])
+    print(obj)
+}
 ```
 
 #### `TreeValueGradResult.init(value: Tensor, grads: List<Tensor>)`
@@ -5113,7 +5505,9 @@ Returns: TreeValueGradResult containing value and grads.
 ```up
 import { valueAndGradTree } from up.ml
 
-valueAndGradTree()
+func main() {
+    valueAndGradTree()
+}
 ```
 
 ### `func jacrev(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor`
@@ -5130,7 +5524,9 @@ Returns: 2D Jacobian Tensor of shape [outSize, x.size].
 ```up
 import { jacrev } from up.ml
 
-jacrev()
+func main() {
+    jacrev()
+}
 ```
 
 ### `func jacfwd(fn: (Tensor) -> Tensor, x: Tensor, eps: float = 1e-5) -> Tensor`
@@ -5148,7 +5544,9 @@ Returns: 2D Jacobian Tensor of shape [outSize, x.size].
 ```up
 import { jacfwd } from up.ml
 
-jacfwd()
+func main() {
+    jacfwd()
+}
 ```
 
 ### `func vmap(fn: (Tensor) -> Tensor, xs: Tensor, inAxis: int = 0) -> Tensor`
@@ -5166,7 +5564,9 @@ Returns: Stacked output Tensor along axis 0.
 ```up
 import { vmap } from up.ml
 
-vmap()
+func main() {
+    vmap()
+}
 ```
 
 ### `class ScanStepResult`
@@ -5181,9 +5581,11 @@ Parameters:
 ```up
 import { ScanStepResult, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = ScanStepResult(x, x)
-print(obj)
+func main() {
+    x = randn([2, 4], 1)
+    obj = ScanStepResult(x, x)
+    print(obj)
+}
 ```
 
 #### `ScanStepResult.init(carry: Tensor, output: Tensor)`
@@ -5207,9 +5609,11 @@ Parameters:
 ```up
 import { ScanResult, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = ScanResult(x, x)
-print(obj)
+func main() {
+    x = randn([2, 4], 1)
+    obj = ScanResult(x, x)
+    print(obj)
+}
 ```
 
 #### `ScanResult.init(carry: Tensor, outputs: Tensor)`
@@ -5236,7 +5640,9 @@ Returns: ScanResult containing final carry and stacked outputs [T, ...].
 ```up
 import { scan } from up.ml
 
-scan()
+func main() {
+    scan()
+}
 ```
 
 ### `func fnLinear(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true) -> Tensor`
@@ -5255,11 +5661,13 @@ Returns: Projected Tensor [..., outFeatures].
 ```up
 import { fnLinear, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-weight = randn([4, 4], 2, true)
-bias = randn([4], 3, true)
-out = fnLinear(x, weight, bias, true)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    weight = randn([4, 4], 2, 0.5, true)
+    bias = randn([4], 3, 0.1, true)
+    out = fnLinear(x, weight, bias, true)
+    print(out)
+}
 ```
 
 ### `func fnLayerNorm(x: Tensor, weight: Tensor, bias: Tensor, eps: float = 1e-5) -> Tensor`
@@ -5278,11 +5686,13 @@ Returns: Normalized Tensor.
 ```up
 import { fnLayerNorm, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-weight = randn([4, 4], 2, true)
-bias = randn([4], 3, true)
-out = fnLayerNorm(x, weight, bias, 1e-5)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    weight = randn([4, 4], 2, 0.5, true)
+    bias = randn([4], 3, 0.1, true)
+    out = fnLayerNorm(x, weight, bias, 1e-5)
+    print(out)
+}
 ```
 
 ### `func fnRmsNorm(x: Tensor, weight: Tensor, eps: float = 1e-5) -> Tensor`
@@ -5300,10 +5710,12 @@ Returns: RMS-normalized Tensor.
 ```up
 import { fnRmsNorm, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-weight = randn([4, 4], 2, true)
-out = fnRmsNorm(x, weight, 1e-5)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    weight = randn([4, 4], 2, 0.5, true)
+    out = fnRmsNorm(x, weight, 1e-5)
+    print(out)
+}
 ```
 
 ### `func fnGroupNorm(x: Tensor, numGroups: int, weight: Tensor, bias: Tensor, eps: float = 1e-5) -> Tensor`
@@ -5323,11 +5735,13 @@ Returns: Group-normalized Tensor matching x.shape.
 ```up
 import { fnGroupNorm, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-weight = randn([4, 4], 2, true)
-bias = randn([4], 3, true)
-out = fnGroupNorm(x, 32, weight, bias, 1e-5)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    weight = randn([4, 4], 2, 0.5, true)
+    bias = randn([4], 3, 0.1, true)
+    out = fnGroupNorm(x, 32, weight, bias, 1e-5)
+    print(out)
+}
 ```
 
 ### `func fnConv1d(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true, stride: int = 1, padding: int = 0) -> Tensor`
@@ -5348,11 +5762,13 @@ Returns: Convolved output Tensor.
 ```up
 import { fnConv1d, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-weight = randn([4, 4], 2, true)
-bias = randn([4], 3, true)
-out = fnConv1d(x, weight, bias, true, 1, 0)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    weight = randn([4, 4], 2, 0.5, true)
+    bias = randn([4], 3, 0.1, true)
+    out = fnConv1d(x, weight, bias, true, 1, 0)
+    print(out)
+}
 ```
 
 ### `func fnConv2d(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true, stride: int = 1, padding: int = 0) -> Tensor`
@@ -5373,11 +5789,13 @@ Returns: Convolved feature map Tensor.
 ```up
 import { fnConv2d, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-weight = randn([4, 4], 2, true)
-bias = randn([4], 3, true)
-out = fnConv2d(x, weight, bias, true, 1, 0)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    weight = randn([4, 4], 2, 0.5, true)
+    bias = randn([4], 3, 0.1, true)
+    out = fnConv2d(x, weight, bias, true, 1, 0)
+    print(out)
+}
 ```
 
 ### `func fnConvTranspose2d(x: Tensor, weight: Tensor, bias: Tensor, hasBias: bool = true, stride: int = 1, padding: int = 0) -> Tensor`
@@ -5398,11 +5816,13 @@ Returns: Upsampled output feature map Tensor.
 ```up
 import { fnConvTranspose2d, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-weight = randn([4, 4], 2, true)
-bias = randn([4], 3, true)
-out = fnConvTranspose2d(x, weight, bias, true, 1, 0)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    weight = randn([4, 4], 2, 0.5, true)
+    bias = randn([4], 3, 0.1, true)
+    out = fnConvTranspose2d(x, weight, bias, true, 1, 0)
+    print(out)
+}
 ```
 
 ### `func fnSdpa(q: Tensor, k: Tensor, v: Tensor, causal: bool = false, blockSize: int = 16, windowSize: int = 0) -> Tensor`
@@ -5423,9 +5843,11 @@ Returns: Attended context Tensor matching q.shape.
 ```up
 import { fnSdpa, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = fnSdpa(x, x, x, false, 16, 0)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = fnSdpa(x, x, x, false, 16, 0)
+    print(out)
+}
 ```
 
 ## Lazy Fusion Graph & jit {#lazy}
@@ -5433,14 +5855,14 @@ print(out)
 Source: `src/lazy.up`. Zero-intermediate LazyTensor operator fusion (FMA, linear+bias+act, residual+LayerNorm, logSoftmax+NLL), FusedBufferPool, and cached JIT compiler.
 
 ```up
-import { randn, LazyTensor, jitCompile } from up.ml
+import { Tensor, randn, LazyTensor, jit } from up.ml
 
-x = randn([4, 8], 5)
-w = randn([8, 4], 6)
-b = randn([4], 7)
-fused = LazyTensor.fromTensor(x).matmul(LazyTensor.fromTensor(w)).addBiasRelu(LazyTensor.fromTensor(b))
-out = fused.eval()
-print("fused shape:", out.shape)
+func main() {
+    x = randn([4, 8], 5, 0.5, false)
+    compiled = jit(func(t: Tensor) -> LazyTensor { return LazyTensor(t).fma(2.0, 0.5) })
+    out = compiled.call(x)
+    print("jit fused numel:", out.numel())
+}
 ```
 
 ### `enum LazyOp`
@@ -5450,8 +5872,10 @@ Operation kind for stages in a LazyTensor fusion pipeline.
 ```up
 import { LazyOp } from up.ml
 
-mode = LazyOp.AddScalar # also: LazyOp.MulScalar, LazyOp.Fma
-print("selected:", mode)
+func main() {
+    mode = LazyOp.AddScalar # also: LazyOp.MulScalar, LazyOp.Fma
+    print("selected:", mode)
+}
 ```
 
 Variants: `AddScalar`, `MulScalar`, `Fma`, `AddTensor`, `MulTensor`, `Relu`, `Gelu`, `Silu`, `Tanh`, `Sigmoid`, `Exp`, `LinearBias`, `LinearBiasAct`, `ResidualLayerNorm`, `LogSoftmaxNll`
@@ -5470,8 +5894,10 @@ Parameters:
 ```up
 import { FusionStats } from up.ml
 
-obj = FusionStats(8, 3, 8, ["a", "b"])
-print(obj)
+func main() {
+    obj = FusionStats(8, 3, 8, ["a", "b"])
+    print(obj)
+}
 ```
 
 #### `FusionStats.init(originalOps: int, fusedKernels: int, eliminatedIntermediates: int, fusedPatterns: List<str>)`
@@ -5492,9 +5918,11 @@ Reusable flat float scratch buffer pool avoiding per-step heap allocations insid
 ```up
 import { FusedBufferPool } from up.ml
 
-obj = FusedBufferPool()
-res = obj.acquireA(4)
-print(res)
+func main() {
+    obj = FusedBufferPool()
+    res = obj.acquireA(4)
+    print(res)
+}
 ```
 
 #### `FusedBufferPool.init()`
@@ -5536,9 +5964,11 @@ Parameters:
 ```up
 import { LazyStage, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = LazyStage(4, 0.5, 0.5, 4, x)
-print(obj)
+func main() {
+    x = randn([2, 4], 1)
+    obj = LazyStage(4, 0.5, 0.5, 4, x)
+    print(obj)
+}
 ```
 
 #### `LazyStage.init(op: int, s1: float, s2: float, actTag: int, dummy: Tensor)`
@@ -5567,8 +5997,10 @@ Returns: Activated scalar.
 ```up
 import { mlApplyScalarAct } from up.ml
 
-out = mlApplyScalarAct(0.5, 4)
-print(out)
+func main() {
+    out = mlApplyScalarAct(0.5, 4)
+    print(out)
+}
 ```
 
 ### `func mlIsElemLazyOp(op: int) -> bool`
@@ -5584,8 +6016,10 @@ Returns: True when elementwise-fusible.
 ```up
 import { mlIsElemLazyOp } from up.ml
 
-out = mlIsElemLazyOp(4)
-print(out)
+func main() {
+    out = mlIsElemLazyOp(4)
+    print(out)
+}
 ```
 
 ### `class LazyTensor`
@@ -5599,10 +6033,12 @@ Parameters:
 ```up
 import { LazyTensor, randn } from up.ml
 
-bias = randn([4], 3, true)
-obj = LazyTensor(bias)
-res = obj.fork()
-print(res)
+func main() {
+    bias = randn([4], 3, 0.1, true)
+    obj = LazyTensor(bias)
+    res = obj.fork()
+    print(res)
+}
 ```
 
 #### `LazyTensor.init(base: Tensor)`
@@ -5771,9 +6207,11 @@ Returns: LazyTensor wrapping this Tensor.
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.lazy()
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.lazy()
+    print(y.numel())
+}
 ```
 
 ### `class JitCompiled`
@@ -5787,10 +6225,12 @@ Parameters:
 ```up
 import { JitCompiled, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = JitCompiled()
-res = obj.call(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = JitCompiled()
+    res = obj.call(x)
+    print(res)
+}
 ```
 
 #### `JitCompiled.init(builder: (Tensor) -> LazyTensor)`
@@ -5830,7 +6270,9 @@ Returns: JitCompiled executable.
 ```up
 import { jit } from up.ml
 
-jit()
+func main() {
+    jit()
+}
 ```
 
 ## upflow Parallelism & Async Pipelines {#parallel}
@@ -5840,11 +6282,13 @@ Source: `src/parallel.up`. Multi-threaded MlFlowPool (parallelMatmul, parallelBa
 ```up
 import { randn, MlFlowPool } from up.ml
 
-pool = MlFlowPool(4)
-a = randn([16, 32], 1)
-b = randn([32, 16], 2)
-c = pool.parallelMatmul(a, b)
-print("parallelMatmul shape:", c.shape)
+func main() {
+    pool = MlFlowPool(2)
+    a = randn([8, 16], 1, 0.5, false)
+    b = randn([16, 8], 2, 0.5, false)
+    c = pool.parallelMatmul(a, b)
+    print("parallelMatmul numel:", c.numel())
+}
 ```
 
 ### `func mlParMatmulStrip(pa: Ptr, pb: Ptr, pc: Ptr, r0: int, r1: int, k: int, n: int) -> int`
@@ -5866,8 +6310,10 @@ Returns: Number of output rows computed.
 ```up
 import { mlParMatmulStrip } from up.ml
 
-out = mlParMatmulStrip(bufPtr, bufPtr, bufPtr, 4, 4, 3, 4)
-print(out)
+func main() {
+    out = mlParMatmulStrip(bufPtr, bufPtr, bufPtr, 4, 4, 3, 4)
+    print(out)
+}
 ```
 
 ### `func mlParBmmStrip(pa: Ptr, pb: Ptr, pc: Ptr, b0: int, b1: int, m: int, k: int, n: int) -> int`
@@ -5890,8 +6336,10 @@ Returns: Number of batch slices completed.
 ```up
 import { mlParBmmStrip } from up.ml
 
-out = mlParBmmStrip(bufPtr, bufPtr, bufPtr, 4, 4, 4, 3, 4)
-print(out)
+func main() {
+    out = mlParBmmStrip(bufPtr, bufPtr, bufPtr, 4, 4, 4, 3, 4)
+    print(out)
+}
 ```
 
 ### `func mlParMhaHeadWorker(pq: Ptr, pk: Ptr, pv: Ptr, po: Ptr, seqLen: int, dModel: int, headDim: int, h0: int, h1: int, causal: int) -> int`
@@ -5916,8 +6364,10 @@ Returns: Number of heads evaluated.
 ```up
 import { mlParMhaHeadWorker } from up.ml
 
-out = mlParMhaHeadWorker(bufPtr, bufPtr, bufPtr, bufPtr, 4, 4, 8, 4, 4, 4)
-print(out)
+func main() {
+    out = mlParMhaHeadWorker(bufPtr, bufPtr, bufPtr, bufPtr, 4, 4, 8, 4, 4, 4)
+    print(out)
+}
 ```
 
 ### `func mlParGradAccumChunk(pAll: Ptr, pOut: Ptr, numGrads: int, n: int, i0: int, i1: int) -> int`
@@ -5938,8 +6388,10 @@ Returns: Number of elements reduced.
 ```up
 import { mlParGradAccumChunk } from up.ml
 
-out = mlParGradAccumChunk(bufPtr, bufPtr, 4, 4, 4, 4)
-print(out)
+func main() {
+    out = mlParGradAccumChunk(bufPtr, bufPtr, 4, 4, 4, 4)
+    print(out)
+}
 ```
 
 ### `func mlParPrefetchBatchWorker(pX: Ptr, pY: Ptr, pIdx: Ptr, pOutX: Ptr, pOutY: Ptr, startIdx: int, batchSize: int, featDim: int, labelDim: int) -> int`
@@ -5963,8 +6415,10 @@ Returns: Number of samples staged.
 ```up
 import { mlParPrefetchBatchWorker } from up.ml
 
-out = mlParPrefetchBatchWorker(bufPtr, bufPtr, bufPtr, bufPtr, bufPtr, 4, 8, 8, 8)
-print(out)
+func main() {
+    out = mlParPrefetchBatchWorker(bufPtr, bufPtr, bufPtr, bufPtr, bufPtr, 4, 8, 8, 8)
+    print(out)
+}
 ```
 
 ### `func mlParRlRolloutWorker(workerId: int, episodesPerWorker: int, maxSteps: int, seed: int, pRewards: Ptr, pSteps: Ptr) -> int`
@@ -5985,8 +6439,10 @@ Returns: Total environment steps collected by this worker.
 ```up
 import { mlParRlRolloutWorker } from up.ml
 
-out = mlParRlRolloutWorker(3, 3, 4, 42, bufPtr, bufPtr)
-print(out)
+func main() {
+    out = mlParRlRolloutWorker(3, 3, 4, 42, bufPtr, bufPtr)
+    print(out)
+}
 ```
 
 ### `func mlAsyncWriteFileWorker(path: str, pSrc: Ptr, nBytes: int) -> int`
@@ -6004,8 +6460,10 @@ Returns: Number of bytes written.
 ```up
 import { mlAsyncWriteFileWorker } from up.ml
 
-out = mlAsyncWriteFileWorker("/tmp/model.upgraph", bufPtr, 4)
-print(out)
+func main() {
+    out = mlAsyncWriteFileWorker("/tmp/model.upgraph", bufPtr, 4)
+    print(out)
+}
 ```
 
 ### `class MlPipe`
@@ -6019,9 +6477,11 @@ Parameters:
 ```up
 import { MlPipe, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = MlPipe(4)
-obj.send(x, x)
+func main() {
+    x = randn([2, 4], 1)
+    obj = MlPipe(4)
+    obj.send(x, x)
+}
 ```
 
 #### `MlPipe.init(capacity: int = 4)`
@@ -6070,10 +6530,12 @@ Parameters:
 ```up
 import { MlFlowPool, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = MlFlowPool(4)
-res = obj.parallelMatmul(x, bias)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = MlFlowPool(4)
+    res = obj.parallelMatmul(x, bias)
+    print(res)
+}
 ```
 
 #### `MlFlowPool.init(workers: int = 4)`
@@ -6145,8 +6607,10 @@ Parameters:
 ```up
 import { ParallelRolloutBatch } from up.ml
 
-obj = ParallelRolloutBatch([0.1, 0.2, 0.3, 0.4], [1, 2, 3, 4], 4, 0.5, 3)
-print(obj)
+func main() {
+    obj = ParallelRolloutBatch([0.1, 0.2, 0.3, 0.4], [1, 2, 3, 4], 4, 0.5, 3)
+    print(obj)
+}
 ```
 
 #### `ParallelRolloutBatch.init(episodeRewards: List<float>, episodeSteps: List<int>, totalSteps: int, meanReward: float, numWorkers: int)`
@@ -6177,8 +6641,10 @@ Returns: ParallelRolloutBatch with aggregated rewards and step counts.
 ```up
 import { parallelRolloutEpisodes } from up.ml
 
-out = parallelRolloutEpisodes(4, 4, 100, 42)
-print(out)
+func main() {
+    out = parallelRolloutEpisodes(4, 4, 100, 42)
+    print(out)
+}
 ```
 
 ### `class AsyncDataLoader`
@@ -6198,9 +6664,11 @@ Parameters:
 ```up
 import { AsyncDataLoader, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = AsyncDataLoader(x, x, 8, true, false, 2, 42)
-obj.prepareEpoch()
+func main() {
+    x = randn([2, 4], 1)
+    obj = AsyncDataLoader(x, x, 8, true, false, 2, 42)
+    obj.prepareEpoch()
+}
 ```
 
 #### `AsyncDataLoader.init(x: Tensor, y: Tensor, batchSize: int, shuffle: bool = true, dropLast: bool = false, prefetchWorkers: int = 2, seed: int = 42)`
@@ -6253,8 +6721,10 @@ Returns: Total bytes written once background worker settles.
 ```up
 import { saveCheckpointAsync } from up.ml
 
-out = saveCheckpointAsync(sd, "/tmp/model.upgraph")
-print(out)
+func main() {
+    out = saveCheckpointAsync(sd, "/tmp/model.upgraph")
+    print(out)
+}
 ```
 
 ### `func flashMultiHeadAttention(q: Tensor, k: Tensor, v: Tensor, numHeads: int, causal: bool = false, blockSize: int = 32) -> Tensor`
@@ -6275,9 +6745,11 @@ Returns: Attention context Tensor of shape [seqLen, dModel].
 ```up
 import { flashMultiHeadAttention, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = flashMultiHeadAttention(x, x, x, 4, false, 32)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = flashMultiHeadAttention(x, x, x, 4, false, 32)
+    print(out)
+}
 ```
 
 ### `func Tensor.flashAttention(k: Tensor, v: Tensor, causal: bool = false, blockSize: int = 32) -> Tensor`
@@ -6296,9 +6768,11 @@ Returns: Attention context Tensor of shape [seqLen, headDim].
 ```up
 import { randn } from up.ml
 
-x = randn([2, 4], 42, true)
-y = x.flashAttention(x, x, false, 32)
-print(y)
+func main() {
+    x = randn([2, 4], 42, 0.5, true)
+    y = x.flashAttention(x, x, false, 32)
+    print(y.numel())
+}
 ```
 
 ## Reactive watch / .stream() Telemetry {#reactive}
@@ -6306,13 +6780,15 @@ print(y)
 Source: `src/reactive.up`. WatchScalar, MetricStream (.filter/.map/.ema/.windowMean/.takeEvery/.onNaN/.subscribe), and ReactiveTrainer.
 
 ```up
-import { WatchScalar, MetricStream } from up.ml
+import { watchScalar, MetricStream } from up.ml
 
-lossWatch = WatchScalar("train/loss", 1.5)
-stream = MetricStream("train/loss").ema(0.3)
-lossWatch.update(0.82)
-stream.push(1, 0.82)
-print("latest:", lossWatch.get())
+func main() {
+    lossWatch = watchScalar(1.5)
+    stream = MetricStream()
+    lossWatch.set(0.82)
+    stream.emit(0.82)
+    print("latest loss:", lossWatch.get())
+}
 ```
 
 ### `func mlIsNonFinite(v: float) -> bool`
@@ -6328,8 +6804,10 @@ Returns: True when v is NaN or infinite.
 ```up
 import { mlIsNonFinite } from up.ml
 
-out = mlIsNonFinite(0.5)
-print(out)
+func main() {
+    out = mlIsNonFinite(0.5)
+    print(out)
+}
 ```
 
 ### `class MetricCollector`
@@ -6339,9 +6817,11 @@ Sink collecting emitted scalar telemetry values from a MetricStream.
 ```up
 import { MetricCollector } from up.ml
 
-obj = MetricCollector()
-res = obj.count()
-print(res)
+func main() {
+    obj = MetricCollector()
+    res = obj.count()
+    print(res)
+}
 ```
 
 #### `MetricCollector.init()`
@@ -6367,8 +6847,10 @@ Composable reactive training telemetry stream supporting filter, map, ema, windo
 ```up
 import { MetricStream } from up.ml
 
-obj = MetricStream()
-obj.emit(0.5)
+func main() {
+    obj = MetricStream()
+    obj.emit(0.5)
+}
 ```
 
 #### `MetricStream.init()`
@@ -6476,9 +6958,11 @@ Parameters:
 ```up
 import { WatchScalar } from up.ml
 
-obj = WatchScalar(0.0)
-res = obj.get()
-print(res)
+func main() {
+    obj = WatchScalar(0.0)
+    res = obj.get()
+    print(res)
+}
 ```
 
 #### `WatchScalar.init(initVal: float = 0.0)`
@@ -6530,8 +7014,10 @@ Returns: Initialized WatchScalar.
 ```up
 import { watchScalar } from up.ml
 
-out = watchScalar(0.0)
-print(out)
+func main() {
+    out = watchScalar(0.0)
+    print(out)
+}
 ```
 
 ### `class ReactiveTrainer`
@@ -6541,8 +7027,10 @@ Reactive training loop orchestrator exposing watched loss, step, lr, and gradNor
 ```up
 import { ReactiveTrainer } from up.ml
 
-obj = ReactiveTrainer()
-obj.recordStep(4, 0.5, 0.001, 0.0)
+func main() {
+    obj = ReactiveTrainer()
+    obj.recordStep(4, 0.5, 0.001, 0.0)
+}
 ```
 
 #### `ReactiveTrainer.init()`
@@ -6594,13 +7082,15 @@ Returns: This ReactiveTrainer for chaining.
 Source: `src/context.up`. MlRuntime scoped noGradBlock/enableGrad/autocast contexts and up.num-compatible NdArrayView.
 
 ```up
-import { MlRuntime, randn } from up.ml
+import { MlRuntime, noGradBlock, randn } from up.ml
 
-rt = MlRuntime()
-x = randn([2, 4], 3, true)
-rt.noGradBlock {
-    y = x.mul(x)
-    print("inside noGradBlock requiresGrad:", y.requiresGrad)
+func main() {
+    rt = MlRuntime()
+    x = randn([2, 4], 3, 0.5, true)
+    noGradBlock(rt) { r =>
+        y = r.tensor(x.data, x.shape, false)
+        print("inside noGradBlock requiresGrad:", y.requiresGrad)
+    }
 }
 ```
 
@@ -6618,8 +7108,10 @@ Returns: Precision-rounded scalar value.
 ```up
 import { quantizeAutocast } from up.ml
 
-out = quantizeAutocast(0.5, "fp32")
-print(out)
+func main() {
+    out = quantizeAutocast(0.5, "fp32")
+    print(out)
+}
 ```
 
 ### `class MlRuntime`
@@ -6635,9 +7127,11 @@ Parameters:
 ```up
 import { MlRuntime, deviceCpu } from up.ml
 
-obj = MlRuntime(deviceCpu(), true, "fp32")
-res = obj.tensor([0.1, 0.2, 0.3, 0.4], [2, 4], false)
-print(res)
+func main() {
+    obj = MlRuntime(deviceCpu(), true, "fp32")
+    res = obj.tensor([0.1, 0.2, 0.3, 0.4], [2, 4], false)
+    print(res)
+}
 ```
 
 #### `MlRuntime.init(dev: Device = deviceCpu(), gradEnabled: bool = true, dtype: str = "fp32")`
@@ -6704,7 +7198,9 @@ Parameters:
 ```up
 import { enableGrad } from up.ml
 
-enableGrad()
+func main() {
+    enableGrad()
+}
 ```
 
 ### `func withDeviceBlock(rt: MlRuntime, dev: Device, body: func(MlRuntime) -> nil) -> nil`
@@ -6720,7 +7216,9 @@ Parameters:
 ```up
 import { withDeviceBlock } from up.ml
 
-withDeviceBlock()
+func main() {
+    withDeviceBlock()
+}
 ```
 
 ### `func autocast(rt: MlRuntime, dtype: str = "bf16", body: func(MlRuntime) -> nil) -> nil`
@@ -6736,7 +7234,9 @@ Parameters:
 ```up
 import { autocast } from up.ml
 
-autocast()
+func main() {
+    autocast()
+}
 ```
 
 ### `class NdArrayView`
@@ -6752,9 +7252,11 @@ Parameters:
 ```up
 import { NdArrayView } from up.ml
 
-obj = NdArrayView([0.1, 0.2, 0.3, 0.4], [2, 4], 0)
-res = obj.isContiguous()
-print(res)
+func main() {
+    obj = NdArrayView([0.1, 0.2, 0.3, 0.4], [2, 4], 0)
+    res = obj.isContiguous()
+    print(res)
+}
 ```
 
 #### `NdArrayView.init(data: List<float>, shape: List<int>, offset: int = 0)`
@@ -6786,15 +7288,17 @@ Source: `src/nn_modules.up`. Module, Sequential (trailing-block sequential { ...
 ```up
 import { Linear, LayerNorm, Dropout, Sequential, randn } from up.ml
 
-model = Sequential()
-_ = model.add(Linear(16, 32, true, 1).asModule())
-    .add(LayerNorm(32).asModule())
-    .add(Dropout(0.1, 2).asModule())
-    .add(Linear(32, 4, true, 3).asModule())
+func main() {
+    model = Sequential()
+    _ = model.add(Linear(16, 32, true, 1).asModule())
+        .add(LayerNorm(32).asModule())
+        .add(Dropout(0.1, 2).asModule())
+        .add(Linear(32, 4, true, 3).asModule())
 
-x = randn([2, 16], 42)
-logits = model.infer(x) # zero-overhead eval + inferenceScope
-print("logits shape:", logits.shape)
+    x = randn([2, 16], 42)
+    logits = model.infer(x)
+    print("logits numel:", logits.numel())
+}
 ```
 
 ### `class NamedParam`
@@ -6809,9 +7313,11 @@ Parameters:
 ```up
 import { NamedParam, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = NamedParam("demo", x)
-print(obj)
+func main() {
+    x = randn([2, 4], 1)
+    obj = NamedParam("demo", x)
+    print(obj)
+}
 ```
 
 #### `NamedParam.init(name: str, tensorVal: Tensor)`
@@ -6835,10 +7341,12 @@ Parameters:
 ```up
 import { Module, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = Module("demo", fwdFn)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = Module("demo", fwdFn)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `Module.init(name: str, fwdFn: (Tensor) -> Tensor, paramsFn: () -> List<Tensor>, namedFn: () -> List<NamedParam>, modeFn: (bool) -> nil`
@@ -6939,9 +7447,11 @@ Ordered container of child Modules.
 ```up
 import { ModuleList } from up.ml
 
-obj = ModuleList()
-res = obj.append(m)
-print(res)
+func main() {
+    obj = ModuleList()
+    res = obj.append(m)
+    print(res)
+}
 ```
 
 #### `ModuleList.init()`
@@ -7005,14 +7515,16 @@ Sequential pipeline container executing child Modules in order.
 ```up
 import { Sequential, Linear, LayerNorm, Dropout, randn } from up.ml
 
-net = Sequential()
-_ = net.add(Linear(8, 16, true, 1).asModule())
-    .add(LayerNorm(16).asModule())
-    .add(Dropout(0.1, 2).asModule())
-    .add(Linear(16, 2, true, 3).asModule())
+func main() {
+    net = Sequential()
+    _ = net.add(Linear(8, 16, true, 1).asModule())
+        .add(LayerNorm(16).asModule())
+        .add(Dropout(0.1, 2).asModule())
+        .add(Linear(16, 2, true, 3).asModule())
 
-logits = net.infer(randn([3, 8], 9))
-print("logits shape:", logits.shape)
+    logits = net.infer(randn([3, 8], 9))
+    print("logits numel:", logits.numel())
+}
 ```
 
 #### `Sequential.init()`
@@ -7129,8 +7641,10 @@ Returns: ReLU Module.
 ```up
 import { reluModule } from up.ml
 
-out = reluModule()
-print(out)
+func main() {
+    out = reluModule()
+    print(out)
+}
 ```
 
 ### `func geluModule() -> Module`
@@ -7142,8 +7656,10 @@ Returns: GELU Module.
 ```up
 import { geluModule } from up.ml
 
-out = geluModule()
-print(out)
+func main() {
+    out = geluModule()
+    print(out)
+}
 ```
 
 ### `func siluModule() -> Module`
@@ -7155,8 +7671,10 @@ Returns: SiLU Module.
 ```up
 import { siluModule } from up.ml
 
-out = siluModule()
-print(out)
+func main() {
+    out = siluModule()
+    print(out)
+}
 ```
 
 ### `func tanhModule() -> Module`
@@ -7168,8 +7686,10 @@ Returns: Tanh Module.
 ```up
 import { tanhModule } from up.ml
 
-out = tanhModule()
-print(out)
+func main() {
+    out = tanhModule()
+    print(out)
+}
 ```
 
 ### `func sigmoidModule() -> Module`
@@ -7181,8 +7701,10 @@ Returns: Sigmoid Module.
 ```up
 import { sigmoidModule } from up.ml
 
-out = sigmoidModule()
-print(out)
+func main() {
+    out = sigmoidModule()
+    print(out)
+}
 ```
 
 ### `class Linear`
@@ -7199,11 +7721,13 @@ Parameters:
 ```up
 import { Linear, randn } from up.ml
 
-fc = Linear(16, 8, true, 42)
-x = randn([4, 16], 1, true)
-y = fc.forward(x)
-y.sum().backward()
-print("y shape:", y.shape, "weight grad len:", len(fc.weight.grad))
+func main() {
+    fc = Linear(16, 8, true, 42)
+    x = randn([4, 16], 1, 0.5, true)
+    y = fc.forward(x)
+    y.sum().backward()
+    print("y numel:", y.numel(), "weight grad len:", len(fc.weight.grad))
+}
 ```
 
 #### `Linear.init(inFeatures: int, outFeatures: int, bias: bool = true, seed: int = 42)`
@@ -7257,10 +7781,12 @@ Parameters:
 ```up
 import { LayerNorm, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = LayerNorm(4, 1e-5)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = LayerNorm(4, 1e-5)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `LayerNorm.init(normalizedShape: int, eps: float = 1e-5)`
@@ -7312,10 +7838,12 @@ Parameters:
 ```up
 import { RMSNorm, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = RMSNorm(8, 1e-5)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = RMSNorm(8, 1e-5)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `RMSNorm.init(dim: int, eps: float = 1e-5)`
@@ -7368,10 +7896,12 @@ Parameters:
 ```up
 import { GroupNorm, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = GroupNorm(32, 4, 1e-5)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = GroupNorm(32, 4, 1e-5)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `GroupNorm.init(numGroups: int, numChannels: int, eps: float = 1e-5)`
@@ -7425,10 +7955,12 @@ Parameters:
 ```up
 import { BatchNorm1d, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = BatchNorm1d(4, 1e-5, 0.1)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = BatchNorm1d(4, 1e-5, 0.1)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `BatchNorm1d.init(numFeatures: int, eps: float = 1e-5, momentum: float = 0.1)`
@@ -7482,10 +8014,12 @@ Parameters:
 ```up
 import { BatchNorm2d, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = BatchNorm2d(4, 1e-5, 0.1)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = BatchNorm2d(4, 1e-5, 0.1)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `BatchNorm2d.init(numFeatures: int, eps: float = 1e-5, momentum: float = 0.1)`
@@ -7538,10 +8072,12 @@ Parameters:
 ```up
 import { Dropout, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = Dropout(0.1, 42)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = Dropout(0.1, 42)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `Dropout.init(p: float = 0.1, seed: int = 42)`
@@ -7582,9 +8118,11 @@ Parameters:
 ```up
 import { Embedding } from up.ml
 
-obj = Embedding(8, 8, 42)
-res = obj.forwardIds([1, 2, 3, 4])
-print(res)
+func main() {
+    obj = Embedding(8, 8, 42)
+    res = obj.forwardIds([1, 2, 3, 4])
+    print(res)
+}
 ```
 
 #### `Embedding.init(numEmbeddings: int, embeddingDim: int, seed: int = 42)`
@@ -7647,10 +8185,12 @@ Parameters:
 ```up
 import { Flatten, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = Flatten(1, -1)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = Flatten(1, -1)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `Flatten.init(startDim: int = 1, endDim: int = -1)`
@@ -7689,10 +8229,12 @@ Parameters:
 ```up
 import { Residual, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = Residual(inner)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = Residual(inner)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `Residual.init(inner: Module)`
@@ -7738,12 +8280,14 @@ Source: `src/nn_conv.up`. Conv1d, Conv2d, ConvTranspose2d, MaxPool2d, AvgPool2d,
 ```up
 import { Conv2d, MaxPool2d, AdaptiveAvgPool2d, randn } from up.ml
 
-conv = Conv2d(1, 8, 3, 1, 1, true, 42)
-pool = MaxPool2d(2, 2, 0)
-gap = AdaptiveAvgPool2d(1, 1)
-x = randn([2, 1, 16, 16], 7, true)
-y = gap.forward(pool.forward(conv.forward(x)))
-print("CNN feature shape:", y.shape)
+func main() {
+    conv = Conv2d(1, 8, 3, 1, 1, true, 42)
+    pool = MaxPool2d(2, 2)
+    gap = AdaptiveAvgPool2d(1, 1)
+    x = randn([2, 1, 16, 16], 7, 0.5, true)
+    y = gap.forward(pool.forward(conv.forward(x)))
+    print("CNN feature numel:", y.numel())
+}
 ```
 
 ### `class Conv1d`
@@ -7763,10 +8307,12 @@ Parameters:
 ```up
 import { Conv1d, randn } from up.ml
 
-conv = Conv1d(8, 16, 3, 1, 1, true, 42)
-seq = randn([2, 8, 32], 5, true)
-out = conv.forward(seq)
-print("Conv1d out:", out.shape) # [2, 16, 32]
+func main() {
+    conv = Conv1d(8, 16, 3, 1, 1, true, 42)
+    seq = randn([2, 8, 16], 5, 0.5, true)
+    out = conv.forward(seq)
+    print("Conv1d out numel:", out.numel())
+}
 ```
 
 #### `Conv1d.init(inChannels: int, outChannels: int, kernelSize: int, stride: int = 1, padding: int = 0, bias: bool = true, seed: int = 42)`
@@ -7828,10 +8374,12 @@ Parameters:
 ```up
 import { Conv2d, randn } from up.ml
 
-conv = Conv2d(3, 16, 3, 1, 1, true, 42)
-img = randn([2, 3, 28, 28], 7, true)
-feat = conv.forward(img)
-print("feature map shape:", feat.shape) # [2, 16, 28, 28]
+func main() {
+    conv = Conv2d(3, 8, 3, 1, 1, true, 42)
+    img = randn([1, 3, 12, 12], 7, 0.5, true)
+    feat = conv.forward(img)
+    print("feature map numel:", feat.numel())
+}
 ```
 
 #### `Conv2d.init(inChannels: int, outChannels: int, kernelSize: int, stride: int = 1, padding: int = 0, bias: bool = true, seed: int = 42)`
@@ -7893,10 +8441,12 @@ Parameters:
 ```up
 import { ConvTranspose2d, randn } from up.ml
 
-up = ConvTranspose2d(16, 8, 4, 2, 1, true, 42)
-feat = randn([1, 16, 7, 7], 3, true)
-out = up.forward(feat)
-print("upsampled shape:", out.shape) # [1, 8, 14, 14]
+func main() {
+    deconv = ConvTranspose2d(8, 4, 4, 2, 1, true, 42)
+    feat = randn([1, 8, 6, 6], 3, 0.5, true)
+    out = deconv.forward(feat)
+    print("upsampled numel:", out.numel())
+}
 ```
 
 #### `ConvTranspose2d.init(inChannels: int, outChannels: int, kernelSize: int, stride: int = 1, padding: int = 0, bias: bool = true, seed: int = 42)`
@@ -7953,10 +8503,12 @@ Parameters:
 ```up
 import { MaxPool2d, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = MaxPool2d(3, 0)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = MaxPool2d(3, 0)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `MaxPool2d.init(kernelSize: int, stride: int = 0)`
@@ -7996,10 +8548,12 @@ Parameters:
 ```up
 import { AvgPool2d, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = AvgPool2d(3, 0)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = AvgPool2d(3, 0)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `AvgPool2d.init(kernelSize: int, stride: int = 0)`
@@ -8039,10 +8593,12 @@ Parameters:
 ```up
 import { AdaptiveAvgPool2d, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = AdaptiveAvgPool2d(8, 8)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = AdaptiveAvgPool2d(8, 8)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `AdaptiveAvgPool2d.init(outH: int, outW: int)`
@@ -8075,12 +8631,14 @@ Returns: Module view.
 Source: `src/nn_transformer.up`. RoPE, ScaledDotProductAttention (standard + tiled FlashAttention path), MultiheadAttention, SwiGLU, TransformerEncoderLayer, TransformerDecoderLayer, LSTM, and GRU.
 
 ```up
-import { MultiheadAttention, SwiGLU, TransformerEncoderLayer, randn } from up.ml
+import { TransformerEncoderLayer, randn } from up.ml
 
-enc = TransformerEncoderLayer(32, 4, 64, 0.0, 42)
-x = randn([2, 8, 32], 11, true)
-out = enc.forward(x)
-print("TransformerEncoderLayer out:", out.shape)
+func main() {
+    enc = TransformerEncoderLayer(32, 4, 64, 0.0, 42)
+    x = randn([2, 8, 32], 11, 0.4, true)
+    out = enc.forward(x)
+    print("TransformerEncoderLayer numel:", out.numel())
+}
 ```
 
 ### `class RoPE`
@@ -8096,10 +8654,12 @@ Parameters:
 ```up
 import { RoPE, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = RoPE(8, 2048, 10000.0)
-res = obj.forward(x, 0)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = RoPE(8, 2048, 10000.0)
+    res = obj.forward(x, 0)
+    print(res)
+}
 ```
 
 #### `RoPE.init(headDim: int, maxSeqLen: int = 2048, theta: float = 10000.0)`
@@ -8136,10 +8696,12 @@ Parameters:
 ```up
 import { ScaledDotProductAttention, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = ScaledDotProductAttention(false, 16, 0.0)
-res = obj.forward(x, x, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = ScaledDotProductAttention(false, 16, 0.0)
+    res = obj.forward(x, x, x)
+    print(res)
+}
 ```
 
 #### `ScaledDotProductAttention.init(causal: bool = false, blockSize: int = 16, dropoutP: float = 0.0)`
@@ -8191,10 +8753,12 @@ Parameters:
 ```up
 import { MultiheadAttention, randn } from up.ml
 
-mha = MultiheadAttention(32, 4, 42)
-x = randn([2, 8, 32], 1, true)
-out = mha.forward(x, x, x, true)
-print("MHA out:", out.shape)
+func main() {
+    mha = MultiheadAttention(32, 4, 0.0, true, 42)
+    x = randn([2, 8, 32], 1, 0.4, true)
+    out = mha.forward(x)
+    print("MHA out numel:", out.numel())
+}
 ```
 
 #### `MultiheadAttention.init(embedDim: int, numHeads: int, dropout: float = 0.0, causal: bool = false, seed: int = 42)`
@@ -8262,10 +8826,12 @@ Parameters:
 ```up
 import { SwiGLU, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = SwiGLU(8, 8, 42)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = SwiGLU(8, 8, 42)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `SwiGLU.init(inDim: int, hiddenDim: int, seed: int = 42)`
@@ -8321,10 +8887,12 @@ Parameters:
 ```up
 import { TransformerEncoderLayer, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = TransformerEncoderLayer(4, 4, 8, 0.0, 42)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = TransformerEncoderLayer(4, 4, 8, 0.0, 42)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `TransformerEncoderLayer.init(dModel: int, nHead: int, dimFeedforward: int, dropout: float = 0.0, seed: int = 42)`
@@ -8382,10 +8950,12 @@ Parameters:
 ```up
 import { TransformerDecoderLayer, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = TransformerDecoderLayer(4, 4, 8, 0.0, 42)
-res = obj.forwardWithMemory(x, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = TransformerDecoderLayer(4, 4, 8, 0.0, 42)
+    res = obj.forwardWithMemory(x, x)
+    print(res)
+}
 ```
 
 #### `TransformerDecoderLayer.init(dModel: int, nHead: int, dimFeedforward: int, dropout: float = 0.0, seed: int = 42)`
@@ -8452,10 +9022,12 @@ Parameters:
 ```up
 import { LSTM, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = LSTM(8, 8, 42)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = LSTM(8, 8, 42)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `LSTM.init(inputSize: int, hiddenSize: int, seed: int = 42)`
@@ -8509,10 +9081,12 @@ Parameters:
 ```up
 import { GRU, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = GRU(8, 8, 42)
-res = obj.forward(x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = GRU(8, 8, 42)
+    res = obj.forward(x)
+    print(res)
+}
 ```
 
 #### `GRU.init(inputSize: int, hiddenSize: int, seed: int = 42)`
@@ -8558,13 +9132,15 @@ Returns: Module view.
 Source: `src/losses_v2.up`. CrossEntropyLoss (label smoothing + ignoreIndex), BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, FocalLoss, CTCLoss, CosineEmbeddingLoss, and InfoNCELoss.
 
 ```up
-import { randn, CrossEntropyLoss, FocalLoss, HuberLoss } from up.ml
+import { randn, CrossEntropyLoss, FocalLoss } from up.ml
 
-logits = randn([4, 5], 12, true)
-targets = [0, 2, 4, 1]
-ce = CrossEntropyLoss(0.05)
-focal = FocalLoss(2.0, 0.25)
-print("CE:", ce.forward(logits, targets).item(), "Focal:", focal.forward(logits, targets).item())
+func main() {
+    logits = randn([4, 5], 12, 0.5, true)
+    targets = [0, 2, 4, 1]
+    ce = CrossEntropyLoss(0.05)
+    focal = FocalLoss(2.0, 0.25)
+    print("CE:", ce.forward(logits, targets).item(), "Focal:", focal.forward(logits, targets).item())
+}
 ```
 
 ### `class CrossEntropyLoss`
@@ -8579,11 +9155,13 @@ Parameters:
 ```up
 import { CrossEntropyLoss, randn } from up.ml
 
-criterion = CrossEntropyLoss(0.1) # label smoothing = 0.1
-logits = randn([4, 10], 7, true)
-loss = criterion.forward(logits, [3, 0, 9, 2])
-loss.backward()
-print("CE loss:", loss.item())
+func main() {
+    criterion = CrossEntropyLoss(0.1)
+    logits = randn([4, 10], 7, 0.5, true)
+    loss = criterion.forward(logits, [3, 0, 9, 2])
+    loss.backward()
+    print("CE loss:", loss.item())
+}
 ```
 
 #### `CrossEntropyLoss.init(labelSmoothing: float = 0.0, ignoreIndex: int = -100)`
@@ -8613,10 +9191,12 @@ Numerically stable Binary Cross-Entropy with Logits Loss.
 ```up
 import { BCEWithLogitsLoss, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = BCEWithLogitsLoss()
-res = obj.forward(x, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = BCEWithLogitsLoss()
+    res = obj.forward(x, x)
+    print(res)
+}
 ```
 
 #### `BCEWithLogitsLoss.init()`
@@ -8641,10 +9221,12 @@ Mean Squared Error loss criterion.
 ```up
 import { MSELoss, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = MSELoss()
-res = obj.forward(x, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = MSELoss()
+    res = obj.forward(x, x)
+    print(res)
+}
 ```
 
 #### `MSELoss.init()`
@@ -8669,10 +9251,12 @@ Mean Absolute Error (L1) loss criterion.
 ```up
 import { L1Loss, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = L1Loss()
-res = obj.forward(x, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = L1Loss()
+    res = obj.forward(x, x)
+    print(res)
+}
 ```
 
 #### `L1Loss.init()`
@@ -8701,10 +9285,12 @@ Parameters:
 ```up
 import { SmoothL1Loss, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = SmoothL1Loss(1.0)
-res = obj.forward(x, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = SmoothL1Loss(1.0)
+    res = obj.forward(x, x)
+    print(res)
+}
 ```
 
 #### `SmoothL1Loss.init(beta: float = 1.0)`
@@ -8737,10 +9323,12 @@ Parameters:
 ```up
 import { HuberLoss, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = HuberLoss(1.0)
-res = obj.forward(x, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = HuberLoss(1.0)
+    res = obj.forward(x, x)
+    print(res)
+}
 ```
 
 #### `HuberLoss.init(delta: float = 1.0)`
@@ -8769,10 +9357,12 @@ Kullback-Leibler Divergence loss KL(targetProbs || exp(logProbs)) (batch mean re
 ```up
 import { KLDivLoss, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = KLDivLoss()
-res = obj.forward(bias, bias)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = KLDivLoss()
+    res = obj.forward(bias, bias)
+    print(res)
+}
 ```
 
 #### `KLDivLoss.init()`
@@ -8801,10 +9391,12 @@ Parameters:
 ```up
 import { CosineEmbeddingLoss, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = CosineEmbeddingLoss(0.0)
-res = obj.forward(x, x, [1, 2, 3, 4])
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = CosineEmbeddingLoss(0.0)
+    res = obj.forward(x, x, [1, 2, 3, 4])
+    print(res)
+}
 ```
 
 #### `CosineEmbeddingLoss.init(margin: float = 0.0)`
@@ -8838,10 +9430,12 @@ Parameters:
 ```up
 import { InfoNCELoss, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = InfoNCELoss(0.07)
-res = obj.forward(x, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = InfoNCELoss(0.07)
+    res = obj.forward(x, x)
+    print(res)
+}
 ```
 
 #### `InfoNCELoss.init(temperature: float = 0.07)`
@@ -8875,11 +9469,13 @@ Parameters:
 ```up
 import { FocalLoss, randn } from up.ml
 
-criterion = FocalLoss(2.0, 0.25)
-logits = randn([4, 5], 11, true)
-loss = criterion.forward(logits, [0, 1, 4, 2])
-loss.backward()
-print("Focal loss:", loss.item())
+func main() {
+    criterion = FocalLoss(2.0, 0.25)
+    logits = randn([4, 5], 11, 0.5, true)
+    loss = criterion.forward(logits, [0, 1, 4, 2])
+    loss.backward()
+    print("Focal loss:", loss.item())
+}
 ```
 
 #### `FocalLoss.init(alpha: float = 1.0, gamma: float = 2.0)`
@@ -8916,8 +9512,10 @@ Returns: log(exp(a) + exp(b)) without overflow or NaN.
 ```up
 import { mlCtcLogAdd } from up.ml
 
-out = mlCtcLogAdd(0.5, 0.5)
-print(out)
+func main() {
+    out = mlCtcLogAdd(0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `class CTCLoss`
@@ -8932,11 +9530,13 @@ Parameters:
 ```up
 import { CTCLoss, randn } from up.ml
 
-ctc = CTCLoss(0) # blank index = 0
-logProbs = randn([6, 1, 5], 4, true).logSoftmax(-1)
-loss = ctc.forward(logProbs, [1, 2, 3], [6], [3])
-loss.backward()
-print("CTC loss:", loss.item())
+func main() {
+    ctc = CTCLoss(0)
+    logProbs = randn([6, 1, 5], 4, 0.5, true).logSoftmax(-1)
+    loss = ctc.forward(logProbs, [[1, 2, 3]])
+    loss.backward()
+    print("CTC loss:", loss.item())
+}
 ```
 
 #### `CTCLoss.init(blank: int = 0, zeroInfinity: bool = true)`
@@ -8964,14 +9564,14 @@ Returns: Scalar [1] CTC loss Tensor with full exact reverse-mode autograd.
 Source: `src/dataloader.up`. PyTorch-style Dataset, IterableDataset, DistributedSampler, custom collateFn, and multi-worker upflow BatchDataLoader.
 
 ```up
-import { randn, datasetFromTensors, BatchDataLoader, DistributedSampler } from up.ml
+import { randn, datasetFromTensors, BatchDataLoader } from up.ml
 
-x = randn([32, 8], 1)
-y = randn([32, 1], 2)
-ds = datasetFromTensors(x, y)
-loader = BatchDataLoader(ds, 8, true, false, 42, 2)
-batches = loader.collectEpoch(0)
-print("epoch batches:", len(batches), "batch0 x:", batches[0].inputs.shape)
+func main() {
+    ds = datasetFromTensors(randn([32, 8], 1), randn([32, 1], 2))
+    loader = BatchDataLoader(ds, 8, true, false, 1, 42)
+    loader.prepareEpoch()
+    print("epoch batches:", loader.numBatches())
+}
 ```
 
 ### `class DataSample`
@@ -8987,9 +9587,11 @@ Parameters:
 ```up
 import { DataSample, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = DataSample(x, x, -1)
-print(obj)
+func main() {
+    x = randn([2, 4], 1)
+    obj = DataSample(x, x, -1)
+    print(obj)
+}
 ```
 
 #### `DataSample.init(features: Tensor, target: Tensor, index: int = -1)`
@@ -9015,10 +9617,12 @@ Parameters:
 ```up
 import { DataBatch, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = DataBatch(x, x, [1, 2, 3, 4])
-res = obj.batchSize()
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    obj = DataBatch(x, x, [1, 2, 3, 4])
+    res = obj.batchSize()
+    print(res)
+}
 ```
 
 #### `DataBatch.init(features: Tensor, targets: Tensor, indices: List<int>)`
@@ -9049,9 +9653,11 @@ Parameters:
 ```up
 import { Dataset } from up.ml
 
-obj = Dataset()
-res = obj.length()
-print(res)
+func main() {
+    obj = Dataset()
+    res = obj.length()
+    print(res)
+}
 ```
 
 #### `Dataset.init(numItems: int, getter: (int) -> DataSample)`
@@ -9103,9 +9709,11 @@ Returns: Tensor-backed Dataset of length N.
 ```up
 import { datasetFromTensors, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = datasetFromTensors(x, x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = datasetFromTensors(x, x)
+    print(out)
+}
 ```
 
 ### `class IterableDataset`
@@ -9119,9 +9727,11 @@ Parameters:
 ```up
 import { IterableDataset } from up.ml
 
-obj = IterableDataset()
-res = obj.collectShard(0, 1)
-print(res)
+func main() {
+    obj = IterableDataset()
+    res = obj.collectShard(0, 1)
+    print(res)
+}
 ```
 
 #### `IterableDataset.init(streamFn: (int, int) -> List<DataSample>)`
@@ -9159,8 +9769,10 @@ Parameters:
 ```up
 import { DistributedSampler } from up.ml
 
-obj = DistributedSampler(4, 4, 4, true, false, 42)
-obj.setEpoch(10)
+func main() {
+    obj = DistributedSampler(4, 4, 4, true, false, 42)
+    obj.setEpoch(10)
+}
 ```
 
 #### `DistributedSampler.init(numSamples: int, worldSize: int, rank: int, shuffle: bool = true, dropLast: bool = false, seed: int = 42)`
@@ -9203,8 +9815,10 @@ Returns: Collated DataBatch.
 ```up
 import { defaultCollate } from up.ml
 
-out = defaultCollate([])
-print(out)
+func main() {
+    out = defaultCollate([])
+    print(out)
+}
 ```
 
 ### `func mlLoaderStageWorker(pSrcX: Ptr, pSrcY: Ptr, pIdx: Ptr, pDstX: Ptr, pDstY: Ptr, startIdx: int, count: int, featDim: int, targetDim: int) -> int`
@@ -9228,8 +9842,10 @@ Returns: Number of samples staged by this worker.
 ```up
 import { mlLoaderStageWorker } from up.ml
 
-out = mlLoaderStageWorker(bufPtr, bufPtr, bufPtr, bufPtr, bufPtr, 4, 4, 8, 8)
-print(out)
+func main() {
+    out = mlLoaderStageWorker(bufPtr, bufPtr, bufPtr, bufPtr, bufPtr, 4, 4, 8, 8)
+    print(out)
+}
 ```
 
 ### `class BatchDataLoader`
@@ -9249,10 +9865,11 @@ Parameters:
 ```up
 import { randn, datasetFromTensors, BatchDataLoader } from up.ml
 
-ds = datasetFromTensors(randn([40, 12], 1), randn([40, 2], 2))
-loader = BatchDataLoader(ds, 8, true, true, 42, 2)
-for batch in loader.collectEpoch(0) {
-    print("batch X:", batch.inputs.shape, "Y:", batch.targets.shape)
+func main() {
+    ds = datasetFromTensors(randn([40, 12], 1), randn([40, 2], 2))
+    loader = BatchDataLoader(ds, 8, true, true, 1, 42)
+    loader.prepareEpoch()
+    print("batches:", loader.numBatches(), "hasNext:", loader.hasNext())
 }
 ```
 
@@ -9323,7 +9940,9 @@ Returns: Ready-to-iterate BatchDataLoader.
 ```up
 import { iterableDataLoader } from up.ml
 
-iterableDataLoader()
+func main() {
+    iterableDataLoader()
+}
 ```
 
 ## Mixed Precision (AMP), Checkpointing & GradAccum {#amp}
@@ -9331,15 +9950,16 @@ iterableDataLoader()
 Source: `src/amp.up`. FP16/BF16 Tensor casting, AmpGradScaler with dynamic loss scaling and NaN/Inf skip, activation-recomputing gradCheckpoint, and DynamicGradAccumulator.
 
 ```up
-import { randn, castTensorFp16, AmpGradScaler, gradCheckpoint, Linear } from up.ml
+import { Tensor, randn, castTensorFp16, AmpGradScaler, gradCheckpoint, Linear } from up.ml
 
-layer = Linear(8, 8, true, 1)
-x = randn([4, 8], 2, true)
-y = gradCheckpoint([x]) { ins => layer.forward(ins[0]).relu() }
-scaler = AmpGradScaler(1024.0, 2.0, 0.5, 100)
-scaledLoss = scaler.scale(y.sum())
-scaledLoss.backward()
-print("fp16 cast shape:", castTensorFp16(y).shape, "scaler:", scaler.getScale())
+func main() {
+    layer = Linear(8, 8, true, 1)
+    x = randn([4, 8], 2, 0.5, true)
+    y = gradCheckpoint(func(t: Tensor) -> Tensor { return layer.forward(t).relu() }, x)
+    scaler = AmpGradScaler(1024.0, 2.0, 0.5, 100, true)
+    scaler.scaleLoss(y.sum()).backward()
+    print("fp16 numel:", castTensorFp16(y).numel(), "unscaled ok:", scaler.unscale(layer.parameters()))
+}
 ```
 
 ### `func castTensorFp16(x: Tensor) -> Tensor`
@@ -9355,9 +9975,11 @@ Returns: Tensor rounded to FP16 precision with dtype="fp16".
 ```up
 import { castTensorFp16, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = castTensorFp16(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = castTensorFp16(x)
+    print(out)
+}
 ```
 
 ### `func castTensorBf16(x: Tensor) -> Tensor`
@@ -9373,9 +9995,11 @@ Returns: Tensor rounded to BF16 precision with dtype="bf16".
 ```up
 import { castTensorBf16, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = castTensorBf16(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = castTensorBf16(x)
+    print(out)
+}
 ```
 
 ### `class AmpGradScaler`
@@ -9393,15 +10017,17 @@ Parameters:
 ```up
 import { Linear, AdamW, AmpGradScaler, randn } from up.ml
 
-fc = Linear(8, 4, true, 1)
-opt = AdamW(fc.parameters(), 1e-3, 0.9, 0.999, 1e-8, 0.01)
-scaler = AmpGradScaler(512.0, 2.0, 0.5, 50)
-loss = fc.forward(randn([4, 8], 2)).sum()
-opt.zeroGrad()
-scaler.scale(loss).backward()
-stepped = scaler.stepAdamW(opt, fc.parameters())
-scaler.update()
-print("stepped:", stepped, "new scale:", scaler.getScale())
+func main() {
+    fc = Linear(8, 4, true, 1)
+    opt = AdamW(fc.parameters(), 1e-3, 0.9, 0.999, 1e-8, 0.01)
+    scaler = AmpGradScaler(512.0, 2.0, 0.5, 50, true)
+    loss = fc.forward(randn([4, 8], 2)).sum()
+    opt.zeroGrad()
+    scaler.scaleLoss(loss).backward()
+    stepped = scaler.step(fc.parameters(), func() { opt.step() })
+    scaler.update(stepped)
+    print("stepped:", stepped)
+}
 ```
 
 #### `AmpGradScaler.init(initScale: float = 65536.0, growthFactor: float = 2.0, backoffFactor: float = 0.5, growthInterval: int = 2000, enabled: bool = true)`
@@ -9467,13 +10093,15 @@ Parameters:
 Returns: Output Tensor linked to x via a recomputing DynOp.Checkpoint node.
 
 ```up
-import { Linear, gradCheckpoint, randn } from up.ml
+import { Tensor, Linear, gradCheckpoint, randn } from up.ml
 
-fc = Linear(8, 8, true, 1)
-x = randn([4, 8], 2, true)
-y = gradCheckpoint([x]) { ins => fc.forward(ins[0]).relu() }
-y.sum().backward()
-print("recomputed grad norm:", len(x.grad))
+func main() {
+    fc = Linear(8, 8, true, 1)
+    x = randn([4, 8], 2, 0.5, true)
+    y = gradCheckpoint(func(t: Tensor) -> Tensor { return fc.forward(t).relu() }, x)
+    y.sum().backward()
+    print("recomputed grad len:", len(x.grad))
+}
 ```
 
 ### `func mlCheckpointModuleRange(modules: List<Module>, startIdx: int, endIdx: int, x: Tensor) -> Tensor`
@@ -9492,9 +10120,11 @@ Returns: Checkpointed segment output Tensor.
 ```up
 import { mlCheckpointModuleRange, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = mlCheckpointModuleRange([], 4, 4, x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = mlCheckpointModuleRange([], 4, 4, x)
+    print(out)
+}
 ```
 
 ### `func gradCheckpointSequential(modules: List<Module>, x: Tensor, segments: int = 2) -> Tensor`
@@ -9512,9 +10142,11 @@ Returns: Output Tensor after executing all modules with segment-level gradient c
 ```up
 import { gradCheckpointSequential, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = gradCheckpointSequential([], x, 2)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = gradCheckpointSequential([], x, 2)
+    print(out)
+}
 ```
 
 ### `class DynamicGradAccumulator`
@@ -9529,8 +10161,10 @@ Parameters:
 ```up
 import { DynamicGradAccumulator } from up.ml
 
-obj = DynamicGradAccumulator([x], 4)
-obj.zeroBuffers()
+func main() {
+    obj = DynamicGradAccumulator([x], 4)
+    obj.zeroBuffers()
+}
 ```
 
 #### `DynamicGradAccumulator.init(params: List<Tensor>, accumSteps: int = 4)`
@@ -9561,14 +10195,15 @@ Returns: True when an optimizer step should now be performed.
 Source: `src/quant.up`. INT8 per-tensor/per-channel PTQ, packed INT4/Q4_0 block quantization (group 32/128), dynamic activation quantization, GGUF/Safetensors integration, cosine similarity, SQNR, and perplexity metrics.
 
 ```up
-import { randn, quantizeInt8PerChannel, quantizeQ40, evaluateQuantizationQuality } from up.ml
+import { randn, quantizeInt8PerChannel, quantizeQ40, cosineSimilarityVec } from up.ml
 
-w = randn([16, 32], 42)
-x = randn([4, 32], 7)
-q8 = quantizeInt8PerChannel(w)
-q4 = quantizeQ40(w, 32)
-report = evaluateQuantizationQuality(w, q8.dequantize())
-print("INT8 cosine sim:", report.cosineSimilarity, "SQNR dB:", report.sqnrDb, "Q4 blocks:", len(q4.scales))
+func main() {
+    w = randn([16, 32], 42, 0.5, false)
+    q8 = quantizeInt8PerChannel(w.data, 16, 32)
+    q4 = quantizeQ40(w.data, [16, 32], 32)
+    sim = cosineSimilarityVec(w.data, q8.dequantize())
+    print("INT8 cosine sim:", sim, "Q4 blocks:", len(q4.scales))
+}
 ```
 
 ### `class QuantizedTensorInt8`
@@ -9585,9 +10220,11 @@ Parameters:
 ```up
 import { QuantizedTensorInt8 } from up.ml
 
-obj = QuantizedTensorInt8([2, 4], false, [0.1, 0.2, 0.3, 0.4], rawBytes)
-res = obj.dequantize()
-print(res)
+func main() {
+    obj = QuantizedTensorInt8([2, 4], false, [0.1, 0.2, 0.3, 0.4], rawBytes)
+    res = obj.dequantize()
+    print(res)
+}
 ```
 
 #### `QuantizedTensorInt8.init(shape: List<int>, perChannel: bool, scales: List<float>, qBytes: Bytes)`
@@ -9627,8 +10264,10 @@ Returns: QuantizedTensorInt8 with perChannel=false.
 ```up
 import { quantizeInt8PerTensor } from up.ml
 
-out = quantizeInt8PerTensor([0.1, 0.2, 0.3, 0.4], [2, 4])
-print(out)
+func main() {
+    out = quantizeInt8PerTensor([0.1, 0.2, 0.3, 0.4], [2, 4])
+    print(out)
+}
 ```
 
 ### `func quantizeInt8PerChannel(values: List<float>, outDim: int, inDim: int) -> QuantizedTensorInt8`
@@ -9646,11 +10285,13 @@ Returns: QuantizedTensorInt8 with perChannel=true and outDim scales.
 ```up
 import { randn, quantizeInt8PerChannel, int8LinearForward } from up.ml
 
-w = randn([16, 32], 42)
-x = randn([4, 32], 7)
-qw = quantizeInt8PerChannel(w)
-y = int8LinearForward(x, qw, listFill(16, 0.0), false)
-print("INT8 output shape:", y.shape)
+func main() {
+    w = randn([16, 32], 42, 0.5, false)
+    x = listFill(32, 0.25)
+    qw = quantizeInt8PerChannel(w.data, 16, 32)
+    y = int8LinearForward(qw, x)
+    print("INT8 output len:", len(y))
+}
 ```
 
 ### `func int8LinearForward(qw: QuantizedTensorInt8, x: List<float>) -> List<float>`
@@ -9667,8 +10308,10 @@ Returns: Output vector of length outDim.
 ```up
 import { int8LinearForward } from up.ml
 
-out = int8LinearForward(qw, [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = int8LinearForward(qw, [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `class QuantizedQ4Block`
@@ -9685,9 +10328,11 @@ Parameters:
 ```up
 import { QuantizedQ4Block } from up.ml
 
-obj = QuantizedQ4Block([2, 4], 32, [0.1, 0.2, 0.3, 0.4], rawBytes)
-res = obj.dequantize()
-print(res)
+func main() {
+    obj = QuantizedQ4Block([2, 4], 32, [0.1, 0.2, 0.3, 0.4], rawBytes)
+    res = obj.dequantize()
+    print(res)
+}
 ```
 
 #### `QuantizedQ4Block.init(shape: List<int>, groupSize: int, scales: List<float>, packedNibbles: Bytes)`
@@ -9738,10 +10383,12 @@ Returns: Packed QuantizedQ4Block.
 ```up
 import { randn, quantizeQ40 } from up.ml
 
-w = randn([16, 64], 42)
-q4 = quantizeQ40(w, 32)
-approx = q4.dequantize()
-print("Q4_0 packed bytes:", len(q4.packed), "restored shape:", approx.shape)
+func main() {
+    w = randn([16, 64], 42, 0.5, false)
+    q4 = quantizeQ40(w.data, [16, 64], 32)
+    approx = q4.dequantize()
+    print("Q4_0 scales:", len(q4.scales), "restored len:", len(approx))
+}
 ```
 
 ### `class DynamicQuantLinear`
@@ -9760,9 +10407,11 @@ Parameters:
 ```up
 import { DynamicQuantLinear } from up.ml
 
-obj = DynamicQuantLinear([0.1, 0.2, 0.3, 0.4], 8, 8, "int8", 32, List<float>())
-res = obj.forwardVec([0.1, 0.2, 0.3, 0.4])
-print(res)
+func main() {
+    obj = DynamicQuantLinear([0.1, 0.2, 0.3, 0.4], 8, 8, "int8", 32, List<float>())
+    res = obj.forwardVec([0.1, 0.2, 0.3, 0.4])
+    print(res)
+}
 ```
 
 #### `DynamicQuantLinear.init(weights: List<float>, outDim: int, inDim: int, mode: str = "int8", groupSize: int = 32, bias: List<float> = List<float>())`
@@ -9803,8 +10452,10 @@ Returns: QuantizedTensorInt8.
 ```up
 import { quantizeSafetensorsWeightInt8 } from up.ml
 
-out = quantizeSafetensorsWeightInt8(sf, "demo", true)
-print(out)
+func main() {
+    out = quantizeSafetensorsWeightInt8(sf, "demo", true)
+    print(out)
+}
 ```
 
 ### `func quantizeSafetensorsWeightQ4(sf: SafetensorsFile, name: str, groupSize: int = 32) -> QuantizedQ4Block`
@@ -9822,8 +10473,10 @@ Returns: QuantizedQ4Block.
 ```up
 import { quantizeSafetensorsWeightQ4 } from up.ml
 
-out = quantizeSafetensorsWeightQ4(sf, "demo", 32)
-print(out)
+func main() {
+    out = quantizeSafetensorsWeightQ4(sf, "demo", 32)
+    print(out)
+}
 ```
 
 ### `func buildGgufQ4Bytes(shape: List<int>, weights: List<float>, groupSize: int = 32) -> Bytes`
@@ -9841,8 +10494,10 @@ Returns: Raw GGUF bytes with valid GGUF magic header + Q4_0 metadata and packed 
 ```up
 import { buildGgufQ4Bytes } from up.ml
 
-out = buildGgufQ4Bytes([2, 4], [0.1, 0.2, 0.3, 0.4], 32)
-print(out)
+func main() {
+    out = buildGgufQ4Bytes([2, 4], [0.1, 0.2, 0.3, 0.4], 32)
+    print(out)
+}
 ```
 
 ### `func loadGgufQ4Bytes(raw: Bytes) -> QuantizedQ4Block`
@@ -9858,8 +10513,10 @@ Returns: Reconstructed QuantizedQ4Block ready for matvec or dequantize.
 ```up
 import { loadGgufQ4Bytes } from up.ml
 
-out = loadGgufQ4Bytes(rawBytes)
-print(out)
+func main() {
+    out = loadGgufQ4Bytes(rawBytes)
+    print(out)
+}
 ```
 
 ### `func cosineSimilarityVec(a: List<float>, b: List<float>) -> float`
@@ -9876,8 +10533,10 @@ Returns: Cosine similarity (1.0 for identical direction).
 ```up
 import { cosineSimilarityVec } from up.ml
 
-out = cosineSimilarityVec([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = cosineSimilarityVec([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func quantizationSqnrDb(orig: List<float>, quant: List<float>) -> float`
@@ -9894,8 +10553,10 @@ Returns: SQNR in dB.
 ```up
 import { quantizationSqnrDb } from up.ml
 
-out = quantizationSqnrDb([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = quantizationSqnrDb([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func computePerplexity(logitsRows: List<List<float>>, targets: List<int>) -> float`
@@ -9912,8 +10573,10 @@ Returns: Perplexity scalar (>= 1.0).
 ```up
 import { computePerplexity } from up.ml
 
-out = computePerplexity([], [0, 1])
-print(out)
+func main() {
+    out = computePerplexity([], [0, 1])
+    print(out)
+}
 ```
 
 ### `class QuantEvalReport`
@@ -9932,8 +10595,10 @@ Parameters:
 ```up
 import { QuantEvalReport } from up.ml
 
-obj = QuantEvalReport(0.5, 0.5, 0.5, 0.5, 0.5, 0.5)
-print(obj)
+func main() {
+    obj = QuantEvalReport(0.5, 0.5, 0.5, 0.5, 0.5, 0.5)
+    print(obj)
+}
 ```
 
 #### `QuantEvalReport.init(cosineSim: float, mse: float, maxAbsError: float, sqnrDb: float, fpPerplexity: float, quantPerplexity: float)`
@@ -9964,8 +10629,10 @@ Returns: QuantEvalReport with cosine similarity, MSE, SQNR, and perplexity delta
 ```up
 import { evaluateQuantizationQuality } from up.ml
 
-out = evaluateQuantizationQuality([], [], [0, 1])
-print(out)
+func main() {
+    out = evaluateQuantizationQuality([], [], [0, 1])
+    print(out)
+}
 ```
 
 ## Optimizers, Schedulers & Initializers {#optim-v2}
@@ -9975,14 +10642,17 @@ Source: `src/optim_v2.up`. SGD (momentum/nesterov), Adam, AdamW, RMSprop, Lion, 
 ```up
 import { Linear, AdamW, OneCycleLR, randn } from up.ml
 
-fc = Linear(8, 4, true, 1)
-opt = AdamW(fc.parameters(), 1e-3, 0.9, 0.999, 1e-8, 0.01)
-sched = OneCycleLR(1e-2, 100, 0.3, 25.0, 1000.0)
-loss = fc.forward(randn([4, 8], 2)).sum()
-opt.zeroGrad()
-loss.backward()
-opt.setLr(sched.lrAt(0))
-opt.step()
+func main() {
+    fc = Linear(8, 4, true, 1)
+    opt = AdamW(fc.parameters(), 1e-3, 0.9, 0.999, 1e-8, 0.01)
+    sched = OneCycleLR(1e-2, 100, 0.3, 25.0, 1000.0)
+    loss = fc.forward(randn([4, 8], 2)).sum()
+    opt.zeroGrad()
+    loss.backward()
+    opt.setLr(sched.step())
+    opt.step()
+    print("stepped loss:", loss.item())
+}
 ```
 
 ### `class SGD`
@@ -10000,8 +10670,10 @@ Parameters:
 ```up
 import { SGD } from up.ml
 
-obj = SGD([x], 1e-2, 0.0, false, 0.0)
-obj.zeroGrad()
+func main() {
+    obj = SGD([x], 1e-2, 0.0, false, 0.0)
+    obj.zeroGrad()
+}
 ```
 
 #### `SGD.init(params: List<Tensor>, lr: float = 1e-2, momentum: float = 0.0, nesterov: bool = false, weightDecay: float = 0.0)`
@@ -10048,8 +10720,10 @@ Parameters:
 ```up
 import { Adam } from up.ml
 
-obj = Adam([x], 1e-3, 0.9, 0.999, 1e-8, 0.0)
-obj.zeroGrad()
+func main() {
+    obj = Adam([x], 1e-3, 0.9, 0.999, 1e-8, 0.0)
+    obj.zeroGrad()
+}
 ```
 
 #### `Adam.init(params: List<Tensor>, lr: float = 1e-3, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8, weightDecay: float = 0.0)`
@@ -10097,13 +10771,16 @@ Parameters:
 ```up
 import { Linear, AdamW, randn } from up.ml
 
-fc = Linear(8, 4, true, 1)
-opt = AdamW(fc.parameters(), 1e-3, 0.9, 0.999, 1e-8, 0.01)
-for _ in range(5) {
-    opt.zeroGrad()
-    loss = fc.forward(randn([4, 8], 2)).sum()
-    loss.backward()
-    opt.step()
+func main() {
+    fc = Linear(8, 4, true, 1)
+    opt = AdamW(fc.parameters(), 1e-3, 0.9, 0.999, 1e-8, 0.01)
+    for _ in range(3) {
+        opt.zeroGrad()
+        loss = fc.forward(randn([4, 8], 2)).sum()
+        loss.backward()
+        opt.step()
+    }
+    print("AdamW updated 3 steps")
 }
 ```
 
@@ -10152,8 +10829,10 @@ Parameters:
 ```up
 import { RMSprop } from up.ml
 
-obj = RMSprop([x], 1e-2, 0.99, 1e-8, 0.0, 0.0)
-obj.zeroGrad()
+func main() {
+    obj = RMSprop([x], 1e-2, 0.99, 1e-8, 0.0, 0.0)
+    obj.zeroGrad()
+}
 ```
 
 #### `RMSprop.init(params: List<Tensor>, lr: float = 1e-2, alpha: float = 0.99, eps: float = 1e-8, momentum: float = 0.0, weightDecay: float = 0.0)`
@@ -10200,8 +10879,10 @@ Parameters:
 ```up
 import { Lion } from up.ml
 
-obj = Lion([x], 1e-4, 0.9, 0.99, 0.01)
-obj.zeroGrad()
+func main() {
+    obj = Lion([x], 1e-4, 0.9, 0.99, 0.01)
+    obj.zeroGrad()
+}
 ```
 
 #### `Lion.init(params: List<Tensor>, lr: float = 1e-4, beta1: float = 0.9, beta2: float = 0.99, weightDecay: float = 0.01)`
@@ -10248,8 +10929,10 @@ Parameters:
 ```up
 import { Adafactor } from up.ml
 
-obj = Adafactor([x], 1e-3, -0.8, 1e-30, 1e-3, 1.0)
-obj.zeroGrad()
+func main() {
+    obj = Adafactor([x], 1e-3, -0.8, 1e-30, 1e-3, 1.0)
+    obj.zeroGrad()
+}
 ```
 
 #### `Adafactor.init(params: List<Tensor>, lr: float = 1e-3, beta2Decay: float = -0.8, eps1: float = 1e-30, eps2: float = 1e-3, clipThreshold: float = 1.0)`
@@ -10294,9 +10977,11 @@ Parameters:
 ```up
 import { StepLR } from up.ml
 
-obj = StepLR(0.001, 4, 0.1)
-res = obj.step()
-print(res)
+func main() {
+    obj = StepLR(0.001, 4, 0.1)
+    res = obj.step()
+    print(res)
+}
 ```
 
 #### `StepLR.init(baseLr: float, stepSize: int, gamma: float = 0.1)`
@@ -10328,9 +11013,11 @@ Parameters:
 ```up
 import { CosineAnnealingLR } from up.ml
 
-obj = CosineAnnealingLR(0.001, 4, 0.0)
-res = obj.step()
-print(res)
+func main() {
+    obj = CosineAnnealingLR(0.001, 4, 0.0)
+    res = obj.step()
+    print(res)
+}
 ```
 
 #### `CosineAnnealingLR.init(baseLr: float, tMax: int, etaMin: float = 0.0)`
@@ -10363,9 +11050,11 @@ Parameters:
 ```up
 import { WarmupCosineLR } from up.ml
 
-obj = WarmupCosineLR(0.001, 4, 4, 0.0)
-res = obj.step()
-print(res)
+func main() {
+    obj = WarmupCosineLR(0.001, 4, 4, 0.0)
+    res = obj.step()
+    print(res)
+}
 ```
 
 #### `WarmupCosineLR.init(maxLr: float, warmupSteps: int, totalSteps: int, minLr: float = 0.0)`
@@ -10400,8 +11089,10 @@ Parameters:
 ```up
 import { OneCycleLR } from up.ml
 
-sched = OneCycleLR(0.01, 100, 0.3, 25.0, 1000.0)
-print("step 0:", sched.lrAt(0), "peak step 30:", sched.lrAt(30), "end:", sched.lrAt(99))
+func main() {
+    sched = OneCycleLR(0.01, 100, 0.3, 25.0, 1000.0)
+    print("step 0 lr:", sched.step(), "step 1 lr:", sched.step())
+}
 ```
 
 #### `OneCycleLR.init(maxLr: float, totalSteps: int, pctStart: float = 0.3, divFactor: float = 25.0, finalDivFactor: float = 10000.0)`
@@ -10436,9 +11127,11 @@ Parameters:
 ```up
 import { ReduceLROnPlateau } from up.ml
 
-obj = ReduceLROnPlateau(0.001, 0.5, 5, 1e-6)
-res = obj.step(0.5)
-print(res)
+func main() {
+    obj = ReduceLROnPlateau(0.001, 0.5, 5, 1e-6)
+    res = obj.step(0.5)
+    print(res)
+}
 ```
 
 #### `ReduceLROnPlateau.init(initialLr: float, factor: float = 0.5, patience: int = 5, minLr: float = 1e-6)`
@@ -10475,8 +11168,10 @@ Parameters:
 ```up
 import { initXavierUniformTensor, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-initXavierUniformTensor(x, 1.0, 42)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    initXavierUniformTensor(x, 1.0, 42)
+}
 ```
 
 ### `func initXavierNormalTensor(t: Tensor, gain: float = 1.0, seed: int = 42) -> nil`
@@ -10492,8 +11187,10 @@ Parameters:
 ```up
 import { initXavierNormalTensor, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-initXavierNormalTensor(x, 1.0, 42)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    initXavierNormalTensor(x, 1.0, 42)
+}
 ```
 
 ### `func initKaimingUniformTensor(t: Tensor, negativeSlope: float = 0.0, seed: int = 42) -> nil`
@@ -10509,8 +11206,10 @@ Parameters:
 ```up
 import { initKaimingUniformTensor, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-initKaimingUniformTensor(x, 0.0, 42)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    initKaimingUniformTensor(x, 0.0, 42)
+}
 ```
 
 ### `func initKaimingNormalTensor(t: Tensor, negativeSlope: float = 0.0, seed: int = 42) -> nil`
@@ -10526,8 +11225,10 @@ Parameters:
 ```up
 import { initKaimingNormalTensor, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-initKaimingNormalTensor(x, 0.0, 42)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    initKaimingNormalTensor(x, 0.0, 42)
+}
 ```
 
 ### `func initOrthogonal(t: Tensor, gain: float = 1.0, seed: int = 42) -> nil`
@@ -10543,8 +11244,10 @@ Parameters:
 ```up
 import { initOrthogonal, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-initOrthogonal(x, 1.0, 42)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    initOrthogonal(x, 1.0, 42)
+}
 ```
 
 ### `func initNormal(t: Tensor, mean: float = 0.0, std: float = 1.0, seed: int = 42) -> nil`
@@ -10561,8 +11264,10 @@ Parameters:
 ```up
 import { initNormal, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-initNormal(x, 0.0, 1.0, 42)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    initNormal(x, 0.0, 1.0, 42)
+}
 ```
 
 ### `func initUniform(t: Tensor, lo: float = 0.0, hi: float = 1.0, seed: int = 42) -> nil`
@@ -10579,8 +11284,10 @@ Parameters:
 ```up
 import { initUniform, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-initUniform(x, 0.0, 1.0, 42)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    initUniform(x, 0.0, 1.0, 42)
+}
 ```
 
 ## Legacy Tape Neural Networks {#nn}
@@ -10588,12 +11295,14 @@ initUniform(x, 0.0, 1.0, 42)
 Source: `src/nn.up`. Tape-engine LinearLayer, LayerNormLayer, RmsNormLayer, EmbeddingLayer, Conv1d/2d, CNN, RNN, LSTM, GRU, MultiHeadAttentionLayer, SwiGluLayer, and TransformerBlock.
 
 ```up
-import { AutogradEngine, deviceCpu, LinearLayer, SimpleCnn } from up.ml
+import { AutogradEngine, deviceCpu, SimpleCnn } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-cnn = SimpleCnn(eng, 1, 8, 8, 4)
-logits = cnn.forward(eng, eng.randnTensor([1, 8, 8], 0.5, false))
-print("SimpleCnn logits:", logits.data)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    cnn = SimpleCnn(eng, 1, 8, 8, 4)
+    logits = cnn.forward(eng, eng.randnTensor([1, 8, 8], 0.5, false))
+    print("SimpleCnn logits[0]:", logits.data[0])
+}
 ```
 
 ### `class LinearLayer`
@@ -10609,11 +11318,13 @@ Parameters:
 ```up
 import { LinearLayer, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = LinearLayer(eng, 8, 8)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = LinearLayer(eng, 8, 8)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `LinearLayer.init(eng: AutogradEngine, inDim: int, outDim: int)`
@@ -10656,11 +11367,13 @@ Parameters:
 ```up
 import { LayerNormLayer, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = LayerNormLayer(eng, 8, 1e-5)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = LayerNormLayer(eng, 8, 1e-5)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `LayerNormLayer.init(eng: AutogradEngine, dim: int, eps: float)`
@@ -10703,11 +11416,13 @@ Parameters:
 ```up
 import { RmsNormLayer, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = RmsNormLayer(eng, 8, 1e-5)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = RmsNormLayer(eng, 8, 1e-5)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `RmsNormLayer.init(eng: AutogradEngine, dim: int, eps: float)`
@@ -10750,10 +11465,12 @@ Parameters:
 ```up
 import { EmbeddingLayer, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = EmbeddingLayer(eng, 4, 8)
-res = obj.forward(eng, [1, 2, 3, 4])
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = EmbeddingLayer(eng, 4, 8)
+    res = obj.forward(eng, [1, 2, 3, 4])
+    print(res)
+}
 ```
 
 #### `EmbeddingLayer.init(eng: AutogradEngine, vocabSize: int, dim: int)`
@@ -10799,11 +11516,13 @@ Parameters:
 ```up
 import { Conv2dLayer, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = Conv2dLayer(eng, 8, 8, 3, 1, 0)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = Conv2dLayer(eng, 8, 8, 3, 1, 0)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `Conv2dLayer.init(eng: AutogradEngine, inCh: int, outCh: int, kSize: int, stride: int, pad: int)`
@@ -10851,11 +11570,13 @@ Parameters:
 ```up
 import { SimpleCnn, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = SimpleCnn(eng, 8, 4, 4, 4)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = SimpleCnn(eng, 8, 4, 4, 4)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `SimpleCnn.init(eng: AutogradEngine, inCh: int, h: int, w: int, numClasses: int)`
@@ -10900,10 +11621,12 @@ Parameters:
 ```up
 import { RnnLayer, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = RnnLayer(eng, 8, 8)
-res = obj.forwardSeq(eng, [x])
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = RnnLayer(eng, 8, 8)
+    res = obj.forwardSeq(eng, [x])
+    print(res)
+}
 ```
 
 #### `RnnLayer.init(eng: AutogradEngine, inDim: int, hidDim: int)`
@@ -10946,10 +11669,12 @@ Parameters:
 ```up
 import { LstmLayer, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = LstmLayer(eng, 8, 8)
-res = obj.forwardSeq(eng, [x])
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = LstmLayer(eng, 8, 8)
+    res = obj.forwardSeq(eng, [x])
+    print(res)
+}
 ```
 
 #### `LstmLayer.init(eng: AutogradEngine, inDim: int, hidDim: int)`
@@ -10992,10 +11717,12 @@ Parameters:
 ```up
 import { GruLayer, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = GruLayer(eng, 8, 8)
-res = obj.forwardSeq(eng, [x])
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = GruLayer(eng, 8, 8)
+    res = obj.forwardSeq(eng, [x])
+    print(res)
+}
 ```
 
 #### `GruLayer.init(eng: AutogradEngine, inDim: int, hidDim: int)`
@@ -11037,11 +11764,13 @@ Parameters:
 ```up
 import { SelfAttentionLayer, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = SelfAttentionLayer(eng, 8)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = SelfAttentionLayer(eng, 8)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `SelfAttentionLayer.init(eng: AutogradEngine, dim: int)`
@@ -11083,11 +11812,13 @@ Parameters:
 ```up
 import { TransformerBlock, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = TransformerBlock(eng, 8, 8)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = TransformerBlock(eng, 8, 8)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `TransformerBlock.init(eng: AutogradEngine, dim: int, ffDim: int)`
@@ -11131,9 +11862,11 @@ Parameters:
 ```up
 import { BatchNorm1dLayer, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = BatchNorm1dLayer(eng, 4, 1e-5, 0.5)
-obj.setTraining(false)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = BatchNorm1dLayer(eng, 4, 1e-5, 0.5)
+    obj.setTraining(false)
+}
 ```
 
 #### `BatchNorm1dLayer.init(eng: AutogradEngine, numFeatures: int, eps: float, momentum: float)`
@@ -11183,8 +11916,10 @@ Parameters:
 ```up
 import { DropoutLayer } from up.ml
 
-obj = DropoutLayer(0.1)
-obj.setTraining(false)
+func main() {
+    obj = DropoutLayer(0.1)
+    obj.setTraining(false)
+}
 ```
 
 #### `DropoutLayer.init(prob: float)`
@@ -11230,11 +11965,13 @@ Parameters:
 ```up
 import { Conv1dLayer, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = Conv1dLayer(eng, 8, 8, 3, 1, 0)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = Conv1dLayer(eng, 8, 8, 3, 1, 0)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `Conv1dLayer.init(eng: AutogradEngine, inCh: int, outCh: int, kernelSize: int, stride: int, pad: int)`
@@ -11280,11 +12017,13 @@ Parameters:
 ```up
 import { MultiHeadAttentionLayer, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = MultiHeadAttentionLayer(eng, 8, 4)
-res = obj.forward(eng, x, true)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = MultiHeadAttentionLayer(eng, 8, 4)
+    res = obj.forward(eng, x, true)
+    print(res)
+}
 ```
 
 #### `MultiHeadAttentionLayer.init(eng: AutogradEngine, dim: int, numHeads: int)`
@@ -11328,11 +12067,13 @@ Parameters:
 ```up
 import { SwiGluLayer, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = SwiGluLayer(eng, 8, 8)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = SwiGluLayer(eng, 8, 8)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `SwiGluLayer.init(eng: AutogradEngine, dim: int, hiddenDim: int)`
@@ -11369,13 +12110,16 @@ Source: `src/optim.up`. Tape-engine SgdOptimizer, RmsPropOptimizer, AdamWOptimiz
 ```up
 import { AutogradEngine, deviceCpu, LinearLayer, AdamWOptimizer, clipGradNorm } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-fc = LinearLayer(eng, 4, 2)
-opt = AdamWOptimizer(fc.params(), 0.01, 0.9, 0.999, 1e-8, 0.01)
-loss = eng.mean(fc.forward(eng, eng.randnTensor([2, 4], 0.5, false)))
-eng.backward(loss)
-_ = clipGradNorm(fc.params(), 1.0)
-opt.step()
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    fc = LinearLayer(eng, 4, 2)
+    opt = AdamWOptimizer(fc.params(), 0.01, 0.9, 0.999, 1e-8, 0.01)
+    loss = eng.mean(fc.forward(eng, eng.randnTensor([2, 4], 0.5, false)))
+    eng.backward(loss)
+    _ = clipGradNorm(fc.params(), 1.0)
+    opt.step()
+    print("loss:", loss.item())
+}
 ```
 
 ### `func clipGradNorm(params: List<Tensor>, maxNorm: float) -> float`
@@ -11414,8 +12158,10 @@ Parameters:
 ```up
 import { SgdOptimizer } from up.ml
 
-obj = SgdOptimizer([x], 0.001, 0.5, 0.5)
-obj.zeroGrad()
+func main() {
+    obj = SgdOptimizer([x], 0.001, 0.5, 0.5)
+    obj.zeroGrad()
+}
 ```
 
 #### `SgdOptimizer.init(params: List<Tensor>, lr: float, momentum: float, weightDecay: float)`
@@ -11453,7 +12199,9 @@ Parameters:
 ```up
 import { fusedSgdStep } from up.ml
 
-fusedSgdStep([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.001, 0.0, 0.0)
+func main() {
+    fusedSgdStep([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.001, 0.0, 0.0)
+}
 ```
 
 ### `func fusedAdamWStep(param: List<float>, grads: List<float>, m: List<float>, v: List<float>, stepNum: int, lr: float, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8, weightDecay: float = 0.01) -> nil`
@@ -11476,7 +12224,9 @@ Parameters:
 ```up
 import { fusedAdamWStep } from up.ml
 
-fusedAdamWStep([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 4, 0.001, 0.9, 0.999, 1e-8, 0.01)
+func main() {
+    fusedAdamWStep([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 4, 0.001, 0.9, 0.999, 1e-8, 0.01)
+}
 ```
 
 ### `class AdamWOptimizer`
@@ -11495,8 +12245,10 @@ Parameters:
 ```up
 import { AdamWOptimizer } from up.ml
 
-obj = AdamWOptimizer([x], 0.001, 0.1, 0.1, 1e-5, 0.5)
-obj.zeroGrad()
+func main() {
+    obj = AdamWOptimizer([x], 0.001, 0.1, 0.1, 1e-5, 0.5)
+    obj.zeroGrad()
+}
 ```
 
 #### `AdamWOptimizer.init(params: List<Tensor>, lr: float, beta1: float, beta2: float, eps: float, weightDecay: float)`
@@ -11556,9 +12308,11 @@ Parameters:
 ```up
 import { CosineAnnealingScheduler } from up.ml
 
-obj = CosineAnnealingScheduler(4, 4, 0.001, 0.001)
-res = obj.step()
-print(res)
+func main() {
+    obj = CosineAnnealingScheduler(4, 4, 0.001, 0.001)
+    res = obj.step()
+    print(res)
+}
 ```
 
 #### `CosineAnnealingScheduler.init(warmupSteps: int, totalSteps: int, maxLr: float, minLr: float)`
@@ -11601,9 +12355,11 @@ Parameters:
 ```up
 import { StepLrScheduler } from up.ml
 
-obj = StepLrScheduler(0.001, 4, 1.0)
-res = obj.step()
-print(res)
+func main() {
+    obj = StepLrScheduler(0.001, 4, 1.0)
+    res = obj.step()
+    print(res)
+}
 ```
 
 #### `StepLrScheduler.init(baseLr: float, stepSize: int, gamma: float)`
@@ -11636,8 +12392,10 @@ Returns: Total number of gradient elements clamped or sanitized.
 ```up
 import { clipGradValue } from up.ml
 
-out = clipGradValue([x], 0.5)
-print(out)
+func main() {
+    out = clipGradValue([x], 0.5)
+    print(out)
+}
 ```
 
 ### `class RmsPropOptimizer`
@@ -11656,8 +12414,10 @@ Parameters:
 ```up
 import { RmsPropOptimizer } from up.ml
 
-obj = RmsPropOptimizer([x], 0.001, 0.99, 1e-8, 0.0, 0.0)
-obj.zeroGrad()
+func main() {
+    obj = RmsPropOptimizer([x], 0.001, 0.99, 1e-8, 0.0, 0.0)
+    obj.zeroGrad()
+}
 ```
 
 #### `RmsPropOptimizer.init(params: List<Tensor>, lr: float, alpha: float = 0.99, eps: float = 1e-8, momentum: float = 0.0, weightDecay: float = 0.0)`
@@ -11696,9 +12456,11 @@ Parameters:
 ```up
 import { OneCycleLrScheduler } from up.ml
 
-obj = OneCycleLrScheduler(0.001, 4, 0.3, 25.0, 1000.0)
-res = obj.step()
-print(res)
+func main() {
+    obj = OneCycleLrScheduler(0.001, 4, 0.3, 25.0, 1000.0)
+    res = obj.step()
+    print(res)
+}
 ```
 
 #### `OneCycleLrScheduler.init(maxLr: float, totalSteps: int, pctStart: float = 0.3, divFactor: float = 25.0, finalDivFactor: float = 1000.0)`
@@ -11744,9 +12506,11 @@ Parameters:
 ```up
 import { ReduceLrOnPlateau } from up.ml
 
-obj = ReduceLrOnPlateau(0.001, 0.5, 3, 1e-6, true)
-res = obj.observe(0.5)
-print(res)
+func main() {
+    obj = ReduceLrOnPlateau(0.001, 0.5, 3, 1e-6, true)
+    res = obj.observe(0.5)
+    print(res)
+}
 ```
 
 #### `ReduceLrOnPlateau.init(initialLr: float, factor: float = 0.5, patience: int = 3, minLr: float = 1e-6, minimize: bool = true)`
@@ -11783,9 +12547,11 @@ Parameters:
 ```up
 import { ExponentialLrScheduler } from up.ml
 
-obj = ExponentialLrScheduler(0.001, 1.0)
-res = obj.step()
-print(res)
+func main() {
+    obj = ExponentialLrScheduler(0.001, 1.0)
+    res = obj.step()
+    print(res)
+}
 ```
 
 #### `ExponentialLrScheduler.init(baseLr: float, gamma: float)`
@@ -11810,11 +12576,13 @@ Source: `src/training.up`. Xavier/Kaiming nn.init, finite-difference gradcheck, 
 ```up
 import { Linear, EarlyStopping, ModelEma } from up.ml
 
-fc = Linear(8, 4, true, 1)
-ema = ModelEma(fc.parameters(), 0.999)
-es = EarlyStopping(5, 1e-4)
-ema.update(fc.parameters())
-print("should stop:", es.step(0.42))
+func main() {
+    fc = Linear(8, 4, true, 1)
+    ema = ModelEma(fc.parameters(), 0.999)
+    es = EarlyStopping(5, 1e-4, true)
+    ema.update(fc.parameters())
+    print("should stop:", es.observe(0.42))
+}
 ```
 
 ### `func calculateFanInAndFanOut(t: Tensor) -> List<int>`
@@ -11830,9 +12598,11 @@ Returns: 2 element list [fanIn, fanOut].
 ```up
 import { calculateFanInAndFanOut, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = calculateFanInAndFanOut(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = calculateFanInAndFanOut(x)
+    print(out)
+}
 ```
 
 ### `func initXavierUniform(eng: AutogradEngine, t: Tensor, gain: float = 1.0) -> nil`
@@ -11848,9 +12618,11 @@ Parameters:
 ```up
 import { initXavierUniform, AutogradEngine, deviceCpu, randn } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-x = randn([2, 4], 1, true)
-initXavierUniform(eng, x, 1.0)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    x = randn([2, 4], 1, 0.5, true)
+    initXavierUniform(eng, x, 1.0)
+}
 ```
 
 ### `func initXavierNormal(eng: AutogradEngine, t: Tensor, gain: float = 1.0) -> nil`
@@ -11866,9 +12638,11 @@ Parameters:
 ```up
 import { initXavierNormal, AutogradEngine, deviceCpu, randn } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-x = randn([2, 4], 1, true)
-initXavierNormal(eng, x, 1.0)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    x = randn([2, 4], 1, 0.5, true)
+    initXavierNormal(eng, x, 1.0)
+}
 ```
 
 ### `func initKaimingUniform(eng: AutogradEngine, t: Tensor, negativeSlope: float = 0.0) -> nil`
@@ -11884,9 +12658,11 @@ Parameters:
 ```up
 import { initKaimingUniform, AutogradEngine, deviceCpu, randn } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-x = randn([2, 4], 1, true)
-initKaimingUniform(eng, x, 0.0)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    x = randn([2, 4], 1, 0.5, true)
+    initKaimingUniform(eng, x, 0.0)
+}
 ```
 
 ### `func initKaimingNormal(eng: AutogradEngine, t: Tensor, negativeSlope: float = 0.0) -> nil`
@@ -11902,9 +12678,11 @@ Parameters:
 ```up
 import { initKaimingNormal, AutogradEngine, deviceCpu, randn } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-x = randn([2, 4], 1, true)
-initKaimingNormal(eng, x, 0.0)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    x = randn([2, 4], 1, 0.5, true)
+    initKaimingNormal(eng, x, 0.0)
+}
 ```
 
 ### `func initConstant(t: Tensor, value: float) -> nil`
@@ -11919,8 +12697,10 @@ Parameters:
 ```up
 import { initConstant, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-initConstant(x, 0.5)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    initConstant(x, 0.5)
+}
 ```
 
 ### `class GradCheckReport`
@@ -11937,8 +12717,10 @@ Parameters:
 ```up
 import { GradCheckReport } from up.ml
 
-obj = GradCheckReport(false, 0.5, 0.5, 3)
-print(obj)
+func main() {
+    obj = GradCheckReport(false, 0.5, 0.5, 3)
+    print(obj)
+}
 ```
 
 #### `GradCheckReport.init(passed: bool, maxAbsError: float, maxRelError: float, checkedElements: int)`
@@ -11969,7 +12751,9 @@ Returns: GradCheckReport containing pass status and maximum absolute/relative er
 ```up
 import { numericalGradCheck } from up.ml
 
-numericalGradCheck()
+func main() {
+    numericalGradCheck()
+}
 ```
 
 ### `class StateDict`
@@ -11979,9 +12763,11 @@ Named parameter registry providing state dictionary save and load semantics back
 ```up
 import { StateDict, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = StateDict()
-obj.set("demo", x)
+func main() {
+    x = randn([2, 4], 1)
+    obj = StateDict()
+    obj.set("demo", x)
+}
 ```
 
 #### `StateDict.init()`
@@ -12046,9 +12832,11 @@ Parameters:
 ```up
 import { EarlyStopping } from up.ml
 
-obj = EarlyStopping(5, 0.0, true)
-res = obj.observe(0.5)
-print(res)
+func main() {
+    obj = EarlyStopping(5, 0.0, true)
+    res = obj.observe(0.5)
+    print(res)
+}
 ```
 
 #### `EarlyStopping.init(patience: int = 5, minDelta: float = 0.0, minimize: bool = true)`
@@ -12083,8 +12871,10 @@ Parameters:
 ```up
 import { ModelEma } from up.ml
 
-obj = ModelEma([x], 0.995)
-obj.update([x])
+func main() {
+    obj = ModelEma([x], 0.995)
+    obj.update([x])
+}
 ```
 
 #### `ModelEma.init(params: List<Tensor>, decay: float = 0.995)`
@@ -12132,13 +12922,15 @@ Parameters:
 - `growthInterval` (`int`): Consecutive clean steps required before growing scale.
 
 ```up
-import { GradScaler, AutogradEngine, deviceCpu } from up.ml
+import { GradScaler, randn, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-x = randn([2, 4], 1)
-obj = GradScaler(65536.0, 2.0, 0.5, 2000)
-res = obj.scaleLoss(eng, x)
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    x = randn([2, 4], 1)
+    obj = GradScaler(65536.0, 2.0, 0.5, 2000)
+    res = obj.scaleLoss(eng, x)
+    print(res)
+}
 ```
 
 #### `GradScaler.init(initScale: float = 65536.0, growthFactor: float = 2.0, backoffFactor: float = 0.5, growthInterval: int = 2000)`
@@ -12193,9 +12985,11 @@ Parameters:
 ```up
 import { TensorDataset } from up.ml
 
-obj = TensorDataset([], [])
-res = obj.size()
-print(res)
+func main() {
+    obj = TensorDataset([], [])
+    res = obj.size()
+    print(res)
+}
 ```
 
 #### `TensorDataset.init(features: List<List<float>>, targets: List<List<float>>)`
@@ -12247,9 +13041,11 @@ Parameters:
 ```up
 import { WeightedRandomSampler } from up.ml
 
-obj = WeightedRandomSampler([0.1, 0.2, 0.3, 0.4], 42)
-res = obj.sample(4)
-print(res)
+func main() {
+    obj = WeightedRandomSampler([0.1, 0.2, 0.3, 0.4], 42)
+    res = obj.sample(4)
+    print(res)
+}
 ```
 
 #### `WeightedRandomSampler.init(weights: List<float>, seed: int = 42)`
@@ -12278,9 +13074,11 @@ Lightweight per-phase training profiler recording cumulative milliseconds and ca
 ```up
 import { StepProfiler } from up.ml
 
-obj = StepProfiler()
-res = obj.slotOf("demo")
-print(res)
+func main() {
+    obj = StepProfiler()
+    res = obj.slotOf("demo")
+    print(res)
+}
 ```
 
 #### `StepProfiler.init()`
@@ -12336,12 +13134,14 @@ Returns: Multi-line profiling summary string.
 Source: `src/llm.up`. Llama, Qwen2/2.5/3, and Gemma2/3 decoder architectures with RoPE, GQA, SwiGLU/GeGLU, KV-Cache, and BF16 runner.
 
 ```up
-import { llamaTinyConfig, LlamaModel } from up.ml
+import { llamaConfig, LlmModel, llmGenerateGreedy, deviceCpu } from up.ml
 
-cfg = llamaTinyConfig(256)
-model = LlamaModel(cfg, 42)
-tokens = model.generate([1, 42, 17], 6, 0.7, 16, 42)
-print("Generated tokens:", tokens)
+func main() {
+    cfg = llamaConfig(64, 32, 64, 1, 4, 2)
+    model = LlmModel(cfg, deviceCpu(), 42)
+    tokens = llmGenerateGreedy(model, [1, 5, 9], 4)
+    print("Generated tokens:", len(tokens))
+}
 ```
 
 ### `class LlmConfig`
@@ -12361,8 +13161,10 @@ Parameters:
 ```up
 import { LlmConfig } from up.ml
 
-obj = LlmConfig("sample", 4, 8, 8, 4, 4, 4)
-print(obj)
+func main() {
+    obj = LlmConfig("sample", 4, 8, 8, 4, 4, 4)
+    print(obj)
+}
 ```
 
 #### `LlmConfig.init(arch: str, vocabSize: int, hiddenSize: int, intermediateSize: int, numLayers: int, numHeads: int, numKvHeads: int)`
@@ -12397,8 +13199,10 @@ Returns: Configured Llama LlmConfig.
 ```up
 import { llamaConfig } from up.ml
 
-out = llamaConfig(4, 8, 8, 4, 4, 4)
-print(out)
+func main() {
+    out = llamaConfig(4, 8, 8, 4, 4, 4)
+    print(out)
+}
 ```
 
 ### `func qwenConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, kvHeads: int, isQwen3: bool) -> LlmConfig`
@@ -12420,8 +13224,10 @@ Returns: Configured Qwen LlmConfig.
 ```up
 import { qwenConfig } from up.ml
 
-out = qwenConfig(4, 8, 8, 4, 4, 4, false)
-print(out)
+func main() {
+    out = qwenConfig(4, 8, 8, 4, 4, 4, false)
+    print(out)
+}
 ```
 
 ### `func gemmaConfig(vocab: int, hidden: int, inter: int, layers: int, heads: int, kvHeads: int) -> LlmConfig`
@@ -12442,8 +13248,10 @@ Returns: Configured Gemma LlmConfig.
 ```up
 import { gemmaConfig } from up.ml
 
-out = gemmaConfig(4, 8, 8, 4, 4, 4)
-print(out)
+func main() {
+    out = gemmaConfig(4, 8, 8, 4, 4, 4)
+    print(out)
+}
 ```
 
 ### `func loadLlmConfig(path: str) -> LlmConfig`
@@ -12459,8 +13267,10 @@ Returns: Parsed LlmConfig.
 ```up
 import { loadLlmConfig } from up.ml
 
-out = loadLlmConfig("/tmp/model.upgraph")
-print(out)
+func main() {
+    out = loadLlmConfig("/tmp/model.upgraph")
+    print(out)
+}
 ```
 
 ### `func rmsNormVec(x: List<float>, w: List<float>, eps: float, plusOne: bool) -> List<float>`
@@ -12479,8 +13289,10 @@ Returns: Normalized vector.
 ```up
 import { rmsNormVec } from up.ml
 
-out = rmsNormVec([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 1e-5, false)
-print(out)
+func main() {
+    out = rmsNormVec([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 1e-5, false)
+    print(out)
+}
 ```
 
 ### `func rmsNormSliceInPlace(vec: List<float>, offset: int, dim: int, w: List<float>, eps: float, plusOne: bool) -> nil`
@@ -12499,7 +13311,9 @@ Parameters:
 ```up
 import { rmsNormSliceInPlace } from up.ml
 
-rmsNormSliceInPlace([0.1, 0.2, 0.3, 0.4], 4, 8, [0.1, 0.2, 0.3, 0.4], 1e-5, false)
+func main() {
+    rmsNormSliceInPlace([0.1, 0.2, 0.3, 0.4], 4, 8, [0.1, 0.2, 0.3, 0.4], 1e-5, false)
+}
 ```
 
 ### `func linearVec(w: List<float>, x: List<float>, outDim: int, inDim: int, bias: List<float>) -> List<float>`
@@ -12519,8 +13333,10 @@ Returns: Output vector of length outDim.
 ```up
 import { linearVec } from up.ml
 
-out = linearVec([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 8, 8, [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = linearVec([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 8, 8, [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func applyRopeInPlace(vec: List<float>, numHeads: int, headDim: int, pos: int, theta: float) -> nil`
@@ -12538,7 +13354,9 @@ Parameters:
 ```up
 import { applyRopeInPlace } from up.ml
 
-applyRopeInPlace([0.1, 0.2, 0.3, 0.4], 4, 8, 4, 0.5)
+func main() {
+    applyRopeInPlace([0.1, 0.2, 0.3, 0.4], 4, 8, 4, 0.5)
+}
 ```
 
 ### `class LlmLayer`
@@ -12553,8 +13371,10 @@ Parameters:
 ```up
 import { LlmLayer } from up.ml
 
-obj = LlmLayer(cfg, 42)
-print(obj)
+func main() {
+    obj = LlmLayer(cfg, 42)
+    print(obj)
+}
 ```
 
 #### `LlmLayer.init(cfg: LlmConfig, seed: int)`
@@ -12580,8 +13400,10 @@ Returns: Initialized weight buffer.
 ```up
 import { llmInitWeights } from up.ml
 
-out = llmInitWeights(4, 42)
-print(out)
+func main() {
+    out = llmInitWeights(4, 42)
+    print(out)
+}
 ```
 
 ### `class KvCache`
@@ -12595,9 +13417,11 @@ Parameters:
 ```up
 import { KvCache } from up.ml
 
-obj = KvCache(4)
-res = obj.seqLen()
-print(res)
+func main() {
+    obj = KvCache(4)
+    res = obj.seqLen()
+    print(res)
+}
 ```
 
 #### `KvCache.init(numLayers: int)`
@@ -12625,11 +13449,14 @@ Parameters:
 - `seed` (`int`): Deterministic initialization seed.
 
 ```up
-import { LlmModel, deviceCpu } from up.ml
+import { llamaConfig, LlmModel, llmGenerateGreedy, deviceCpu } from up.ml
 
-obj = LlmModel(cfg, deviceCpu(), 42)
-res = obj.forwardToken(3, 4, cache)
-print(res)
+func main() {
+    cfg = llamaConfig(64, 32, 64, 1, 4, 2)
+    model = LlmModel(cfg, deviceCpu(), 42)
+    outIds = llmGenerateGreedy(model, [1, 12, 34], 4)
+    print("generated len:", len(outIds))
+}
 ```
 
 #### `LlmModel.init(cfg: LlmConfig, dev: Device, seed: int)`
@@ -12668,8 +13495,10 @@ Returns: Loaded LlmModel.
 ```up
 import { loadLlmFromSafetensors, deviceCpu } from up.ml
 
-out = loadLlmFromSafetensors("/tmp/model.upgraph", deviceCpu())
-print(out)
+func main() {
+    out = loadLlmFromSafetensors("/tmp/model.upgraph", deviceCpu())
+    print(out)
+}
 ```
 
 ### `func sampleGreedy(logits: List<float>) -> int`
@@ -12685,8 +13514,10 @@ Returns: Argmax token ID.
 ```up
 import { sampleGreedy } from up.ml
 
-out = sampleGreedy([0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = sampleGreedy([0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func llmGenerateGreedy(model: LlmModel, promptIds: List<int>, maxNewTokens: int) -> List<int>`
@@ -12704,8 +13535,10 @@ Returns: Generated token IDs.
 ```up
 import { llmGenerateGreedy } from up.ml
 
-out = llmGenerateGreedy(model, [1, 2, 3, 4], 3)
-print(out)
+func main() {
+    out = llmGenerateGreedy(model, [1, 2, 3, 4], 3)
+    print(out)
+}
 ```
 
 ### `func sampleTopKTopP(logits: List<float>, temperature: float, topK: int, topP: float, seed: int) -> int`
@@ -12725,8 +13558,10 @@ Returns: Selected vocabulary token ID.
 ```up
 import { sampleTopKTopP } from up.ml
 
-out = sampleTopKTopP([0.1, 0.2, 0.3, 0.4], 0.8, 3, 0.5, 42)
-print(out)
+func main() {
+    out = sampleTopKTopP([0.1, 0.2, 0.3, 0.4], 0.8, 3, 0.5, 42)
+    print(out)
+}
 ```
 
 ### `func llmGenerateSampled(model: LlmModel, promptIds: List<int>, maxNewTokens: int, temperature: float, topK: int, topP: float, seed: int) -> List<int>`
@@ -12748,8 +13583,10 @@ Returns: Generated token IDs.
 ```up
 import { llmGenerateSampled } from up.ml
 
-out = llmGenerateSampled(model, [1, 2, 3, 4], 3, 0.8, 3, 0.5, 42)
-print(out)
+func main() {
+    out = llmGenerateSampled(model, [1, 2, 3, 4], 3, 0.8, 3, 0.5, 42)
+    print(out)
+}
 ```
 
 ### `func buildBf16Lut() -> List<float>`
@@ -12761,8 +13598,10 @@ Returns: Lookup table mapping 16 bit BF16 integers to float values.
 ```up
 import { buildBf16Lut } from up.ml
 
-out = buildBf16Lut()
-print(out)
+func main() {
+    out = buildBf16Lut()
+    print(out)
+}
 ```
 
 ### `func rawMatvec(wBytes: Bytes, isBf16: bool, lut: List<float>, x: List<float>, outDim: int, inDim: int, bias: List<float>) -> List<float>`
@@ -12784,8 +13623,10 @@ Returns: Output vector of length outDim.
 ```up
 import { rawMatvec } from up.ml
 
-out = rawMatvec(rawBytes, false, [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 8, 8, [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = rawMatvec(rawBytes, false, [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 8, 8, [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `class CompactLlmLayer`
@@ -12814,8 +13655,10 @@ Parameters:
 ```up
 import { CompactLlmLayer } from up.ml
 
-obj = CompactLlmLayer([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], rawBytes, [0.1, 0.2, 0.3, 0.4], rawBytes, [0.1, 0.2, 0.3, 0.4], rawBytes, [0.1, 0.2, 0.3, 0.4], rawBytes, [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], rawBytes, rawBytes, rawBytes)
-print(obj)
+func main() {
+    obj = CompactLlmLayer([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], rawBytes, [0.1, 0.2, 0.3, 0.4], rawBytes, [0.1, 0.2, 0.3, 0.4], rawBytes, [0.1, 0.2, 0.3, 0.4], rawBytes, [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], rawBytes, rawBytes, rawBytes)
+    print(obj)
+}
 ```
 
 #### `CompactLlmLayer.init(inNorm: List<float>, postAttnNorm: List<float>, preFfnNorm: List<float>, postFfnNorm: List<float>, wq: Bytes, bq: List<float>, wk: Bytes, bk: List<float>, wv: Bytes, bv: List<float>, wo: Bytes, qNorm: List<float>, kNorm: List<float>, wGate: Bytes, wUp: Bytes, wDown: Bytes)`
@@ -12859,9 +13702,11 @@ Parameters:
 ```up
 import { CompactLlmModel, deviceCpu } from up.ml
 
-obj = CompactLlmModel(cfg, deviceCpu(), false, rawBytes, [0.1, 0.2, 0.3, 0.4], rawBytes, false, [])
-res = obj.forwardToken(3, 4, cache)
-print(res)
+func main() {
+    obj = CompactLlmModel(cfg, deviceCpu(), false, rawBytes, [0.1, 0.2, 0.3, 0.4], rawBytes, false, [])
+    res = obj.forwardToken(3, 4, cache)
+    print(res)
+}
 ```
 
 #### `CompactLlmModel.init(cfg: LlmConfig, dev: Device, isBf16: bool, embedBytes: Bytes, finalNorm: List<float>, lmHeadBytes: Bytes, hasLmHead: bool, layers: List<CompactLlmLayer>)`
@@ -12905,8 +13750,10 @@ Returns: Loaded CompactLlmModel.
 ```up
 import { loadCompactLlm, deviceCpu } from up.ml
 
-out = loadCompactLlm("/tmp/model.upgraph", deviceCpu())
-print(out)
+func main() {
+    out = loadCompactLlm("/tmp/model.upgraph", deviceCpu())
+    print(out)
+}
 ```
 
 ### `func compactGenerateGreedy(model: CompactLlmModel, promptIds: List<int>, maxNewTokens: int) -> List<int>`
@@ -12924,8 +13771,10 @@ Returns: Generated token IDs.
 ```up
 import { compactGenerateGreedy } from up.ml
 
-out = compactGenerateGreedy(model, [1, 2, 3, 4], 3)
-print(out)
+func main() {
+    out = compactGenerateGreedy(model, [1, 2, 3, 4], 3)
+    print(out)
+}
 ```
 
 ## Weights & Tokenizers {#weights}
@@ -12933,12 +13782,14 @@ print(out)
 Source: `src/weights.up`. HuggingFace safetensors (F32/F16/BF16), GGUF v2/v3 headers, and linear-time tokenizer.json BPE/SentencePiece engine.
 
 ```up
-import { randn, encodeSafetensors, decodeSafetensors } from up.ml
+import { saveSafetensorsF32, SafetensorsFile } from up.ml
 
-tensors = {"fc.weight": randn([4, 8], 1)}
-raw = encodeSafetensors(tensors)
-loaded = decodeSafetensors(raw)
-print("Safetensors bytes:", len(raw), "keys:", len(loaded))
+func main() {
+    p = "/tmp/upml_ref_weights.safetensors"
+    nBytes = saveSafetensorsF32(p, ["w"], [[2, 2]], [[1.0, 2.0, 3.0, 4.0]])
+    sf = SafetensorsFile(p)
+    print("Safetensors bytes:", nBytes, "has w:", sf.has("w"))
+}
 ```
 
 ### `func bf16BitsToFloat(bits: int) -> float`
@@ -12954,8 +13805,10 @@ Returns: Decoded floating-point value.
 ```up
 import { bf16BitsToFloat } from up.ml
 
-out = bf16BitsToFloat(4)
-print(out)
+func main() {
+    out = bf16BitsToFloat(4)
+    print(out)
+}
 ```
 
 ### `func f16BitsToFloat(bits: int) -> float`
@@ -12971,8 +13824,10 @@ Returns: Decoded floating-point value.
 ```up
 import { f16BitsToFloat } from up.ml
 
-out = f16BitsToFloat(4)
-print(out)
+func main() {
+    out = f16BitsToFloat(4)
+    print(out)
+}
 ```
 
 ### `class SafetensorEntry`
@@ -12990,8 +13845,10 @@ Parameters:
 ```up
 import { SafetensorEntry } from up.ml
 
-obj = SafetensorEntry("demo", "sample", [2, 4], 4, 4)
-print(obj)
+func main() {
+    obj = SafetensorEntry("demo", "sample", [2, 4], 4, 4)
+    print(obj)
+}
 ```
 
 #### `SafetensorEntry.init(name: str, dtype: str, shape: List<int>, startOff: int, endOff: int)`
@@ -13017,9 +13874,11 @@ Parameters:
 ```up
 import { SafetensorsFile } from up.ml
 
-obj = SafetensorsFile("/tmp/model.upgraph")
-res = obj.has("demo")
-print(res)
+func main() {
+    obj = SafetensorsFile("/tmp/model.upgraph")
+    res = obj.has("demo")
+    print(res)
+}
 ```
 
 #### `SafetensorsFile.init(path: str)`
@@ -13098,8 +13957,10 @@ Returns: Number of bytes written to disk.
 ```up
 import { saveSafetensorsF32 } from up.ml
 
-out = saveSafetensorsF32("/tmp/model.upgraph", ["a", "b"], [], [])
-print(out)
+func main() {
+    out = saveSafetensorsF32("/tmp/model.upgraph", ["a", "b"], [], [])
+    print(out)
+}
 ```
 
 ### `class GgufHeader`
@@ -13115,8 +13976,10 @@ Parameters:
 ```up
 import { GgufHeader } from up.ml
 
-obj = GgufHeader(4, 4, 3)
-print(obj)
+func main() {
+    obj = GgufHeader(4, 4, 3)
+    print(obj)
+}
 ```
 
 #### `GgufHeader.init(v: int, tc: int, kv: int)`
@@ -13142,8 +14005,10 @@ Returns: Parsed GgufHeader instance.
 ```up
 import { parseGgufHeader } from up.ml
 
-out = parseGgufHeader(rawBytes)
-print(out)
+func main() {
+    out = parseGgufHeader(rawBytes)
+    print(out)
+}
 ```
 
 ### `func buildGgufHeaderBytes(version: int, tensorCount: int, kvCount: int) -> Bytes`
@@ -13161,8 +14026,10 @@ Returns: 24 byte GGUF header buffer.
 ```up
 import { buildGgufHeaderBytes } from up.ml
 
-out = buildGgufHeaderBytes(4, 4, 3)
-print(out)
+func main() {
+    out = buildGgufHeaderBytes(4, 4, 3)
+    print(out)
+}
 ```
 
 ### `class HfTokenizer`
@@ -13172,8 +14039,10 @@ Subword tokenizer compatible with HuggingFace BPE and SentencePiece vocabularies
 ```up
 import { HfTokenizer } from up.ml
 
-obj = HfTokenizer()
-obj.addToken("sample", 4)
+func main() {
+    obj = HfTokenizer()
+    obj.addToken("sample", 4)
+}
 ```
 
 #### `HfTokenizer.init()`
@@ -13222,8 +14091,10 @@ Returns: Unescaped UTF-8 string.
 ```up
 import { jsonUnescapeSimple } from up.ml
 
-out = jsonUnescapeSimple("sample")
-print(out)
+func main() {
+    out = jsonUnescapeSimple("sample")
+    print(out)
+}
 ```
 
 ### `func loadHfTokenizer(path: str) -> HfTokenizer`
@@ -13239,8 +14110,10 @@ Returns: Populated HfTokenizer with auto-detected BPE or SentencePiece space pre
 ```up
 import { loadHfTokenizer } from up.ml
 
-out = loadHfTokenizer("/tmp/model.upgraph")
-print(out)
+func main() {
+    out = loadHfTokenizer("/tmp/model.upgraph")
+    print(out)
+}
 ```
 
 ## Model Hub {#hub}
@@ -13248,10 +14121,12 @@ print(out)
 Source: `src/hub/mod.up`. Unified external model hub entry point supporting HuggingFace Hub and Kaggle Models.
 
 ```up
-import { hubResolveSource } from up.ml
+import { supportedHubProviders } from up.ml
 
-src = hubResolveSource("hf://Qwen/Qwen3-0.6B")
-print("Hub source:", src)
+func main() {
+    providers = supportedHubProviders()
+    print("Hub providers:", len(providers))
+}
 ```
 
 ### `func supportedHubProviders() -> List<str>`
@@ -13263,8 +14138,10 @@ Returns: Provider names supported by up.ml.hub ("huggingface" and "kaggle").
 ```up
 import { supportedHubProviders } from up.ml
 
-out = supportedHubProviders()
-print(out)
+func main() {
+    out = supportedHubProviders()
+    print(out)
+}
 ```
 
 ## HuggingFace Hub {#hub-huggingface}
@@ -13272,10 +14149,12 @@ print(out)
 Source: `src/hub/huggingface.up`. External HuggingFace Hub URL resolution, local snapshot caching, HF_TOKEN auth, and open-weight LLM loaders.
 
 ```up
-import { hfRepoUrl, hfResolveFileUrl } from up.ml
+import { hfResolveUrl } from up.ml
 
-url = hfResolveFileUrl("Qwen/Qwen3-0.6B", "config.json", "main")
-print("HF URL:", url)
+func main() {
+    url = hfResolveUrl("Qwen/Qwen3-0.6B", "config.json", "main")
+    print("HF URL:", url)
+}
 ```
 
 ### `func hfShellQuote(s: str) -> str`
@@ -13291,8 +14170,10 @@ Returns: Escaped shell-quoted argument.
 ```up
 import { hfShellQuote } from up.ml
 
-out = hfShellQuote("sample")
-print(out)
+func main() {
+    out = hfShellQuote("sample")
+    print(out)
+}
 ```
 
 ### `func hfDefaultCacheDir() -> str`
@@ -13304,8 +14185,10 @@ Returns: Absolute or user-relative directory path for cached HF models.
 ```up
 import { hfDefaultCacheDir } from up.ml
 
-out = hfDefaultCacheDir()
-print(out)
+func main() {
+    out = hfDefaultCacheDir()
+    print(out)
+}
 ```
 
 ### `func hfDefaultEndpoint() -> str`
@@ -13317,8 +14200,10 @@ Returns: Base endpoint URL without trailing slash.
 ```up
 import { hfDefaultEndpoint } from up.ml
 
-out = hfDefaultEndpoint()
-print(out)
+func main() {
+    out = hfDefaultEndpoint()
+    print(out)
+}
 ```
 
 ### `func hfSanitizeRepoId(repoId: str) -> str`
@@ -13334,8 +14219,10 @@ Returns: Directory-safe slug such as "Qwen--Qwen2.5-0.5B-Instruct".
 ```up
 import { hfSanitizeRepoId } from up.ml
 
-out = hfSanitizeRepoId("demo")
-print(out)
+func main() {
+    out = hfSanitizeRepoId("demo")
+    print(out)
+}
 ```
 
 ### `func hfResolveUrl(repoId: str, filename: str, revision: str = "main", endpoint: str = "") -> str`
@@ -13374,9 +14261,11 @@ Parameters:
 ```up
 import { HfRepoSpec } from up.ml
 
-obj = HfRepoSpec("demo", "main", "", "", "")
-res = obj.snapshotDir()
-print(res)
+func main() {
+    obj = HfRepoSpec("demo", "main", "", "", "")
+    res = obj.snapshotDir()
+    print(res)
+}
 ```
 
 #### `HfRepoSpec.init(repoId: str, revision: str = "main", cacheDir: str = "", token: str = "", endpoint: str = "")`
@@ -13431,8 +14320,10 @@ Parameters:
 ```up
 import { HfModelPreset } from up.ml
 
-obj = HfModelPreset("sample", "demo", "sample", "sample")
-print(obj)
+func main() {
+    obj = HfModelPreset("sample", "demo", "sample", "sample")
+    print(obj)
+}
 ```
 
 #### `HfModelPreset.init(family: str, repoId: str, paramsLabel: str, notes: str)`
@@ -13455,8 +14346,10 @@ Returns: List of HfModelPreset descriptors ready for external download.
 ```up
 import { hfOpenWeightPresets } from up.ml
 
-out = hfOpenWeightPresets()
-print(out)
+func main() {
+    out = hfOpenWeightPresets()
+    print(out)
+}
 ```
 
 ### `func hfDownloadFile(spec: HfRepoSpec, filename: str, forceDownload: bool = false) -> str`
@@ -13474,8 +14367,10 @@ Returns: Local cached file path.
 ```up
 import { hfDownloadFile } from up.ml
 
-out = hfDownloadFile(spec, "/tmp/model.upgraph", false)
-print(out)
+func main() {
+    out = hfDownloadFile(spec, "/tmp/model.upgraph", false)
+    print(out)
+}
 ```
 
 ### `func hfSnapshotDownload(spec: HfRepoSpec, filenames: List<str>, forceDownload: bool = false) -> str`
@@ -13493,8 +14388,10 @@ Returns: Local snapshot directory containing all requested files.
 ```up
 import { hfSnapshotDownload } from up.ml
 
-out = hfSnapshotDownload(spec, ["a", "b"], false)
-print(out)
+func main() {
+    out = hfSnapshotDownload(spec, ["a", "b"], false)
+    print(out)
+}
 ```
 
 ### `func hfDownloadLlm(repoId: str, revision: str = "main", cacheDir: str = "", token: str = "") -> str`
@@ -13513,8 +14410,10 @@ Returns: Local directory path ready for loadCompactLlm and loadHfTokenizer.
 ```up
 import { hfDownloadLlm } from up.ml
 
-out = hfDownloadLlm("demo", "main", "", "")
-print(out)
+func main() {
+    out = hfDownloadLlm("demo", "main", "", "")
+    print(out)
+}
 ```
 
 ### `func hfLoadCompactLlm(repoId: str, dev: Device, revision: str = "main", cacheDir: str = "", token: str = "") -> CompactLlmModel`
@@ -13534,8 +14433,10 @@ Returns: Loaded CompactLlmModel ready for compactGenerateGreedy.
 ```up
 import { hfLoadCompactLlm, deviceCpu } from up.ml
 
-out = hfLoadCompactLlm("demo", deviceCpu(), "main", "", "")
-print(out)
+func main() {
+    out = hfLoadCompactLlm("demo", deviceCpu(), "main", "", "")
+    print(out)
+}
 ```
 
 ### `func hfLoadTokenizer(repoId: str, revision: str = "main", cacheDir: str = "", token: str = "") -> HfTokenizer`
@@ -13554,8 +14455,10 @@ Returns: Loaded HfTokenizer.
 ```up
 import { hfLoadTokenizer } from up.ml
 
-out = hfLoadTokenizer("demo", "main", "", "")
-print(out)
+func main() {
+    out = hfLoadTokenizer("demo", "main", "", "")
+    print(out)
+}
 ```
 
 ## Kaggle Models Hub {#hub-kaggle}
@@ -13563,10 +14466,12 @@ print(out)
 Source: `src/hub/kaggle.up`. External Kaggle Models handle parser, kaggle.json/env credential loader, archive extractor, and LLM loaders.
 
 ```up
-import { kaggleParseHandle } from up.ml
+import { parseKaggleHandle } from up.ml
 
-parsed = kaggleParseHandle("google/gemma-3/pyTorch/gemma-3-1b-it")
-print("Kaggle model:", parsed.owner, parsed.modelSlug)
+func main() {
+    spec = parseKaggleHandle("google/gemma-3/pyTorch/gemma-3-1b-it")
+    print("Kaggle handle:", spec.handle())
+}
 ```
 
 ### `func kaggleDefaultCacheDir() -> str`
@@ -13578,8 +14483,10 @@ Returns: Directory path for cached Kaggle model variations.
 ```up
 import { kaggleDefaultCacheDir } from up.ml
 
-out = kaggleDefaultCacheDir()
-print(out)
+func main() {
+    out = kaggleDefaultCacheDir()
+    print(out)
+}
 ```
 
 ### `class KaggleModelSpec`
@@ -13600,9 +14507,11 @@ Parameters:
 ```up
 import { KaggleModelSpec } from up.ml
 
-obj = KaggleModelSpec("sample", "sample", "sample", "sample", 1, "", "", "")
-res = obj.handle()
-print(res)
+func main() {
+    obj = KaggleModelSpec("sample", "sample", "sample", "sample", 1, "", "", "")
+    res = obj.handle()
+    print(res)
+}
 ```
 
 #### `KaggleModelSpec.init(owner: str, modelSlug: str, framework: str, variation: str, version: int = 1, cacheDir: str = "", username: str = "", apiKey: str = "")`
@@ -13671,8 +14580,10 @@ Returns: True when both username and apiKey are available.
 ```up
 import { kaggleResolveCredentials } from up.ml
 
-out = kaggleResolveCredentials(spec, "")
-print(out)
+func main() {
+    out = kaggleResolveCredentials(spec, "")
+    print(out)
+}
 ```
 
 ### `class KaggleModelPreset`
@@ -13689,8 +14600,10 @@ Parameters:
 ```up
 import { KaggleModelPreset } from up.ml
 
-obj = KaggleModelPreset("sample", "sample", "sample", "sample")
-print(obj)
+func main() {
+    obj = KaggleModelPreset("sample", "sample", "sample", "sample")
+    print(obj)
+}
 ```
 
 #### `KaggleModelPreset.init(family: str, handle: str, paramsLabel: str, notes: str)`
@@ -13713,8 +14626,10 @@ Returns: List of KaggleModelPreset entries.
 ```up
 import { kaggleOpenWeightPresets } from up.ml
 
-out = kaggleOpenWeightPresets()
-print(out)
+func main() {
+    out = kaggleOpenWeightPresets()
+    print(out)
+}
 ```
 
 ### `func kaggleDownloadModel(spec: KaggleModelSpec, forceDownload: bool = false) -> str`
@@ -13731,8 +14646,10 @@ Returns: Local directory path containing the extracted model files.
 ```up
 import { kaggleDownloadModel } from up.ml
 
-out = kaggleDownloadModel(spec, false)
-print(out)
+func main() {
+    out = kaggleDownloadModel(spec, false)
+    print(out)
+}
 ```
 
 ### `func kaggleLoadCompactLlm(handle: str, dev: Device, cacheDir: str = "") -> CompactLlmModel`
@@ -13750,8 +14667,10 @@ Returns: Loaded CompactLlmModel.
 ```up
 import { kaggleLoadCompactLlm, deviceCpu } from up.ml
 
-out = kaggleLoadCompactLlm("sample", deviceCpu(), "")
-print(out)
+func main() {
+    out = kaggleLoadCompactLlm("sample", deviceCpu(), "")
+    print(out)
+}
 ```
 
 ### `func kaggleLoadTokenizer(handle: str, cacheDir: str = "") -> HfTokenizer`
@@ -13768,8 +14687,10 @@ Returns: Loaded HfTokenizer.
 ```up
 import { kaggleLoadTokenizer } from up.ml
 
-out = kaggleLoadTokenizer("sample", "")
-print(out)
+func main() {
+    out = kaggleLoadTokenizer("sample", "")
+    print(out)
+}
 ```
 
 ## Fine-Tuning & LLM Alignment {#finetune}
@@ -13777,13 +14698,15 @@ print(out)
 Source: `src/finetune.up`. LoRA, DoRA, QLoRA, SFT masking, Reward Models, RLHF/PPO KL control, DPO/cDPO, IPO, KTO, ORPO, SimPO, CPO, DAPO, and Best-of-N.
 
 ```up
-import { AutogradEngine, deviceCpu, LoRALinear, dpoLoss } from up.ml
+import { AutogradEngine, deviceCpu, LoRALinear, dpoLossScalar } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-baseW = eng.randnTensor([16, 16], 0.1, false)
-lora = LoRALinear(eng, baseW, 4, 8.0)
-out = lora.forward(eng, eng.randnTensor([2, 16], 0.5, false))
-print("LoRA out:", out.shape, "DPO loss:", dpoLoss(1.2, 0.4, 0.9, 0.5, 0.1))
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    baseW = eng.randnTensor([16, 16], 0.1, false)
+    lora = LoRALinear(eng, baseW, 4, 8.0)
+    out = lora.forward(eng, eng.randnTensor([2, 16], 0.5, false))
+    print("LoRA numel:", out.numel(), "DPO loss:", dpoLossScalar(1.2, 0.4, 0.9, 0.5, 0.1))
+}
 ```
 
 ### `class LoRALinear`
@@ -13800,12 +14723,14 @@ Parameters:
 ```up
 import { LoRALinear, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-weight = randn([4, 4], 2, true)
-obj = LoRALinear(eng, weight, 4, 1.0)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    weight = randn([4, 4], 2, 0.5, true)
+    obj = LoRALinear(eng, weight, 4, 1.0)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `LoRALinear.init(eng: AutogradEngine, baseWeight: Tensor, rank: int, alpha: float)`
@@ -13856,12 +14781,14 @@ Parameters:
 ```up
 import { DoRALinear, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-weight = randn([4, 4], 2, true)
-obj = DoRALinear(eng, weight, 4, 1.0)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    weight = randn([4, 4], 2, 0.5, true)
+    obj = DoRALinear(eng, weight, 4, 1.0)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `DoRALinear.init(eng: AutogradEngine, baseWeight: Tensor, rank: int, alpha: float)`
@@ -13909,11 +14836,13 @@ Parameters:
 ```up
 import { QLoRALinear, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = QLoRALinear(eng, [0.1, 0.2, 0.3, 0.4], 8, 8, 4, 1.0, 32)
-res = obj.forward(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = QLoRALinear(eng, [0.1, 0.2, 0.3, 0.4], 8, 8, 4, 1.0, 32)
+    res = obj.forward(eng, x)
+    print(res)
+}
 ```
 
 #### `QLoRALinear.init(eng: AutogradEngine, baseWeight: List<float>, inDim: int, outDim: int, rank: int, alpha: float, groupSize: int = 32)`
@@ -13969,10 +14898,12 @@ Returns: Scalar mean cross-entropy loss over unmasked assistant response tokens.
 ```up
 import { sftMaskedCrossEntropy, AutogradEngine, deviceCpu, randn } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-x = randn([2, 4], 1, true)
-out = sftMaskedCrossEntropy(eng, x, [0, 1], -100)
-print(out)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    x = randn([2, 4], 1, 0.5, true)
+    out = sftMaskedCrossEntropy(eng, x, [0, 1], -100)
+    print(out)
+}
 ```
 
 ### `func alignSoftplus(x: float) -> float`
@@ -13988,8 +14919,10 @@ Returns: Softplus value.
 ```up
 import { alignSoftplus } from up.ml
 
-out = alignSoftplus(0.5)
-print(out)
+func main() {
+    out = alignSoftplus(0.5)
+    print(out)
+}
 ```
 
 ### `func alignSigmoid(x: float) -> float`
@@ -14005,8 +14938,10 @@ Returns: Sigmoid value in (0, 1).
 ```up
 import { alignSigmoid } from up.ml
 
-out = alignSigmoid(0.5)
-print(out)
+func main() {
+    out = alignSigmoid(0.5)
+    print(out)
+}
 ```
 
 ### `func bradleyTerryRewardLoss(rChosen: float, rRejected: float, margin: float = 0.0) -> float`
@@ -14024,8 +14959,10 @@ Returns: Non-negative scalar Bradley-Terry loss.
 ```up
 import { bradleyTerryRewardLoss } from up.ml
 
-out = bradleyTerryRewardLoss(0.5, 0.5, 0.0)
-print(out)
+func main() {
+    out = bradleyTerryRewardLoss(0.5, 0.5, 0.0)
+    print(out)
+}
 ```
 
 ### `class RewardModelHead`
@@ -14040,11 +14977,13 @@ Parameters:
 ```up
 import { RewardModelHead, AutogradEngine, deviceCpu, randn } from up.ml
 
-x = randn([2, 4], 1)
-eng = AutogradEngine(deviceCpu(), 42)
-obj = RewardModelHead(eng, 8)
-res = obj.score(eng, x)
-print(res)
+func main() {
+    x = randn([2, 4], 1)
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = RewardModelHead(eng, 8)
+    res = obj.score(eng, x)
+    print(res)
+}
 ```
 
 #### `RewardModelHead.init(eng: AutogradEngine, hiddenDim: int)`
@@ -14113,8 +15052,10 @@ Returns: Mean batch DPO/cDPO loss.
 ```up
 import { dpoBatchLoss } from up.ml
 
-out = dpoBatchLoss([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.1, 0.0)
-print(out)
+func main() {
+    out = dpoBatchLoss([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.1, 0.0)
+    print(out)
+}
 ```
 
 ### `func ipoLossScalar(piChosenLogp: float, piRejectedLogp: float, refChosenLogp: float, refRejectedLogp: float, beta: float) -> float`
@@ -14134,8 +15075,10 @@ Returns: Non-negative scalar IPO loss.
 ```up
 import { ipoLossScalar } from up.ml
 
-out = ipoLossScalar(0.5, 0.5, 0.5, 0.5, 0.1)
-print(out)
+func main() {
+    out = ipoLossScalar(0.5, 0.5, 0.5, 0.5, 0.1)
+    print(out)
+}
 ```
 
 ### `func ktoLossScalar(piLogp: float, refLogp: float, klEstimate: float, isDesirable: bool, beta: float = 0.1, lambdaD: float = 1.0, lambdaU: float = 1.0) -> float`
@@ -14157,8 +15100,10 @@ Returns: Non-negative scalar KTO loss.
 ```up
 import { ktoLossScalar } from up.ml
 
-out = ktoLossScalar(0.5, 0.5, 0.5, false, 0.1, 1.0, 1.0)
-print(out)
+func main() {
+    out = ktoLossScalar(0.5, 0.5, 0.5, false, 0.1, 1.0, 1.0)
+    print(out)
+}
 ```
 
 ### `func orpoLossScalar(sftNll: float, chosenAvgLogp: float, rejectedAvgLogp: float, lambdaOr: float = 0.1) -> float`
@@ -14177,8 +15122,10 @@ Returns: Combined scalar ORPO loss.
 ```up
 import { orpoLossScalar } from up.ml
 
-out = orpoLossScalar(0.5, 0.5, 0.5, 0.1)
-print(out)
+func main() {
+    out = orpoLossScalar(0.5, 0.5, 0.5, 0.1)
+    print(out)
+}
 ```
 
 ### `func simpoLossScalar(chosenAvgLogp: float, rejectedAvgLogp: float, beta: float = 2.0, gamma: float = 0.5) -> float`
@@ -14197,8 +15144,10 @@ Returns: Non-negative scalar SimPO loss.
 ```up
 import { simpoLossScalar } from up.ml
 
-out = simpoLossScalar(0.5, 0.5, 2.0, 0.5)
-print(out)
+func main() {
+    out = simpoLossScalar(0.5, 0.5, 2.0, 0.5)
+    print(out)
+}
 ```
 
 ### `func cpoLossScalar(piChosenLogp: float, piRejectedLogp: float, sftNll: float, beta: float = 0.1, sftWeight: float = 1.0) -> float`
@@ -14218,8 +15167,10 @@ Returns: Combined scalar CPO loss.
 ```up
 import { cpoLossScalar } from up.ml
 
-out = cpoLossScalar(0.5, 0.5, 0.5, 0.1, 1.0)
-print(out)
+func main() {
+    out = cpoLossScalar(0.5, 0.5, 0.5, 0.1, 1.0)
+    print(out)
+}
 ```
 
 ### `func rlhfPpoReward(rawReward: float, piLogp: float, refLogp: float, klCoef: float) -> float`
@@ -14238,8 +15189,10 @@ Returns: KL-regularized scalar reward.
 ```up
 import { rlhfPpoReward } from up.ml
 
-out = rlhfPpoReward(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = rlhfPpoReward(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `class AdaptiveKlController`
@@ -14255,9 +15208,11 @@ Parameters:
 ```up
 import { AdaptiveKlController } from up.ml
 
-obj = AdaptiveKlController(0.05, 0.05, 1000.0)
-res = obj.update(0.5, 1)
-print(res)
+func main() {
+    obj = AdaptiveKlController(0.05, 0.05, 1000.0)
+    res = obj.update(0.5, 1)
+    print(res)
+}
 ```
 
 #### `AdaptiveKlController.init(initKlCoef: float = 0.05, targetKl: float = 0.05, horizon: float = 1000.0)`
@@ -14298,8 +15253,10 @@ Returns: Mean DAPO clipped surrogate loss.
 ```up
 import { dapoClipHigherLoss } from up.ml
 
-out = dapoClipHigherLoss([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.2, 0.28)
-print(out)
+func main() {
+    out = dapoClipHigherLoss([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.2, 0.28)
+    print(out)
+}
 ```
 
 ### `func bestOfNSelect(candidates: List<str>, rewards: List<float>) -> int`
@@ -14316,8 +15273,10 @@ Returns: Index of the highest-scoring candidate (or -1 if empty).
 ```up
 import { bestOfNSelect } from up.ml
 
-out = bestOfNSelect(["a", "b"], [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = bestOfNSelect(["a", "b"], [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ## Classical ML {#regression}
@@ -14325,11 +15284,13 @@ print(out)
 Source: `src/regression.up`. StandardScaler, PCA, KNN, Ridge/Lasso LinearRegression, LogisticRegression, KMeans, DataLoader, and metrics.
 
 ```up
-import { LinearRegression, KMeans, PCA } from up.ml
+import { LinearRegression } from up.ml
 
-lr = LinearRegression(0.01, 0.0)
-lr.fit([[1.0], [2.0], [3.0], [4.0]], [3.0, 5.0, 7.0, 9.0], 0.05, 200)
-print("Predicted x=5:", lr.predict([[5.0]])[0])
+func main() {
+    lr = LinearRegression(0.01, 0.0)
+    lr.fit([[1.0], [2.0], [3.0], [4.0]], [3.0, 5.0, 7.0, 9.0], 0.05, 200)
+    print("Predicted x=5:", lr.predict([[5.0]])[0])
+}
 ```
 
 ### `func r2Score(yTrue: List<float>, yPred: List<float>) -> float`
@@ -14346,8 +15307,10 @@ Returns: R2 score (1.0 indicates a perfect fit).
 ```up
 import { r2Score } from up.ml
 
-out = r2Score([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = r2Score([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func mseScore(yTrue: List<float>, yPred: List<float>) -> float`
@@ -14364,8 +15327,10 @@ Returns: Non-negative MSE scalar.
 ```up
 import { mseScore } from up.ml
 
-out = mseScore([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = mseScore([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func rmseScore(yTrue: List<float>, yPred: List<float>) -> float`
@@ -14382,8 +15347,10 @@ Returns: Non-negative RMSE scalar.
 ```up
 import { rmseScore } from up.ml
 
-out = rmseScore([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = rmseScore([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func maeScore(yTrue: List<float>, yPred: List<float>) -> float`
@@ -14400,8 +15367,10 @@ Returns: Non-negative MAE scalar.
 ```up
 import { maeScore } from up.ml
 
-out = maeScore([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = maeScore([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func accuracyScore(yTrue: List<int>, yPred: List<int>) -> float`
@@ -14418,8 +15387,10 @@ Returns: Accuracy in [0.0, 1.0].
 ```up
 import { accuracyScore } from up.ml
 
-out = accuracyScore([1, 2, 3, 4], [1, 2, 3, 4])
-print(out)
+func main() {
+    out = accuracyScore([1, 2, 3, 4], [1, 2, 3, 4])
+    print(out)
+}
 ```
 
 ### `func precisionScore(yTrue: List<int>, yPred: List<int>, positiveClass: int) -> float`
@@ -14437,8 +15408,10 @@ Returns: Precision in [0.0, 1.0].
 ```up
 import { precisionScore } from up.ml
 
-out = precisionScore([1, 2, 3, 4], [1, 2, 3, 4], 4)
-print(out)
+func main() {
+    out = precisionScore([1, 2, 3, 4], [1, 2, 3, 4], 4)
+    print(out)
+}
 ```
 
 ### `func recallScore(yTrue: List<int>, yPred: List<int>, positiveClass: int) -> float`
@@ -14456,8 +15429,10 @@ Returns: Recall in [0.0, 1.0].
 ```up
 import { recallScore } from up.ml
 
-out = recallScore([1, 2, 3, 4], [1, 2, 3, 4], 4)
-print(out)
+func main() {
+    out = recallScore([1, 2, 3, 4], [1, 2, 3, 4], 4)
+    print(out)
+}
 ```
 
 ### `func f1Score(yTrue: List<int>, yPred: List<int>, positiveClass: int) -> float`
@@ -14475,8 +15450,10 @@ Returns: F1 score in [0.0, 1.0].
 ```up
 import { f1Score } from up.ml
 
-out = f1Score([1, 2, 3, 4], [1, 2, 3, 4], 4)
-print(out)
+func main() {
+    out = f1Score([1, 2, 3, 4], [1, 2, 3, 4], 4)
+    print(out)
+}
 ```
 
 ### `func confusionMatrix(yTrue: List<int>, yPred: List<int>, numClasses: int) -> List<List<int>>`
@@ -14494,8 +15471,10 @@ Returns: 2D integer count matrix of shape [numClasses, numClasses].
 ```up
 import { confusionMatrix } from up.ml
 
-out = confusionMatrix([1, 2, 3, 4], [1, 2, 3, 4], 4)
-print(out)
+func main() {
+    out = confusionMatrix([1, 2, 3, 4], [1, 2, 3, 4], 4)
+    print(out)
+}
 ```
 
 ### `func trainTestSplit(n: int, testRatio: float, seed: int) -> List<List<int>>`
@@ -14513,8 +15492,10 @@ Returns: 2 element list [trainIndices, testIndices].
 ```up
 import { trainTestSplit } from up.ml
 
-out = trainTestSplit(4, 0.5, 42)
-print(out)
+func main() {
+    out = trainTestSplit(4, 0.5, 42)
+    print(out)
+}
 ```
 
 ### `class DataLoader`
@@ -14531,8 +15512,10 @@ Parameters:
 ```up
 import { DataLoader } from up.ml
 
-obj = DataLoader(4, 8, false, 42)
-obj.shuffleOrder()
+func main() {
+    obj = DataLoader(4, 8, false, 42)
+    obj.shuffleOrder()
+}
 ```
 
 #### `DataLoader.init(numSamples: int, batchSize: int, shuffle: bool, seed: int)`
@@ -14573,8 +15556,10 @@ Feature standardizer that centers each column to zero mean and unit standard dev
 ```up
 import { StandardScaler } from up.ml
 
-obj = StandardScaler()
-obj.fit([])
+func main() {
+    obj = StandardScaler()
+    obj.fit([])
+}
 ```
 
 #### `StandardScaler.init()`
@@ -14611,8 +15596,10 @@ Parameters:
 ```up
 import { LinearRegression } from up.ml
 
-obj = LinearRegression(0.5, 0.5)
-obj.fit([], [0.1, 0.2, 0.3, 0.4], 0.001, 10)
+func main() {
+    obj = LinearRegression(0.5, 0.5)
+    obj.fit([], [0.1, 0.2, 0.3, 0.4], 0.001, 10)
+}
 ```
 
 #### `LinearRegression.init(l2Reg: float, l1Reg: float)`
@@ -14656,8 +15643,10 @@ Parameters:
 ```up
 import { LogisticRegression } from up.ml
 
-obj = LogisticRegression(0.5)
-obj.fit([], [1, 2, 3, 4], 0.001, 10)
+func main() {
+    obj = LogisticRegression(0.5)
+    obj.fit([], [1, 2, 3, 4], 0.001, 10)
+}
 ```
 
 #### `LogisticRegression.init(l2Reg: float)`
@@ -14710,9 +15699,11 @@ Parameters:
 ```up
 import { KMeans } from up.ml
 
-obj = KMeans(3)
-res = obj.fit([], 4)
-print(res)
+func main() {
+    obj = KMeans(3)
+    res = obj.fit([], 4)
+    print(res)
+}
 ```
 
 #### `KMeans.init(k: int)`
@@ -14745,8 +15736,10 @@ Parameters:
 ```up
 import { Pca } from up.ml
 
-obj = Pca(4)
-obj.fit([], 4)
+func main() {
+    obj = Pca(4)
+    obj.fit([], 4)
+}
 ```
 
 #### `Pca.init(numComponents: int)`
@@ -14787,8 +15780,10 @@ Parameters:
 ```up
 import { KnnClassifier } from up.ml
 
-obj = KnnClassifier(3)
-obj.fit([], [1, 2, 3, 4])
+func main() {
+    obj = KnnClassifier(3)
+    obj.fit([], [1, 2, 3, 4])
+}
 ```
 
 #### `KnnClassifier.init(k: int)`
@@ -14823,13 +15818,15 @@ Returns: Predicted integer class labels.
 Source: `src/rl_envs.up`. BanditEnv, CartPoleEnv, GridWorldEnv, ContinuousPendulumEnv, ReplayBuffer, PrioritizedReplayBuffer, GAE, PPO/GRPO losses, and exploration schedules.
 
 ```up
-import { CartPoleEnv, ReplayBuffer, computeGae } from up.ml
+import { CartPoleEnv, computeGae } from up.ml
 
-env = CartPoleEnv(42)
-obs = env.reset()
-step = env.step(1)
-adv = computeGae([1.0, 1.0, 0.0], [0.5, 0.6, 0.4, 0.0], [false, false, true], 0.99, 0.95)
-print("obs dim:", len(obs), "reward:", step.reward, "GAE:", adv)
+func main() {
+    env = CartPoleEnv()
+    obs = env.reset()
+    step = env.step(1)
+    adv = computeGae([1.0, 1.0, 0.0], [0.5, 0.6, 0.4, 0.0], [0.0, 0.0, 1.0], 0.99, 0.95)
+    print("obs dim:", len(obs), "step len:", len(step), "GAE[0]:", adv[0])
+}
 ```
 
 ### `class BanditEnv`
@@ -14844,9 +15841,11 @@ Parameters:
 ```up
 import { BanditEnv } from up.ml
 
-obj = BanditEnv([0.1, 0.2, 0.3, 0.4], 42)
-res = obj.step(4)
-print(res)
+func main() {
+    obj = BanditEnv([0.1, 0.2, 0.3, 0.4], 42)
+    res = obj.step(4)
+    print(res)
+}
 ```
 
 #### `BanditEnv.init(means: List<float>, seed: int)`
@@ -14875,9 +15874,11 @@ Classic CartPole continuous-state control environment with 2 discrete actions.
 ```up
 import { CartPoleEnv } from up.ml
 
-obj = CartPoleEnv()
-res = obj.reset()
-print(res)
+func main() {
+    obj = CartPoleEnv()
+    res = obj.reset()
+    print(res)
+}
 ```
 
 #### `CartPoleEnv.init()`
@@ -14913,9 +15914,11 @@ Parameters:
 ```up
 import { GridWorldEnv } from up.ml
 
-obj = GridWorldEnv(4, 4, 40)
-res = obj.reset()
-print(res)
+func main() {
+    obj = GridWorldEnv(4, 4, 40)
+    res = obj.reset()
+    print(res)
+}
 ```
 
 #### `GridWorldEnv.init(width: int = 4, height: int = 4, maxSteps: int = 40)`
@@ -14961,9 +15964,11 @@ Parameters:
 ```up
 import { ContinuousPendulumEnv } from up.ml
 
-obj = ContinuousPendulumEnv(100)
-res = obj.reset()
-print(res)
+func main() {
+    obj = ContinuousPendulumEnv(100)
+    res = obj.reset()
+    print(res)
+}
 ```
 
 #### `ContinuousPendulumEnv.init(maxSteps: int = 100)`
@@ -15005,8 +16010,10 @@ Returns: Per-step discounted return list.
 ```up
 import { computeDiscountedReturns } from up.ml
 
-out = computeDiscountedReturns([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 1.0)
-print(out)
+func main() {
+    out = computeDiscountedReturns([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 1.0)
+    print(out)
+}
 ```
 
 ### `func computeGae(rewards: List<float>, values: List<float>, dones: List<float>, gamma: float, lam: float) -> List<float>`
@@ -15026,8 +16033,10 @@ Returns: Per-step advantage estimates.
 ```up
 import { computeGae } from up.ml
 
-out = computeGae([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 1.0, 0.5)
-print(out)
+func main() {
+    out = computeGae([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 1.0, 0.5)
+    print(out)
+}
 ```
 
 ### `func polyakUpdate(targetParams: List<Tensor>, onlineParams: List<Tensor>, tau: float) -> nil`
@@ -15043,7 +16052,9 @@ Parameters:
 ```up
 import { polyakUpdate } from up.ml
 
-polyakUpdate([x], [x], 0.5)
+func main() {
+    polyakUpdate([x], [x], 0.5)
+}
 ```
 
 ### `func ppoClippedLoss(newLogps: List<float>, oldLogps: List<float>, advantages: List<float>, clipEps: float) -> float`
@@ -15062,8 +16073,10 @@ Returns: Mean clipped PPO surrogate loss.
 ```up
 import { ppoClippedLoss } from up.ml
 
-out = ppoClippedLoss([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 1e-5)
-print(out)
+func main() {
+    out = ppoClippedLoss([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 1e-5)
+    print(out)
+}
 ```
 
 ### `func grpoGroupAdvantages(groupRewards: List<float>) -> List<float>`
@@ -15079,8 +16092,10 @@ Returns: Zero-mean unit-variance relative advantages.
 ```up
 import { grpoGroupAdvantages } from up.ml
 
-out = grpoGroupAdvantages([0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = grpoGroupAdvantages([0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func grpoLoss(newLogps: List<float>, oldLogps: List<float>, refLogps: List<float>, groupRewards: List<float>, clipEps: float, klBeta: float) -> float`
@@ -15101,8 +16116,10 @@ Returns: Combined scalar GRPO loss.
 ```up
 import { grpoLoss } from up.ml
 
-out = grpoLoss([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 1e-5, 0.1)
-print(out)
+func main() {
+    out = grpoLoss([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 1e-5, 0.1)
+    print(out)
+}
 ```
 
 ### `class ReplayBuffer`
@@ -15117,8 +16134,10 @@ Parameters:
 ```up
 import { ReplayBuffer } from up.ml
 
-obj = ReplayBuffer(4, 42)
-obj.push([0.1, 0.2, 0.3, 0.4], 4, 0.5, [0.1, 0.2, 0.3, 0.4], false)
+func main() {
+    obj = ReplayBuffer(4, 42)
+    obj.push([0.1, 0.2, 0.3, 0.4], 4, 0.5, [0.1, 0.2, 0.3, 0.4], false)
+}
 ```
 
 #### `ReplayBuffer.init(capacity: int, seed: int)`
@@ -15171,8 +16190,10 @@ Parameters:
 ```up
 import { PrioritizedReplayBuffer } from up.ml
 
-obj = PrioritizedReplayBuffer(4, 0.6, 31)
-obj.push([0.1, 0.2, 0.3, 0.4], 4, 0.5, [0.1, 0.2, 0.3, 0.4], false, 1.0)
+func main() {
+    obj = PrioritizedReplayBuffer(4, 0.6, 31)
+    obj.push([0.1, 0.2, 0.3, 0.4], 4, 0.5, [0.1, 0.2, 0.3, 0.4], false, 1.0)
+}
 ```
 
 #### `PrioritizedReplayBuffer.init(capacity: int, alpha: float = 0.6, seed: int = 31)`
@@ -15230,9 +16251,11 @@ Parameters:
 ```up
 import { EpsilonGreedySchedule } from up.ml
 
-obj = EpsilonGreedySchedule(1e-5, 1e-5, 4)
-res = obj.valueAt(4)
-print(res)
+func main() {
+    obj = EpsilonGreedySchedule(1e-5, 1e-5, 4)
+    res = obj.valueAt(4)
+    print(res)
+}
 ```
 
 #### `EpsilonGreedySchedule.init(startEps: float, endEps: float, decaySteps: int)`
@@ -15260,13 +16283,16 @@ Returns: Exploration probability clamped to [endEps, startEps].
 Source: `src/rl.up`. Q-Learning, SARSA, DQN, Double DQN, REINFORCE, A2C, PPO, TD3, and SAC agents.
 
 ```up
-import { CartPoleEnv, PpoAgent } from up.ml
+import { AutogradEngine, deviceCpu, CartPoleEnv, Td3Agent } from up.ml
 
-env = CartPoleEnv(7)
-agent = PpoAgent(4, 2, 16, 0.003, 0.2, 0.99, 7)
-obs = env.reset()
-action = agent.selectAction(obs)
-print("PPO selected action:", action)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 7)
+    env = CartPoleEnv()
+    agent = Td3Agent(eng, 4, 16, 2.0, 0.005, 2)
+    obs = env.reset()
+    act = agent.selectAction(obs)
+    print("TD3 action:", act)
+}
 ```
 
 ### `class QLearningAgent`
@@ -15284,9 +16310,11 @@ Parameters:
 ```up
 import { QLearningAgent } from up.ml
 
-obj = QLearningAgent(4, 4, 0.2, 0.95, 11)
-res = obj.selectAction(4, 1e-5)
-print(res)
+func main() {
+    obj = QLearningAgent(4, 4, 0.2, 0.95, 11)
+    res = obj.selectAction(4, 1e-5)
+    print(res)
+}
 ```
 
 #### `QLearningAgent.init(numStates: int, numActions: int, alpha: float = 0.2, gamma: float = 0.95, seed: int = 11)`
@@ -15341,9 +16369,11 @@ Parameters:
 ```up
 import { SarsaAgent } from up.ml
 
-obj = SarsaAgent(4, 4, 0.2, 0.95, 19)
-res = obj.selectAction(4, 1e-5)
-print(res)
+func main() {
+    obj = SarsaAgent(4, 4, 0.2, 0.95, 19)
+    res = obj.selectAction(4, 1e-5)
+    print(res)
+}
 ```
 
 #### `SarsaAgent.init(numStates: int, numActions: int, alpha: float = 0.2, gamma: float = 0.95, seed: int = 19)`
@@ -15399,10 +16429,12 @@ Parameters:
 ```up
 import { DqnAgent, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = DqnAgent(eng, 8, 8, 4, 0.001)
-res = obj.qValues([0.1, 0.2, 0.3, 0.4])
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = DqnAgent(eng, 8, 8, 4, 0.001)
+    res = obj.qValues([0.1, 0.2, 0.3, 0.4])
+    print(res)
+}
 ```
 
 #### `DqnAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float)`
@@ -15469,10 +16501,12 @@ Parameters:
 ```up
 import { DoubleDqnAgent, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = DoubleDqnAgent(eng, 8, 8, 4, 0.001, 0.05)
-res = obj.onlineParams()
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = DoubleDqnAgent(eng, 8, 8, 4, 0.001, 0.05)
+    res = obj.onlineParams()
+    print(res)
+}
 ```
 
 #### `DoubleDqnAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float, tau: float = 0.05)`
@@ -15550,10 +16584,12 @@ Parameters:
 ```up
 import { ReinforceAgent, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = ReinforceAgent(eng, 8, 8, 4, 0.01)
-res = obj.actionProbs([0.1, 0.2, 0.3, 0.4])
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = ReinforceAgent(eng, 8, 8, 4, 0.01)
+    res = obj.actionProbs([0.1, 0.2, 0.3, 0.4])
+    print(res)
+}
 ```
 
 #### `ReinforceAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float = 0.01)`
@@ -15617,10 +16653,12 @@ Parameters:
 ```up
 import { A2cAgent, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = A2cAgent(eng, 8, 8, 4, 0.005, 0.01)
-res = obj.value([0.1, 0.2, 0.3, 0.4])
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = A2cAgent(eng, 8, 8, 4, 0.005, 0.01)
+    res = obj.value([0.1, 0.2, 0.3, 0.4])
+    print(res)
+}
 ```
 
 #### `A2cAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, actorLr: float = 0.005, criticLr: float = 0.01)`
@@ -15689,10 +16727,12 @@ Parameters:
 ```up
 import { PpoAgent, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = PpoAgent(eng, 8, 8, 4, 0.005, 0.2, 3)
-res = obj.updateRollout([], [1, 2, 3, 4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.99, 0.95)
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = PpoAgent(eng, 8, 8, 4, 0.005, 0.2, 3)
+    res = obj.updateRollout([], [1, 2, 3, 4], [0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.99, 0.95)
+    print(res)
+}
 ```
 
 #### `PpoAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, numActions: int, lr: float = 0.005, clipEps: float = 0.2, epochs: int = 3)`
@@ -15740,10 +16780,12 @@ Parameters:
 ```up
 import { Td3Agent, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = Td3Agent(eng, 8, 8, 2.0, 0.005, 2)
-res = obj.selectAction([0.1, 0.2, 0.3, 0.4])
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = Td3Agent(eng, 8, 8, 2.0, 0.005, 2)
+    res = obj.selectAction([0.1, 0.2, 0.3, 0.4])
+    print(res)
+}
 ```
 
 #### `Td3Agent.init(eng: AutogradEngine, stateDim: int, hidDim: int, actionScale: float = 2.0, lr: float = 0.005, policyDelay: int = 2)`
@@ -15800,10 +16842,12 @@ Parameters:
 ```up
 import { SacAgent, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-obj = SacAgent(eng, 8, 8, 2.0, 0.2, 0.005)
-res = obj.sampleAction([0.1, 0.2, 0.3, 0.4], 0.15)
-print(res)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    obj = SacAgent(eng, 8, 8, 2.0, 0.2, 0.005)
+    res = obj.sampleAction([0.1, 0.2, 0.3, 0.4], 0.15)
+    print(res)
+}
 ```
 
 #### `SacAgent.init(eng: AutogradEngine, stateDim: int, hidDim: int, actionScale: float = 2.0, alpha: float = 0.2, lr: float = 0.005)`
@@ -15850,12 +16894,14 @@ Returns: Twin-critic soft Bellman MSE loss.
 Source: `src/distributed.up`. ProcessGroup collectives (AllReduce, ReduceScatter, AllGather, AllToAll, P2P), DDP, ZeRO-1/2/3 FSDP, Megatron TP, GPipe/1F1B PP, Ring CP, MoE EP, and 3D DeviceMesh.
 
 ```up
-import { ProcessGroup, DeviceMesh3D } from up.ml
+import { ProcessGroup, DeviceMesh } from up.ml
 
-pg = ProcessGroup(4, 0)
-mesh = DeviceMesh3D(2, 2, 2)
-reduced = pg.allReduceMean([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]])
-print("AllReduce mean:", reduced, "mesh worldSize:", mesh.worldSize())
+func main() {
+    pg = ProcessGroup(4, "cpu")
+    mesh = DeviceMesh(2, 2, 1, 1, 1)
+    reduced = pg.allReduceMean([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]])
+    print("AllReduce rank0[0]:", reduced[0][0], "mesh worldSize:", mesh.worldSize())
+}
 ```
 
 ### `class ProcessGroup`
@@ -15870,9 +16916,11 @@ Parameters:
 ```up
 import { ProcessGroup } from up.ml
 
-obj = ProcessGroup(4, "sample")
-res = obj.allReduceSum([])
-print(res)
+func main() {
+    obj = ProcessGroup(4, "sample")
+    res = obj.allReduceSum([])
+    print(res)
+}
 ```
 
 #### `ProcessGroup.init(worldSize: int, backend: str)`
@@ -15966,9 +17014,11 @@ Parameters:
 ```up
 import { GradAccumulator } from up.ml
 
-obj = GradAccumulator([x], 4)
-res = obj.accumulate([x])
-print(res)
+func main() {
+    obj = GradAccumulator([x], 4)
+    res = obj.accumulate([x])
+    print(res)
+}
 ```
 
 #### `GradAccumulator.init(params: List<Tensor>, accumSteps: int)`
@@ -16003,9 +17053,11 @@ Parameters:
 ```up
 import { ZeroShard } from up.ml
 
-obj = ZeroShard([0.1, 0.2, 0.3, 0.4], 4, 4)
-res = obj.localSize()
-print(res)
+func main() {
+    obj = ZeroShard([0.1, 0.2, 0.3, 0.4], 4, 4)
+    res = obj.localSize()
+    print(res)
+}
 ```
 
 #### `ZeroShard.init(fullParam: List<float>, rank: int, worldSize: int)`
@@ -16040,9 +17092,11 @@ Parameters:
 ```up
 import { ZeroOptimizerShard } from up.ml
 
-obj = ZeroOptimizerShard([0.1, 0.2, 0.3, 0.4], 4, 4, 3, 0.001, 0.01)
-res = obj.stepLocal([0.1, 0.2, 0.3, 0.4])
-print(res)
+func main() {
+    obj = ZeroOptimizerShard([0.1, 0.2, 0.3, 0.4], 4, 4, 3, 0.001, 0.01)
+    res = obj.stepLocal([0.1, 0.2, 0.3, 0.4])
+    print(res)
+}
 ```
 
 #### `ZeroOptimizerShard.init(fullParam: List<float>, rank: int, worldSize: int, stage: int = 3, lr: float = 0.001, weightDecay: float = 0.01)`
@@ -16082,9 +17136,11 @@ Parameters:
 ```up
 import { ColumnParallelLinear } from up.ml
 
-obj = ColumnParallelLinear([0.1, 0.2, 0.3, 0.4], 8, 8, 4)
-res = obj.forwardSharded([0.1, 0.2, 0.3, 0.4])
-print(res)
+func main() {
+    obj = ColumnParallelLinear([0.1, 0.2, 0.3, 0.4], 8, 8, 4)
+    res = obj.forwardSharded([0.1, 0.2, 0.3, 0.4])
+    print(res)
+}
 ```
 
 #### `ColumnParallelLinear.init(fullWeight: List<float>, inDim: int, outDim: int, tpSize: int)`
@@ -16122,9 +17178,11 @@ Parameters:
 ```up
 import { RowParallelLinear } from up.ml
 
-obj = RowParallelLinear([0.1, 0.2, 0.3, 0.4], 8, 8, 4)
-res = obj.forward(pg, [])
-print(res)
+func main() {
+    obj = RowParallelLinear([0.1, 0.2, 0.3, 0.4], 8, 8, 4)
+    res = obj.forward(pg, [])
+    print(res)
+}
 ```
 
 #### `RowParallelLinear.init(fullWeight: List<float>, inDim: int, outDim: int, tpSize: int)`
@@ -16163,8 +17221,10 @@ Returns: Pipeline idle bubble fraction in [0, 1).
 ```up
 import { pipelineBubbleRatio } from up.ml
 
-out = pipelineBubbleRatio(4, 8)
-print(out)
+func main() {
+    out = pipelineBubbleRatio(4, 8)
+    print(out)
+}
 ```
 
 ### `func pipelineScheduleGpipe(numStages: int, numMicroBatches: int) -> List<str>`
@@ -16181,8 +17241,10 @@ Returns: Ordered step labels such as ["F0", "F1", ..., "B1", "B0"].
 ```up
 import { pipelineScheduleGpipe } from up.ml
 
-out = pipelineScheduleGpipe(4, 8)
-print(out)
+func main() {
+    out = pipelineScheduleGpipe(4, 8)
+    print(out)
+}
 ```
 
 ### `func pipelineSchedule1f1b(stageId: int, numStages: int, numMicroBatches: int) -> List<str>`
@@ -16200,8 +17262,10 @@ Returns: Ordered step labels ("F<id>" and "B<id>") for the stage.
 ```up
 import { pipelineSchedule1f1b } from up.ml
 
-out = pipelineSchedule1f1b(4, 4, 8)
-print(out)
+func main() {
+    out = pipelineSchedule1f1b(4, 4, 8)
+    print(out)
+}
 ```
 
 ### `func ringAttentionStep(qVec: List<float>, kShards: List<List<float>>, vShards: List<List<float>>) -> List<float>`
@@ -16219,8 +17283,10 @@ Returns: Exact attention output vector of length headDim matching unsharded atte
 ```up
 import { ringAttentionStep } from up.ml
 
-out = ringAttentionStep([0.1, 0.2, 0.3, 0.4], [], [])
-print(out)
+func main() {
+    out = ringAttentionStep([0.1, 0.2, 0.3, 0.4], [], [])
+    print(out)
+}
 ```
 
 ### `class ExpertParallelRouter`
@@ -16235,9 +17301,11 @@ Parameters:
 ```up
 import { ExpertParallelRouter } from up.ml
 
-obj = ExpertParallelRouter(4, 2)
-res = obj.routeTopK([])
-print(res)
+func main() {
+    obj = ExpertParallelRouter(4, 2)
+    res = obj.routeTopK([])
+    print(res)
+}
 ```
 
 #### `ExpertParallelRouter.init(numExperts: int, topK: int = 2)`
@@ -16284,9 +17352,11 @@ Parameters:
 ```up
 import { DeviceMesh } from up.ml
 
-obj = DeviceMesh(4, 1, 1, 1, 1)
-res = obj.worldSize()
-print(res)
+func main() {
+    obj = DeviceMesh(4, 1, 1, 1, 1)
+    res = obj.worldSize()
+    print(res)
+}
 ```
 
 #### `DeviceMesh.init(dpSize: int, tpSize: int = 1, ppSize: int = 1, cpSize: int = 1, epSize: int = 1)`
@@ -16335,8 +17405,10 @@ Returns: Estimated per-device static model+grad+optimizer memory in megabytes.
 ```up
 import { estimateParallelMemoryMb } from up.ml
 
-out = estimateParallelMemoryMb(0.5, 1, 1, 1, 0, true)
-print(out)
+func main() {
+    out = estimateParallelMemoryMb(0.5, 1, 1, 1, 0, true)
+    print(out)
+}
 ```
 
 ### `func ddpSyncGrads(pg: ProcessGroup, rankParams: List<List<Tensor>>) -> nil`
@@ -16367,13 +17439,17 @@ func main() {
 Source: `src/hpo.up`. SearchSpace, Grid, Random, TPE Bayesian, GP-UCB/EI, MedianPruner, Successive Halving/ASHA, Hyperband, and PBT.
 
 ```up
-import { SearchSpace, TpeSampler, MedianPruner } from up.ml
+import { SearchSpace, HpoStudy, TpeSampler } from up.ml
 
-space = SearchSpace()
-_ = space.addFloat("lr", 1e-4, 1e-1, true).addInt("hidden", 16, 128)
-sampler = TpeSampler(42)
-trial = sampler.suggest(space, [])
-print("Suggested hyperparams:", trial)
+func main() {
+    space = SearchSpace()
+    space.addLogFloat("lr", 1e-4, 1e-1, 4)
+    space.addInt("hidden", 16, 128, 4)
+    study = HpoStudy("demo", space, true)
+    sampler = TpeSampler(space, 42)
+    trial = sampler.suggest(study)
+    print("Suggested lr:", trial.getFloat("lr"), "hidden:", trial.getInt("hidden"))
+}
 ```
 
 ### `class HpoRng`
@@ -16387,9 +17463,11 @@ Parameters:
 ```up
 import { HpoRng } from up.ml
 
-obj = HpoRng(42)
-res = obj.nextFloat()
-print(res)
+func main() {
+    obj = HpoRng(42)
+    res = obj.nextFloat()
+    print(res)
+}
 ```
 
 #### `HpoRng.init(seed: int)`
@@ -16439,9 +17517,11 @@ Parameters:
 ```up
 import { ParamSpec } from up.ml
 
-obj = ParamSpec("demo", "sample", 0.5, 0.5, ["a", "b"], 3)
-res = obj.fromUnit(0.5)
-print(res)
+func main() {
+    obj = ParamSpec("demo", "sample", 0.5, 0.5, ["a", "b"], 3)
+    res = obj.fromUnit(0.5)
+    print(res)
+}
 ```
 
 #### `ParamSpec.init(name: str, kind: str, low: float, high: float, choices: List<str>, gridSteps: int = 3)`
@@ -16484,8 +17564,10 @@ Collection of hyperparameter dimensions defining an HPO search space.
 ```up
 import { SearchSpace } from up.ml
 
-obj = SearchSpace()
-obj.addFloat("demo", 0.5, 0.5, 3)
+func main() {
+    obj = SearchSpace()
+    obj.addFloat("demo", 0.5, 0.5, 3)
+}
 ```
 
 #### `SearchSpace.init()`
@@ -16547,9 +17629,11 @@ Concrete sampled hyperparameter assignment for a single HPO trial.
 ```up
 import { TrialConfig } from up.ml
 
-obj = TrialConfig()
-res = obj.getFloat("demo")
-print(res)
+func main() {
+    obj = TrialConfig()
+    res = obj.getFloat("demo")
+    print(res)
+}
 ```
 
 #### `TrialConfig.init()`
@@ -16610,8 +17694,10 @@ Returns: Decoded TrialConfig.
 ```up
 import { decodeUnitConfig } from up.ml
 
-out = decodeUnitConfig(space, [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = decodeUnitConfig(space, [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `class TrialResult`
@@ -16628,8 +17714,10 @@ Parameters:
 ```up
 import { TrialResult } from up.ml
 
-obj = TrialResult(4, config, 0.5, "completed")
-print(obj)
+func main() {
+    obj = TrialResult(4, config, 0.5, "completed")
+    print(obj)
+}
 ```
 
 #### `TrialResult.init(trialId: int, config: TrialConfig, score: float, status: str = "completed")`
@@ -16656,9 +17744,11 @@ Parameters:
 ```up
 import { HpoStudy } from up.ml
 
-obj = HpoStudy("demo", space, true)
-res = obj.record(config, 0.5, "completed")
-print(res)
+func main() {
+    obj = HpoStudy("demo", space, true)
+    res = obj.record(config, 0.5, "completed")
+    print(res)
+}
 ```
 
 #### `HpoStudy.init(name: str, space: SearchSpace, minimize: bool = true)`
@@ -16729,9 +17819,11 @@ Parameters:
 ```up
 import { GridSampler } from up.ml
 
-obj = GridSampler(space)
-res = obj.totalPoints()
-print(res)
+func main() {
+    obj = GridSampler(space)
+    res = obj.totalPoints()
+    print(res)
+}
 ```
 
 #### `GridSampler.init(space: SearchSpace)`
@@ -16766,9 +17858,11 @@ Parameters:
 ```up
 import { RandomSampler } from up.ml
 
-obj = RandomSampler(space, 42)
-res = obj.suggest()
-print(res)
+func main() {
+    obj = RandomSampler(space, 42)
+    res = obj.suggest()
+    print(res)
+}
 ```
 
 #### `RandomSampler.init(space: SearchSpace, seed: int = 42)`
@@ -16801,9 +17895,11 @@ Parameters:
 ```up
 import { TpeSampler } from up.ml
 
-obj = TpeSampler(space, 42, 6, 0.25, 24)
-res = obj.kde1d(0.5, [0.1, 0.2, 0.3, 0.4], 0.5)
-print(res)
+func main() {
+    obj = TpeSampler(space, 42, 6, 0.25, 24)
+    res = obj.kde1d(0.5, [0.1, 0.2, 0.3, 0.4], 0.5)
+    print(res)
+}
 ```
 
 #### `TpeSampler.init(space: SearchSpace, seed: int = 42, startupTrials: int = 6, gamma: float = 0.25, numCandidates: int = 24)`
@@ -16854,8 +17950,10 @@ Returns: Solution vector x of length n.
 ```up
 import { hpoSolveLinear } from up.ml
 
-out = hpoSolveLinear([], [0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = hpoSolveLinear([], [0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `class BayesianGpSampler`
@@ -16874,9 +17972,11 @@ Parameters:
 ```up
 import { BayesianGpSampler } from up.ml
 
-obj = BayesianGpSampler(space, 101, 0.35, 1e-4, 1.96, 4)
-res = obj.rbf([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
-print(res)
+func main() {
+    obj = BayesianGpSampler(space, 101, 0.35, 1e-4, 1.96, 4)
+    res = obj.rbf([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+    print(res)
+}
 ```
 
 #### `BayesianGpSampler.init(space: SearchSpace, seed: int = 101, lengthScale: float = 0.35, noiseVar: float = 1e-4, kappa: float = 1.96, startupTrials: int = 4)`
@@ -16927,9 +18027,11 @@ Parameters:
 ```up
 import { MedianPruner } from up.ml
 
-obj = MedianPruner(2, 3, true)
-res = obj.shouldPrune(4, 0.5)
-print(res)
+func main() {
+    obj = MedianPruner(2, 3, true)
+    res = obj.shouldPrune(4, 0.5)
+    print(res)
+}
 ```
 
 #### `MedianPruner.init(warmupSteps: int = 2, minTrials: int = 3, minimize: bool = true)`
@@ -16967,9 +18069,11 @@ Parameters:
 ```up
 import { SuccessiveHalvingScheduler } from up.ml
 
-obj = SuccessiveHalvingScheduler(1, 27, 3, true)
-res = obj.rungs()
-print(res)
+func main() {
+    obj = SuccessiveHalvingScheduler(1, 27, 3, true)
+    res = obj.rungs()
+    print(res)
+}
 ```
 
 #### `SuccessiveHalvingScheduler.init(minResource: int = 1, maxResource: int = 27, eta: int = 3, minimize: bool = true)`
@@ -17012,8 +18116,10 @@ Parameters:
 ```up
 import { HyperbandBracket } from up.ml
 
-obj = HyperbandBracket(3, 4, 8)
-print(obj)
+func main() {
+    obj = HyperbandBracket(3, 4, 8)
+    print(obj)
+}
 ```
 
 #### `HyperbandBracket.init(bracketId: int, numConfigs: int, initResource: int)`
@@ -17038,9 +18144,11 @@ Parameters:
 ```up
 import { HyperbandScheduler } from up.ml
 
-obj = HyperbandScheduler(81, 3)
-res = obj.brackets()
-print(res)
+func main() {
+    obj = HyperbandScheduler(81, 3)
+    res = obj.brackets()
+    print(res)
+}
 ```
 
 #### `HyperbandScheduler.init(maxResource: int = 81, eta: int = 3)`
@@ -17073,9 +18181,11 @@ Parameters:
 ```up
 import { PbtScheduler } from up.ml
 
-obj = PbtScheduler(0.25, 0.8, 1.2, true, 77)
-res = obj.stepPopulation([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.5, 0.5)
-print(res)
+func main() {
+    obj = PbtScheduler(0.25, 0.8, 1.2, true, 77)
+    res = obj.stepPopulation([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.5, 0.5)
+    print(res)
+}
 ```
 
 #### `PbtScheduler.init(exploitFraction: float = 0.25, perturbLow: float = 0.8, perturbHigh: float = 1.2, minimize: bool = true, seed: int = 77)`
@@ -17108,11 +18218,13 @@ Returns: Updated hyperparameter vector for the next training epoch.
 Source: `src/viz.up`. In-place animated for-loop ProgressBar, Unicode sparklines, terminal ASCII line charts, confusion matrices, SVG/CSV exporters, and up.num interop.
 
 ```up
-import { sparkline, asciiLineChart, confusionMatrix } from up.ml
+import { sparkline, asciiLineChart } from up.ml
 
-losses = [1.42, 0.95, 0.64, 0.41, 0.25, 0.14]
-print("Loss sparkline:", sparkline(losses))
-print(asciiLineChart(losses, 36, 6, "Training Loss"))
+func main() {
+    losses = [1.42, 0.95, 0.64, 0.41, 0.25, 0.14]
+    print("Loss sparkline:", sparkline(losses))
+    print(asciiLineChart(losses, 36, 6, "Training Loss"))
+}
 ```
 
 ### `func sparkline(values: List<float>) -> str`
@@ -17145,8 +18257,10 @@ Returns: Formatted string such as "00:12" or "1.4s".
 ```up
 import { formatDurationMs } from up.ml
 
-out = formatDurationMs(4)
-print(out)
+func main() {
+    out = formatDurationMs(4)
+    print(out)
+}
 ```
 
 ### `class ProgressBar`
@@ -17163,9 +18277,11 @@ Parameters:
 ```up
 import { ProgressBar } from up.ml
 
-obj = ProgressBar(4, 24, "train", false)
-res = obj.renderLine(4, "")
-print(res)
+func main() {
+    obj = ProgressBar(4, 24, "train", false)
+    res = obj.renderLine(4, "")
+    print(res)
+}
 ```
 
 #### `ProgressBar.init(total: int, width: int = 24, title: str = "train", quiet: bool = false)`
@@ -17243,8 +18359,10 @@ Returns: Formatted multi-line confusion matrix table.
 ```up
 import { confusionMatrixAscii } from up.ml
 
-out = confusionMatrixAscii([1, 2, 3, 4], [1, 2, 3, 4], 4)
-print(out)
+func main() {
+    out = confusionMatrixAscii([1, 2, 3, 4], [1, 2, 3, 4], 4)
+    print(out)
+}
 ```
 
 ### `func exportLossCurveSvg(trainVals: List<float>, valVals: List<float>, title: str, subtitle: str, dark: bool = true) -> str`
@@ -17264,8 +18382,10 @@ Returns: Self-contained SVG markup string.
 ```up
 import { exportLossCurveSvg } from up.ml
 
-out = exportLossCurveSvg([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], "sample", "sample", true)
-print(out)
+func main() {
+    out = exportLossCurveSvg([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], "sample", "sample", true)
+    print(out)
+}
 ```
 
 ### `func exportMetricsCsv(path: str, headers: List<str>, rows: List<List<float>>) -> int`
@@ -17283,8 +18403,10 @@ Returns: Number of bytes written.
 ```up
 import { exportMetricsCsv } from up.ml
 
-out = exportMetricsCsv("/tmp/model.upgraph", ["a", "b"], [])
-print(out)
+func main() {
+    out = exportMetricsCsv("/tmp/model.upgraph", ["a", "b"], [])
+    print(out)
+}
 ```
 
 ### `func tensorToNdArrayView(t: Tensor) -> NdArrayView`
@@ -17300,9 +18422,11 @@ Returns: Zero-copy NdArrayView sharing shape and backing float list.
 ```up
 import { tensorToNdArrayView, randn } from up.ml
 
-x = randn([2, 4], 1, true)
-out = tensorToNdArrayView(x)
-print(out)
+func main() {
+    x = randn([2, 4], 1, 0.5, true)
+    out = tensorToNdArrayView(x)
+    print(out)
+}
 ```
 
 ### `func ndArrayViewToTensor(eng: AutogradEngine, view: NdArrayView, requiresGrad: bool = false) -> Tensor`
@@ -17320,9 +18444,11 @@ Returns: Newly registered Tensor on eng.
 ```up
 import { ndArrayViewToTensor, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-out = ndArrayViewToTensor(eng, view, false)
-print(out)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    out = ndArrayViewToTensor(eng, view, false)
+    print(out)
+}
 ```
 
 ## Edge Serving & Quantization {#serving}
@@ -17330,12 +18456,14 @@ print(out)
 Source: `src/serving.up`. INT8/INT4 post-training linear quantization, dynamic batching, latency telemetry, and OpenAI JSON/SSE serving.
 
 ```up
-import { randn, quantizeLinearInt8, EdgeServingEngine } from up.ml
+import { randn, QuantizedLinearInt8, EdgeServingEngine } from up.ml
 
-w = randn([8, 16], 42)
-q = quantizeLinearInt8(w)
-srv = EdgeServingEngine("upml-tiny-int8", 4)
-print("INT8 scale:", q.scale, "serving model:", srv.modelName)
+func main() {
+    w = randn([8, 16], 42, 0.5, false)
+    q = QuantizedLinearInt8(w.data, 8, 16)
+    srv = EdgeServingEngine("upml-tiny-int8", 128)
+    print("INT8 weight bytes:", q.weightBytes(), "serving:", srv.modelName)
+}
 ```
 
 ### `class QuantizedLinearInt8`
@@ -17351,8 +18479,10 @@ Parameters:
 ```up
 import { QuantizedLinearInt8 } from up.ml
 
-obj = QuantizedLinearInt8([0.1, 0.2, 0.3, 0.4], 8, 8)
-obj.matvecInto([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+func main() {
+    obj = QuantizedLinearInt8([0.1, 0.2, 0.3, 0.4], 8, 8)
+    obj.matvecInto([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4])
+}
 ```
 
 #### `QuantizedLinearInt8.init(weights: List<float>, outDim: int, inDim: int)`
@@ -17422,8 +18552,10 @@ Returns: Ready-to-serve QuantizedLinearInt8 layer.
 ```up
 import { quantizedLinearInt8FromBytes } from up.ml
 
-out = quantizedLinearInt8FromBytes(rawBytes, [0.1, 0.2, 0.3, 0.4], 8, 8)
-print(out)
+func main() {
+    out = quantizedLinearInt8FromBytes(rawBytes, [0.1, 0.2, 0.3, 0.4], 8, 8)
+    print(out)
+}
 ```
 
 ### `class QuantizedLinearInt4`
@@ -17440,9 +18572,11 @@ Parameters:
 ```up
 import { QuantizedLinearInt4 } from up.ml
 
-obj = QuantizedLinearInt4([0.1, 0.2, 0.3, 0.4], 8, 8, 32)
-res = obj.matvec([0.1, 0.2, 0.3, 0.4])
-print(res)
+func main() {
+    obj = QuantizedLinearInt4([0.1, 0.2, 0.3, 0.4], 8, 8, 32)
+    res = obj.matvec([0.1, 0.2, 0.3, 0.4])
+    print(res)
+}
 ```
 
 #### `QuantizedLinearInt4.init(weights: List<float>, outDim: int, inDim: int, groupSize: int)`
@@ -17494,9 +18628,11 @@ Parameters:
 ```up
 import { EdgeServingEngine } from up.ml
 
-obj = EdgeServingEngine("demo", 4)
-res = obj.formatCompletionResponse("demo", "sample", 3, 3)
-print(res)
+func main() {
+    obj = EdgeServingEngine("demo", 4)
+    res = obj.formatCompletionResponse("demo", "sample", 3, 3)
+    print(res)
+}
 ```
 
 #### `EdgeServingEngine.init(modelName: str, maxContext: int)`
@@ -17539,8 +18675,10 @@ Request latency recorder computing exact p50, p95, p99, mean, and max percentile
 ```up
 import { LatencyTelemetry } from up.ml
 
-obj = LatencyTelemetry()
-obj.recordUs(0.5)
+func main() {
+    obj = LatencyTelemetry()
+    obj.recordUs(0.5)
+}
 ```
 
 #### `LatencyTelemetry.init()`
@@ -17606,8 +18744,10 @@ Parameters:
 ```up
 import { BatchInferenceQueue } from up.ml
 
-obj = BatchInferenceQueue(8)
-obj.enqueue("demo", "sample")
+func main() {
+    obj = BatchInferenceQueue(8)
+    obj.enqueue("demo", "sample")
+}
 ```
 
 #### `BatchInferenceQueue.init(maxBatchSize: int)`
@@ -17649,11 +18789,13 @@ Returns: List of formatted JSON response strings for the flushed batch.
 Source: `src/graph_ir.up`. Symbolic-shape N-D ModelGraph IR supporting static/dynamic shapes, control-flow subgraphs (If/Loop/Scan), fused LLM ops, quantization, and training metadata.
 
 ```up
-import { ModelGraph, GraphOp } from up.ml
+import { ModelGraph, GraphDType } from up.ml
 
-g = ModelGraph("tiny-mlp", 1)
-_ = g.addInput("x", [1, 4]).addOutput("y", [1, 2])
-print("Graph:", g.name, "inputs:", len(g.inputs))
+func main() {
+    g = ModelGraph("tiny-mlp", 18)
+    _ = g.addInput("x", GraphDType.F32, [1, 4]).addOutput("y", GraphDType.F32, [1, 2])
+    print("Graph:", g.name, "inputs:", len(g.inputs))
+}
 ```
 
 ### `enum GraphDType`
@@ -17663,8 +18805,10 @@ Data type identifier for tensors and weights inside a ModelGraph.
 ```up
 import { GraphDType } from up.ml
 
-mode = GraphDType.F64 # also: GraphDType.F32, GraphDType.F16
-print("selected:", mode)
+func main() {
+    mode = GraphDType.F64 # also: GraphDType.F32, GraphDType.F16
+    print("selected:", mode)
+}
 ```
 
 Variants: `F64`, `F32`, `F16`, `BF16`, `I64`, `I32`, `I8`, `I4`, `Bool`
@@ -17676,8 +18820,10 @@ Weight storage encoding strategy inside a serialized .upgraph archive.
 ```up
 import { WeightEncoding } from up.ml
 
-mode = WeightEncoding.RawF32 # also: WeightEncoding.Fp16Packed, WeightEncoding.Bf16Packed
-print("selected:", mode)
+func main() {
+    mode = WeightEncoding.RawF32 # also: WeightEncoding.Fp16Packed, WeightEncoding.Bf16Packed
+    print("selected:", mode)
+}
 ```
 
 Variants: `RawF32`, `Fp16Packed`, `Bf16Packed`, `Int8Symmetric`, `Int4Symmetric`, `SparseCsrF32`, `DeltaRleF32`
@@ -17695,8 +18841,10 @@ Returns: Canonical uppercase type name string.
 ```up
 import { graphDTypeName } from up.ml
 
-out = graphDTypeName(dt)
-print(out)
+func main() {
+    out = graphDTypeName(dt)
+    print(out)
+}
 ```
 
 ### `func parseGraphDType(name: str) -> GraphDType`
@@ -17712,8 +18860,10 @@ Returns: Matching GraphDType variant (defaults to F32).
 ```up
 import { parseGraphDType } from up.ml
 
-out = parseGraphDType("demo")
-print(out)
+func main() {
+    out = parseGraphDType("demo")
+    print(out)
+}
 ```
 
 ### `func graphDTypeTag(dt: GraphDType) -> int`
@@ -17729,8 +18879,10 @@ Returns: Integer tag in 0..8.
 ```up
 import { graphDTypeTag } from up.ml
 
-out = graphDTypeTag(dt)
-print(out)
+func main() {
+    out = graphDTypeTag(dt)
+    print(out)
+}
 ```
 
 ### `func graphDTypeFromTag(tag: int) -> GraphDType`
@@ -17746,8 +18898,10 @@ Returns: Decoded GraphDType variant.
 ```up
 import { graphDTypeFromTag } from up.ml
 
-out = graphDTypeFromTag(4)
-print(out)
+func main() {
+    out = graphDTypeFromTag(4)
+    print(out)
+}
 ```
 
 ### `func weightEncodingTag(enc: WeightEncoding) -> int`
@@ -17763,8 +18917,10 @@ Returns: Integer tag in 0..6.
 ```up
 import { weightEncodingTag } from up.ml
 
-out = weightEncodingTag(enc)
-print(out)
+func main() {
+    out = weightEncodingTag(enc)
+    print(out)
+}
 ```
 
 ### `func weightEncodingFromTag(tag: int) -> WeightEncoding`
@@ -17780,8 +18936,10 @@ Returns: Decoded WeightEncoding variant.
 ```up
 import { weightEncodingFromTag } from up.ml
 
-out = weightEncodingFromTag(4)
-print(out)
+func main() {
+    out = weightEncodingFromTag(4)
+    print(out)
+}
 ```
 
 ### `class GraphTensorSpec`
@@ -17798,9 +18956,11 @@ Parameters:
 ```up
 import { GraphTensorSpec } from up.ml
 
-obj = GraphTensorSpec("demo", dtype, [1, 2, 3, 4], List<str>())
-res = obj.isDynamic()
-print(res)
+func main() {
+    obj = GraphTensorSpec("demo", dtype, [1, 2, 3, 4], List<str>())
+    res = obj.isDynamic()
+    print(res)
+}
 ```
 
 #### `GraphTensorSpec.init(name: str, dtype: GraphDType, dims: List<int>, symDims: List<str> = List<str>())`
@@ -17832,8 +18992,10 @@ Parameters:
 ```up
 import { GraphAttr } from up.ml
 
-obj = GraphAttr("sample", "sample")
-print(obj)
+func main() {
+    obj = GraphAttr("sample", "sample")
+    print(obj)
+}
 ```
 
 #### `GraphAttr.init(key: str, kind: str)`
@@ -17859,8 +19021,10 @@ Returns: Configured GraphAttr instance.
 ```up
 import { graphAttrInt } from up.ml
 
-out = graphAttrInt("sample", 4)
-print(out)
+func main() {
+    out = graphAttrInt("sample", 4)
+    print(out)
+}
 ```
 
 ### `func graphAttrFloat(key: str, val: float) -> GraphAttr`
@@ -17877,8 +19041,10 @@ Returns: Configured GraphAttr instance.
 ```up
 import { graphAttrFloat } from up.ml
 
-out = graphAttrFloat("sample", 0.5)
-print(out)
+func main() {
+    out = graphAttrFloat("sample", 0.5)
+    print(out)
+}
 ```
 
 ### `func graphAttrStr(key: str, val: str) -> GraphAttr`
@@ -17895,8 +19061,10 @@ Returns: Configured GraphAttr instance.
 ```up
 import { graphAttrStr } from up.ml
 
-out = graphAttrStr("sample", "sample")
-print(out)
+func main() {
+    out = graphAttrStr("sample", "sample")
+    print(out)
+}
 ```
 
 ### `func graphAttrInts(key: str, vals: List<int>) -> GraphAttr`
@@ -17913,8 +19081,10 @@ Returns: Configured GraphAttr instance.
 ```up
 import { graphAttrInts } from up.ml
 
-out = graphAttrInts("sample", [1, 2, 3, 4])
-print(out)
+func main() {
+    out = graphAttrInts("sample", [1, 2, 3, 4])
+    print(out)
+}
 ```
 
 ### `class GraphWeight`
@@ -17931,8 +19101,10 @@ Parameters:
 ```up
 import { GraphWeight } from up.ml
 
-obj = GraphWeight("demo", [2, 4], [0.1, 0.2, 0.3, 0.4], WeightEncoding.RawF32)
-print(obj)
+func main() {
+    obj = GraphWeight("demo", [2, 4], [0.1, 0.2, 0.3, 0.4], WeightEncoding.RawF32)
+    print(obj)
+}
 ```
 
 #### `GraphWeight.init(name: str, shape: List<int>, data: List<float>, encoding: WeightEncoding = WeightEncoding.RawF32)`
@@ -17960,9 +19132,11 @@ Parameters:
 ```up
 import { GraphNode } from up.ml
 
-obj = GraphNode("demo", "sample", ["a", "b"], ["a", "b"])
-res = obj.addAttr(attr)
-print(res)
+func main() {
+    obj = GraphNode("demo", "sample", ["a", "b"], ["a", "b"])
+    res = obj.addAttr(attr)
+    print(res)
+}
 ```
 
 #### `GraphNode.init(name: str, opType: str, inputs: List<str>, outputs: List<str>)`
@@ -18032,8 +19206,10 @@ Parameters:
 ```up
 import { GraphSubgraph } from up.ml
 
-obj = GraphSubgraph("demo", ["a", "b"], ["a", "b"])
-print(obj)
+func main() {
+    obj = GraphSubgraph("demo", ["a", "b"], ["a", "b"])
+    print(obj)
+}
 ```
 
 #### `GraphSubgraph.init(id: str, inputs: List<str>, outputs: List<str>)`
@@ -18053,8 +19229,10 @@ Optional training, LoRA, and provenance metadata embedded directly in a .upgraph
 ```up
 import { GraphTrainingMeta } from up.ml
 
-obj = GraphTrainingMeta()
-print(obj)
+func main() {
+    obj = GraphTrainingMeta()
+    print(obj)
+}
 ```
 
 #### `GraphTrainingMeta.init()`
@@ -18074,8 +19252,10 @@ Parameters:
 ```up
 import { GraphExpressivityReport } from up.ml
 
-obj = GraphExpressivityReport(4, 4, 4)
-print(obj)
+func main() {
+    obj = GraphExpressivityReport(4, 4, 4)
+    print(obj)
+}
 ```
 
 #### `GraphExpressivityReport.init(opCount: int, uniqueOps: int, paramCount: int)`
@@ -18100,9 +19280,11 @@ Parameters:
 ```up
 import { ModelGraph } from up.ml
 
-obj = ModelGraph("demo", 18)
-res = obj.addInput("demo", dtype, [1, 2, 3, 4], List<str>())
-print(res)
+func main() {
+    obj = ModelGraph("demo", 18)
+    res = obj.addInput("demo", dtype, [1, 2, 3, 4], List<str>())
+    print(res)
+}
 ```
 
 #### `ModelGraph.init(name: str, opsetVersion: int = 18)`
@@ -18227,13 +19409,15 @@ Returns: Populated GraphExpressivityReport instance.
 Source: `src/graph_codec.up`. Binary UPGR v1 container with string interning, varint encoding, FP16/BF16/INT8/INT4/SparseCSR/DeltaRLE adaptive compression, and FNV-64a integrity verification.
 
 ```up
-import { ModelGraph, encodeUpGraph, decodeUpGraph } from up.ml
+import { ModelGraph, GraphDType, encodeUpGraph, decodeUpGraph } from up.ml
 
-g = ModelGraph("edge-net", 1)
-_ = g.addInput("x", [1, 8]).addOutput("y", [1, 4])
-bytes = encodeUpGraph(g)
-restored = decodeUpGraph(bytes)
-print("UPGR bytes:", len(bytes), "restored:", restored.name)
+func main() {
+    g = ModelGraph("edge-net", 18)
+    _ = g.addInput("x", GraphDType.F32, [1, 8]).addOutput("y", GraphDType.F32, [1, 4])
+    raw = encodeUpGraph(g)
+    restored = decodeUpGraph(raw)
+    print("UPGR bytes:", len(raw), "restored:", restored.name)
+}
 ```
 
 ### `func upGraphChecksumParts(data: Bytes) -> List<int>`
@@ -18249,8 +19433,10 @@ Returns: Two-element list [lo32, hi30] representing the masked 62 bit FNV-1a dig
 ```up
 import { upGraphChecksumParts } from up.ml
 
-out = upGraphChecksumParts(rawBytes)
-print(out)
+func main() {
+    out = upGraphChecksumParts(rawBytes)
+    print(out)
+}
 ```
 
 ### `func upGraphChecksum(data: Bytes) -> int`
@@ -18266,8 +19452,10 @@ Returns: Positive integer checksum digest.
 ```up
 import { upGraphChecksum } from up.ml
 
-out = upGraphChecksum(rawBytes)
-print(out)
+func main() {
+    out = upGraphChecksum(rawBytes)
+    print(out)
+}
 ```
 
 ### `func floatToF16Bits(val: float) -> int`
@@ -18283,8 +19471,10 @@ Returns: Unsigned 16 bit FP16 integer.
 ```up
 import { floatToF16Bits } from up.ml
 
-out = floatToF16Bits(0.5)
-print(out)
+func main() {
+    out = floatToF16Bits(0.5)
+    print(out)
+}
 ```
 
 ### `func floatToBf16Bits(val: float) -> int`
@@ -18300,8 +19490,10 @@ Returns: Unsigned 16 bit BF16 integer.
 ```up
 import { floatToBf16Bits } from up.ml
 
-out = floatToBf16Bits(0.5)
-print(out)
+func main() {
+    out = floatToBf16Bits(0.5)
+    print(out)
+}
 ```
 
 ### `class UpBinWriter`
@@ -18311,8 +19503,10 @@ Growable binary writer supporting varints, zigzag signed ints, F32, F64, and len
 ```up
 import { UpBinWriter } from up.ml
 
-obj = UpBinWriter()
-obj.writeU8(4)
+func main() {
+    obj = UpBinWriter()
+    obj.writeU8(4)
+}
 ```
 
 #### `UpBinWriter.init()`
@@ -18408,9 +19602,11 @@ Parameters:
 ```up
 import { UpBinReader } from up.ml
 
-obj = UpBinReader(rawBytes)
-res = obj.readU8()
-print(res)
+func main() {
+    obj = UpBinReader(rawBytes)
+    res = obj.readU8()
+    print(res)
+}
 ```
 
 #### `UpBinReader.init(data: Bytes)`
@@ -18486,9 +19682,11 @@ String interning table for compact symbol-ID encoding inside .upgraph archives.
 ```up
 import { UpStringTable } from up.ml
 
-obj = UpStringTable()
-res = obj.intern("sample")
-print(res)
+func main() {
+    obj = UpStringTable()
+    res = obj.intern("sample")
+    print(res)
+}
 ```
 
 #### `UpStringTable.init()`
@@ -18517,8 +19715,10 @@ Parameters:
 ```up
 import { UpGraphStats } from up.ml
 
-obj = UpGraphStats(4, 4)
-print(obj)
+func main() {
+    obj = UpGraphStats(4, 4)
+    print(obj)
+}
 ```
 
 #### `UpGraphStats.init(totalBytes: int, rawF32Bytes: int)`
@@ -18542,7 +19742,9 @@ Parameters:
 ```up
 import { encodeWeightPayload } from up.ml
 
-encodeWeightPayload(w, wt)
+func main() {
+    encodeWeightPayload(w, wt)
+}
 ```
 
 ### `func decodeWeightPayload(r: UpBinReader, enc: WeightEncoding) -> List<float>`
@@ -18559,8 +19761,10 @@ Returns: Decoded flat List<float> tensor values.
 ```up
 import { decodeWeightPayload } from up.ml
 
-out = decodeWeightPayload(r, enc)
-print(out)
+func main() {
+    out = decodeWeightPayload(r, enc)
+    print(out)
+}
 ```
 
 ### `func encodeGraphNode(w: UpBinWriter, st: UpStringTable, nd: GraphNode) -> nil`
@@ -18576,7 +19780,9 @@ Parameters:
 ```up
 import { encodeGraphNode } from up.ml
 
-encodeGraphNode(w, st, nd)
+func main() {
+    encodeGraphNode(w, st, nd)
+}
 ```
 
 ### `func decodeGraphNode(r: UpBinReader, strTab: List<str>) -> GraphNode`
@@ -18593,8 +19799,10 @@ Returns: Reconstructed GraphNode.
 ```up
 import { decodeGraphNode } from up.ml
 
-out = decodeGraphNode(r, ["a", "b"])
-print(out)
+func main() {
+    out = decodeGraphNode(r, ["a", "b"])
+    print(out)
+}
 ```
 
 ### `func encodeUpGraph(g: ModelGraph) -> Bytes`
@@ -18610,9 +19818,11 @@ Returns: Encoded .upgraph binary Bytes buffer.
 ```up
 import { encodeUpGraph, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = encodeUpGraph(graph)
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = encodeUpGraph(graph)
+    print(out)
+}
 ```
 
 ### `func decodeUpGraph(data: Bytes) -> ModelGraph`
@@ -18628,8 +19838,10 @@ Returns: Decoded and checksum-verified ModelGraph.
 ```up
 import { decodeUpGraph } from up.ml
 
-out = decodeUpGraph(rawBytes)
-print(out)
+func main() {
+    out = decodeUpGraph(rawBytes)
+    print(out)
+}
 ```
 
 ### `func saveUpGraph(path: str, g: ModelGraph) -> int`
@@ -18646,9 +19858,11 @@ Returns: Number of bytes written to disk.
 ```up
 import { saveUpGraph, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = saveUpGraph("/tmp/model.upgraph", graph)
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = saveUpGraph("/tmp/model.upgraph", graph)
+    print(out)
+}
 ```
 
 ### `func loadUpGraph(path: str) -> ModelGraph`
@@ -18664,8 +19878,10 @@ Returns: Decoded ModelGraph.
 ```up
 import { loadUpGraph } from up.ml
 
-out = loadUpGraph("/tmp/model.upgraph")
-print(out)
+func main() {
+    out = loadUpGraph("/tmp/model.upgraph")
+    print(out)
+}
 ```
 
 ### `func inspectUpGraph(data: Bytes) -> UpGraphStats`
@@ -18681,8 +19897,10 @@ Returns: UpGraphStats report.
 ```up
 import { inspectUpGraph } from up.ml
 
-out = inspectUpGraph(rawBytes)
-print(out)
+func main() {
+    out = inspectUpGraph(rawBytes)
+    print(out)
+}
 ```
 
 ## Graph Optimizer & InferenceSession {#graph-opt}
@@ -18690,12 +19908,14 @@ print(out)
 Source: `src/graph_opt.up`. Dead-node elimination, operator fusion (FusedLinearBiasAct, FusedResidualRMSNorm), adaptive weight compression, and standalone zero-tape GraphInferenceSession.
 
 ```up
-import { ModelGraph, optimizeModelGraph, GraphInferenceSession } from up.ml
+import { ModelGraph, GraphDType, optimizeModelGraph } from up.ml
 
-g = ModelGraph("opt-net", 1)
-_ = g.addInput("x", [1, 4]).addOutput("y", [1, 4])
-opt = optimizeModelGraph(g)
-print("Optimized nodes:", len(opt.nodes))
+func main() {
+    g = ModelGraph("opt-net", 18)
+    _ = g.addInput("x", GraphDType.F32, [1, 4]).addOutput("y", GraphDType.F32, [1, 4])
+    opt = optimizeModelGraph(g)
+    print("Optimized nodes:", len(opt.nodes))
+}
 ```
 
 ### `class GraphOptReport`
@@ -18710,8 +19930,10 @@ Parameters:
 ```up
 import { GraphOptReport } from up.ml
 
-obj = GraphOptReport(4, 4)
-print(obj)
+func main() {
+    obj = GraphOptReport(4, 4)
+    print(obj)
+}
 ```
 
 #### `GraphOptReport.init(origNodes: int, optNodes: int)`
@@ -18736,9 +19958,11 @@ Returns: Independent copy of the ModelGraph.
 ```up
 import { cloneModelGraph, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = cloneModelGraph(graph)
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = cloneModelGraph(graph)
+    print(out)
+}
 ```
 
 ### `func eliminateDeadNodes(g: ModelGraph) -> ModelGraph`
@@ -18754,9 +19978,11 @@ Returns: New ModelGraph with dead nodes removed.
 ```up
 import { eliminateDeadNodes, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = eliminateDeadNodes(graph)
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = eliminateDeadNodes(graph)
+    print(out)
+}
 ```
 
 ### `func fuseGraphOperators(g: ModelGraph) -> ModelGraph`
@@ -18772,9 +19998,11 @@ Returns: Optimized ModelGraph with fused nodes.
 ```up
 import { fuseGraphOperators, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = fuseGraphOperators(graph)
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = fuseGraphOperators(graph)
+    print(out)
+}
 ```
 
 ### `func compressGraphWeights(g: ModelGraph, mode: str = "auto") -> ModelGraph`
@@ -18791,9 +20019,11 @@ Returns: ModelGraph with updated WeightEncoding fields.
 ```up
 import { compressGraphWeights, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = compressGraphWeights(graph, "auto")
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = compressGraphWeights(graph, "auto")
+    print(out)
+}
 ```
 
 ### `func optimizeModelGraph(g: ModelGraph, weightMode: str = "auto") -> ModelGraph`
@@ -18810,9 +20040,11 @@ Returns: Optimized ModelGraph.
 ```up
 import { optimizeModelGraph, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = optimizeModelGraph(graph, "auto")
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = optimizeModelGraph(graph, "auto")
+    print(out)
+}
 ```
 
 ### `func graphTanhScalar(x: float) -> float`
@@ -18828,8 +20060,10 @@ Returns: Hyperbolic tangent value in [-1, 1].
 ```up
 import { graphTanhScalar } from up.ml
 
-out = graphTanhScalar(0.5)
-print(out)
+func main() {
+    out = graphTanhScalar(0.5)
+    print(out)
+}
 ```
 
 ### `func graphApplyAct(x: float, actName: str) -> float`
@@ -18846,8 +20080,10 @@ Returns: Activated scalar value.
 ```up
 import { graphApplyAct } from up.ml
 
-out = graphApplyAct(0.5, "demo")
-print(out)
+func main() {
+    out = graphApplyAct(0.5, "demo")
+    print(out)
+}
 ```
 
 ### `class GraphInferenceSession`
@@ -18861,9 +20097,11 @@ Parameters:
 ```up
 import { GraphInferenceSession, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-obj = GraphInferenceSession(graph)
-obj.evalLinearNode(nd, {})
+func main() {
+    graph = ModelGraph("demo", 18)
+    obj = GraphInferenceSession(graph)
+    obj.evalLinearNode(nd, {})
+}
 ```
 
 #### `GraphInferenceSession.init(g: ModelGraph)`
@@ -18943,8 +20181,10 @@ Returns: Ready-to-run GraphInferenceSession.
 ```up
 import { loadInferenceSession } from up.ml
 
-out = loadInferenceSession("/tmp/model.upgraph")
-print(out)
+func main() {
+    out = loadInferenceSession("/tmp/model.upgraph")
+    print(out)
+}
 ```
 
 ## Bidirectional ONNX Protobuf Codec {#onnx-codec}
@@ -18952,13 +20192,15 @@ print(out)
 Source: `src/onnx_codec.up`. Pure-up ONNX IR v9 / Opset 18 binary Protobuf encoder and decoder with automatic fused-op lowering and cross-format compression benchmarks.
 
 ```up
-import { ModelGraph, exportToOnnxBytes, importFromOnnxBytes } from up.ml
+import { ModelGraph, GraphDType, exportToOnnxBytes, importFromOnnxBytes } from up.ml
 
-g = ModelGraph("onnx-demo", 1)
-_ = g.addInput("x", [1, 4]).addOutput("y", [1, 4])
-proto = exportToOnnxBytes(g)
-back = importFromOnnxBytes(proto)
-print("ONNX IR round-trip bytes:", len(proto), "name:", back.name)
+func main() {
+    g = ModelGraph("onnx-demo", 18)
+    _ = g.addInput("x", GraphDType.F32, [1, 4]).addOutput("y", GraphDType.F32, [1, 4])
+    proto = exportToOnnxBytes(g)
+    back = importFromOnnxBytes(proto)
+    print("ONNX IR round-trip bytes:", len(proto), "name:", back.name)
+}
 ```
 
 ### `func graphDTypeToOnnx(dt: GraphDType) -> int`
@@ -18974,8 +20216,10 @@ Returns: ONNX TensorProto DataType enum integer (1=FLOAT, 11=DOUBLE, 10=FLOAT16,
 ```up
 import { graphDTypeToOnnx } from up.ml
 
-out = graphDTypeToOnnx(dt)
-print(out)
+func main() {
+    out = graphDTypeToOnnx(dt)
+    print(out)
+}
 ```
 
 ### `func onnxToGraphDType(code: int) -> GraphDType`
@@ -18991,8 +20235,10 @@ Returns: Corresponding GraphDType variant.
 ```up
 import { onnxToGraphDType } from up.ml
 
-out = onnxToGraphDType(4)
-print(out)
+func main() {
+    out = onnxToGraphDType(4)
+    print(out)
+}
 ```
 
 ### `func pbWriteVarintField(w: UpBinWriter, fieldNum: int, val: int) -> nil`
@@ -19008,7 +20254,9 @@ Parameters:
 ```up
 import { pbWriteVarintField } from up.ml
 
-pbWriteVarintField(w, 4, 4)
+func main() {
+    pbWriteVarintField(w, 4, 4)
+}
 ```
 
 ### `func pbWriteBytesField(w: UpBinWriter, fieldNum: int, payload: Bytes) -> nil`
@@ -19024,7 +20272,9 @@ Parameters:
 ```up
 import { pbWriteBytesField } from up.ml
 
-pbWriteBytesField(w, 4, rawBytes)
+func main() {
+    pbWriteBytesField(w, 4, rawBytes)
+}
 ```
 
 ### `func pbWriteStrField(w: UpBinWriter, fieldNum: int, s: str) -> nil`
@@ -19040,7 +20290,9 @@ Parameters:
 ```up
 import { pbWriteStrField } from up.ml
 
-pbWriteStrField(w, 4, "sample")
+func main() {
+    pbWriteStrField(w, 4, "sample")
+}
 ```
 
 ### `func pbWriteFloatField(w: UpBinWriter, fieldNum: int, v: float) -> nil`
@@ -19056,7 +20308,9 @@ Parameters:
 ```up
 import { pbWriteFloatField } from up.ml
 
-pbWriteFloatField(w, 4, 0.5)
+func main() {
+    pbWriteFloatField(w, 4, 0.5)
+}
 ```
 
 ### `func onnxEncodeValueInfo(sp: GraphTensorSpec) -> Bytes`
@@ -19072,8 +20326,10 @@ Returns: Serialized ValueInfoProto bytes.
 ```up
 import { onnxEncodeValueInfo } from up.ml
 
-out = onnxEncodeValueInfo(sp)
-print(out)
+func main() {
+    out = onnxEncodeValueInfo(sp)
+    print(out)
+}
 ```
 
 ### `func onnxEncodeTensor(wt: GraphWeight) -> Bytes`
@@ -19089,8 +20345,10 @@ Returns: Serialized TensorProto bytes.
 ```up
 import { onnxEncodeTensor } from up.ml
 
-out = onnxEncodeTensor(wt)
-print(out)
+func main() {
+    out = onnxEncodeTensor(wt)
+    print(out)
+}
 ```
 
 ### `func onnxEncodeAttr(a: GraphAttr) -> Bytes`
@@ -19106,8 +20364,10 @@ Returns: Serialized AttributeProto bytes.
 ```up
 import { onnxEncodeAttr } from up.ml
 
-out = onnxEncodeAttr(a)
-print(out)
+func main() {
+    out = onnxEncodeAttr(a)
+    print(out)
+}
 ```
 
 ### `func onnxEncodeNode(nd: GraphNode) -> Bytes`
@@ -19123,8 +20383,10 @@ Returns: Serialized NodeProto bytes.
 ```up
 import { onnxEncodeNode } from up.ml
 
-out = onnxEncodeNode(nd)
-print(out)
+func main() {
+    out = onnxEncodeNode(nd)
+    print(out)
+}
 ```
 
 ### `func lowerNodeToStandardOnnx(nd: GraphNode) -> List<GraphNode>`
@@ -19140,8 +20402,10 @@ Returns: One or more standard ONNX-compatible GraphNodes.
 ```up
 import { lowerNodeToStandardOnnx } from up.ml
 
-out = lowerNodeToStandardOnnx(nd)
-print(out)
+func main() {
+    out = lowerNodeToStandardOnnx(nd)
+    print(out)
+}
 ```
 
 ### `func exportToOnnxBytes(g: ModelGraph) -> Bytes`
@@ -19157,9 +20421,11 @@ Returns: Serialized .onnx ModelProto binary bytes.
 ```up
 import { exportToOnnxBytes, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = exportToOnnxBytes(graph)
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = exportToOnnxBytes(graph)
+    print(out)
+}
 ```
 
 ### `func pbSkipField(r: UpBinReader, wireType: int) -> nil`
@@ -19174,7 +20440,9 @@ Parameters:
 ```up
 import { pbSkipField } from up.ml
 
-pbSkipField(r, 4)
+func main() {
+    pbSkipField(r, 4)
+}
 ```
 
 ### `func onnxDecodeTensor(data: Bytes) -> GraphWeight`
@@ -19190,8 +20458,10 @@ Returns: Decoded GraphWeight.
 ```up
 import { onnxDecodeTensor } from up.ml
 
-out = onnxDecodeTensor(rawBytes)
-print(out)
+func main() {
+    out = onnxDecodeTensor(rawBytes)
+    print(out)
+}
 ```
 
 ### `func onnxDecodeAttr(data: Bytes) -> GraphAttr`
@@ -19207,8 +20477,10 @@ Returns: Decoded GraphAttr.
 ```up
 import { onnxDecodeAttr } from up.ml
 
-out = onnxDecodeAttr(rawBytes)
-print(out)
+func main() {
+    out = onnxDecodeAttr(rawBytes)
+    print(out)
+}
 ```
 
 ### `func onnxDecodeNode(data: Bytes) -> GraphNode`
@@ -19224,8 +20496,10 @@ Returns: Decoded GraphNode.
 ```up
 import { onnxDecodeNode } from up.ml
 
-out = onnxDecodeNode(rawBytes)
-print(out)
+func main() {
+    out = onnxDecodeNode(rawBytes)
+    print(out)
+}
 ```
 
 ### `func onnxDecodeValueInfo(data: Bytes) -> GraphTensorSpec`
@@ -19241,8 +20515,10 @@ Returns: Decoded GraphTensorSpec.
 ```up
 import { onnxDecodeValueInfo } from up.ml
 
-out = onnxDecodeValueInfo(rawBytes)
-print(out)
+func main() {
+    out = onnxDecodeValueInfo(rawBytes)
+    print(out)
+}
 ```
 
 ### `func importFromOnnxBytes(data: Bytes) -> ModelGraph`
@@ -19258,8 +20534,10 @@ Returns: Parsed ModelGraph.
 ```up
 import { importFromOnnxBytes } from up.ml
 
-out = importFromOnnxBytes(rawBytes)
-print(out)
+func main() {
+    out = importFromOnnxBytes(rawBytes)
+    print(out)
+}
 ```
 
 ### `func saveOnnx(path: str, g: ModelGraph) -> int`
@@ -19276,9 +20554,11 @@ Returns: Number of bytes written.
 ```up
 import { saveOnnx, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = saveOnnx("/tmp/model.upgraph", graph)
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = saveOnnx("/tmp/model.upgraph", graph)
+    print(out)
+}
 ```
 
 ### `func loadOnnx(path: str) -> ModelGraph`
@@ -19294,8 +20574,10 @@ Returns: Imported ModelGraph.
 ```up
 import { loadOnnx } from up.ml
 
-out = loadOnnx("/tmp/model.upgraph")
-print(out)
+func main() {
+    out = loadOnnx("/tmp/model.upgraph")
+    print(out)
+}
 ```
 
 ### `class GraphFormatComparison`
@@ -19305,8 +20587,10 @@ Comparative metrics across .upgraph (Lossless, FP16, INT8, INT4) vs standard ONN
 ```up
 import { GraphFormatComparison } from up.ml
 
-obj = GraphFormatComparison()
-print(obj)
+func main() {
+    obj = GraphFormatComparison()
+    print(obj)
+}
 ```
 
 #### `GraphFormatComparison.init()`
@@ -19326,9 +20610,11 @@ Returns: Populated GraphFormatComparison report.
 ```up
 import { benchmarkGraphFormats, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = benchmarkGraphFormats(graph)
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = benchmarkGraphFormats(graph)
+    print(out)
+}
 ```
 
 ## ONNX OpSet 18 Interoperability Facade {#onnx}
@@ -19336,14 +20622,17 @@ print(out)
 Source: `src/onnx.up`. High-level ONNX OpSet 18 model exporters (MLP/LayerNorm, Conv2d, RoPE/Attention/Slice/Concat/Reshape/Transpose), operator catalog, and numerical equivalence verifier.
 
 ```up
-import { Linear, buildOnnxMlpNormGraph, exportToOnnxBytes, importFromOnnxBytes, onnxSupportedOps } from up.ml
+import { Linear, LayerNorm, buildOnnxMlpNormGraph, exportToOnnxBytes, importFromOnnxBytes, onnxSupportedOps } from up.ml
 
-fc1 = Linear(4, 8, true, 1)
-fc2 = Linear(8, 2, true, 2)
-graph = buildOnnxMlpNormGraph(fc1, fc2, 2)
-raw = exportToOnnxBytes(graph)
-imported = importFromOnnxBytes(raw)
-print("ONNX ops:", len(onnxSupportedOps()), "protobuf bytes:", len(raw), "nodes:", len(imported.nodes))
+func main() {
+    fc1 = Linear(4, 8, true, 1)
+    norm = LayerNorm(8)
+    fc2 = Linear(8, 2, true, 2)
+    graph = buildOnnxMlpNormGraph(fc1, norm, fc2, 2)
+    raw = exportToOnnxBytes(graph)
+    imported = importFromOnnxBytes(raw)
+    print("ONNX ops:", len(onnxSupportedOps()), "protobuf bytes:", len(raw), "nodes:", len(imported.nodes))
+}
 ```
 
 ### `func onnxSupportedOps() -> List<str>`
@@ -19355,8 +20644,10 @@ Returns: List of canonical ONNX operator names.
 ```up
 import { onnxSupportedOps } from up.ml
 
-out = onnxSupportedOps()
-print(out)
+func main() {
+    out = onnxSupportedOps()
+    print(out)
+}
 ```
 
 ### `class OnnxEquivalenceReport`
@@ -19374,8 +20665,10 @@ Parameters:
 ```up
 import { OnnxEquivalenceReport } from up.ml
 
-obj = OnnxEquivalenceReport(false, 4, 4, 0.5, 0.5)
-print(obj)
+func main() {
+    obj = OnnxEquivalenceReport(false, 4, 4, 0.5, 0.5)
+    print(obj)
+}
 ```
 
 #### `OnnxEquivalenceReport.init(passed: bool, onnxBytes: int, nodeCount: int, maxAbsDiff: float, cosineSim: float)`
@@ -19404,13 +20697,16 @@ Parameters:
 Returns: ModelGraph ready for exportToOnnxBytes or saveOnnx.
 
 ```up
-import { Linear, buildOnnxMlpNormGraph, exportToOnnxBytes } from up.ml
+import { Linear, LayerNorm, buildOnnxMlpNormGraph, exportToOnnxBytes } from up.ml
 
-fc1 = Linear(4, 8, true, 1)
-fc2 = Linear(8, 3, true, 2)
-g = buildOnnxMlpNormGraph(fc1, fc2, 2)
-onnxBytes = exportToOnnxBytes(g)
-print("Exported ONNX OpSet 18 bytes:", len(onnxBytes))
+func main() {
+    fc1 = Linear(4, 8, true, 1)
+    norm = LayerNorm(8)
+    fc2 = Linear(8, 3, true, 2)
+    g = buildOnnxMlpNormGraph(fc1, norm, fc2, 2)
+    onnxBytes = exportToOnnxBytes(g)
+    print("Exported ONNX OpSet 18 bytes:", len(onnxBytes))
+}
 ```
 
 ### `func buildOnnxConv2dGraph(conv: Conv2d, height: int, width: int) -> ModelGraph`
@@ -19428,8 +20724,10 @@ Returns: ModelGraph executing ONNX Conv.
 ```up
 import { buildOnnxConv2dGraph } from up.ml
 
-out = buildOnnxConv2dGraph(conv, 4, 4)
-print(out)
+func main() {
+    out = buildOnnxConv2dGraph(conv, 4, 4)
+    print(out)
+}
 ```
 
 ### `func buildOnnxTransformerOpsGraph(seqLen: int, headDim: int, causal: bool = true, theta: float = 10000.0) -> ModelGraph`
@@ -19448,8 +20746,10 @@ Returns: ModelGraph exercising RoPE, Attention, Slice, Concat, Transpose, and Re
 ```up
 import { buildOnnxTransformerOpsGraph } from up.ml
 
-out = buildOnnxTransformerOpsGraph(4, 8, true, 10000.0)
-print(out)
+func main() {
+    out = buildOnnxTransformerOpsGraph(4, 8, true, 10000.0)
+    print(out)
+}
 ```
 
 ### `func verifyOnnxEquivalence(g: ModelGraph, feedMap: Map<str, List<float>>, outputName: str, eagerExpected: List<float>, tol: float = 1e-4) -> OnnxEquivalenceReport`
@@ -19469,9 +20769,11 @@ Returns: OnnxEquivalenceReport with pass/fail status, maxAbsDiff, and cosine sim
 ```up
 import { verifyOnnxEquivalence, ModelGraph } from up.ml
 
-graph = ModelGraph("demo", 1)
-out = verifyOnnxEquivalence(graph, {}, "demo", [0.1, 0.2, 0.3, 0.4], 1e-4)
-print(out)
+func main() {
+    graph = ModelGraph("demo", 18)
+    out = verifyOnnxEquivalence(graph, {}, "demo", [0.1, 0.2, 0.3, 0.4], 1e-4)
+    print(out)
+}
 ```
 
 ## Production Checkpointing Manager {#checkpoint}
@@ -19479,12 +20781,13 @@ print(out)
 Source: `src/checkpoint.up`. Atomic safetensors+JSON checkpoint bundles (model weights, optimizer moments, LR, RNG seed), FNV-64a integrity checks, best-metric tracking, and keep-last-K rotation.
 
 ```up
-import { Linear, AdamW, CheckpointBundle, CheckpointManager } from up.ml
+import { CheckpointMeta, CheckpointBundle } from up.ml
 
-fc = Linear(4, 2, true, 1)
-opt = AdamW(fc.parameters(), 1e-3, 0.9, 0.999, 1e-8, 0.01)
-bundle = CheckpointBundle(10, 0.12, 1e-3, 42)
-print("Checkpoint step:", bundle.step, "loss:", bundle.loss)
+func main() {
+    meta = CheckpointMeta(10, 1, "val/loss", 0.12, 1e-3, 42)
+    bundle = CheckpointBundle(meta)
+    print("Checkpoint step:", bundle.meta.step, "loss:", bundle.meta.metricValue)
+}
 ```
 
 ### `class CheckpointMeta`
@@ -19503,8 +20806,10 @@ Parameters:
 ```up
 import { CheckpointMeta } from up.ml
 
-obj = CheckpointMeta(4, 10, "demo", 0.5, 0.5, 42)
-print(obj)
+func main() {
+    obj = CheckpointMeta(4, 10, "demo", 0.5, 0.5, 42)
+    print(obj)
+}
 ```
 
 #### `CheckpointMeta.init(step: int, epoch: int, metricName: str, metricValue: float, learningRate: float, rngSeed: int)`
@@ -19531,9 +20836,11 @@ Parameters:
 ```up
 import { CheckpointBundle, randn } from up.ml
 
-x = randn([2, 4], 1)
-obj = CheckpointBundle(meta)
-obj.addModelTensor("demo", x)
+func main() {
+    x = randn([2, 4], 1)
+    obj = CheckpointBundle(meta)
+    obj.addModelTensor("demo", x)
+}
 ```
 
 #### `CheckpointBundle.init(meta: CheckpointMeta)`
@@ -19597,9 +20904,11 @@ Parameters:
 ```up
 import { CheckpointManager } from up.ml
 
-obj = CheckpointManager("/tmp/model.upgraph", 3, true)
-res = obj.weightsPathFor(4)
-print(res)
+func main() {
+    obj = CheckpointManager("/tmp/model.upgraph", 3, true)
+    res = obj.weightsPathFor(4)
+    print(res)
+}
 ```
 
 #### `CheckpointManager.init(dir: str, keepLastK: int = 3, lowerIsBetter: bool = true)`
@@ -19689,12 +20998,15 @@ Returns: Restored verified CheckpointBundle.
 Source: `src/tracking.up`. Structured local JSONL and remote HTTP Webhook / MLflow / W&B-compatible metric, hyperparameter, and system telemetry tracking with offline queue fallback.
 
 ```up
-import { ExperimentTracker } from up.ml
+import { TrackerConfig, ExperimentTracker } from up.ml
 
-tracker = ExperimentTracker("run-001", "/tmp/upml-runs")
-tracker.logParam("lr", "0.001")
-tracker.logMetric("loss", 0.24, 10)
-print("Logged metrics for run-001")
+func main() {
+    cfg = TrackerConfig("demo-proj", "run-001", "/tmp/upml-ref-runs")
+    tracker = ExperimentTracker(cfg)
+    tracker.logParam("lr", "0.001")
+    tracker.logMetric(10, "loss", 0.24)
+    print("Logged metrics for run-001")
+}
 ```
 
 ### `enum TrackerSinkKind`
@@ -19704,8 +21016,10 @@ Remote or local telemetry backend target for ExperimentTracker.
 ```up
 import { TrackerSinkKind } from up.ml
 
-mode = TrackerSinkKind.LocalJsonl # also: TrackerSinkKind.HttpWebhook, TrackerSinkKind.MlflowRest
-print("selected:", mode)
+func main() {
+    mode = TrackerSinkKind.LocalJsonl # also: TrackerSinkKind.HttpWebhook, TrackerSinkKind.MlflowRest
+    print("selected:", mode)
+}
 ```
 
 Variants: `LocalJsonl`, `HttpWebhook`, `MlflowRest`, `WandbCompatible`
@@ -19723,8 +21037,10 @@ Parameters:
 ```up
 import { MetricPoint } from up.ml
 
-obj = MetricPoint(4, "demo", 0.5)
-print(obj)
+func main() {
+    obj = MetricPoint(4, "demo", 0.5)
+    print(obj)
+}
 ```
 
 #### `MetricPoint.init(step: int, name: str, value: float)`
@@ -19750,9 +21066,11 @@ Parameters:
 ```up
 import { TrackerConfig } from up.ml
 
-obj = TrackerConfig("sample", "demo", "/tmp/model.upgraph")
-res = obj.withRemote(kind, "sample", "")
-print(res)
+func main() {
+    obj = TrackerConfig("sample", "demo", "/tmp/model.upgraph")
+    res = obj.withRemote(kind, "sample", "")
+    print(res)
+}
 ```
 
 #### `TrackerConfig.init(project: str, runName: str, logDir: str)`
@@ -19790,8 +21108,10 @@ Parameters:
 ```up
 import { ExperimentRunSummary } from up.ml
 
-obj = ExperimentRunSummary("demo", "sample", "demo")
-print(obj)
+func main() {
+    obj = ExperimentRunSummary("demo", "sample", "demo")
+    print(obj)
+}
 ```
 
 #### `ExperimentRunSummary.init(runId: str, project: str, runName: str)`
@@ -19815,8 +21135,10 @@ Parameters:
 ```up
 import { ExperimentTracker } from up.ml
 
-obj = ExperimentTracker(config)
-obj.logParam("sample", "sample")
+func main() {
+    obj = ExperimentTracker(config)
+    obj.logParam("sample", "sample")
+}
 ```
 
 #### `ExperimentTracker.init(config: TrackerConfig)`
@@ -19956,8 +21278,10 @@ Returns: Winning runId, or empty string if no run recorded the metric.
 ```up
 import { selectBestRun } from up.ml
 
-out = selectBestRun([], "demo", true)
-print(out)
+func main() {
+    out = selectBestRun([], "demo", true)
+    print(out)
+}
 ```
 
 ## Model Artifacts & Web Training Reports {#artifacts}
@@ -19967,8 +21291,11 @@ Source: `src/artifacts.up`. Versioned ModelArtifact registry, ModelCard provenan
 ```up
 import { ModelCard, ModelArtifact } from up.ml
 
-card = ModelCard("mnist-cnn", "1.0.0", "Apache-2.0", "28x28 INT8 digit classifier")
-print("Artifact card:", card.name, card.version)
+func main() {
+    card = ModelCard("mnist-cnn", "1.0.0", "INT8 3-layer CNN", "MNIST-60k")
+    art = ModelArtifact("art-001", card)
+    print("Artifact:", art.artifactId, card.modelName, card.version)
+}
 ```
 
 ### `class ArtifactFileRef`
@@ -19986,8 +21313,10 @@ Parameters:
 ```up
 import { ArtifactFileRef } from up.ml
 
-obj = ArtifactFileRef("sample", "/tmp/model.upgraph", "sample", 4, 3)
-print(obj)
+func main() {
+    obj = ArtifactFileRef("sample", "/tmp/model.upgraph", "sample", 4, 3)
+    print(obj)
+}
 ```
 
 #### `ArtifactFileRef.init(role: str, path: str, format: str, sizeBytes: int, checksum: int)`
@@ -20016,8 +21345,10 @@ Parameters:
 ```up
 import { ModelCard } from up.ml
 
-obj = ModelCard("demo", "sample", "sample", "sample")
-print(obj)
+func main() {
+    obj = ModelCard("demo", "sample", "sample", "sample")
+    print(obj)
+}
 ```
 
 #### `ModelCard.init(modelName: str, version: str, architecture: str, dataset: str)`
@@ -20043,8 +21374,10 @@ Parameters:
 ```up
 import { ModelArtifact } from up.ml
 
-obj = ModelArtifact("demo", card)
-obj.attachFile("sample", "/tmp/model.upgraph", "sample")
+func main() {
+    obj = ModelArtifact("demo", card)
+    obj.attachFile("sample", "/tmp/model.upgraph", "sample")
+}
 ```
 
 #### `ModelArtifact.init(artifactId: str, card: ModelCard)`
@@ -20103,8 +21436,10 @@ Returns: HTML-escaped string.
 ```up
 import { htmlEscape } from up.ml
 
-out = htmlEscape("sample")
-print(out)
+func main() {
+    out = htmlEscape("sample")
+    print(out)
+}
 ```
 
 ### `func fmtReportFloat(v: float) -> str`
@@ -20120,8 +21455,10 @@ Returns: Formatted decimal string.
 ```up
 import { fmtReportFloat } from up.ml
 
-out = fmtReportFloat(0.5)
-print(out)
+func main() {
+    out = fmtReportFloat(0.5)
+    print(out)
+}
 ```
 
 ### `func buildSvgPolylinePoints(vals: List<float>, minV: float, maxV: float, x0: float, y0: float, w: float, h: float) -> str`
@@ -20143,8 +21480,10 @@ Returns: SVG polyline points string.
 ```up
 import { buildSvgPolylinePoints } from up.ml
 
-out = buildSvgPolylinePoints([0.1, 0.2, 0.3, 0.4], 0.5, 0.5, 0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = buildSvgPolylinePoints([0.1, 0.2, 0.3, 0.4], 0.5, 0.5, 0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func generateTrainingReportHtml(art: ModelArtifact) -> str`
@@ -20160,8 +21499,10 @@ Returns: Complete standalone HTML5 document string.
 ```up
 import { generateTrainingReportHtml } from up.ml
 
-out = generateTrainingReportHtml(art)
-print(out)
+func main() {
+    out = generateTrainingReportHtml(art)
+    print(out)
+}
 ```
 
 ## Web Demos: Classical ML Kernels {#web-demos-classical}
@@ -20171,9 +21512,11 @@ Source: `src/web_demos_classical.up`. Browser & native isomorphic classical ML l
 ```up
 import { mlDemoLinearRegression, mlDemoKMeans } from up.ml
 
-lr = mlDemoLinearRegression(0.15, 2.5)
-km = mlDemoKMeans(3, 1.0)
-print("LR pred:", lr[0], "KMeans inertia:", km[0])
+func main() {
+    lr = mlDemoLinearRegression(2.5, 0.15, 40)
+    km = mlDemoKMeans(3, 12, 0.5, 0.5)
+    print("LR pred:", lr[0], "KMeans inertia:", km[0])
+}
 ```
 
 ### `func mlDemoLinearRegression(queryX: float, l2Reg: float, epochs: int) -> List<float>`
@@ -20191,8 +21534,10 @@ Returns: List containing [predQuery, weight0, bias, r2Score, y0..y5].
 ```up
 import { mlDemoLinearRegression } from up.ml
 
-out = mlDemoLinearRegression(0.5, 0.5, 10)
-print(out)
+func main() {
+    out = mlDemoLinearRegression(0.5, 0.5, 10)
+    print(out)
+}
 ```
 
 ### `func mlDemoLinearRegressionCustom(xsFlat: List<float>, ys: List<float>, queryX: float, l2Reg: float, epochs: int) -> List<float>`
@@ -20212,8 +21557,10 @@ Returns: List containing [predQuery, slope, bias, r2Score].
 ```up
 import { mlDemoLinearRegressionCustom } from up.ml
 
-out = mlDemoLinearRegressionCustom([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.5, 0.5, 10)
-print(out)
+func main() {
+    out = mlDemoLinearRegressionCustom([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.5, 0.5, 10)
+    print(out)
+}
 ```
 
 ### `func mlDemoLogisticRegression(qx: float, qy: float, epochs: int) -> List<float>`
@@ -20231,8 +21578,10 @@ Returns: List containing [probaQuery, predClass, accuracy, w0, w1, bias, ...36 g
 ```up
 import { mlDemoLogisticRegression } from up.ml
 
-out = mlDemoLogisticRegression(0.5, 0.5, 10)
-print(out)
+func main() {
+    out = mlDemoLogisticRegression(0.5, 0.5, 10)
+    print(out)
+}
 ```
 
 ### `func mlDemoLogisticRegressionCustom(xsFlat: List<float>, ys: List<int>, qx: float, qy: float, epochs: int) -> List<float>`
@@ -20252,8 +21601,10 @@ Returns: List containing [qProb, qCls, accuracy, w0, w1, bias, ...36 grid probab
 ```up
 import { mlDemoLogisticRegressionCustom } from up.ml
 
-out = mlDemoLogisticRegressionCustom([0.1, 0.2, 0.3, 0.4], [1, 2, 3, 4], 0.5, 0.5, 10)
-print(out)
+func main() {
+    out = mlDemoLogisticRegressionCustom([0.1, 0.2, 0.3, 0.4], [1, 2, 3, 4], 0.5, 0.5, 10)
+    print(out)
+}
 ```
 
 ### `func mlDemoKMeans(k: int, maxIter: int, qx: float, qy: float) -> List<float>`
@@ -20272,8 +21623,10 @@ Returns: List containing [queryCluster, k, ...2*k centroid coords, ...12 sample 
 ```up
 import { mlDemoKMeans } from up.ml
 
-out = mlDemoKMeans(3, 4, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoKMeans(3, 4, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoKMeansCustom(ptsFlat: List<float>, k: int, maxIter: int, qx: float, qy: float) -> List<float>`
@@ -20293,8 +21646,10 @@ Returns: List containing [queryCluster, k, ...2*k centroid coords, ...n sample l
 ```up
 import { mlDemoKMeansCustom } from up.ml
 
-out = mlDemoKMeansCustom([0.1, 0.2, 0.3, 0.4], 3, 4, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoKMeansCustom([0.1, 0.2, 0.3, 0.4], 3, 4, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoPca(q0: float, q1: float, q2: float, q3: float) -> List<float>`
@@ -20313,8 +21668,10 @@ Returns: List containing [projQ0, projQ1, ...16 projected 2D coordinates for 8 s
 ```up
 import { mlDemoPca } from up.ml
 
-out = mlDemoPca(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoPca(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoKnn(k: int, qx: float, qy: float) -> List<float>`
@@ -20332,8 +21689,10 @@ Returns: List containing [predClass, k, dClass0, dClass1, dClass2].
 ```up
 import { mlDemoKnn } from up.ml
 
-out = mlDemoKnn(3, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoKnn(3, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoKnnDetailed(k: int, qx: float, qy: float) -> List<float>`
@@ -20351,8 +21710,10 @@ Returns: List containing [predClass, k, dClass0, dClass1, dClass2, ...9 distance
 ```up
 import { mlDemoKnnDetailed } from up.ml
 
-out = mlDemoKnnDetailed(3, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoKnnDetailed(3, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ## Web Demos: Neural Network Kernels {#web-demos-nn}
@@ -20362,9 +21723,11 @@ Source: `src/web_demos_nn.up`. Browser & native isomorphic MLP, Sequential, Simp
 ```up
 import { mlDemoMlpXor, mlDemoSimpleCnn, mlDemoCnnPreset } from up.ml
 
-xorRes = mlDemoMlpXor(60, 0.08, -0.8, 0.8)
-cnnRes = mlDemoSimpleCnn(mlDemoCnnPreset(2))
-print("XOR prob:", xorRes[0], "CNN class:", cnnRes[0])
+func main() {
+    xorRes = mlDemoMlpXor(30, 0.08, -0.8, 0.8)
+    cnnRes = mlDemoSimpleCnn(mlDemoCnnPreset(2))
+    print("XOR prob:", xorRes[0], "CNN class:", cnnRes[0])
+}
 ```
 
 ### `func mlDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float>`
@@ -20383,8 +21746,10 @@ Returns: List containing [queryProb, finalLoss, accuracy, corner00, corner01, co
 ```up
 import { mlDemoMlpXor } from up.ml
 
-out = mlDemoMlpXor(10, 0.001, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoMlpXor(10, 0.001, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float>`
@@ -20402,8 +21767,10 @@ Returns: List containing [queryPred, trueSin, finalLoss, ...17 predicted curve v
 ```up
 import { mlDemoMlpSine } from up.ml
 
-out = mlDemoMlpSine(10, 0.001, 0.5)
-print(out)
+func main() {
+    out = mlDemoMlpSine(10, 0.001, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoSequentialInfer(x0: float, x1: float, x2: float, x3: float) -> List<float>`
@@ -20422,8 +21789,10 @@ Returns: List containing [infer0, infer1, infer2, train0, train1, train2, maxDif
 ```up
 import { mlDemoSequentialInfer } from up.ml
 
-out = mlDemoSequentialInfer(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoSequentialInfer(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoSequentialInferLive(x0: float, x1: float, x2: float, x3: float, dropoutRate: float, seed: int) -> List<float>`
@@ -20444,8 +21813,10 @@ Returns: List containing [infer0..2, train0..2, maxDiffEvalVsInfer].
 ```up
 import { mlDemoSequentialInferLive } from up.ml
 
-out = mlDemoSequentialInferLive(0.5, 0.5, 0.5, 0.5, 0.1, 42)
-print(out)
+func main() {
+    out = mlDemoSequentialInferLive(0.5, 0.5, 0.5, 0.5, 0.1, 42)
+    print(out)
+}
 ```
 
 ### `func mlDemoCnnPreset(patternIdx: int) -> List<float>`
@@ -20461,8 +21832,10 @@ Returns: Flat 64-element float list representing the 8x8 image.
 ```up
 import { mlDemoCnnPreset } from up.ml
 
-out = mlDemoCnnPreset(4)
-print(out)
+func main() {
+    out = mlDemoCnnPreset(4)
+    print(out)
+}
 ```
 
 ### `func mlDemoSimpleCnn(pixels: List<float>) -> List<float>`
@@ -20478,8 +21851,10 @@ Returns: List containing [predClass, prob0, prob1, prob2, prob3, logit0, logit1,
 ```up
 import { mlDemoSimpleCnn } from up.ml
 
-out = mlDemoSimpleCnn([0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = mlDemoSimpleCnn([0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func mlDemoSequenceModels(s0: float, s1: float, s2: float, s3: float) -> List<float>`
@@ -20498,8 +21873,10 @@ Returns: List containing [rnnMean, rnnH0, rnnH1, lstmMean, lstmH0, lstmH1, gruMe
 ```up
 import { mlDemoSequenceModels } from up.ml
 
-out = mlDemoSequenceModels(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoSequenceModels(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoSequenceModelsTraj(s0: float, s1: float, s2: float, s3: float) -> List<float>`
@@ -20518,8 +21895,10 @@ Returns: List containing [rnnMean0..3, lstmMean0..3, gruMean0..3, rnnH0, rnnH1, 
 ```up
 import { mlDemoSequenceModelsTraj } from up.ml
 
-out = mlDemoSequenceModelsTraj(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoSequenceModelsTraj(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ## Web Demos: LLM, PEFT, RL & Graph Kernels {#web-demos-llm}
@@ -20529,9 +21908,11 @@ Source: `src/web_demos_llm.up`. Browser & native isomorphic Transformer, Llama/Q
 ```up
 import { mlDemoLlmGenerate, mlDemoPeftAdaptersLive } from up.ml
 
-llm = mlDemoLlmGenerate(0, 4, 0.7, 1)
-peft = mlDemoPeftAdaptersLive(4, 15, 1.0)
-print("LLM tokens:", len(llm), "PEFT metrics:", len(peft))
+func main() {
+    llm = mlDemoLlmGenerate(0, [1, 4, 9], 4, 0.7, 8, 0.9, 42)
+    peft = mlDemoPeftAdaptersLive(4, 8.0, 10, 1.0, 0.5)
+    print("LLM outputs:", len(llm), "PEFT metrics:", len(peft))
+}
 ```
 
 ### `func mlDemoTransformerAttention(seqLen: int, causalInt: int, inputScale: float) -> List<float>`
@@ -20549,8 +21930,10 @@ Returns: List containing [seqLen, mhaL2, tbL2, swigluL2, flashVsManualDiff, ...s
 ```up
 import { mlDemoTransformerAttention } from up.ml
 
-out = mlDemoTransformerAttention(4, 8, 1.0)
-print(out)
+func main() {
+    out = mlDemoTransformerAttention(4, 8, 1.0)
+    print(out)
+}
 ```
 
 ### `func mlDemoLlmGenerate(familyIdx: int, promptTokens: List<int>, maxNew: int, temperature: float, topK: int, topP: float, seed: int) -> List<float>`
@@ -20572,8 +21955,10 @@ Returns: List containing [numGenerated, ...generatedTokens, ...top8 (tokenId, pr
 ```up
 import { mlDemoLlmGenerate } from up.ml
 
-out = mlDemoLlmGenerate(4, [0, 1], 4, 0.8, 3, 0.5, 42)
-print(out)
+func main() {
+    out = mlDemoLlmGenerate(4, [0, 1], 4, 0.8, 3, 0.5, 42)
+    print(out)
+}
 ```
 
 ### `func mlDemoPeftAdapters(rank: int, alpha: float, x0: float, x1: float, x2: float, x3: float) -> List<float>`
@@ -20594,8 +21979,10 @@ Returns: List containing [baseOut0, loraOut0, doraOut0, qloraOut0, rewardScore, 
 ```up
 import { mlDemoPeftAdapters } from up.ml
 
-out = mlDemoPeftAdapters(4, 1.0, 0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoPeftAdapters(4, 1.0, 0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: float, x0: float) -> List<float>`
@@ -20615,8 +22002,10 @@ Returns: List containing [baseOut0, loraOut0, doraOut0, qloraOut0, loraLoss, dor
 ```up
 import { mlDemoPeftAdaptersLive } from up.ml
 
-out = mlDemoPeftAdaptersLive(4, 1.0, 4, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoPeftAdaptersLive(4, 1.0, 4, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoRlGridWorld(algoIdx: int, episodes: int) -> List<float>`
@@ -20633,8 +22022,10 @@ Returns: List containing [algoIdx, rolloutSteps, reachedGoal, ...16 greedy actio
 ```up
 import { mlDemoRlGridWorld } from up.ml
 
-out = mlDemoRlGridWorld(4, 4)
-print(out)
+func main() {
+    out = mlDemoRlGridWorld(4, 4)
+    print(out)
+}
 ```
 
 ### `func mlDemoRlControl(envIdx: int, steps: int) -> List<float>`
@@ -20651,8 +22042,10 @@ Returns: List containing [envIdx, totalReward, nSteps, ...step trajectory metric
 ```up
 import { mlDemoRlControl } from up.ml
 
-out = mlDemoRlControl(4, 4)
-print(out)
+func main() {
+    out = mlDemoRlControl(4, 4)
+    print(out)
+}
 ```
 
 ### `func mlDemoQuantServing(x0: float, x1: float, x2: float, x3: float) -> List<float>`
@@ -20671,8 +22064,10 @@ Returns: List containing [fp64_0, int8_0, int4_0, int8Mse, int4Mse, int8Ratio, i
 ```up
 import { mlDemoQuantServing } from up.ml
 
-out = mlDemoQuantServing(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoQuantServing(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoQuantServingLive(groupSize: int, x0: float, x1: float, x2: float, x3: float) -> List<float>`
@@ -20692,8 +22087,10 @@ Returns: List containing [fp0, y8_0, y4_0, mse8, mse4, ratio8, ratio4, err8, err
 ```up
 import { mlDemoQuantServingLive } from up.ml
 
-out = mlDemoQuantServingLive(32, 0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = mlDemoQuantServingLive(32, 0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func mlDemoEdgeCompletionJson(modelName: str, content: str, promptTokens: int, compTokens: int) -> str`
@@ -20712,8 +22109,10 @@ Returns: Serialized JSON string.
 ```up
 import { mlDemoEdgeCompletionJson } from up.ml
 
-out = mlDemoEdgeCompletionJson("demo", "sample", 3, 3)
-print(out)
+func main() {
+    out = mlDemoEdgeCompletionJson("demo", "sample", 3, 3)
+    print(out)
+}
 ```
 
 ### `func mlDemoUpGraphHex(actIdx: int) -> str`
@@ -20729,8 +22128,10 @@ Returns: Space-separated uppercase hex string of the .upgraph binary header.
 ```up
 import { mlDemoUpGraphHex } from up.ml
 
-out = mlDemoUpGraphHex(4)
-print(out)
+func main() {
+    out = mlDemoUpGraphHex(4)
+    print(out)
+}
 ```
 
 ### `func mlDemoUpGraphRuntime(x0: float, x1: float, x2: float, x3: float, actIdx: int) -> List<float>`
@@ -20750,8 +22151,10 @@ Returns: List containing [out0, out1, origNodes, optNodes, upgraphBytes, onnxByt
 ```up
 import { mlDemoUpGraphRuntime } from up.ml
 
-out = mlDemoUpGraphRuntime(0.5, 0.5, 0.5, 0.5, 4)
-print(out)
+func main() {
+    out = mlDemoUpGraphRuntime(0.5, 0.5, 0.5, 0.5, 4)
+    print(out)
+}
 ```
 
 ### `func mlDemoRlPpoLive(eng: AutogradEngine, nEp: int, nS: int) -> List<float>`
@@ -20769,9 +22172,11 @@ Returns: List containing [1.0, evalReward, nSteps, firstTrainReward, lastTrainRe
 ```up
 import { mlDemoRlPpoLive, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-out = mlDemoRlPpoLive(eng, 4, 4)
-print(out)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    out = mlDemoRlPpoLive(eng, 4, 4)
+    print(out)
+}
 ```
 
 ### `func mlDemoRlSacLive(eng: AutogradEngine, nEp: int, nS: int) -> List<float>`
@@ -20789,9 +22194,11 @@ Returns: List containing [2.0, evalReward, nSteps, firstTrainReward, lastTrainRe
 ```up
 import { mlDemoRlSacLive, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-out = mlDemoRlSacLive(eng, 4, 4)
-print(out)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    out = mlDemoRlSacLive(eng, 4, 4)
+    print(out)
+}
 ```
 
 ### `func mlDemoRlBanditLive(nEp: int, nS: int) -> List<float>`
@@ -20808,8 +22215,10 @@ Returns: List containing [3.0, evalReward, nSteps, firstTrainReward, lastTrainRe
 ```up
 import { mlDemoRlBanditLive } from up.ml
 
-out = mlDemoRlBanditLive(4, 4)
-print(out)
+func main() {
+    out = mlDemoRlBanditLive(4, 4)
+    print(out)
+}
 ```
 
 ### `func mlDemoRlDqnLive(eng: AutogradEngine, nEp: int, nS: int) -> List<float>`
@@ -20827,9 +22236,11 @@ Returns: List containing [0.0, evalReward, nSteps, firstTrainReward, lastTrainRe
 ```up
 import { mlDemoRlDqnLive, AutogradEngine, deviceCpu } from up.ml
 
-eng = AutogradEngine(deviceCpu(), 42)
-out = mlDemoRlDqnLive(eng, 4, 4)
-print(out)
+func main() {
+    eng = AutogradEngine(deviceCpu(), 42)
+    out = mlDemoRlDqnLive(eng, 4, 4)
+    print(out)
+}
 ```
 
 ### `func mlDemoRlControlLive(algoIdx: int, trainEpisodes: int, rolloutSteps: int) -> List<float>`
@@ -20847,8 +22258,10 @@ Returns: List containing [algoIdx, evalReward, nSteps, firstTrainReward, lastTra
 ```up
 import { mlDemoRlControlLive } from up.ml
 
-out = mlDemoRlControlLive(4, 8, 8)
-print(out)
+func main() {
+    out = mlDemoRlControlLive(4, 8, 8)
+    print(out)
+}
 ```
 
 ## Isomorphic Web Inference Demos {#web-demos}
@@ -20856,13 +22269,15 @@ print(out)
 Source: `src/web_demos.up`. Unified live inference demo facade compiling natively via up (LLVM) and to ES2022 browser bundles via uptrans with verified cross-runtime numerical parity.
 
 ```up
-import { webDemoInfo, webDemoMlpXor, WebCnnSession } from up.ml
+import { webDemoCatalog, webDemoCnnPreset, WebCnnSession } from up.ml
 
-print("Runtime:", webDemoInfo())
-sess = WebCnnSession(101)
-_ = sess.trainEpochs(12)
-pred = sess.predict(webDemoCnnPreset(0))
-print("Predicted class:", pred[0])
+func main() {
+    print("Web demos:", len(webDemoCatalog()))
+    sess = WebCnnSession(101)
+    _ = sess.train(8)
+    pred = sess.predict(webDemoCnnPreset(0))
+    print("Predicted class:", pred[0])
+}
 ```
 
 ### `func webDemoCatalog() -> List<str>`
@@ -20874,8 +22289,10 @@ Returns: List of model family identifier strings.
 ```up
 import { webDemoCatalog } from up.ml
 
-out = webDemoCatalog()
-print(out)
+func main() {
+    out = webDemoCatalog()
+    print(out)
+}
 ```
 
 ### `class WebCnnSession`
@@ -20889,9 +22306,11 @@ Parameters:
 ```up
 import { WebCnnSession } from up.ml
 
-obj = WebCnnSession(101)
-res = obj.train(10)
-print(res)
+func main() {
+    obj = WebCnnSession(101)
+    res = obj.train(10)
+    print(res)
+}
 ```
 
 #### `WebCnnSession.init(seed: int = 101)`
@@ -20937,8 +22356,10 @@ Returns: List containing [predQuery, slope, intercept, r2, y(0), y(2), y(4), y(6
 ```up
 import { webDemoLinearRegression } from up.ml
 
-out = webDemoLinearRegression(0.5, 0.5, 10)
-print(out)
+func main() {
+    out = webDemoLinearRegression(0.5, 0.5, 10)
+    print(out)
+}
 ```
 
 ### `func webDemoLinearRegressionCustom(xsFlat: List<float>, ys: List<float>, queryX: float, l2Reg: float, epochs: int) -> List<float>`
@@ -20958,8 +22379,10 @@ Returns: List containing [predQuery, slope, intercept, r2, y(0), y(2), y(4), y(6
 ```up
 import { webDemoLinearRegressionCustom } from up.ml
 
-out = webDemoLinearRegressionCustom([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.5, 0.5, 10)
-print(out)
+func main() {
+    out = webDemoLinearRegressionCustom([0.1, 0.2, 0.3, 0.4], [0.1, 0.2, 0.3, 0.4], 0.5, 0.5, 10)
+    print(out)
+}
 ```
 
 ### `func webDemoLogisticRegression(qx: float, qy: float, epochs: int) -> List<float>`
@@ -20977,8 +22400,10 @@ Returns: List containing [queryProb, w0, w1, bias, trainAcc, ...25 probability g
 ```up
 import { webDemoLogisticRegression } from up.ml
 
-out = webDemoLogisticRegression(0.5, 0.5, 10)
-print(out)
+func main() {
+    out = webDemoLogisticRegression(0.5, 0.5, 10)
+    print(out)
+}
 ```
 
 ### `func webDemoLogisticRegressionCustom(xsFlat: List<float>, ys: List<int>, qx: float, qy: float, epochs: int) -> List<float>`
@@ -20998,8 +22423,10 @@ Returns: List containing [queryProb, w0, w1, bias, trainAcc, ...25 probability g
 ```up
 import { webDemoLogisticRegressionCustom } from up.ml
 
-out = webDemoLogisticRegressionCustom([0.1, 0.2, 0.3, 0.4], [1, 2, 3, 4], 0.5, 0.5, 10)
-print(out)
+func main() {
+    out = webDemoLogisticRegressionCustom([0.1, 0.2, 0.3, 0.4], [1, 2, 3, 4], 0.5, 0.5, 10)
+    print(out)
+}
 ```
 
 ### `func webDemoKMeans(k: int, maxIter: int, qx: float, qy: float) -> List<float>`
@@ -21018,8 +22445,10 @@ Returns: List containing [assignedCluster, k, c0x, c0y, ..., c(k-1)x, c(k-1)y, .
 ```up
 import { webDemoKMeans } from up.ml
 
-out = webDemoKMeans(3, 4, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoKMeans(3, 4, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoKMeansCustom(ptsFlat: List<float>, k: int, maxIter: int, qx: float, qy: float) -> List<float>`
@@ -21039,8 +22468,10 @@ Returns: List containing [assignedCluster, k, c0x, c0y, ..., c(k-1)x, c(k-1)y, .
 ```up
 import { webDemoKMeansCustom } from up.ml
 
-out = webDemoKMeansCustom([0.1, 0.2, 0.3, 0.4], 3, 4, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoKMeansCustom([0.1, 0.2, 0.3, 0.4], 3, 4, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoPca(q0: float, q1: float, q2: float, q3: float) -> List<float>`
@@ -21059,8 +22490,10 @@ Returns: List containing [projX, projY, ...16 projected 2D coordinates of the 8 
 ```up
 import { webDemoPca } from up.ml
 
-out = webDemoPca(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoPca(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoKnn(k: int, qx: float, qy: float) -> List<float>`
@@ -21078,8 +22511,10 @@ Returns: List containing [predictedClass, vote0, vote1, vote2, nearestDist].
 ```up
 import { webDemoKnn } from up.ml
 
-out = webDemoKnn(3, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoKnn(3, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoKnnDetailed(k: int, qx: float, qy: float) -> List<float>`
@@ -21097,8 +22532,10 @@ Returns: List containing [predictedClass, vote0, vote1, vote2, nearestDist, kAct
 ```up
 import { webDemoKnnDetailed } from up.ml
 
-out = webDemoKnnDetailed(3, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoKnnDetailed(3, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float>`
@@ -21117,8 +22554,10 @@ Returns: List containing [initialLoss, finalLoss, queryPred, p(-1,-1), p(-1,1), 
 ```up
 import { webDemoMlpXor } from up.ml
 
-out = webDemoMlpXor(10, 0.001, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoMlpXor(10, 0.001, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float>`
@@ -21136,8 +22575,10 @@ Returns: List containing [initialLoss, finalLoss, predQuery, trueQuery, ...11 pr
 ```up
 import { webDemoMlpSine } from up.ml
 
-out = webDemoMlpSine(10, 0.001, 0.5)
-print(out)
+func main() {
+    out = webDemoMlpSine(10, 0.001, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoSequentialInfer(x0: float, x1: float, x2: float, x3: float) -> List<float>`
@@ -21156,8 +22597,10 @@ Returns: List containing [trainOut0, trainOut1, inferOut0, inferOut1, inferRepea
 ```up
 import { webDemoSequentialInfer } from up.ml
 
-out = webDemoSequentialInfer(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoSequentialInfer(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoSequentialInferLive(x0: float, x1: float, x2: float, x3: float, dropoutRate: float, seed: int) -> List<float>`
@@ -21178,8 +22621,10 @@ Returns: List containing [trainOut0, trainOut1, inferOut0, inferOut1, inferRepea
 ```up
 import { webDemoSequentialInferLive } from up.ml
 
-out = webDemoSequentialInferLive(0.5, 0.5, 0.5, 0.5, 0.1, 42)
-print(out)
+func main() {
+    out = webDemoSequentialInferLive(0.5, 0.5, 0.5, 0.5, 0.1, 42)
+    print(out)
+}
 ```
 
 ### `func webDemoCnnPreset(patternIdx: int) -> List<float>`
@@ -21195,8 +22640,10 @@ Returns: Flat 64-element pixel list in [0.0, 1.0].
 ```up
 import { webDemoCnnPreset } from up.ml
 
-out = webDemoCnnPreset(4)
-print(out)
+func main() {
+    out = webDemoCnnPreset(4)
+    print(out)
+}
 ```
 
 ### `func webDemoSimpleCnn(pixels: List<float>) -> List<float>`
@@ -21212,8 +22659,10 @@ Returns: List containing [predictedClass, prob0, prob1, prob2, prob3, initialLos
 ```up
 import { webDemoSimpleCnn } from up.ml
 
-out = webDemoSimpleCnn([0.1, 0.2, 0.3, 0.4])
-print(out)
+func main() {
+    out = webDemoSimpleCnn([0.1, 0.2, 0.3, 0.4])
+    print(out)
+}
 ```
 
 ### `func webDemoSequenceModels(s0: float, s1: float, s2: float, s3: float) -> List<float>`
@@ -21232,8 +22681,10 @@ Returns: List containing [rnnH0, rnnH1, rnnNorm, lstmH0, lstmH1, lstmNorm, gruH0
 ```up
 import { webDemoSequenceModels } from up.ml
 
-out = webDemoSequenceModels(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoSequenceModels(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoSequenceModelsTraj(s0: float, s1: float, s2: float, s3: float) -> List<float>`
@@ -21252,8 +22703,10 @@ Returns: List containing 9 final summary floats followed by 4 RNN norms, 4 LSTM 
 ```up
 import { webDemoSequenceModelsTraj } from up.ml
 
-out = webDemoSequenceModelsTraj(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoSequenceModelsTraj(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoTransformerAttention(seqLen: int, causalInt: int, inputScale: float) -> List<float>`
@@ -21271,8 +22724,10 @@ Returns: List containing [seqLen, flashMaxDiff, mhaNorm, ropeNorm, swigluNorm, b
 ```up
 import { webDemoTransformerAttention } from up.ml
 
-out = webDemoTransformerAttention(4, 8, 1.0)
-print(out)
+func main() {
+    out = webDemoTransformerAttention(4, 8, 1.0)
+    print(out)
+}
 ```
 
 ### `func webDemoLlmGenerate(familyIdx: int, promptTokens: List<int>, maxNew: int, temperature: float, topK: int, topP: float, seed: int) -> List<float>`
@@ -21294,8 +22749,10 @@ Returns: List containing [familyIdx, vocabSize, kvLen, generatedCount, ...genera
 ```up
 import { webDemoLlmGenerate } from up.ml
 
-out = webDemoLlmGenerate(4, [0, 1], 4, 0.8, 3, 0.5, 42)
-print(out)
+func main() {
+    out = webDemoLlmGenerate(4, [0, 1], 4, 0.8, 3, 0.5, 42)
+    print(out)
+}
 ```
 
 ### `func webDemoPeftAdapters(rank: int, alpha: float, x0: float, x1: float, x2: float, x3: float) -> List<float>`
@@ -21316,8 +22773,10 @@ Returns: List containing [loraInitLoss, loraFinalLoss, loraOut0, doraOut0, qlora
 ```up
 import { webDemoPeftAdapters } from up.ml
 
-out = webDemoPeftAdapters(4, 1.0, 0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoPeftAdapters(4, 1.0, 0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: float, x0: float) -> List<float>`
@@ -21337,8 +22796,10 @@ Returns: List containing [loraInit, loraFinal, doraInit, doraFinal, qloraInit, q
 ```up
 import { webDemoPeftAdaptersLive } from up.ml
 
-out = webDemoPeftAdaptersLive(4, 1.0, 4, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoPeftAdaptersLive(4, 1.0, 4, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoRlGridWorld(algoIdx: int, episodes: int) -> List<float>`
@@ -21355,8 +22816,10 @@ Returns: List containing [algoIdx, episodes, reachedGoal, pathSteps, ...16 state
 ```up
 import { webDemoRlGridWorld } from up.ml
 
-out = webDemoRlGridWorld(4, 4)
-print(out)
+func main() {
+    out = webDemoRlGridWorld(4, 4)
+    print(out)
+}
 ```
 
 ### `func webDemoRlControl(envIdx: int, steps: int) -> List<float>`
@@ -21373,8 +22836,10 @@ Returns: List containing [envIdx, totalReward, nSteps, ...rollout trajectory val
 ```up
 import { webDemoRlControl } from up.ml
 
-out = webDemoRlControl(4, 4)
-print(out)
+func main() {
+    out = webDemoRlControl(4, 4)
+    print(out)
+}
 ```
 
 ### `func webDemoRlControlLive(algoIdx: int, trainEpisodes: int, rolloutSteps: int) -> List<float>`
@@ -21392,8 +22857,10 @@ Returns: List containing [algoIdx, evalReward, nSteps, firstTrainReward, lastTra
 ```up
 import { webDemoRlControlLive } from up.ml
 
-out = webDemoRlControlLive(4, 8, 8)
-print(out)
+func main() {
+    out = webDemoRlControlLive(4, 8, 8)
+    print(out)
+}
 ```
 
 ### `func webDemoQuantServing(x0: float, x1: float, x2: float, x3: float) -> List<float>`
@@ -21412,8 +22879,10 @@ Returns: List containing [fp0, y8_0, y4_0, mse8, mse4, ratio8, ratio4, err8, err
 ```up
 import { webDemoQuantServing } from up.ml
 
-out = webDemoQuantServing(0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoQuantServing(0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoQuantServingLive(groupSize: int, x0: float, x1: float, x2: float, x3: float) -> List<float>`
@@ -21433,8 +22902,10 @@ Returns: List containing [fp0, y8_0, y4_0, mse8, mse4, ratio8, ratio4, err8, err
 ```up
 import { webDemoQuantServingLive } from up.ml
 
-out = webDemoQuantServingLive(32, 0.5, 0.5, 0.5, 0.5)
-print(out)
+func main() {
+    out = webDemoQuantServingLive(32, 0.5, 0.5, 0.5, 0.5)
+    print(out)
+}
 ```
 
 ### `func webDemoEdgeCompletionJson(modelName: str, content: str, promptTokens: int, compTokens: int) -> str`
@@ -21453,8 +22924,10 @@ Returns: Live serialized OpenAI JSON string.
 ```up
 import { webDemoEdgeCompletionJson } from up.ml
 
-out = webDemoEdgeCompletionJson("demo", "sample", 3, 3)
-print(out)
+func main() {
+    out = webDemoEdgeCompletionJson("demo", "sample", 3, 3)
+    print(out)
+}
 ```
 
 ### `func webDemoUpGraphHex(actIdx: int) -> str`
@@ -21470,8 +22943,10 @@ Returns: Space-separated uppercase hex string starting with the UPGR magic heade
 ```up
 import { webDemoUpGraphHex } from up.ml
 
-out = webDemoUpGraphHex(4)
-print(out)
+func main() {
+    out = webDemoUpGraphHex(4)
+    print(out)
+}
 ```
 
 ### `func webDemoUpGraphRuntime(x0: float, x1: float, x2: float, x3: float, actIdx: int) -> List<float>`
@@ -21491,6 +22966,8 @@ Returns: List containing [origNodes, optNodes, upgraphBytes, onnxBytes, compress
 ```up
 import { webDemoUpGraphRuntime } from up.ml
 
-out = webDemoUpGraphRuntime(0.5, 0.5, 0.5, 0.5, 4)
-print(out)
+func main() {
+    out = webDemoUpGraphRuntime(0.5, 0.5, 0.5, 0.5, 4)
+    print(out)
+}
 ```

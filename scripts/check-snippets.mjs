@@ -79,11 +79,22 @@ for (const rel of mdFiles) {
   }
 }
 
-// 4. website/src/data/reference.upx (@example snippets from src/**/*.up)
+// 4. website/src/data/reference.upx (module quickstarts + @example & featured API demos)
 {
   const refTxt = fs.readFileSync(path.join(ROOT, "website/src/data/reference.upx"), "utf8");
-  const refJson = JSON.parse(refTxt.slice(refTxt.indexOf("["), refTxt.lastIndexOf("]") + 1));
+  const marker = "export const referenceModules = ";
+  const startIdx = refTxt.indexOf(marker);
+  if (startIdx < 0) throw new Error("Missing referenceModules export in website/src/data/reference.upx");
+  const arrSlice = refTxt.slice(startIdx + marker.length).trim().replace(/;\s*$/, "");
+  const refJson = JSON.parse(arrSlice);
   for (const mod of refJson) {
+    if (mod.quickstart && mod.quickstart.trim()) {
+      snippets.push({
+        source: `reference:quickstart:${mod.id || mod.file}`,
+        code: mod.quickstart.trim(),
+        compileOnly: false,
+      });
+    }
     for (const sym of mod.symbols) {
       if (sym.example && sym.example.trim()) {
         snippets.push({

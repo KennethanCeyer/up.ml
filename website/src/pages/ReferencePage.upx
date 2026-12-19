@@ -555,10 +555,10 @@ export func ReferencePage({ moduleId, navigate }) {
                       </div>
                     )}
 
-                    {sym.example && (
+                    {(sym.example || sym.usage) && (
                       <div className="ml-ref-subblock">
-                        <h4 className="ml-ref-subhead">Example</h4>
-                        <CodeBlock title={`${sym.name} demo`} lang="up" code={sym.example} />
+                        <h4 className="ml-ref-subhead">{sym.example ? "Verified Example" : "Usage Example"}</h4>
+                        <CodeBlock title={`${sym.name} ${sym.example ? "demo" : "usage"}`} lang="up" code={sym.example || sym.usage} />
                       </div>
                     )}
 

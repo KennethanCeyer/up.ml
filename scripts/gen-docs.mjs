@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   REFERENCE_GROUPS,
   MODULE_QUICKSTARTS,
+  FEATURED_EXAMPLES,
   parseSignatureTypes,
   mergeParams,
   buildSymbolExample,
@@ -248,7 +249,7 @@ function parseModule(meta) {
     }
   }
 
-  // Enrich class constructors & synthesize signature-accurate examples for 100% of symbols
+  // Enrich class constructors & attach verified examples (sym.example) + signature-matched usage (sym.usage)
   for (const sym of symbols) {
     if ((sym.kind === 'class' || sym.kind === 'struct') && sym.params.length === 0) {
       const initM = sym.members.find((m) => m.name === 'init');
@@ -257,7 +258,16 @@ function parseModule(meta) {
         if (initM.params.length > 0) sym.params = initM.params;
       }
     }
-    sym.example = buildSymbolExample(meta, sym);
+    const synthesized = buildSymbolExample(meta, sym);
+    if (sym.example && sym.example.trim()) {
+      sym.usage = '';
+    } else if (FEATURED_EXAMPLES[sym.id]) {
+      sym.example = FEATURED_EXAMPLES[sym.id];
+      sym.usage = '';
+    } else {
+      sym.example = '';
+      sym.usage = synthesized;
+    }
   }
 
   return { ...meta, symbols, missingDocs };
@@ -305,9 +315,9 @@ function generateMarkdown(modules, stats) {
         lines.push(`Returns: ${sym.returns}`);
         lines.push('');
       }
-      if (sym.example) {
+      if (sym.example || sym.usage) {
         lines.push('```up');
-        lines.push(sym.example);
+        lines.push(sym.example || sym.usage);
         lines.push('```');
         lines.push('');
       }
