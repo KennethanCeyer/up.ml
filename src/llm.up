@@ -395,7 +395,7 @@ class LlmModel {
         kvDim = c.numKvHeads * c.headDim
         kvGroups = max(1, c.numHeads / max(1, c.numKvHeads))
         invSqrtD = 1.0 / sqrt(float(c.headDim))
-        geluC = sqrt(2.0 / 3.14159265358979323846)
+        geluC = sqrt(2.0 / math.pi())
 
         for li in range(c.numLayers) {
             ly = this.layers[li]
@@ -673,11 +673,8 @@ func llmGenerateSampled(model: LlmModel, promptIds: List<int>, maxNewTokens: int
 ## @return Lookup table mapping 16 bit BF16 integers to float values.
 func buildBf16Lut() -> List<float> {
     lut = listFill(65536, 0.0)
-    tmp = bytes.alloc(4)
-    tp = tmp.ptr()
     for i in range(65536) {
-        tp.writeU32(0, i << 16)
-        lut[i] = tp.readF32(0)
+        lut[i] = math.bitsToF32(i << 16)
     }
     return lut
 }
@@ -823,7 +820,7 @@ class CompactLlmModel {
         kvDim = c.numKvHeads * c.headDim
         kvGroups = max(1, c.numHeads / max(1, c.numKvHeads))
         invSqrtD = 1.0 / sqrt(float(c.headDim))
-        geluC = sqrt(2.0 / 3.14159265358979323846)
+        geluC = sqrt(2.0 / math.pi())
 
         for li in range(c.numLayers) {
             ly = this.layers[li]

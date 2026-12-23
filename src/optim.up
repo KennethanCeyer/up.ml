@@ -299,7 +299,7 @@ func cosineWarmupLr(step: int, warmupSteps: int, totalSteps: int, maxLr: float, 
     }
     if step >= totalSteps { return minLr }
     prog = float(step - warmupSteps) / float(max(1, totalSteps - warmupSteps))
-    return minLr + 0.5 * (maxLr - minLr) * (1.0 + math.cos(3.14159265358979323846 * prog))
+    return minLr + 0.5 * (maxLr - minLr) * (1.0 + math.cos(math.pi() * prog))
 }
 
 ## Stateful cosine annealing learning rate scheduler with optional linear warmup.
@@ -490,12 +490,12 @@ class OneCycleLrScheduler {
         this.currentStep += 1
         if s < this.warmupSteps {
             prog = float(s) / float(max(1, this.warmupSteps))
-            return this.initialLr + 0.5 * (this.maxLr - this.initialLr) * (1.0 - math.cos(3.14159265358979323846 * prog))
+            return this.initialLr + 0.5 * (this.maxLr - this.initialLr) * (1.0 - math.cos(math.pi() * prog))
         }
         rem = max(1, this.totalSteps - this.warmupSteps)
         prog = float(s - this.warmupSteps) / float(rem)
         if prog > 1.0 { prog = 1.0 }
-        return this.minLr + 0.5 * (this.maxLr - this.minLr) * (1.0 + math.cos(3.14159265358979323846 * prog))
+        return this.minLr + 0.5 * (this.maxLr - this.minLr) * (1.0 + math.cos(math.pi() * prog))
     }
 
     ## Apply the next OneCycle learning rate to an AdamWOptimizer.

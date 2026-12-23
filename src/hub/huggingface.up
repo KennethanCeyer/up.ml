@@ -173,26 +173,26 @@ func hfDownloadFile(spec: HfRepoSpec, filename: str, forceDownload: bool = false
     }
     url = spec.fileUrl(filename)
     tmp = dst + ".part"
-    authFlag = ""
+    argv = ["curl", "-fsSL", "--retry", "3", "--connect-timeout", "20"]
     if spec.token != "" {
-        authFlag = " -H " + hfShellQuote("Authorization: Bearer " + spec.token)
+        argv.push("-H")
+        argv.push("Authorization: Bearer " + spec.token)
     }
-    cmd = "curl -fsSL --retry 3 --connect-timeout 20" + authFlag + " -o " + hfShellQuote(tmp) + " " + hfShellQuote(url)
-    rc = process.exec(cmd)
-    if rc != 0 || !file.exists(tmp) {
+    argv.push("-o")
+    argv.push(tmp)
+    argv.push(url)
+    res = process.run(argv)
+    if !res.ok() || !file.exists(tmp) {
         if file.exists(tmp) { file.remove(tmp) }
-        throw Error("hfDownloadFile: failed to download " + url + " (exit " + str(rc) + "). Set HF_TOKEN for gated repos.")
+        throw Error("hfDownloadFile: failed to download " + url + " (exit " + str(res.code()) + "). Set HF_TOKEN for gated repos.")
     }
     raw = file.readBytesRange(tmp, 0, 1)
     if raw.len() == 0 {
         file.remove(tmp)
         throw Error("hfDownloadFile: downloaded empty file from " + url)
     }
-    if os.platform() == "windows" {
-        _ = process.exec("move /Y " + hfShellQuote(tmp) + " " + hfShellQuote(dst) + " >NUL 2>&1")
-    } else {
-        _ = process.exec("mv -f " + hfShellQuote(tmp) + " " + hfShellQuote(dst))
-    }
+    if file.exists(dst) { _ = file.remove(dst) }
+    _ = file.rename(tmp, dst)
     return dst
 }
 

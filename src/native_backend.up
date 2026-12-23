@@ -4,6 +4,8 @@ import bytes
 import c
 import os
 
+var gMlNativeProbeMode: int = 0
+
 ## External native version probe symbol.
 @c.extern(lib = "up_ml_native", sym = "upml_native_version")
 func extUpmlNativeVersion() -> int32
@@ -166,16 +168,15 @@ func extUpmlAdamwStepF32(n: int64, p: Ptr, g: Ptr, mv: Ptr, b1: float64, om1: fl
 ##
 ## @return Mode code: 2 when native SIMD kernels are active, or 1 for pure-up fallback.
 func mlNativeProbeMode() -> int {
-    cached = c.getGlobal(246).addr()
-    if cached != 0 { return cached }
+    if gMlNativeProbeMode != 0 { return gMlNativeProbeMode }
     if os.env("UP_ML_NO_NATIVE") == "1" {
-        c.setGlobal(246, c.null().offset(1))
+        gMlNativeProbeMode = 1
         return 1
     }
     custom = os.env("UP_ML_NATIVE_LIB")
     if custom != "" {
         if c.hasSym("@reg:up_ml_native=" + custom, "upml_native_version") {
-            c.setGlobal(246, c.null().offset(2))
+            gMlNativeProbeMode = 2
             return 2
         }
     }
@@ -191,26 +192,26 @@ func mlNativeProbeMode() -> int {
     ]
     for i in range(len(cands)) {
         if c.hasSym("@reg:up_ml_native=" + cands[i], "upml_native_version") {
-            c.setGlobal(246, c.null().offset(2))
+            gMlNativeProbeMode = 2
             return 2
         }
     }
-    c.setGlobal(246, c.null().offset(1))
+    gMlNativeProbeMode = 1
     return 1
 }
 
 ## Reset the cached native SIMD backend probe state (useful after toggling UP_ML_NO_NATIVE or UP_ML_NATIVE_LIB).
 func mlResetNativeProbe() -> nil {
-    c.setGlobal(246, c.null())
+    gMlNativeProbeMode = 0
 }
 
 ## Force pure-up execution (when force is true) or re-enable runtime native SIMD probing (when force is false).
 ## @param force True to bypass native SIMD kernels and execute pure-up fallbacks.
 func mlSetForcePureUp(force: bool) -> nil {
     if force {
-        c.setGlobal(246, c.null().offset(1))
+        gMlNativeProbeMode = 1
     } else {
-        c.setGlobal(246, c.null())
+        gMlNativeProbeMode = 0
         _ = mlNativeProbeMode()
     }
 }

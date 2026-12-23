@@ -92,7 +92,7 @@ func mlDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float> {
     for i in range(17) {
         xv = -0.92 + 1.92 * float(i) / 16.0
         xVals.push(xv)
-        yVals.push(math.sin(3.141592653589793 * xv))
+        yVals.push(math.sin(math.pi() * xv))
     }
     xs = eng.makeTensor([17, 1], xVals, false)
     ys = eng.makeTensor([17, 1], yVals, false)
@@ -118,7 +118,7 @@ func mlDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float> {
         cOut = fc2.forward(inf, inf.tanhAct(fc1.forward(inf, xs)))
         for i in range(17) { curve[i] = cOut.data[i] }
     }
-    out = [qHolder[0], math.sin(3.141592653589793 * qx), lastLoss]
+    out = [qHolder[0], math.sin(math.pi() * qx), lastLoss]
     for i in range(17) { out.push(curve[i]) }
     for i in range(10) { out.push(lossHist[i]) }
     return out

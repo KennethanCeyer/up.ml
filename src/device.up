@@ -3,6 +3,7 @@
 import os
 import file
 import c
+import math
 import mlAccelBackend, mlAccelName, mlNativeHasCuda, mlNativeHasMps from native_backend
 
 ## Hardware backend kind identifier for device placement and probing.
@@ -284,9 +285,7 @@ class DeviceScope {
 ## @param hi Upper bound.
 ## @return Value clamped to [lo, hi].
 func mlClamp(x: float, lo: float, hi: float) -> float {
-    if x < lo { return lo }
-    if x > hi { return hi }
-    return x
+    return math.clamp(x, lo, hi)
 }
 
 ## Create a lexical DeviceScope for use with scoped device placement.

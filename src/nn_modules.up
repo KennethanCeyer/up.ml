@@ -136,10 +136,13 @@ class Module {
         wasTraining = this.training
         if wasTraining { _ = this.eval() }
         res = [x]
-        inferenceScope {
-            res[0] = this.forward(x)
+        try {
+            inferenceScope {
+                res[0] = this.forward(x)
+            }
+        } finally {
+            if wasTraining { _ = this.train() }
         }
-        if wasTraining { _ = this.train() }
         return res[0]
     }
 
@@ -285,10 +288,13 @@ class Sequential {
         wasTraining = this.training
         if wasTraining { _ = this.eval() }
         res = [x]
-        inferenceScope {
-            res[0] = this.forward(x)
+        try {
+            inferenceScope {
+                res[0] = this.forward(x)
+            }
+        } finally {
+            if wasTraining { _ = this.train() }
         }
-        if wasTraining { _ = this.train() }
         return res[0]
     }
 

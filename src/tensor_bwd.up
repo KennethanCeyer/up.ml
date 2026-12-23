@@ -226,7 +226,7 @@ func mlTapeBackwardActNorm(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: 
     }
     if op == OpKind.Gelu {
         if a.requiresGrad {
-            c0 = sqrt(2.0 / 3.14159265358979323846)
+            c0 = sqrt(2.0 / math.pi())
             for i in range(out.size) {
                 x = a.data[i]; u = c0 * (x + 0.044715 * x * x * x)
                 e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0)); th = (e2 - 1.0) / (e2 + 1.0)

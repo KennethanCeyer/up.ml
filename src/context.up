@@ -92,8 +92,11 @@ class MlRuntime {
 func noGradBlock(rt: MlRuntime, body: func(MlRuntime) -> nil) -> nil {
     prev = rt.gradEnabled
     rt.gradEnabled = false
-    body(rt)
-    rt.gradEnabled = prev
+    try {
+        body(rt)
+    } finally {
+        rt.gradEnabled = prev
+    }
 }
 
 ## Execute a trailing block with gradient tracking explicitly enabled on the given MlRuntime.
@@ -102,8 +105,11 @@ func noGradBlock(rt: MlRuntime, body: func(MlRuntime) -> nil) -> nil {
 func enableGrad(rt: MlRuntime, body: func(MlRuntime) -> nil) -> nil {
     prev = rt.gradEnabled
     rt.gradEnabled = true
-    body(rt)
-    rt.gradEnabled = prev
+    try {
+        body(rt)
+    } finally {
+        rt.gradEnabled = prev
+    }
 }
 
 ## Execute a trailing block with a temporary active compute Device on the given MlRuntime.
@@ -113,8 +119,11 @@ func enableGrad(rt: MlRuntime, body: func(MlRuntime) -> nil) -> nil {
 func withDeviceBlock(rt: MlRuntime, dev: Device, body: func(MlRuntime) -> nil) -> nil {
     prev = rt.device
     rt.device = dev
-    body(rt)
-    rt.device = prev
+    try {
+        body(rt)
+    } finally {
+        rt.device = prev
+    }
 }
 
 ## Execute a trailing block with mixed-precision autocast enabled ("bf16" or "fp16").
@@ -124,8 +133,11 @@ func withDeviceBlock(rt: MlRuntime, dev: Device, body: func(MlRuntime) -> nil) -
 func autocast(rt: MlRuntime, dtype: str = "bf16", body: func(MlRuntime) -> nil) -> nil {
     prev = rt.autocastDtype
     rt.autocastDtype = dtype
-    body(rt)
-    rt.autocastDtype = prev
+    try {
+        body(rt)
+    } finally {
+        rt.autocastDtype = prev
+    }
 }
 
 ## Lightweight up.num NdArray-compatible strided buffer descriptor for zero-copy Tensor interop.

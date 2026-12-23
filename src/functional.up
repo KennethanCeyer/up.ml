@@ -82,7 +82,7 @@ class PRNGKey {
             u1 = float(this.mixAt(i * 2)) / 2147483648.0
             if u1 < 1e-12 { u1 = 1e-12 }
             u2 = float(this.mixAt(i * 2 + 1)) / 2147483648.0
-            z = sqrt(-2.0 * math.log(u1)) * math.cos(6.283185307179586 * u2)
+            z = sqrt(-2.0 * math.log(u1)) * math.cos(2.0 * math.pi() * u2)
             out[i] = mean + std * z
         }
         return tensor(out, shape, false)

@@ -43,19 +43,19 @@ jobs:
           ref: main
           path: up
 
-      - name: Install standalone up v0.4.2 toolchain (Unix)
+      - name: Install standalone up v0.5.0 toolchain (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | UP_VERSION=0.4.2 sh
+          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | UP_VERSION=0.5.0 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "UP_NO_AUTO_DISPATCH=1" >> "$GITHUB_ENV"
           export PATH="$HOME/.local/bin:$PATH"
           export UP_NO_AUTO_DISPATCH=1
           VER_OUT="$(up version --verbose)"
           echo "$VER_OUT"
-          echo "$VER_OUT" | grep -q "up 0.4.2"
+          echo "$VER_OUT" | grep -q "up 0.5.0"
           if echo "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
             echo "UP_TEST_BACKEND=embedded" >> "$GITHUB_ENV"
           elif [ "${RUNNER_OS}" = "macOS" ]; then
@@ -71,12 +71,12 @@ jobs:
             exit 1
           fi
 
-      - name: Install standalone up v0.4.2 toolchain (Windows, zero Zig required)
+      - name: Install standalone up v0.5.0 toolchain (Windows, zero Zig required)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UP_VERSION: "0.4.2"
+          UP_VERSION: "0.5.0"
         run: |
           $ErrorActionPreference = "Stop"
           $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
@@ -88,8 +88,8 @@ jobs:
           $env:UP_NO_AUTO_DISPATCH = "1"
           $ver = & (Join-Path $UpBinDir "up.exe") version --verbose
           Write-Host ($ver -join "`n")
-          if (($ver -join "`n") -notmatch "up 0\.4\.2") {
-            throw "Expected up 0.4.2 on Windows"
+          if (($ver -join "`n") -notmatch "up 0\.5\.0") {
+            throw "Expected up 0.5.0 on Windows"
           }
           if (($ver -join "`n") -notmatch "libLLVM 18 in-process") {
             throw "Expected embedded libLLVM 18 backend on Windows"
@@ -166,7 +166,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.2/uptrans-linux-x86_64" \
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.0/uptrans-linux-x86_64" \
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UPTRANS_BIN="$HOME/.local/bin/uptrans" node scripts/verify-web-inference.mjs
@@ -186,7 +186,7 @@ jobs:
             UP_NO_AUTO_DISPATCH=1 up test --coverage --min-coverage 95 --no-cache tests/
             UP_NO_AUTO_DISPATCH=1 UP_ML_NO_NATIVE=1 up test --no-cache tests/perf_and_ergonomics_test.up tests/web_demos_test.up
           fi
-          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.2/uptrans-darwin-aarch64" \
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.0/uptrans-darwin-aarch64" \
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UPTRANS_BIN="$HOME/.local/bin/uptrans" node scripts/verify-web-inference.mjs
@@ -215,12 +215,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "up.ml pure-up parity tests failed on Windows (exit $LASTEXITCODE)" }
           Remove-Item Env:UP_ML_NO_NATIVE -ErrorAction SilentlyContinue
           $UptransExe = Join-Path $env:RUNNER_TEMP "uptrans.exe"
-          Invoke-WebRequest -Uri "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.2/uptrans-windows-x86_64.exe" -OutFile $UptransExe -UseBasicParsing
+          Invoke-WebRequest -Uri "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.0/uptrans-windows-x86_64.exe" -OutFile $UptransExe -UseBasicParsing
           $env:UPTRANS_BIN = $UptransExe
           & node scripts/verify-web-inference.mjs
           if ($LASTEXITCODE -ne 0) { throw "up.ml Windows cross-runtime Web parity failed (exit $LASTEXITCODE)" }
 
-      - name: Build native musl up v0.4.2 compiler artifact for Alpine Linux CI
+      - name: Build native musl up v0.5.0 compiler artifact for Alpine Linux CI
         if: matrix.coverage_gate
         working-directory: up
         shell: bash
@@ -334,10 +334,10 @@ jobs:
             chmod +x /tmp/up-musl-boot/up-musl
             cp -f /tmp/up-musl-boot/up-musl "$HOME/.local/bin/up"
           else
-            curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | UP_VERSION=0.4.2 sh
+            curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | UP_VERSION=0.5.0 sh
             VER_OUT="$(up version --verbose)"
             echo "$VER_OUT"
-            echo "$VER_OUT" | grep -q "up 0.4.2"
+            echo "$VER_OUT" | grep -q "up 0.5.0"
             if echo "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
               export UP_BACKEND=embedded
             else
@@ -381,7 +381,7 @@ jobs:
       - name: Install uptrans compiler
         run: |
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.2/uptrans-linux-x86_64" \
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.0/uptrans-linux-x86_64" \
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"

@@ -83,41 +83,34 @@ func floatToF16Bits(val: float) -> int {
 ## @param val Input floating-point value.
 ## @return Unsigned 16 bit BF16 integer.
 func floatToBf16Bits(val: float) -> int {
-    tmp = bytes.alloc(4)
-    tmp.ptr().writeF32(0, val)
-    u = tmp.readU32Le(0)
-    return (u >> 16) & 65535
+    return (math.f32ToBits(val) >> 16) & 65535
 }
 
 ## Growable binary writer supporting varints, zigzag signed ints, F32, F64, and length-prefixed strings.
 class UpBinWriter {
-    buf: List<int>
+    buf: ByteBuf
 
     ## Initialize an empty UpBinWriter.
     func init() {
-        this.buf = List<int>()
+        this.buf = bytes.buf()
     }
 
     ## Append a single unsigned byte (0..255).
     ## @param b Byte value.
     func writeU8(b: int) -> nil {
-        this.buf.push(b & 255)
+        _ = this.buf.push(b & 255)
     }
 
     ## Append a little-endian unsigned 16 bit integer.
     ## @param v 16 bit value.
     func writeU16Le(v: int) -> nil {
-        this.buf.push(v & 255)
-        this.buf.push((v >> 8) & 255)
+        _ = this.buf.pushU16Le(v)
     }
 
     ## Append a little-endian unsigned 32 bit integer.
     ## @param v 32 bit value.
     func writeU32Le(v: int) -> nil {
-        this.buf.push(v & 255)
-        this.buf.push((v >> 8) & 255)
-        this.buf.push((v >> 16) & 255)
-        this.buf.push((v >> 24) & 255)
+        _ = this.buf.pushU32Le(v)
     }
 
     ## Append an unsigned LEB128 varint (1 to 9 bytes).
@@ -126,10 +119,10 @@ class UpBinWriter {
         v = val
         if v < 0 { v = 0 }
         while v >= 128 {
-            this.buf.push((v & 127) | 128)
+            _ = this.buf.push((v & 127) | 128)
             v = v >> 7
         }
-        this.buf.push(v & 127)
+        _ = this.buf.push(v & 127)
     }
 
     ## Append a ZigZag-encoded signed LEB128 varint.
@@ -144,47 +137,33 @@ class UpBinWriter {
     ## Append a little-endian IEEE 754 float32 (4 bytes).
     ## @param v Floating-point value.
     func writeF32(v: float) -> nil {
-        tmp = bytes.alloc(4)
-        tmp.ptr().writeF32(0, v)
-        p = tmp.ptr()
-        for i in range(4) { this.buf.push(p.readU8(i)) }
+        _ = this.buf.pushF32Le(v)
     }
 
     ## Append a little-endian IEEE 754 float64 (8 bytes).
     ## @param v Floating-point value.
     func writeF64(v: float) -> nil {
-        tmp = bytes.alloc(8)
-        tmp.ptr().writeF64(0, v)
-        p = tmp.ptr()
-        for i in range(8) { this.buf.push(p.readU8(i)) }
+        _ = this.buf.pushF64Le(v)
     }
 
     ## Append a varint length-prefixed UTF-8 string.
     ## @param s String payload.
     func writeStr(s: str) -> nil {
         sb = bytes.fromStr(s)
-        n = sb.len()
-        this.writeVarUInt(n)
-        p = sb.ptr()
-        for i in range(n) { this.buf.push(p.readU8(i)) }
+        this.writeVarUInt(sb.len())
+        _ = this.buf.pushBytes(sb)
     }
 
     ## Append raw bytes directly without a length prefix.
     ## @param raw Byte buffer to append.
     func writeRawBytes(raw: Bytes) -> nil {
-        n = raw.len()
-        p = raw.ptr()
-        for i in range(n) { this.buf.push(p.readU8(i)) }
+        _ = this.buf.pushBytes(raw)
     }
 
     ## Materialize the accumulated stream into an immutable Bytes buffer.
     ## @return Finalized Bytes object.
     func toBytes() -> Bytes {
-        n = len(this.buf)
-        out = bytes.alloc(n)
-        p = out.ptr()
-        for i in range(n) { p.writeU8(i, this.buf[i]) }
-        return out
+        return this.buf.toBytes()
     }
 }
 

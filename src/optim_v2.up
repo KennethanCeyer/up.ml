@@ -426,7 +426,7 @@ class CosineAnnealingLR {
     ## @return Current learning rate.
     func step() -> float {
         p = float(min(this.stepNum, this.tMax)) / float(this.tMax)
-        lr = this.etaMin + 0.5 * (this.baseLr - this.etaMin) * (1.0 + math.cos(3.14159265358979323846 * p))
+        lr = this.etaMin + 0.5 * (this.baseLr - this.etaMin) * (1.0 + math.cos(math.pi() * p))
         this.stepNum += 1
         return lr
     }
@@ -488,10 +488,10 @@ class OneCycleLR {
         lr = initLr
         if s <= upSteps {
             p = float(s) / float(upSteps)
-            lr = initLr + 0.5 * (this.maxLr - initLr) * (1.0 - math.cos(3.14159265358979323846 * p))
+            lr = initLr + 0.5 * (this.maxLr - initLr) * (1.0 - math.cos(math.pi() * p))
         } else {
             p = float(s - upSteps) / float(max(1, this.totalSteps - upSteps))
-            lr = finalLr + 0.5 * (this.maxLr - finalLr) * (1.0 + math.cos(3.14159265358979323846 * p))
+            lr = finalLr + 0.5 * (this.maxLr - finalLr) * (1.0 + math.cos(math.pi() * p))
         }
         this.stepNum += 1
         return lr

@@ -78,6 +78,13 @@ test "up.ml ExperimentTracker (local JSONL + remote webhook/MLflow/W&B offline f
     sum1 = tr1.finish("completed")
     assertEq(sum1.status, "completed")
     assertEq(sum1.totalSteps, 6)
+    # Verify native file.append preserved all flushed JSONL lines across multiple batches
+    jsonlPath = baseDir + "/logs/" + tr1.runId + ".jsonl"
+    assertTrue(file.exists(jsonlPath))
+    jsonlContent = file.readAll(jsonlPath)
+    assertTrue(jsonlContent.contains("\"type\":\"param\""))
+    assertTrue(jsonlContent.contains("\"name\":\"train/loss\""))
+    assertTrue(jsonlContent.contains("\"type\":\"artifact\""))
 
     # Exercise remote sink payload formatting & offline queue fallback (unreachable localhost port)
     cfg2 = TrackerConfig("upml-research", "mlp_tuned", baseDir + "/logs_remote")
@@ -87,7 +94,11 @@ test "up.ml ExperimentTracker (local JSONL + remote webhook/MLflow/W&B offline f
     tr2.logParam("lr", "0.001")
     tr2.logMetric(1, "val/loss", 0.08)
     _ = tr2.flush()
-    assertTrue(tr2.offlineQueuedBatches >= 1)
+    tr2.logMetric(2, "val/loss", 0.06)
+    _ = tr2.flush()
+    assertTrue(tr2.offlineQueuedBatches >= 2)
+    qContent = file.readAll(baseDir + "/logs_remote/" + tr2.runId + ".offline_queue.jsonl")
+    assertTrue(qContent.contains("mlflow-rest-v2"))
     sum2 = tr2.finish("completed")
 
     # Verify W&B compatible payload protocol label

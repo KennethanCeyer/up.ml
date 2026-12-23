@@ -301,7 +301,7 @@ func mlDynBwdElemAct(nd: Tensor) -> bool {
     if op == DynOp.Gelu {
         a = nd.parents[0]
         if a.requiresGrad {
-            a.ensureGrad(); c0 = sqrt(2.0 / 3.14159265358979323846)
+            a.ensureGrad(); c0 = sqrt(2.0 / math.pi())
             for i in range(nd.size) {
                 x = a.data[i]; u = c0 * (x + 0.044715 * x * x * x)
                 e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0)); th = (e2 - 1.0) / (e2 + 1.0)

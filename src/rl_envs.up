@@ -158,7 +158,7 @@ class ContinuousPendulumEnv {
         u = mlClamp(torque, -2.0, 2.0)
         dt = 0.05
         # Wrap theta to [-pi, pi]
-        pi = 3.141592653589793
+        pi = math.pi()
         normT = this.theta
         while normT > pi { normT -= 2.0 * pi }
         while normT < -pi { normT += 2.0 * pi }

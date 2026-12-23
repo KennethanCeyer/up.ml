@@ -4,15 +4,14 @@ import bytes
 import file
 import json
 import math
+import strings
 
 ## Convert an unsigned 16 bit bfloat16 bit pattern into an IEEE 754 float value.
 ## @param bits Raw 16 bit BF16 integer representation.
 ## @return Decoded floating-point value.
 func bf16BitsToFloat(bits: int) -> float {
     # BF16 is the upper 16 bits of IEEE 754 binary32!
-    tmp = bytes.alloc(4)
-    _ = tmp.writeU32Le(0, (bits & 65535) << 16)
-    return tmp.ptr().readF32(0)
+    return math.bitsToF32((bits & 65535) << 16)
 }
 
 ## Convert an unsigned 16 bit IEEE 754 float16 bit pattern into a float value.
@@ -151,12 +150,8 @@ class SafetensorsFile {
             n = byteLen / 2
             out = listFill(n, 0.0)
             p = raw.ptr()
-            scratch = bytes.alloc(4)
-            sp = scratch.ptr()
             for i in range(n) {
-                b16 = p.readU16(i * 2)
-                sp.writeU32(0, b16 << 16)
-                out[i] = sp.readF32(0)
+                out[i] = math.bitsToF32(p.readU16(i * 2) << 16)
             }
             return out
         }
@@ -191,11 +186,8 @@ class SafetensorsFile {
         if ent.dtype == "F32" {
             for i in range(rowWidth) { out[i] = p.readF32(i * 4) }
         } else if ent.dtype == "BF16" {
-            scratch = bytes.alloc(4)
-            sp = scratch.ptr()
             for i in range(rowWidth) {
-                sp.writeU32(0, p.readU16(i * 2) << 16)
-                out[i] = sp.readF32(0)
+                out[i] = math.bitsToF32(p.readU16(i * 2) << 16)
             }
         } else if ent.dtype == "F16" {
             for i in range(rowWidth) { out[i] = f16BitsToFloat(p.readU16(i * 2)) }
@@ -406,16 +398,7 @@ func jsonUnescapeSimple(raw: str) -> str {
                     else if hb >= 97 && hb <= 102 { d = hb - 87 }
                     code = code * 16 + d
                 }
-                if code < 128 {
-                    sb.appendByte(byte(code))
-                } else if code < 2048 {
-                    sb.appendByte(byte(192 | (code >> 6)))
-                    sb.appendByte(byte(128 | (code & 63)))
-                } else {
-                    sb.appendByte(byte(224 | (code >> 12)))
-                    sb.appendByte(byte(128 | ((code >> 6) & 63)))
-                    sb.appendByte(byte(128 | (code & 63)))
-                }
+                sb.append(strings.fromCodePoint(code))
                 i += 6
                 continue
             }

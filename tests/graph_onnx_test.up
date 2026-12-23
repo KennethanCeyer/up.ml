@@ -64,12 +64,18 @@ test "up.ml graph IR, all WeightEncodings, .upgraph round-trip, and integrity ve
         assertEq(weightEncodingTag(weightEncodingFromTag(tag)), tag)
     }
 
-    # Test FP16 & BF16 bit conversion edge cases
+    # Test FP16 & BF16 bit conversion edge cases (backed by math.f32ToBits / math.bitsToF32)
     assertEq(floatToF16Bits(0.0), 0)
     assertTrue(abs(f16BitsToFloat(floatToF16Bits(-3.25)) - (-3.25)) < 1e-2)
     assertTrue(abs(f16BitsToFloat(floatToF16Bits(0.00001)) - 0.00001) < 1e-4)
     assertTrue(f16BitsToFloat(floatToF16Bits(100000.0)) > 60000.0)
-    assertTrue(abs(bf16BitsToFloat(floatToBf16Bits(1.5)) - 1.5) < 1e-2)
+    assertEq(floatToBf16Bits(0.0), 0)
+    assertEq(floatToBf16Bits(1.0), 16256) # 0x3F80
+    assertEq(floatToBf16Bits(-2.0), 49152) # 0xC000
+    assertTrue(abs(bf16BitsToFloat(floatToBf16Bits(1.5)) - 1.5) < 1e-6)
+    assertTrue(abs(bf16BitsToFloat(floatToBf16Bits(-3.5)) - (-3.5)) < 1e-6)
+    assertEq(math.f32ToBits(1.0), 1065353216) # 0x3F800000
+    assertTrue(abs(math.bitsToF32(1065353216) - 1.0) < 1e-7)
 
     g = buildDemoMlpGraph()
     assertTrue(g.validate())

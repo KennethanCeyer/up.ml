@@ -350,7 +350,7 @@ export func DocsPage({ slug, navigate, theme }) {
                 code={sec.code}
                 runnable={(sec.codeLang || "up") === "up"}
                 output={sec.output}
-                verifiedLabel={(sec.codeLang || "up") === "up" ? "verified with up run -O3 (up 0.4.2)" : sec.codeLang === "bash" ? "up CLI v0.4.2" : "upkg check"}
+                verifiedLabel={(sec.codeLang || "up") === "up" ? "verified with up run -O3 (up 0.5.0)" : sec.codeLang === "bash" ? "up CLI v0.5.0" : "upkg check"}
                 onExecute={(sec.codeLang || "up") === "up" ? () => executeDocSnippetLive(sec.liveKey || sec.id) : undefined}
                 actionLabel={(sec.codeLang || "up") === "up" ? (sec.actionLabel || "Playground") : undefined}
                 onAction={(sec.codeLang || "up") === "up" ? () => openInteractive(sec) : undefined}

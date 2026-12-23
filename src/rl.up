@@ -645,7 +645,7 @@ class SacAgent {
         mu = this.td3.selectAction(state)
         u1 = max(1e-9, this.td3.eng.randFloat())
         u2 = this.td3.eng.randFloat()
-        z = sqrt(-2.0 * math.log(u1)) * math.cos(6.283185307179586 * u2)
+        z = sqrt(-2.0 * math.log(u1)) * math.cos(2.0 * math.pi() * u2)
         return mlClamp(mu + noiseStd * z, -this.td3.actionScale, this.td3.actionScale)
     }
 

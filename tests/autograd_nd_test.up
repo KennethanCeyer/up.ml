@@ -1,7 +1,7 @@
 # Comprehensive analytic vs finite-difference gradCheck suite for EVERY N-D dynamic autograd op, receiver extension & scope
 
 import math
-import { arange, autocastScope, cat, deviceCuda, deviceMps, deviceRocm, deviceTpu, deviceVulkan, deviceXpu, einsum, enableGradScope, eye, full, gradCheck, linspace, mlCurrentDevice, noGradScope, ones, rand, randn, stack, toTensor, whereTensor, withDeviceScope } from mod
+import { arange, autocastScope, cat, deviceCuda, deviceMps, deviceRocm, deviceTpu, deviceVulkan, deviceXpu, einsum, enableGradScope, eye, full, gradCheck, inferenceScope, linspace, mlCurrentAutocast, mlCurrentDevice, mlIsGradEnabled, mlIsInferenceMode, noGradScope, ones, rand, randn, stack, toTensor, whereTensor, withDeviceScope } from mod
 
 func assertNear(a: float, b: float, tol: float) -> nil {
     assertTrue(abs(a - b) <= tol)
@@ -164,4 +164,77 @@ test "autograd N-D: shape, view, slicing, indexing, manipulation, math, activati
     assertEq(tk.indices[1], 0)
     st = m2.sortTensor(-1, false)
     assertTrue(st.values.data[0] <= st.values.data[1] && st.values.data[1] <= st.values.data[2])
+}
+
+test "autograd N-D: exception-safe try/finally state restoration across scopes" {
+    assertTrue(mlIsGradEnabled())
+    assertFalse(mlIsInferenceMode())
+    assertEq(mlCurrentAutocast(), "fp32")
+    assertEq(mlCurrentDevice().toStr(), "cpu")
+
+    caughtNoGrad = false
+    try {
+        noGradScope {
+            assertFalse(mlIsGradEnabled())
+            throw Error("boom inside noGradScope")
+        }
+    } catch _ {
+        caughtNoGrad = true
+    }
+    assertTrue(caughtNoGrad)
+    assertTrue(mlIsGradEnabled())
+    assertFalse(mlIsInferenceMode())
+
+    caughtInf = false
+    try {
+        inferenceScope {
+            assertFalse(mlIsGradEnabled())
+            assertTrue(mlIsInferenceMode())
+            throw Error("boom inside inferenceScope")
+        }
+    } catch _ {
+        caughtInf = true
+    }
+    assertTrue(caughtInf)
+    assertTrue(mlIsGradEnabled())
+    assertFalse(mlIsInferenceMode())
+
+    caughtEnable = false
+    noGradScope {
+        try {
+            enableGradScope {
+                assertTrue(mlIsGradEnabled())
+                throw Error("boom inside enableGradScope")
+            }
+        } catch _ {
+            caughtEnable = true
+        }
+        assertFalse(mlIsGradEnabled())
+    }
+    assertTrue(caughtEnable)
+    assertTrue(mlIsGradEnabled())
+
+    caughtAc = false
+    try {
+        autocastScope("bf16") {
+            assertEq(mlCurrentAutocast(), "bf16")
+            throw Error("boom inside autocastScope")
+        }
+    } catch _ {
+        caughtAc = true
+    }
+    assertTrue(caughtAc)
+    assertEq(mlCurrentAutocast(), "fp32")
+
+    caughtDev = false
+    try {
+        withDeviceScope(deviceCuda(0)) {
+            assertEq(mlCurrentDevice().toStr(), "cuda:0")
+            throw Error("boom inside withDeviceScope")
+        }
+    } catch _ {
+        caughtDev = true
+    }
+    assertTrue(caughtDev)
+    assertEq(mlCurrentDevice().toStr(), "cpu")
 }

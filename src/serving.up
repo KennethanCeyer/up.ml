@@ -314,16 +314,7 @@ class LatencyTelemetry {
         n = len(this.samplesUs)
         if n == 0 { return 0.0 }
         sorted = this.samplesUs.clone()
-        # Insertion sort (fast and allocation-free for telemetry windows)
-        for i in range(1, n) {
-            key = sorted[i]
-            j = i - 1
-            while j >= 0 && sorted[j] > key {
-                sorted[j + 1] = sorted[j]
-                j -= 1
-            }
-            sorted[j + 1] = key
-        }
+        sorted.sort((a, b) => a < b ? -1 : (a > b ? 1 : 0))
         idx = int(floor(mlClamp(p, 0.0, 1.0) * float(n - 1)))
         return sorted[idx]
     }
