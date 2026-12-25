@@ -908,7 +908,7 @@ func main() {
 }`,
         runnable: true,
         liveKey: "lifecycle-train",
-        output: `epochsRun=4 valLoss=0.0000 earlyStopped=true`,
+        output: `epochsRun=6 valLoss=0.2328 earlyStopped=false`,
         pitfalls: ["Data leakage from fitting scalers or EMA stats on validation splits: Fit normalization statistics strictly on training folds and evaluate validation inside `noGradScope`.","Evaluating `EarlyStopping` on training loss instead of validation loss: Training loss drops monotonically even while the model severely overfits."],
       }
     ],
