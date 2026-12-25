@@ -1,7 +1,6 @@
 # up.ml: Lazy Execution Graph, Operator Fusion (Linear+Bias+Act, Residual+LayerNorm, LogSoftmax+NLL, FMA), and JIT Compilation
 
 import math
-import mlClamp from device
 import Tensor, mlComputeSize from tensor_core
 import tensor, mlDynTensor, mlWrapNoGradTensor, DynOp from autograd_core
 import extUpmlLinearBiasActF64, extUpmlResidualLayerNormF64, mlNativeIsAvailable, mlPadeTanh from native_backend
@@ -130,17 +129,17 @@ func mlApplyScalarAct(x: float, actTag: int) -> float {
         return 0.5 * x * (1.0 + mlPadeTanh(u))
     }
     if actTag == 3 {
-        return x / (1.0 + math.exp(-mlClamp(x, -30.0, 30.0)))
+        return x / (1.0 + math.exp(-math.clamp(x, -30.0, 30.0)))
     }
     if actTag == 4 {
-        e2 = math.exp(2.0 * mlClamp(x, -15.0, 15.0))
+        e2 = math.exp(2.0 * math.clamp(x, -15.0, 15.0))
         return (e2 - 1.0) / (e2 + 1.0)
     }
     if actTag == 5 {
-        return 1.0 / (1.0 + math.exp(-mlClamp(x, -30.0, 30.0)))
+        return 1.0 / (1.0 + math.exp(-math.clamp(x, -30.0, 30.0)))
     }
     if actTag == 6 {
-        return math.exp(mlClamp(x, -60.0, 60.0))
+        return math.exp(math.clamp(x, -60.0, 60.0))
     }
     return x
 }

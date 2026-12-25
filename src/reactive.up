@@ -1,5 +1,6 @@
 # up.ml: Reactive watch / .stream() Training Telemetry, Declarative Early Stopping, NaN Guard & ReactiveTrainer
 
+import math
 import Tensor from tensor_core
 import StateDict from training
 import saveCheckpointAsync from parallel
@@ -8,7 +9,7 @@ import saveCheckpointAsync from parallel
 ## @param v Scalar value to inspect.
 ## @return True when v is NaN or infinite.
 func mlIsNonFinite(v: float) -> bool {
-    return (v != v) || (v > 1e300) || (v < -1e300)
+    return math.isNaN(v) || (v > 1e300) || (v < -1e300)
 }
 
 ## Sink collecting emitted scalar telemetry values from a MetricStream.
@@ -135,10 +136,10 @@ class MetricStream {
     func takeEvery(n: int) -> MetricStream {
         stride = max(1, n)
         nxt = MetricStream()
-        cnt = [0]
+        cnt = 0
         this.listeners.push((v: float) => {
-            cnt[0] += 1
-            if cnt[0] % stride == 0 { nxt.emit(v) }
+            cnt += 1
+            if cnt % stride == 0 { nxt.emit(v) }
         })
         return nxt
     }

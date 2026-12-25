@@ -1,7 +1,7 @@
 # up.ml: Transformer, LLM, PEFT, RL, Quantized Serving, and .upgraph live web demo kernels
 
 import math
-import deviceCpu, mlClamp from device
+import deviceCpu from device
 import Tensor from tensor_core
 import AutogradEngine from tensor
 import randn, inferenceScope from autograd_core
@@ -31,7 +31,7 @@ func mlDemoTransformerAttention(seqLen: int, causalInt: int, inputScale: float) 
     dModel = 8
     nHeads = 2
     headDim = 4
-    x = randn([tLen, dModel], 19, mlClamp(inputScale, 0.1, 2.0), false)
+    x = randn([tLen, dModel], 19, math.clamp(inputScale, 0.1, 2.0), false)
     rope = RoPE(headDim, 16, 10000.0)
     mha = MultiheadAttention(dModel, nHeads, 0.0, causal, 23)
     mha.sdpa.training = false
@@ -140,9 +140,9 @@ func mlDemoLlmGenerate(familyIdx: int, promptTokens: List<int>, maxNew: int, tem
     }
     if len(pToks) == 0 { pToks.push(0); pToks.push(1) }
     nNew = max(1, min(10, maxNew))
-    temp = mlClamp(temperature, 0.1, 2.5)
+    temp = math.clamp(temperature, 0.1, 2.5)
     tk = max(1, min(vocab, topK))
-    tp = mlClamp(topP, 0.1, 1.0)
+    tp = math.clamp(topP, 0.1, 1.0)
     gen = llmGenerateSampled(model, pToks, nNew, temp, tk, tp, seed)
 
     # Also compute exact next-token logit distribution on the prompt via KvCache
@@ -201,7 +201,7 @@ func mlDemoLlmGenerate(familyIdx: int, promptTokens: List<int>, maxNew: int, tem
 func mlDemoPeftAdapters(rank: int, alpha: float, x0: float, x1: float, x2: float, x3: float) -> List<float> {
     eng = AutogradEngine(deviceCpu(), 61)
     r = max(1, min(8, rank))
-    al = mlClamp(alpha, 1.0, 32.0)
+    al = math.clamp(alpha, 1.0, 32.0)
     dim = 16
     baseW = eng.randnTensor([dim, dim], 0.15, false)
     lora = LoRALinear(eng, baseW, r, al)
@@ -252,7 +252,7 @@ func mlDemoPeftAdapters(rank: int, alpha: float, x0: float, x1: float, x2: float
 func mlDemoPeftAdaptersLive(rank: int, alpha: float, steps: int, targetVal: float, x0: float) -> List<float> {
     eng = AutogradEngine(deviceCpu(), 61)
     r = max(1, min(8, rank))
-    al = mlClamp(alpha, 1.0, 32.0)
+    al = math.clamp(alpha, 1.0, 32.0)
     nSteps = max(0, min(20, steps))
     dim = 16
     baseW = eng.randnTensor([dim, dim], 0.15, false)
@@ -587,13 +587,12 @@ func mlDemoUpGraphHex(actIdx: int) -> str {
     _ = g.addOutput("y", GraphDType.F32, [1, 2])
     optG = optimizeModelGraph(g, "auto")
     upBytes = encodeUpGraph(optG)
-    p = upBytes.ptr()
     lim = min(24, upBytes.len())
     hexChars = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"]
     sb = StrBuf()
     for i in range(lim) {
         if i > 0 { sb.append(" ") }
-        b = p.readU8(i)
+        b = upBytes.get(i)
         sb.append(hexChars[(b >> 4) & 15])
         sb.append(hexChars[b & 15])
     }

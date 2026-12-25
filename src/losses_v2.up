@@ -1,7 +1,6 @@
 # up.ml: Differentiable Loss Functions (CrossEntropyLoss, BCEWithLogitsLoss, MSELoss, L1Loss, SmoothL1Loss, HuberLoss, KLDivLoss, CosineEmbeddingLoss, InfoNCELoss)
 
 import math
-import mlClamp from device
 import Tensor from tensor_core
 import mlDynTensor, DynOp from autograd_core
 import { whereTensor } from autograd_ops
@@ -16,7 +15,7 @@ class CrossEntropyLoss {
     ## @param labelSmoothing Label smoothing factor in [0, 1) (default 0.0).
     ## @param ignoreIndex Target class value excluded from loss and gradient (default -100).
     func init(labelSmoothing: float = 0.0, ignoreIndex: int = -100) {
-        this.labelSmoothing = mlClamp(labelSmoothing, 0.0, 0.999)
+        this.labelSmoothing = math.clamp(labelSmoothing, 0.0, 0.999)
         this.ignoreIndex = ignoreIndex
     }
 

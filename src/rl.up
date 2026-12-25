@@ -1,7 +1,6 @@
 # up.ml: Reinforcement learning agents (Q-Learning, SARSA, DQN, Double DQN, REINFORCE, A2C, PPO, TD3, SAC)
 
 import math
-import mlClamp from device
 import Tensor from tensor_core
 import AutogradEngine from tensor
 import LinearLayer from nn
@@ -581,7 +580,7 @@ class Td3Agent {
     func trainStep(state: List<float>, action: float, reward: float, nextState: List<float>, done: bool, gamma: float = 0.99) -> float {
         this.eng.clearTape()
         this.criticOpt.zeroGrad()
-        nextAct = mlClamp(this.selectAction(nextState), -this.actionScale, this.actionScale)
+        nextAct = math.clamp(this.selectAction(nextState), -this.actionScale, this.actionScale)
         nIn = nextState.clone(); nIn.push(nextAct)
         nx = this.eng.makeTensor([1, len(nIn)], nIn, false)
         nq1 = this.q1b.forward(this.eng, this.eng.relu(this.q1a.forward(this.eng, nx))).item()
@@ -607,8 +606,8 @@ class Td3Agent {
             # Finite-difference Q-gradient surrogate for clean autograd actor ascent
             aVal = aOut.item()
             eps = 0.05
-            saP = state.clone(); saP.push(mlClamp(aVal + eps, -this.actionScale, this.actionScale))
-            saM = state.clone(); saM.push(mlClamp(aVal - eps, -this.actionScale, this.actionScale))
+            saP = state.clone(); saP.push(math.clamp(aVal + eps, -this.actionScale, this.actionScale))
+            saM = state.clone(); saM.push(math.clamp(aVal - eps, -this.actionScale, this.actionScale))
             qP = this.q1b.forward(this.eng, this.eng.relu(this.q1a.forward(this.eng, this.eng.makeTensor([1, len(saP)], saP, false)))).item()
             qM = this.q1b.forward(this.eng, this.eng.relu(this.q1a.forward(this.eng, this.eng.makeTensor([1, len(saM)], saM, false)))).item()
             dQda = (qP - qM) / (2.0 * eps)
@@ -646,7 +645,7 @@ class SacAgent {
         u1 = max(1e-9, this.td3.eng.randFloat())
         u2 = this.td3.eng.randFloat()
         z = sqrt(-2.0 * math.log(u1)) * math.cos(2.0 * math.pi() * u2)
-        return mlClamp(mu + noiseStd * z, -this.td3.actionScale, this.td3.actionScale)
+        return math.clamp(mu + noiseStd * z, -this.td3.actionScale, this.td3.actionScale)
     }
 
     ## Perform one maximum-entropy SAC Bellman update incorporating -alpha * log pi(a'|s').

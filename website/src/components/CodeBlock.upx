@@ -215,7 +215,7 @@ export func CodeBlock({
               <i className="ri-check-double-line" aria-hidden="true" />
               <span>Output</span>
               <span className="code-output-time tnum">
-                {verifiedLabel || "verified with up run -O3 (up 0.5.0)"}
+                {verifiedLabel || "verified with up run -O3 (up 0.5.1)"}
               </span>
             </div>
             {runnable && (

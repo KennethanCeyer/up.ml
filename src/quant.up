@@ -384,20 +384,13 @@ func buildGgufQ4Bytes(shape: List<int>, weights: List<float>, groupSize: int = 3
     nBlocks = len(q4.scales)
     nPack = q4.packedNibbles.len()
     metaLen = 12 + rank * 4
-    total = hdr.len() + metaLen + nBlocks * 4 + nPack
-    out = bytes.alloc(total)
-    p = out.ptr()
-    ph = hdr.ptr()
-    for i in range(hdr.len()) { p.writeU8(i, ph.readU8(i)) }
-    off = hdr.len()
-    p.writeU32(off, rank); p.writeU32(off + 4, q4.groupSize); p.writeU32(off + 8, nBlocks)
-    for i in range(rank) { p.writeU32(off + 12 + i * 4, shape[i]) }
-    off += metaLen
-    for i in range(nBlocks) { p.writeF32(off + i * 4, q4.scales[i]) }
-    off += nBlocks * 4
-    pp = q4.packedNibbles.ptr()
-    for i in range(nPack) { p.writeU8(off + i, pp.readU8(i)) }
-    return out
+    out = bytes.buf(hdr.len() + metaLen + nBlocks * 4 + nPack)
+    _ = out.pushBytes(hdr)
+    _ = out.pushU32Le(rank).pushU32Le(q4.groupSize).pushU32Le(nBlocks)
+    for i in range(rank) { _ = out.pushU32Le(shape[i]) }
+    for i in range(nBlocks) { _ = out.pushF32Le(q4.scales[i]) }
+    _ = out.pushBytes(q4.packedNibbles)
+    return out.toBytes()
 }
 
 ## Parse a GGUF v3 Q4_0 binary blob produced by buildGgufQ4Bytes back into a QuantizedQ4Block.
@@ -408,19 +401,16 @@ func loadGgufQ4Bytes(raw: Bytes) -> QuantizedQ4Block {
     if hdr.version <= 0 || hdr.tensorCount < 1 || raw.len() < 36 {
         throw Error("loadGgufQ4Bytes: invalid or truncated GGUF Q4_0 payload")
     }
-    p = raw.ptr()
     off = 24
-    rank = p.readU32(off); gs = p.readU32(off + 4); nBlocks = p.readU32(off + 8)
+    rank = raw.readU32Le(off); gs = raw.readU32Le(off + 4); nBlocks = raw.readU32Le(off + 8)
     shape = listFill(rank, 0)
-    for i in range(rank) { shape[i] = p.readU32(off + 12 + i * 4) }
+    for i in range(rank) { shape[i] = raw.readU32Le(off + 12 + i * 4) }
     off += 12 + rank * 4
     scales = listFill(nBlocks, 1.0)
-    for i in range(nBlocks) { scales[i] = p.readF32(off + i * 4) }
+    for i in range(nBlocks) { scales[i] = raw.readF32Le(off + i * 4) }
     off += nBlocks * 4
     nPack = max(0, raw.len() - off)
-    packed = bytes.alloc(max(1, nPack))
-    pp = packed.ptr()
-    for i in range(nPack) { pp.writeU8(i, p.readU8(off + i)) }
+    packed = nPack > 0 ? raw.slice(off, off + nPack) : bytes.alloc(1)
     return QuantizedQ4Block(shape, gs, scales, packed)
 }
 

@@ -1,7 +1,6 @@
 # up.ml: Dynamic N-D Autograd Ops — Shape/View/Indexing/Slicing/Manipulation & Elementwise Math/Activations
 
 import math
-import mlClamp from device
 import Tensor, mlComputeSize, mlComputeStrides from tensor_core
 import DynOp, mlDynTensor, mlIsGradEnabled, mlNormDim, mlTransposeAxes, mlBroadcastShape, mlBroadcastStrides, mlWrapNoGradTensor from autograd_core
 import extUpmlGeluF64, extUpmlReluFwdF64, mlNativeIsAvailable, mlPadeTanh from native_backend
@@ -392,7 +391,7 @@ func Tensor.repeatTensor(repeats: List<int>) -> Tensor {
 ## @return Clamped tensor.
 func Tensor.clamp(minVal: float = -1e30, maxVal: float = 1e30) -> Tensor {
     out = listFill(this.size, 0.0)
-    for i in range(this.size) { out[i] = mlClamp(this.data[i], minVal, maxVal) }
+    for i in range(this.size) { out[i] = math.clamp(this.data[i], minVal, maxVal) }
     return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Clamp, [this], List<int>(), [minVal, maxVal])
 }
 
@@ -408,7 +407,7 @@ func Tensor.absVal() -> Tensor {
 ## @return Exponential tensor.
 func Tensor.exp() -> Tensor {
     out = listFill(this.size, 0.0)
-    for i in range(this.size) { out[i] = math.exp(mlClamp(this.data[i], -60.0, 60.0)) }
+    for i in range(this.size) { out[i] = math.exp(math.clamp(this.data[i], -60.0, 60.0)) }
     return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Exp, [this], List<int>(), List<float>())
 }
 
@@ -467,7 +466,7 @@ func Tensor.cos() -> Tensor {
 func Tensor.tanh() -> Tensor {
     out = listFill(this.size, 0.0)
     for i in range(this.size) {
-        e2 = math.exp(2.0 * mlClamp(this.data[i], -15.0, 15.0))
+        e2 = math.exp(2.0 * math.clamp(this.data[i], -15.0, 15.0))
         out[i] = (e2 - 1.0) / (e2 + 1.0)
     }
     return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Tanh, [this], List<int>(), List<float>())
@@ -477,7 +476,7 @@ func Tensor.tanh() -> Tensor {
 ## @return Sigmoid tensor.
 func Tensor.sigmoid() -> Tensor {
     out = listFill(this.size, 0.0)
-    for i in range(this.size) { out[i] = 1.0 / (1.0 + math.exp(-mlClamp(this.data[i], -30.0, 30.0))) }
+    for i in range(this.size) { out[i] = 1.0 / (1.0 + math.exp(-math.clamp(this.data[i], -30.0, 30.0))) }
     return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Sigmoid, [this], List<int>(), List<float>())
 }
 
@@ -545,7 +544,7 @@ func Tensor.silu() -> Tensor {
     out = listFill(this.size, 0.0)
     for i in range(this.size) {
         x = this.data[i]
-        s = 1.0 / (1.0 + math.exp(-mlClamp(x, -30.0, 30.0)))
+        s = 1.0 / (1.0 + math.exp(-math.clamp(x, -30.0, 30.0)))
         out[i] = x * s
     }
     return mlDynTensor(this.shape, out, this.requiresGrad, DynOp.Silu, [this], List<int>(), List<float>())

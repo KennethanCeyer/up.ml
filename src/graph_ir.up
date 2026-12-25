@@ -487,9 +487,9 @@ class ModelGraph {
     ## Validate graph topological soundness, ensuring every node input is produced before use.
     ## @return True if all node inputs and graph outputs resolve cleanly without cycles.
     func validate() -> bool {
-        avail = Map<str, bool>()
-        for i in range(len(this.inputs)) { avail[this.inputs[i].name] = true }
-        for i in range(len(this.weights)) { avail[this.weights[i].name] = true }
+        avail = Set<str>()
+        for i in range(len(this.inputs)) { avail.add(this.inputs[i].name) }
+        for i in range(len(this.weights)) { avail.add(this.weights[i].name) }
         for i in range(len(this.nodes)) {
             nd = this.nodes[i]
             for k in range(len(nd.inputs)) {
@@ -497,7 +497,7 @@ class ModelGraph {
                 if len(inp) > 0 && !avail.has(inp) { return false }
             }
             for k in range(len(nd.outputs)) {
-                avail[nd.outputs[k]] = true
+                avail.add(nd.outputs[k])
             }
         }
         for i in range(len(this.outputs)) {
@@ -509,12 +509,12 @@ class ModelGraph {
     ## Compute an expressivity audit report summarizing symbolic shapes, control flow, fused ops, quantization, and training metadata.
     ## @return Populated GraphExpressivityReport instance.
     func expressivityReport() -> GraphExpressivityReport {
-        ops = Map<str, bool>()
+        ops = Set<str>()
         hasFused = false
         hasCf = len(this.subgraphs) > 0
         for i in range(len(this.nodes)) {
             op = this.nodes[i].opType
-            ops[op] = true
+            ops.add(op)
             if op == "If" || op == "Loop" || op == "Scan" { hasCf = true }
             if op == "FusedLinearBiasAct" || op == "FusedResidualRMSNorm" || op == "RMSNorm" || op == "RoPE" || op == "SwiGLU" || op == "FlashAttention" || op == "GQA" {
                 hasFused = true
@@ -531,7 +531,7 @@ class ModelGraph {
                 hasQuant = true
             }
         }
-        rep = GraphExpressivityReport(len(this.nodes), len(ops.keys()), this.paramCount())
+        rep = GraphExpressivityReport(len(this.nodes), len(ops), this.paramCount())
         rep.hasDynamicShapes = hasDyn
         rep.hasControlFlow = hasCf
         rep.hasFusedLlmOps = hasFused

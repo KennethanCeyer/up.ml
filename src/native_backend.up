@@ -265,7 +265,7 @@ func mlAccelName() -> str {
     if os.platform() == "web" || os.env("UP_ML_FORCE_WEB") == "1" { return "Web Browser (uptrans ES2022)" }
     if !mlNativeIsAvailable() { return "CPU (pure-up)" }
     buf = bytes.alloc(160)
-    n = int(extUpmlAccelName(buf.ptr(), 160))
+    n = int(extUpmlAccelName(c.bytesPtr(buf), 160))
     if n <= 0 { return "CPU SIMD" }
     return buf.slice(0, n).toStr()
 }

@@ -1,7 +1,6 @@
 # up.ml: Distributed & Parallel Training: Collectives (AllReduce, Broadcast, AllGather, ReduceScatter, AllToAll, P2P), DDP, ZeRO-1/2/3 (FSDP), Megatron Tensor Parallel, Pipeline Parallel (GPipe/1F1B), Ring Context Parallel, MoE Expert Parallel, and 3D/4D DeviceMesh
 
 import math
-import mlClamp from device
 import Tensor from tensor_core
 import AutogradEngine from tensor
 ## Collective communication group for multi-rank data, tensor, pipeline, context, and expert parallel training.
@@ -501,7 +500,7 @@ class ExpertParallelRouter {
             sExp = 0.0
             exps = listFill(this.numExperts, 0.0)
             for e in range(this.numExperts) {
-                ev = math.exp(mlClamp(lg[e] - mx, -30.0, 0.0))
+                ev = math.exp(math.clamp(lg[e] - mx, -30.0, 0.0))
                 exps[e] = ev
                 sExp += ev
             }

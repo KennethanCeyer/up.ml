@@ -1037,7 +1037,13 @@ Parameters:
 - `requiresGrad` (`bool`): Whether gradients should be accumulated during backward.
 - `dev` (`Device`): Compute device descriptor.
 
-#### `Tensor.gradF32Ptr() -> Ptr => this.gradF32.ptr().offset(128)`
+#### `Tensor.dataF32Ptr() -> Ptr => c.bytesPtr(this.dataF32)`
+
+Return the native pointer to the FP32 data buffer.
+
+Returns: Native pointer to the first float32 data element.
+
+#### `Tensor.gradF32Ptr() -> Ptr => c.bytesPtr(this.gradF32).offset(128)`
 
 Return the 128-byte staggered native pointer to the FP32 gradient buffer (avoids 4KB L1D aliasing with dataF32).
 

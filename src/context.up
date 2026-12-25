@@ -1,7 +1,7 @@
 # up.ml: Scoped ML execution runtime (noGrad, enableGrad, withDevice, autocast) and NdArray interop
 
 import math
-import Device, deviceCpu, mlClamp from device
+import Device, deviceCpu from device
 import Tensor, mlComputeSize, mlComputeStrides from tensor_core
 ## Quantize a scalar float to simulate reduced-precision autocast dtypes ("bf16", "fp16", or "fp32").
 ## @param x Input float value.
@@ -19,7 +19,7 @@ func quantizeAutocast(x: float, dtype: str = "fp32") -> float {
     }
     if dtype == "fp16" {
         # 10-bit mantissa precision, clamped to FP16 finite range
-        clamped = mlClamp(x, -65504.0, 65504.0)
+        clamped = math.clamp(x, -65504.0, 65504.0)
         exp2 = floor(math.log(abs(clamped)) / math.log(2.0))
         step = math.pow(2.0, exp2 - 10.0)
         if step <= 0.0 { return clamped }

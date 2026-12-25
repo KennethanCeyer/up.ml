@@ -407,8 +407,8 @@ test "up.ml separated training vs inference paths: zero grad/tape overhead, fuse
     poolIn = eng.randnTensor([1, 4, 4], 0.3, false)
     embTbl = eng.ones([4, 4], true)
     liveBefore = len(eng.tensors)
-    infOuts = [refOut]
-    infCe = [0.0]
+    infOut = refOut
+    infCe = 0.0
     eng.inference { e =>
         for _ in range(10) {
             h = l1.forward(e, x)
@@ -417,17 +417,17 @@ test "up.ml separated training vs inference paths: zero grad/tape overhead, fuse
             ce = e.crossEntropyLoss(o, [0, 1, 2, 3])
             _ = e.maxPool2d(poolIn, 2, 2)
             _ = e.embeddingLookup(embTbl, [0, 2])
-            infOuts[0] = o
-            infCe[0] = ce.item()
+            infOut = o
+            infCe = ce.item()
         }
     }
     assertTrue(eng.gradEnabled)
     assertEq(len(eng.tape), 0)
     assertEq(len(eng.tensors), liveBefore)
-    assertTrue(!infOuts[0].requiresGrad)
-    assertEq(len(infOuts[0].grad), 0)
-    for i in range(refOut.size) { assertTrue(abs(refOut.data[i] - infOuts[0].data[i]) < 1e-12) }
-    assertTrue(abs(refCe - infCe[0]) < 1e-12)
+    assertTrue(!infOut.requiresGrad)
+    assertEq(len(infOut.grad), 0)
+    for i in range(refOut.size) { assertTrue(abs(refOut.data[i] - infOut.data[i]) < 1e-12) }
+    assertTrue(abs(refCe - infCe) < 1e-12)
 
     # FP32 AutogradEngine inference: zero gradF32 allocation & zero tape growth
     eng32 = AutogradEngine(deviceCpu(), 43)
@@ -435,22 +435,22 @@ test "up.ml separated training vs inference paths: zero grad/tape overhead, fuse
     fl1 = LinearLayer(eng32, 6, 8)
     fx = eng32.randnTensor([4, 6], 0.4, false)
     live32 = len(eng32.tensors)
-    fp32Out = [fx]
+    fp32Out = fx
     eng32.inference { e =>
-        fp32Out[0] = e.relu(fl1.forward(e, fx))
+        fp32Out = e.relu(fl1.forward(e, fx))
     }
     assertEq(len(eng32.tensors), live32)
-    assertTrue(!fp32Out[0].requiresGrad)
-    assertEq(len(fp32Out[0].gradF32), 0)
+    assertTrue(!fp32Out.requiresGrad)
+    assertEq(len(fp32Out.gradF32), 0)
 
     # 2. Dynamic autograd + Module/Sequential.infer() + inferenceScope parity (native-simd and pure-up)
     assertTrue(mlIsGradEnabled())
     assertTrue(!mlIsInferenceMode())
-    sawInf = [false]
+    sawInf = false
     inferenceScope {
-        sawInf[0] = mlIsInferenceMode() && !mlIsGradEnabled()
+        sawInf = mlIsInferenceMode() && !mlIsGradEnabled()
     }
-    assertTrue(sawInf[0])
+    assertTrue(sawInf)
     assertTrue(mlIsGradEnabled())
     assertTrue(!mlIsInferenceMode())
 

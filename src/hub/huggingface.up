@@ -37,7 +37,7 @@ func hfDefaultEndpoint() -> str {
     ep = os.env("HF_ENDPOINT").trim()
     if ep != "" {
         end = len(ep)
-        while end > 0 && ep.byteAt(end - 1) == 47 { end -= 1 }
+        while end > 0 && ep.byteAt(end - 1) == b'/' { end -= 1 }
         if end < len(ep) { return ep.readN(0, end).toStr() }
         return ep
     }
@@ -67,7 +67,7 @@ func hfResolveUrl(repoId: str, filename: str, revision: str = "main", endpoint: 
     ep = endpoint
     if ep == "" { ep = hfDefaultEndpoint() }
     end = len(ep)
-    while end > 0 && ep.byteAt(end - 1) == 47 { end -= 1 }
+    while end > 0 && ep.byteAt(end - 1) == b'/' { end -= 1 }
     if end < len(ep) { ep = ep.readN(0, end).toStr() }
     rev = revision
     if rev == "" { rev = "main" }

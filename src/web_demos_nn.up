@@ -1,7 +1,7 @@
 # up.ml: Neural network, CNN, Sequential, and RNN/LSTM/GRU live web demo kernels
 
 import math
-import deviceCpu, mlClamp from device
+import deviceCpu from device
 import Tensor from tensor_core
 import AutogradEngine from tensor
 import randn, inferenceScope from autograd_core
@@ -22,7 +22,7 @@ func mlDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float>
     ps = List<Tensor>()
     ps.extend(fc1.params())
     ps.extend(fc2.params())
-    opt = AdamWOptimizer(ps, mlClamp(lr, 0.005, 0.2), 0.9, 0.999, 1e-8, 0.01)
+    opt = AdamWOptimizer(ps, math.clamp(lr, 0.005, 0.2), 0.9, 0.999, 1e-8, 0.01)
     xs = eng.makeTensor([4, 2], [-0.8, -0.8, -0.8, 0.8, 0.8, -0.8, 0.8, 0.8], false)
     ys = eng.makeTensor([4, 1], [0.0, 1.0, 1.0, 0.0], false)
     ep = max(5, min(120, epochs))
@@ -43,12 +43,12 @@ func mlDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float>
     while len(lossHist) < 10 { lossHist.push(lastLoss) }
 
     # Separated zero-overhead inference mode (0 tape growth, 0 grad allocation)
-    qHolder = [0.0]
+    qVal = 0.0
     corners = listFill(4, 0.0)
     grid = listFill(36, 0.0)
     eng.inference { inf =>
         qIn = inf.makeTensor([1, 2], [qx0, qx1], false)
-        qHolder[0] = inf.sigmoid(fc2.forward(inf, inf.tanhAct(fc1.forward(inf, qIn)))).item()
+        qVal = inf.sigmoid(fc2.forward(inf, inf.tanhAct(fc1.forward(inf, qIn)))).item()
         cOut = inf.sigmoid(fc2.forward(inf, inf.tanhAct(fc1.forward(inf, xs))))
         for i in range(4) { corners[i] = cOut.data[i] }
         gData = List<float>()
@@ -68,7 +68,7 @@ func mlDemoMlpXor(epochs: int, lr: float, qx0: float, qx1: float) -> List<float>
         if corners[i] >= 0.5 { cls = 1 }
         if cls == targets[i] { ok += 1 }
     }
-    out = [qHolder[0], lastLoss, float(ok) / 4.0, corners[0], corners[1], corners[2], corners[3]]
+    out = [qVal, lastLoss, float(ok) / 4.0, corners[0], corners[1], corners[2], corners[3]]
     for i in range(36) { out.push(grid[i]) }
     for i in range(10) { out.push(lossHist[i]) }
     return out
@@ -86,7 +86,7 @@ func mlDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float> {
     ps = List<Tensor>()
     ps.extend(fc1.params())
     ps.extend(fc2.params())
-    opt = AdamWOptimizer(ps, mlClamp(lr, 0.005, 0.15), 0.9, 0.999, 1e-8, 0.005)
+    opt = AdamWOptimizer(ps, math.clamp(lr, 0.005, 0.15), 0.9, 0.999, 1e-8, 0.005)
     xVals = List<float>()
     yVals = List<float>()
     for i in range(17) {
@@ -111,14 +111,14 @@ func mlDemoMlpSine(epochs: int, lr: float, qx: float) -> List<float> {
         if (e % stride) == 0 && len(lossHist) < 10 { lossHist.push(lastLoss) }
     }
     while len(lossHist) < 10 { lossHist.push(lastLoss) }
-    qHolder = [0.0]
+    qVal = 0.0
     curve = listFill(17, 0.0)
     eng.inference { inf =>
-        qHolder[0] = fc2.forward(inf, inf.tanhAct(fc1.forward(inf, inf.makeTensor([1, 1], [qx], false)))).item()
+        qVal = fc2.forward(inf, inf.tanhAct(fc1.forward(inf, inf.makeTensor([1, 1], [qx], false)))).item()
         cOut = fc2.forward(inf, inf.tanhAct(fc1.forward(inf, xs)))
         for i in range(17) { curve[i] = cOut.data[i] }
     }
-    out = [qHolder[0], math.sin(math.pi() * qx), lastLoss]
+    out = [qVal, math.sin(math.pi() * qx), lastLoss]
     for i in range(17) { out.push(curve[i]) }
     for i in range(10) { out.push(lossHist[i]) }
     return out
@@ -171,7 +171,7 @@ func mlDemoSequentialInfer(x0: float, x1: float, x2: float, x3: float) -> List<f
 func mlDemoSequentialInferLive(x0: float, x1: float, x2: float, x3: float, dropoutRate: float, seed: int) -> List<float> {
     l1 = Linear(4, 8, true, 17)
     bn = BatchNorm1d(8, 1e-5, 0.1)
-    dp = Dropout(mlClamp(dropoutRate, 0.0, 0.75), max(1, seed))
+    dp = Dropout(math.clamp(dropoutRate, 0.0, 0.75), max(1, seed))
     l2 = Linear(8, 3, true, 31)
     seq = Sequential()
     _ = seq.add(l1.asModule()).add(bn.asModule()).add(dp.asModule()).add(l2.asModule())

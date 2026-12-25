@@ -1,0 +1,145 @@
+# Dedicated unit tests covering src/reactive.up and src/hub/ (huggingface, kaggle, mod)
+
+import file
+import os
+import { AutogradEngine, HfRepoSpec, KaggleModelSpec, MetricStream, ReactiveTrainer, StateDict, WatchScalar, deviceCpu, hfDefaultCacheDir, hfDefaultEndpoint, hfOpenWeightPresets, hfResolveUrl, hfSanitizeRepoId, hfShellQuote, kaggleDefaultCacheDir, kaggleOpenWeightPresets, kaggleResolveCredentials, mlIsNonFinite, parseKaggleHandle, supportedHubProviders, watchScalar } from mod
+
+test "reactive: MetricStream filter, map, ema, windowMean, takeEvery, anomalies, onNaN, collect" {
+    assertFalse(mlIsNonFinite(0.0))
+    assertFalse(mlIsNonFinite(-42.5))
+    assertTrue(mlIsNonFinite(0.0 / 0.0))
+    assertTrue(mlIsNonFinite(1.0 / 0.0))
+    assertTrue(mlIsNonFinite(-1.0 / 0.0))
+
+    ws = watchScalar(1.0)
+    assertEq(ws.get(), 1.0)
+
+    transitions = 0
+    lastDiff = 0.0
+    ws.subscribe((oldV: float, newV: float) => {
+        transitions += 1
+        lastDiff = newV - oldV
+    })
+
+    allCol = ws.stream().collect()
+    filtCol = ws.stream().filter((v: float) => v > 2.0).collect()
+    mapCol = ws.stream().map((v: float) => v * 10.0).collect()
+    emaCol = ws.stream().ema(0.5).collect()
+    winCol = ws.stream().windowMean(2).collect()
+    everyCol = ws.stream().takeEvery(2).collect()
+    nanHits = 0
+    _ = ws.stream().onNaN((v: float) => { nanHits += 1 })
+
+    ws.set(2.0)
+    ws.set(4.0)
+    ws.set(6.0)
+    ws.set(8.0)
+
+    assertEq(ws.get(), 8.0)
+    assertEq(transitions, 4)
+    assertTrue(abs(lastDiff - 2.0) < 1e-12)
+    assertEq(allCol.count(), 4)
+    assertTrue(abs(allCol.last() - 8.0) < 1e-12)
+    assertEq(filtCol.count(), 3)
+    assertEq(mapCol.count(), 4)
+    assertTrue(abs(mapCol.last() - 80.0) < 1e-12)
+    # EMA(0.5) on [2, 4, 6, 8] -> 2, 3, 4.5, 6.25
+    assertTrue(abs(emaCol.last() - 6.25) < 1e-12)
+    # Window mean(2) on [2, 4, 6, 8] -> 2, 3, 5, 7
+    assertTrue(abs(winCol.last() - 7.0) < 1e-12)
+    # takeEvery(2) on [2, 4, 6, 8] -> [4, 8]
+    assertEq(everyCol.count(), 2)
+    assertTrue(abs(everyCol.values[0] - 4.0) < 1e-12)
+    assertTrue(abs(everyCol.values[1] - 8.0) < 1e-12)
+    assertEq(nanHits, 0)
+
+    # Anomaly trigger on NaN
+    ws.set(0.0 / 0.0)
+    assertEq(nanHits, 1)
+}
+
+test "reactive: ReactiveTrainer early stopping, NaN guard, and periodic async checkpointing" {
+    tr = ReactiveTrainer().enableEarlyStopping(2, 0.01).enableNanGuard()
+    tr.recordStep(1, 1.0, 0.01, 0.5)
+    assertFalse(tr.shouldStop)
+    tr.recordStep(2, 0.8, 0.01, 0.4)
+    assertFalse(tr.shouldStop)
+    tr.recordStep(3, 0.8, 0.01, 0.4)
+    assertFalse(tr.shouldStop)
+    tr.recordStep(4, 0.81, 0.01, 0.4)
+    assertTrue(tr.shouldStop)
+    assertFalse(tr.nanDetected)
+
+    # NaN guard via gradNorm
+    tr2 = ReactiveTrainer().enableNanGuard()
+    tr2.recordStep(1, 0.5, 0.01, 0.0 / 0.0)
+    assertTrue(tr2.nanDetected)
+    assertTrue(tr2.shouldStop)
+
+    # Periodic async checkpointing
+    tmpBase = file.tempDir().replace("\\", "/") + "/up_ml_reactive_ckpt_" + str(os.pid())
+    eng = AutogradEngine(deviceCpu(), 7)
+    w = eng.makeTensor([2], [1.0, 2.0], false)
+    tr3 = ReactiveTrainer().enableCheckpointEvery(2, tmpBase, () => {
+        sd = StateDict()
+        sd.set("w", w)
+        return sd
+    })
+    tr3.recordStep(1, 0.5, 0.01, 0.1)
+    assertEq(tr3.checkpointsSaved, 0)
+    tr3.recordStep(2, 0.4, 0.01, 0.1)
+    assertEq(tr3.checkpointsSaved, 1)
+    assertTrue(file.exists(tr3.lastCheckpointPath))
+    file.remove(tr3.lastCheckpointPath)
+}
+
+test "hub: providers, HuggingFace & Kaggle specs, URLs, presets, and credential resolution" {
+    provs = supportedHubProviders()
+    assertEq(len(provs), 2)
+    assertEq(provs[0], "huggingface")
+    assertEq(provs[1], "kaggle")
+
+    # HuggingFace helpers
+    assertTrue(len(hfDefaultCacheDir()) > 0)
+    assertTrue(hfDefaultEndpoint().startsWith("http"))
+    assertEq(hfSanitizeRepoId("Qwen/Qwen2.5-0.5B-Instruct"), "Qwen--Qwen2.5-0.5B-Instruct")
+    assertEq(
+        hfResolveUrl("Qwen/Qwen2.5-0.5B-Instruct", "config.json", "main", "https://huggingface.co/"),
+        "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/resolve/main/config.json"
+    )
+    assertTrue(len(hfShellQuote("hello'world")) > 4)
+    hfSpec = HfRepoSpec("google/gemma-3-1b-it", "main", "/tmp/hf_cache_test", "tok123", "https://huggingface.co")
+    assertEq(hfSpec.repoId, "google/gemma-3-1b-it")
+    assertTrue(hfSpec.snapshotDir().contains("google--gemma-3-1b-it"))
+    hfPresets = hfOpenWeightPresets()
+    assertTrue(len(hfPresets) >= 3)
+
+    # Kaggle helpers
+    assertTrue(len(kaggleDefaultCacheDir()) > 0)
+    kSpec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it/2", "/tmp/kg_cache_test")
+    assertEq(kSpec.owner, "google")
+    assertEq(kSpec.modelSlug, "gemma-3")
+    assertEq(kSpec.framework, "transformers")
+    assertEq(kSpec.variation, "gemma-3-1b-it")
+    assertEq(kSpec.version, 2)
+    assertEq(kSpec.handle(), "google/gemma-3/transformers/gemma-3-1b-it")
+    assertTrue(kSpec.downloadUrl().contains("/models/google/gemma-3/transformers/gemma-3-1b-it/2/download"))
+    assertTrue(kSpec.localDir().contains("google--gemma-3"))
+
+    threwBad = false
+    try { _ = parseKaggleHandle("bad/handle") } catch e { threwBad = true }
+    assertTrue(threwBad)
+
+    # Credential resolution from temporary kaggle.json
+    tmpCred = file.tempDir().replace("\\", "/") + "/up_ml_kaggle_cred_" + str(os.pid()) + ".json"
+    file.writeAll(tmpCred, "{\"username\":\"alice\",\"key\":\"secret123\"}")
+    kCredSpec = KaggleModelSpec("google", "gemma-3", "transformers", "gemma-3-1b-it")
+    okCred = kaggleResolveCredentials(kCredSpec, tmpCred)
+    file.remove(tmpCred)
+    assertTrue(okCred)
+    assertEq(kCredSpec.username, "alice")
+    assertEq(kCredSpec.apiKey, "secret123")
+
+    kgPresets = kaggleOpenWeightPresets()
+    assertTrue(len(kgPresets) >= 1)
+}

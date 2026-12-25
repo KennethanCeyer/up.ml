@@ -38,7 +38,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "upml_web_parity_"));
 try {
   const jsOutDir = path.join(tmpDir, "js");
   fs.mkdirSync(jsOutDir, { recursive: true });
-  execFileSync(uptransBin, ["emit-js", path.join(rootDir, "src"), "-o", jsOutDir, "--no-check"], {
+  execFileSync(uptransBin, ["emit-js", path.join(rootDir, "src"), "-o", jsOutDir], {
     stdio: "inherit",
   });
   fs.writeFileSync(path.join(jsOutDir, "package.json"), JSON.stringify({ type: "module" }) + "\n");

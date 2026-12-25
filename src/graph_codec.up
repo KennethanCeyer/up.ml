@@ -16,9 +16,8 @@ func upGraphChecksumParts(data: Bytes) -> List<int> {
     h2 = 4016
     h3 = 5221
     n = data.len()
-    p = data.ptr()
     for i in range(n) {
-        b = p.readU8(i)
+        b = data.get(i)
         x0 = h0 ^ b
         t0 = x0 * 435
         t1 = h1 * 435 + (t0 >> 16)
@@ -185,7 +184,7 @@ class UpBinReader {
     ## @return Byte value in 0..255.
     func readU8() -> int {
         if this.pos >= this.total { throw Error("UpBinReader: unexpected EOF") }
-        v = this.data.ptr().readU8(this.pos)
+        v = this.data.get(this.pos)
         this.pos += 1
         return v
     }
@@ -193,19 +192,19 @@ class UpBinReader {
     ## Read a little-endian unsigned 16 bit integer.
     ## @return 16 bit integer value.
     func readU16Le() -> int {
-        b0 = this.readU8()
-        b1 = this.readU8()
-        return b0 | (b1 << 8)
+        if this.pos + 2 > this.total { throw Error("UpBinReader: EOF reading U16") }
+        v = this.data.readU16Le(this.pos)
+        this.pos += 2
+        return v
     }
 
     ## Read a little-endian unsigned 32 bit integer.
     ## @return 32 bit integer value.
     func readU32Le() -> int {
-        b0 = this.readU8()
-        b1 = this.readU8()
-        b2 = this.readU8()
-        b3 = this.readU8()
-        return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+        if this.pos + 4 > this.total { throw Error("UpBinReader: EOF reading U32") }
+        v = this.data.readU32Le(this.pos)
+        this.pos += 4
+        return v
     }
 
     ## Read an unsigned LEB128 varint.
@@ -235,7 +234,7 @@ class UpBinReader {
     ## @return Decoded float value.
     func readF32() -> float {
         if this.pos + 4 > this.total { throw Error("UpBinReader: EOF reading F32") }
-        v = this.data.ptr().readF32(this.pos)
+        v = this.data.readF32Le(this.pos)
         this.pos += 4
         return v
     }
@@ -244,7 +243,7 @@ class UpBinReader {
     ## @return Decoded float value.
     func readF64() -> float {
         if this.pos + 8 > this.total { throw Error("UpBinReader: EOF reading F64") }
-        v = this.data.ptr().readF64(this.pos)
+        v = this.data.readF64Le(this.pos)
         this.pos += 8
         return v
     }

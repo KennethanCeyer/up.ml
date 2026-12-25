@@ -5,7 +5,6 @@ import file
 import io
 import math
 import time
-import mlClamp from device
 import Tensor from tensor_core
 import AutogradEngine from tensor
 import NdArrayView from context
@@ -34,7 +33,7 @@ func sparkline(values: List<float>) -> str {
         idx = 3
         if span > 1e-12 {
             frac = (values[i] - lo) / span
-            idx = int(floor(mlClamp(frac, 0.0, 0.9999) * 8.0))
+            idx = int(floor(math.clamp(frac, 0.0, 0.9999) * 8.0))
         }
         sb.append(blocks[idx])
     }
@@ -189,7 +188,7 @@ func asciiLineChart(values: List<float>, width: int = 44, height: int = 8, title
         idx = n == 1 ? 0 : int(round(float(c) * float(n - 1) / float(w - 1)))
         if idx >= n { idx = n - 1 }
         norm = (values[idx] - lo) / span
-        r = h - 1 - int(round(mlClamp(norm, 0.0, 1.0) * float(h - 1)))
+        r = h - 1 - int(round(math.clamp(norm, 0.0, 1.0) * float(h - 1)))
         if r < 0 { r = 0 }
         if r >= h { r = h - 1 }
         grid[r][c] = "●"

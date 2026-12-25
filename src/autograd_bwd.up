@@ -1,7 +1,6 @@
 # up.ml: Dynamic N-D Reverse-Mode Autograd Engine (Tensor.backward & gradCheck)
 
 import math
-import mlClamp from device
 import Tensor, mlComputeSize, mlComputeStrides from tensor_core
 import GradCheckReport from training
 import DynOp, enableGradScope, mlBroadcastStrides, mlAccumBroadcastGrad from autograd_core
@@ -304,7 +303,7 @@ func mlDynBwdElemAct(nd: Tensor) -> bool {
             a.ensureGrad(); c0 = sqrt(2.0 / math.pi())
             for i in range(nd.size) {
                 x = a.data[i]; u = c0 * (x + 0.044715 * x * x * x)
-                e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0)); th = (e2 - 1.0) / (e2 + 1.0)
+                e2 = math.exp(2.0 * math.clamp(u, -15.0, 15.0)); th = (e2 - 1.0) / (e2 + 1.0)
                 a.grad[i] += nd.grad[i] * (0.5 * (1.0 + th) + 0.5 * x * (1.0 - th * th) * c0 * (1.0 + 3.0 * 0.044715 * x * x))
             }
         }
@@ -315,7 +314,7 @@ func mlDynBwdElemAct(nd: Tensor) -> bool {
         if a.requiresGrad {
             a.ensureGrad()
             for i in range(nd.size) {
-                x = a.data[i]; s = 1.0 / (1.0 + math.exp(-mlClamp(x, -30.0, 30.0)))
+                x = a.data[i]; s = 1.0 / (1.0 + math.exp(-math.clamp(x, -30.0, 30.0)))
                 a.grad[i] += nd.grad[i] * (s + x * s * (1.0 - s))
             }
         }

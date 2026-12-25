@@ -1,7 +1,6 @@
 # up.ml: Hyperparameter Optimization (Grid, Random, TPE Bayesian, GP-EI/UCB, MedianPruner, Successive Halving, Hyperband, PBT)
 
 import math
-import mlClamp from device
 
 ## Deterministic LCG pseudo-random helper used by HPO samplers and schedulers.
 class HpoRng {
@@ -69,7 +68,7 @@ class ParamSpec {
     ## @param u Normalized value in [0, 1].
     ## @return Decoded numeric value (index for categorical).
     func fromUnit(u: float) -> float {
-        uu = mlClamp(u, 0.0, 1.0)
+        uu = math.clamp(u, 0.0, 1.0)
         if this.kind == "log_float" {
             lLo = math.log(max(1e-12, this.low))
             lHi = math.log(max(1e-12, this.high))
@@ -77,11 +76,11 @@ class ParamSpec {
         }
         if this.kind == "int" {
             v = round(this.low + uu * (this.high - this.low))
-            return mlClamp(v, this.low, this.high)
+            return math.clamp(v, this.low, this.high)
         }
         if this.kind == "categorical" {
             n = max(1, len(this.choices))
-            idx = int(floor(mlClamp(uu, 0.0, 0.999999) * float(n)))
+            idx = int(floor(math.clamp(uu, 0.0, 0.999999) * float(n)))
             return float(idx)
         }
         return this.low + uu * (this.high - this.low)
@@ -95,16 +94,16 @@ class ParamSpec {
             lLo = math.log(max(1e-12, this.low))
             lHi = math.log(max(1e-12, this.high))
             if abs(lHi - lLo) < 1e-12 { return 0.5 }
-            return mlClamp((math.log(max(1e-12, val)) - lLo) / (lHi - lLo), 0.0, 1.0)
+            return math.clamp((math.log(max(1e-12, val)) - lLo) / (lHi - lLo), 0.0, 1.0)
         }
         if this.kind == "categorical" {
             n = max(1, len(this.choices))
             if n <= 1 { return 0.5 }
-            return mlClamp(val / float(n - 1), 0.0, 1.0)
+            return math.clamp(val / float(n - 1), 0.0, 1.0)
         }
         span = this.high - this.low
         if abs(span) < 1e-12 { return 0.5 }
-        return mlClamp((val - this.low) / span, 0.0, 1.0)
+        return math.clamp((val - this.low) / span, 0.0, 1.0)
     }
 }
 
@@ -477,7 +476,7 @@ class TpeSampler {
         this.space = space
         this.rng = HpoRng(seed)
         this.startupTrials = max(2, startupTrials)
-        this.gamma = mlClamp(gamma, 0.1, 0.5)
+        this.gamma = math.clamp(gamma, 0.1, 0.5)
         this.numCandidates = max(4, numCandidates)
     }
 
@@ -544,7 +543,7 @@ class TpeSampler {
                 anchor = goodVals[this.rng.nextInt(0, len(goodVals) - 1)]
                 bwGood = max(0.06, 0.25 / sqrt(float(len(goodVals))))
                 bwBad = max(0.10, 0.30 / sqrt(float(max(1, len(badVals)))))
-                x = mlClamp(anchor + this.rng.nextGaussian() * bwGood, 0.0, 1.0)
+                x = math.clamp(anchor + this.rng.nextGaussian() * bwGood, 0.0, 1.0)
                 cand[dimIdx] = x
                 lx = this.kde1d(x, goodVals, bwGood)
                 gx = this.kde1d(x, badVals, bwBad)
@@ -870,7 +869,7 @@ class PbtScheduler {
     ## @param minimize True when lower scores are better.
     ## @param seed Deterministic RNG seed.
     func init(exploitFraction: float = 0.25, perturbLow: float = 0.8, perturbHigh: float = 1.2, minimize: bool = true, seed: int = 77) {
-        this.exploitFraction = mlClamp(exploitFraction, 0.1, 0.5)
+        this.exploitFraction = math.clamp(exploitFraction, 0.1, 0.5)
         this.perturbLow = perturbLow
         this.perturbHigh = perturbHigh
         this.minimize = minimize
@@ -903,7 +902,7 @@ class PbtScheduler {
             worstIdx = order[n - 1 - bi]
             donorIdx = order[this.rng.nextInt(0, k - 1)]
             mult = this.rng.nextFloat() < 0.5 ? this.perturbLow : this.perturbHigh
-            out[worstIdx] = mlClamp(hyperparams[donorIdx] * mult, low, high)
+            out[worstIdx] = math.clamp(hyperparams[donorIdx] * mult, low, high)
         }
         return out
     }

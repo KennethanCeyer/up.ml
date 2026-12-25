@@ -86,7 +86,7 @@ class AmpGradScaler {
             p = params[pi]
             for i in range(len(p.grad)) {
                 v = p.grad[i] * invScale
-                if v != v || abs(v) > 1e30 {
+                if math.isNaN(v) || abs(v) > 1e30 {
                     finite = false
                     p.grad[i] = 0.0
                 } else {

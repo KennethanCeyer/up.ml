@@ -135,32 +135,28 @@ class SafetensorsFile {
         if ent.dtype == "F32" {
             n = byteLen / 4
             out = listFill(n, 0.0)
-            p = raw.ptr()
-            for i in range(n) { out[i] = p.readF32(i * 4) }
+            for i in range(n) { out[i] = raw.readF32Le(i * 4) }
             return out
         }
         if ent.dtype == "F64" {
             n = byteLen / 8
             out = listFill(n, 0.0)
-            p = raw.ptr()
-            for i in range(n) { out[i] = p.readF64(i * 8) }
+            for i in range(n) { out[i] = raw.readF64Le(i * 8) }
             return out
         }
         if ent.dtype == "BF16" {
             n = byteLen / 2
             out = listFill(n, 0.0)
-            p = raw.ptr()
             for i in range(n) {
-                out[i] = math.bitsToF32(p.readU16(i * 2) << 16)
+                out[i] = math.bitsToF32(raw.readU16Le(i * 2) << 16)
             }
             return out
         }
         if ent.dtype == "F16" {
             n = byteLen / 2
             out = listFill(n, 0.0)
-            p = raw.ptr()
             for i in range(n) {
-                out[i] = f16BitsToFloat(p.readU16(i * 2))
+                out[i] = f16BitsToFloat(raw.readU16Le(i * 2))
             }
             return out
         }
@@ -182,17 +178,16 @@ class SafetensorsFile {
         rowBytes = rowWidth * bpe
         raw = file.readBytesRange(this.path, this.dataStart + ent.startOff + rowIdx * rowBytes, rowBytes)
         out = listFill(rowWidth, 0.0)
-        p = raw.ptr()
         if ent.dtype == "F32" {
-            for i in range(rowWidth) { out[i] = p.readF32(i * 4) }
+            for i in range(rowWidth) { out[i] = raw.readF32Le(i * 4) }
         } else if ent.dtype == "BF16" {
             for i in range(rowWidth) {
-                out[i] = math.bitsToF32(p.readU16(i * 2) << 16)
+                out[i] = math.bitsToF32(raw.readU16Le(i * 2) << 16)
             }
         } else if ent.dtype == "F16" {
-            for i in range(rowWidth) { out[i] = f16BitsToFloat(p.readU16(i * 2)) }
+            for i in range(rowWidth) { out[i] = f16BitsToFloat(raw.readU16Le(i * 2)) }
         } else {
-            for i in range(rowWidth) { out[i] = p.readF64(i * 8) }
+            for i in range(rowWidth) { out[i] = raw.readF64Le(i * 8) }
         }
         return out
     }
@@ -225,20 +220,15 @@ func saveSafetensorsF32(path: str, names: List<str>, shapes: List<List<int>>, da
     hdrStr = hdr.stringify()
     hBytes = bytes.fromStr(hdrStr)
     hLen = hBytes.len()
-    out = bytes.alloc(8 + hLen + off)
-    _ = out.writeU32Le(0, hLen)
-    _ = out.writeU32Le(4, 0)
-    _ = out.copyFrom(8, hBytes, 0, hLen)
-    p = out.ptr().offset(8 + hLen)
-    cur = 0
+    out = bytes.buf(8 + hLen + off)
+    _ = out.pushU32Le(hLen).pushU32Le(0).pushBytes(hBytes)
     for i in range(len(datas)) {
         d = datas[i]
         for j in range(len(d)) {
-            p.writeF32(cur, d[j])
-            cur += 4
+            _ = out.pushF32Le(d[j])
         }
     }
-    return file.writeBytes(path, out)
+    return file.writeBytes(path, out.toBytes())
 }
 
 ## Parsed binary header of a GGUF v2 or v3 model file.
@@ -381,21 +371,21 @@ func jsonUnescapeSimple(raw: str) -> str {
     i = 0
     while i < n {
         b = raw.byteAt(i)
-        if b == 92 && i + 1 < n {
+        if b == b'\\' && i + 1 < n {
             nx = raw.byteAt(i + 1)
-            if nx == 34 { sb.append("\""); i += 2; continue }
-            if nx == 92 { sb.append("\\"); i += 2; continue }
-            if nx == 110 { sb.append("\n"); i += 2; continue }
-            if nx == 114 { sb.append("\r"); i += 2; continue }
-            if nx == 116 { sb.append("\t"); i += 2; continue }
-            if nx == 117 && i + 5 < n {
+            if nx == b'"' { sb.append("\""); i += 2; continue }
+            if nx == b'\\' { sb.append("\\"); i += 2; continue }
+            if nx == b'n' { sb.append("\n"); i += 2; continue }
+            if nx == b'r' { sb.append("\r"); i += 2; continue }
+            if nx == b't' { sb.append("\t"); i += 2; continue }
+            if nx == b'u' && i + 5 < n {
                 code = 0
                 for k in range(4) {
                     hb = raw.byteAt(i + 2 + k)
                     d = 0
-                    if hb >= 48 && hb <= 57 { d = hb - 48 }
-                    else if hb >= 65 && hb <= 70 { d = hb - 55 }
-                    else if hb >= 97 && hb <= 102 { d = hb - 87 }
+                    if hb >= b'0' && hb <= b'9' { d = hb - b'0' }
+                    else if hb >= b'A' && hb <= b'F' { d = hb - b'A' + 10 }
+                    else if hb >= b'a' && hb <= b'f' { d = hb - b'a' + 10 }
                     code = code * 16 + d
                 }
                 sb.append(strings.fromCodePoint(code))
@@ -420,31 +410,31 @@ func loadHfTokenizer(path: str) -> HfTokenizer {
     if vKey < 0 { throw Error("loadHfTokenizer: missing vocab object in tokenizer.json") }
     pos = vKey + 7
     n = len(raw)
-    while pos < n && raw.byteAt(pos) != 123 { pos += 1 }
+    while pos < n && raw.byteAt(pos) != b'{' { pos += 1 }
     if pos >= n { throw Error("loadHfTokenizer: malformed vocab") }
     pos += 1
     while pos < n {
-        while pos < n && (raw.byteAt(pos) == 32 || raw.byteAt(pos) == 10 || raw.byteAt(pos) == 13 || raw.byteAt(pos) == 9 || raw.byteAt(pos) == 44) {
+        while pos < n && (raw.byteAt(pos) == b' ' || raw.byteAt(pos) == b'\n' || raw.byteAt(pos) == b'\r' || raw.byteAt(pos) == b'\t' || raw.byteAt(pos) == b',') {
             pos += 1
         }
-        if pos >= n || raw.byteAt(pos) == 125 { break }
-        if raw.byteAt(pos) != 34 { pos += 1; continue }
+        if pos >= n || raw.byteAt(pos) == b'}' { break }
+        if raw.byteAt(pos) != b'"' { pos += 1; continue }
         pos += 1
         kStart = pos
         while pos < n {
             b = raw.byteAt(pos)
-            if b == 92 { pos += 2; continue }
-            if b == 34 { break }
+            if b == b'\\' { pos += 2; continue }
+            if b == b'"' { break }
             pos += 1
         }
         tok = jsonUnescapeSimple(raw.readN(kStart, pos - kStart).toStr())
         pos += 1
-        while pos < n && raw.byteAt(pos) != 58 { pos += 1 }
+        while pos < n && raw.byteAt(pos) != b':' { pos += 1 }
         pos += 1
-        while pos < n && (raw.byteAt(pos) == 32 || raw.byteAt(pos) == 9 || raw.byteAt(pos) == 10 || raw.byteAt(pos) == 13) { pos += 1 }
+        while pos < n && (raw.byteAt(pos) == b' ' || raw.byteAt(pos) == b'\t' || raw.byteAt(pos) == b'\n' || raw.byteAt(pos) == b'\r') { pos += 1 }
         id = 0
-        while pos < n && raw.byteAt(pos) >= 48 && raw.byteAt(pos) <= 57 {
-            id = id * 10 + (raw.byteAt(pos) - 48)
+        while pos < n && raw.byteAt(pos) >= b'0' && raw.byteAt(pos) <= b'9' {
+            id = id * 10 + (raw.byteAt(pos) - b'0')
             pos += 1
         }
         tk.addToken(tok, id)

@@ -110,12 +110,11 @@ func onnxEncodeTensor(wt: GraphWeight) -> Bytes {
     }
     pbWriteVarintField(tw, 2, 1) # FLOAT (IEEE 754 F32)
     pbWriteStrField(tw, 8, wt.name)
-    raw = bytes.alloc(len(wt.data) * 4)
-    p = raw.ptr()
+    raw = bytes.buf(len(wt.data) * 4)
     for i in range(len(wt.data)) {
-        p.writeF32(i * 4, wt.data[i])
+        _ = raw.pushF32Le(wt.data[i])
     }
-    pbWriteBytesField(tw, 9, raw) # raw_data
+    pbWriteBytesField(tw, 9, raw.toBytes()) # raw_data
     return tw.toBytes()
 }
 

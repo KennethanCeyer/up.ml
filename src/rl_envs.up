@@ -1,7 +1,6 @@
 # up.ml: Reinforcement learning environments (Bandit, CartPole, GridWorld, Pendulum), returns/GAE/PPO/GRPO losses, replay buffers, and exploration schedules
 
 import math
-import mlClamp from device
 import Tensor from tensor_core
 
 ## Stochastic multi-armed bandit environment with deterministic PRNG noise.
@@ -155,7 +154,7 @@ class ContinuousPendulumEnv {
     ## @param torque Continuous scalar control action.
     ## @return 5 element float list [cos(theta), sin(theta), thetaDot, reward, done].
     func step(torque: float) -> List<float> {
-        u = mlClamp(torque, -2.0, 2.0)
+        u = math.clamp(torque, -2.0, 2.0)
         dt = 0.05
         # Wrap theta to [-pi, pi]
         pi = math.pi()
@@ -163,7 +162,7 @@ class ContinuousPendulumEnv {
         while normT > pi { normT -= 2.0 * pi }
         while normT < -pi { normT += 2.0 * pi }
         cost = normT * normT + 0.1 * this.thetaDot * this.thetaDot + 0.001 * u * u
-        newDot = mlClamp(this.thetaDot + (3.0 * 9.8 / 2.0 * math.sin(this.theta) + 3.0 * u) * dt, -8.0, 8.0)
+        newDot = math.clamp(this.thetaDot + (3.0 * 9.8 / 2.0 * math.sin(this.theta) + 3.0 * u) * dt, -8.0, 8.0)
         this.theta += newDot * dt
         this.thetaDot = newDot
         this.steps += 1
@@ -220,7 +219,7 @@ func computeGae(rewards: List<float>, values: List<float>, dones: List<float>, g
 ## @param onlineParams Online network parameter tensors.
 ## @param tau Interpolation weight in (0, 1].
 func polyakUpdate(targetParams: List<Tensor>, onlineParams: List<Tensor>, tau: float) -> nil {
-    t = mlClamp(tau, 0.0, 1.0)
+    t = math.clamp(tau, 0.0, 1.0)
     oneMinus = 1.0 - t
     m = min(len(targetParams), len(onlineParams))
     for p in range(m) {
@@ -244,10 +243,10 @@ func ppoClippedLoss(newLogps: List<float>, oldLogps: List<float>, advantages: Li
     if n == 0 { return 0.0 }
     acc = 0.0
     for i in range(n) {
-        ratio = math.exp(mlClamp(newLogps[i] - oldLogps[i], -10.0, 10.0))
+        ratio = math.exp(math.clamp(newLogps[i] - oldLogps[i], -10.0, 10.0))
         adv = advantages[i]
         surr1 = ratio * adv
-        clipped = mlClamp(ratio, 1.0 - clipEps, 1.0 + clipEps) * adv
+        clipped = math.clamp(ratio, 1.0 - clipEps, 1.0 + clipEps) * adv
         acc -= min(surr1, clipped)
     }
     return acc / float(n)
@@ -285,7 +284,7 @@ func grpoLoss(newLogps: List<float>, oldLogps: List<float>, refLogps: List<float
     if n == 0 { return ppo }
     kl = 0.0
     for i in range(n) {
-        diff = mlClamp(refLogps[i] - newLogps[i], -10.0, 10.0)
+        diff = math.clamp(refLogps[i] - newLogps[i], -10.0, 10.0)
         kl += math.exp(diff) - diff - 1.0
     }
     return ppo + klBeta * (kl / float(n))
@@ -376,7 +375,7 @@ class PrioritizedReplayBuffer {
     func init(capacity: int, alpha: float = 0.6, seed: int = 31) {
         this.base = ReplayBuffer(capacity, seed)
         this.priorities = List<float>()
-        this.alpha = mlClamp(alpha, 0.0, 1.0)
+        this.alpha = math.clamp(alpha, 0.0, 1.0)
     }
 
     ## Insert a transition with an explicit initial priority (for example, |td_error| + eps).

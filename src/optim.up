@@ -1,6 +1,7 @@
 # up.ml: Optimizers (SGD, Adam, AdamW, Lion), LR schedulers, and gradient clipping
 
 import bytes
+import c
 import math
 import Tensor from tensor_core
 import extUpmlAdamwStepF32, extUpmlAdamwStepF64Mv32, extUpmlSgdStepF64, mlNativeIsAvailable from native_backend
@@ -25,7 +26,7 @@ func clipGradNorm(params: List<Tensor>, maxNorm: float) -> float {
         p = params[pi]
         for i in range(p.size) {
             g = p.grad[i]
-            if g != g {
+            if math.isNaN(g) {
                 p.grad[i] = 0.0
             } else if g > 1e300 {
                 p.grad[i] = lim
@@ -245,9 +246,9 @@ class AdamWOptimizer {
                 p = this.params[pi]
                 sz = p.size
                 if sz > 0 {
-                    mvPtr = this.mvF32[pi].ptr().offset(256)
+                    mvPtr = c.bytesPtr(this.mvF32[pi]).offset(256)
                     if p.isF32 {
-                        extUpmlAdamwStepF32(sz, p.dataF32.ptr(), p.gradF32Ptr(), mvPtr, b1, om1, b2, om2, effStep, effEps, decay)
+                        extUpmlAdamwStepF32(sz, p.dataF32Ptr(), p.gradF32Ptr(), mvPtr, b1, om1, b2, om2, effStep, effEps, decay)
                     } else {
                         extUpmlAdamwStepF64Mv32(sz, p.data.cPtr(), p.grad.cPtr(), mvPtr, b1, om1, b2, om2, effStep, effEps, decay)
                     }
@@ -380,7 +381,7 @@ func clipGradValue(params: List<Tensor>, clipValue: float) -> int {
         p = params[pi]
         for i in range(p.size) {
             g = p.grad[i]
-            if g != g {
+            if math.isNaN(g) {
                 p.grad[i] = 0.0
                 clamped += 1
             } else if g > lim {

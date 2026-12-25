@@ -12,7 +12,7 @@ const SITE_URL = "https://ml.uplang.dev";
 const UPX_RELEASE_URL =
   process.env.UPTRANS_DOWNLOAD_URL ||
   process.env.UPX_DOWNLOAD_URL ||
-  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.0/uptrans-linux-x86_64";
+  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.1/uptrans-linux-x86_64";
 
 function isExecutable(p) {
   try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; }
@@ -120,17 +120,16 @@ async function main() {
       "index.html",
       "--public-dir",
       "public",
-      "--no-check",
     ],
     { cwd: rootDir, stdio: "inherit" }
   );
 
   console.log("[build] emitting SSR modules via emit-js (up.ml src + website src)");
-  execFileSync(bin, ["emit-js", "../src", "-o", ".ssr/src", "--no-check"], {
+  execFileSync(bin, ["emit-js", "../src", "-o", ".ssr/src"], {
     cwd: rootDir,
     stdio: "inherit",
   });
-  execFileSync(bin, ["emit-js", "src", "-o", ".ssr/website/src", "--no-check"], {
+  execFileSync(bin, ["emit-js", "src", "-o", ".ssr/website/src"], {
     cwd: rootDir,
     stdio: "inherit",
   });

@@ -615,20 +615,16 @@ func saveCheckpointAsync(sd: StateDict, path: str) -> int {
     hBytes = bytes.fromStr(hdr.stringify())
     hLen = hBytes.len()
     total = 8 + hLen + off
-    out = bytes.alloc(total)
-    _ = out.writeU32Le(0, hLen)
-    _ = out.writeU32Le(4, 0)
-    _ = out.copyFrom(8, hBytes, 0, hLen)
-    pData = out.ptr().offset(8 + hLen)
-    pos = 0
+    outBuf = bytes.buf(total)
+    _ = outBuf.pushU32Le(hLen).pushU32Le(0).pushBytes(hBytes)
     for i in range(len(sd.tensors)) {
         d = sd.tensors[i].data
         for j in range(len(d)) {
-            pData.writeF32(pos, d[j])
-            pos += 4
+            _ = outBuf.pushF32Le(d[j])
         }
     }
-    f = up mlAsyncWriteFileWorker(path, out.ptr(), total)
+    out = outBuf.toBytes()
+    f = up mlAsyncWriteFileWorker(path, c.bytesPtr(out), total)
     return down f
 }
 

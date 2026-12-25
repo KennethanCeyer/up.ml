@@ -385,7 +385,7 @@ class GradScaler {
             p = params[pi]
             for i in range(p.size) {
                 v = p.grad[i] * invScale
-                if v != v || abs(v) > 1e30 {
+                if math.isNaN(v) || abs(v) > 1e30 {
                     finite = false
                 }
                 p.grad[i] = v

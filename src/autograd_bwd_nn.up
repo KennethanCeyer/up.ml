@@ -1,7 +1,6 @@
 # up.ml: Dynamic Autograd Backward VJP Helpers for Convolutions, Pooling, FlashSDPA, and Losses
 
 import math
-import mlClamp from device
 import Tensor from tensor_core
 import DynOp from autograd_core
 
@@ -263,7 +262,7 @@ func mlDynBwdLosses(nd: Tensor) -> nil {
         if logits.requiresGrad {
             logits.ensureGrad(); sc = nd.grad[0] / float(max(1, logits.size))
             for i in range(logits.size) {
-                sig = 1.0 / (1.0 + math.exp(-mlClamp(logits.data[i], -40.0, 40.0)))
+                sig = 1.0 / (1.0 + math.exp(-math.clamp(logits.data[i], -40.0, 40.0)))
                 logits.grad[i] += sc * (sig - targets.data[i])
             }
         }

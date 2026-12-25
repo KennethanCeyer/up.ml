@@ -1,6 +1,7 @@
 # up.ml: Core N-dimensional Tensor storage, strides, FP32/FP64 buffers, OpKind, and TapeNode
 
 import bytes
+import c
 import Device from device
 import extUpmlF32ToF64, extUpmlF64ToF32, extUpmlReadF32Elem, extUpmlSumF32, extUpmlZeroF32, extUpmlZeroF64, mlNativeIsAvailable from native_backend
 
@@ -139,9 +140,13 @@ class Tensor {
         this.ckptFn = mlIdentityTensor
     }
 
+    ## Return the native pointer to the FP32 data buffer.
+    ## @return Native pointer to the first float32 data element.
+    func dataF32Ptr() -> Ptr => c.bytesPtr(this.dataF32)
+
     ## Return the 128-byte staggered native pointer to the FP32 gradient buffer (avoids 4KB L1D aliasing with dataF32).
     ## @return Native pointer to the first float32 gradient element.
-    func gradF32Ptr() -> Ptr => this.gradF32.ptr().offset(128)
+    func gradF32Ptr() -> Ptr => c.bytesPtr(this.gradF32).offset(128)
 
     ## Return true when this tensor has contiguous row-major strides.
     ## @return Contiguity flag.
@@ -156,10 +161,10 @@ class Tensor {
         sz = this.size
         if sz > 0 {
             this.dataF32 = bytes.alloc(sz * 4)
-            if len(this.data) == sz { extUpmlF64ToF32(sz, this.data.cPtr(), this.dataF32.ptr()) }
+            if len(this.data) == sz { extUpmlF64ToF32(sz, this.data.cPtr(), this.dataF32Ptr()) }
             if this.requiresGrad {
                 this.gradF32 = bytes.alloc(sz * 4 + 128)
-                if len(this.grad) == sz { extUpmlF64ToF32(sz, this.grad.cPtr(), this.gradF32.ptr().offset(128)) }
+                if len(this.grad) == sz { extUpmlF64ToF32(sz, this.grad.cPtr(), this.gradF32Ptr()) }
             }
         }
         this.isF32 = true; this.dtype = "fp32"; this.data = List<float>(); this.grad = List<float>()
@@ -172,9 +177,9 @@ class Tensor {
         if !this.isF32 { return this }
         sz = this.size
         if sz > 0 && mlNativeIsAvailable() {
-            d = listFill(sz, 0.0); extUpmlF32ToF64(sz, this.dataF32.ptr(), d.cPtr()); this.data = d
+            d = listFill(sz, 0.0); extUpmlF32ToF64(sz, this.dataF32Ptr(), d.cPtr()); this.data = d
             if this.requiresGrad && len(this.gradF32) >= sz * 4 + 128 {
-                g = listFill(sz, 0.0); extUpmlF32ToF64(sz, this.gradF32.ptr().offset(128), g.cPtr()); this.grad = g
+                g = listFill(sz, 0.0); extUpmlF32ToF64(sz, this.gradF32Ptr(), g.cPtr()); this.grad = g
             } else { this.grad = List<float>() }
         }
         this.isF32 = false; this.dtype = "fp64"; this.dataF32 = bytes.alloc(0); this.gradF32 = bytes.alloc(0)
@@ -187,7 +192,7 @@ class Tensor {
         sz = len(vals); this.size = sz
         if mlNativeIsAvailable() && sz > 0 {
             if len(this.dataF32) < sz * 4 { this.dataF32 = bytes.alloc(sz * 4) }
-            extUpmlF64ToF32(sz, vals.cPtr(), this.dataF32.ptr())
+            extUpmlF64ToF32(sz, vals.cPtr(), this.dataF32Ptr())
             if this.requiresGrad && len(this.gradF32) < sz * 4 + 128 { this.gradF32 = bytes.alloc(sz * 4 + 128) }
             this.isF32 = true; this.dtype = "fp32"; this.data = List<float>(); this.grad = List<float>()
             return
@@ -202,7 +207,7 @@ class Tensor {
         sz = len(vals); this.gradZeroed = false
         if this.isF32 && mlNativeIsAvailable() && sz > 0 {
             if len(this.gradF32) < sz * 4 + 128 { this.gradF32 = bytes.alloc(sz * 4 + 128) }
-            extUpmlF64ToF32(sz, vals.cPtr(), this.gradF32.ptr().offset(128))
+            extUpmlF64ToF32(sz, vals.cPtr(), this.gradF32Ptr())
             return
         }
         this.grad = vals
@@ -212,7 +217,7 @@ class Tensor {
     func zeroGrad() -> nil {
         this.gradZeroed = true
         if this.isF32 {
-            if this.size > 0 && len(this.gradF32) >= this.size * 4 + 128 && mlNativeIsAvailable() { extUpmlZeroF32(this.size, this.gradF32.ptr().offset(128)) }
+            if this.size > 0 && len(this.gradF32) >= this.size * 4 + 128 && mlNativeIsAvailable() { extUpmlZeroF32(this.size, this.gradF32Ptr()) }
             return
         }
         g = this.grad; n = len(g)
@@ -247,7 +252,7 @@ class Tensor {
     func item() -> float {
         if this.size == 0 { return 0.0 }
         if this.isF32 && mlNativeIsAvailable() {
-            return extUpmlReadF32Elem(this.dataF32.ptr(), 0)
+            return extUpmlReadF32Elem(this.dataF32Ptr(), 0)
         }
         return this.data[0]
     }
@@ -257,7 +262,7 @@ class Tensor {
     func sumValue() -> float {
         if this.size == 0 { return 0.0 }
         if this.isF32 && mlNativeIsAvailable() {
-            return extUpmlSumF32(this.size, this.dataF32.ptr())
+            return extUpmlSumF32(this.size, this.dataF32Ptr())
         }
         acc = 0.0
         td = this.data

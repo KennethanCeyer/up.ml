@@ -41,8 +41,8 @@ func cloneModelGraph(g: ModelGraph) -> ModelGraph {
 ## @param g Input ModelGraph.
 ## @return New ModelGraph with dead nodes removed.
 func eliminateDeadNodes(g: ModelGraph) -> ModelGraph {
-    live = Map<str, bool>()
-    for i in range(len(g.outputs)) { live[g.outputs[i].name] = true }
+    live = Set<str>()
+    for i in range(len(g.outputs)) { live.add(g.outputs[i].name) }
 
     # Backward reachability sweep in reverse topological order
     keepFlags = listFill(len(g.nodes), 0)
@@ -59,7 +59,7 @@ func eliminateDeadNodes(g: ModelGraph) -> ModelGraph {
         if used {
             keepFlags[idx] = 1
             for k in range(len(nd.inputs)) {
-                live[nd.inputs[k]] = true
+                live.add(nd.inputs[k])
             }
         }
         idx -= 1
@@ -264,8 +264,8 @@ func graphApplyAct(x: float, actName: str) -> float {
         return x / (1.0 + math.exp(-x))
     }
     if actName == "Gelu" {
-        c = 0.7978845608028654 * (x + 0.044715 * x * x * x)
-        return 0.5 * x * (1.0 + graphTanhScalar(c))
+        cg = 0.7978845608028654 * (x + 0.044715 * x * x * x)
+        return 0.5 * x * (1.0 + graphTanhScalar(cg))
     }
     return x
 }

@@ -1,7 +1,7 @@
 # up.ml: Dynamic N-D Autograd Core — Scopes, Tensor Factories, Receiver Extensions, Broadcasting & Matmul/Einsum
 
 import math
-import Device, deviceCpu, deviceCuda, deviceMps, deviceTpu, deviceRocm, deviceVulkan, deviceXpu, mlClamp from device
+import Device, deviceCpu, deviceCuda, deviceMps, deviceTpu, deviceRocm, deviceVulkan, deviceXpu from device
 import Tensor, mlComputeSize, mlComputeStrides from tensor_core
 import mlFormatShape from tensor_io
 import NdArrayView, quantizeAutocast from context

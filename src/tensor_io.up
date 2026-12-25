@@ -76,15 +76,13 @@ func tensorSerializeBytes(t: Tensor) -> Bytes {
     rank = len(t.shape)
     n = len(t.data)
     headerBytes = 12 + rank * 4
-    buf = bytes.alloc(headerBytes + n * 8)
-    p = buf.ptr()
+    out = bytes.buf(headerBytes + n * 8)
     # Magic "UPTN"
-    p.writeU8(0, 85); p.writeU8(1, 80); p.writeU8(2, 84); p.writeU8(3, 78)
-    p.writeU32(4, 1)
-    p.writeU32(8, rank)
-    for i in range(rank) { p.writeU32(12 + i * 4, t.shape[i]) }
-    for i in range(n) { p.writeF64(headerBytes + i * 8, t.data[i]) }
-    return buf
+    _ = out.push(b'U').push(b'P').push(b'T').push(b'N')
+    _ = out.pushU32Le(1).pushU32Le(rank)
+    for i in range(rank) { _ = out.pushU32Le(t.shape[i]) }
+    for i in range(n) { _ = out.pushF64Le(t.data[i]) }
+    return out.toBytes()
 }
 
 ## Deserialize a Tensor from binary Bytes produced by tensorSerializeBytes.
@@ -97,23 +95,22 @@ func tensorDeserializeBytes(raw: Bytes, requiresGrad: bool = false, dev: Device 
     if total < 12 {
         throw Error("tensorDeserializeBytes: truncated header (" + str(total) + " bytes)")
     }
-    p = raw.ptr()
-    if p.readU8(0) != 85 || p.readU8(1) != 80 || p.readU8(2) != 84 || p.readU8(3) != 78 {
+    if raw.get(0) != b'U' || raw.get(1) != b'P' || raw.get(2) != b'T' || raw.get(3) != b'N' {
         throw Error("tensorDeserializeBytes: invalid magic header (expected UPTN)")
     }
-    rank = p.readU32(8)
+    rank = raw.readU32Le(8)
     headerBytes = 12 + rank * 4
     if rank < 0 || headerBytes > total {
         throw Error("tensorDeserializeBytes: corrupt rank " + str(rank))
     }
     shape = listFill(rank, 0)
-    for i in range(rank) { shape[i] = p.readU32(12 + i * 4) }
+    for i in range(rank) { shape[i] = raw.readU32Le(12 + i * 4) }
     n = mlComputeSize(shape)
     if headerBytes + n * 8 != total {
         throw Error("tensorDeserializeBytes: payload size mismatch for shape " + mlFormatShape(shape))
     }
     data = listFill(n, 0.0)
-    for i in range(n) { data[i] = p.readF64(headerBytes + i * 8) }
+    for i in range(n) { data[i] = raw.readF64Le(headerBytes + i * 8) }
     return Tensor(-1, shape, data, requiresGrad, dev)
 }
 

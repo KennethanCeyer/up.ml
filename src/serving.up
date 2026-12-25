@@ -1,8 +1,8 @@
 # up.ml: Edge serving, INT8/INT4 post-training quantization, and OpenAI-compatible HTTP/SSE JSON inference handler
 
 import bytes
+import c
 import json
-import mlClamp from device
 import math
 import extUpmlInt8GemvF64, mlNativeIsAvailable from native_backend
 
@@ -51,7 +51,7 @@ class QuantizedLinearInt8 {
         inDim = this.inDim
         if outDim == 0 { return }
         if mlNativeIsAvailable() && inDim > 0 {
-            extUpmlInt8GemvF64(outDim, inDim, this.qBytes.ptr(), this.scales.cPtr(), x.cPtr(), out.cPtr())
+            extUpmlInt8GemvF64(outDim, inDim, c.bytesPtr(this.qBytes), this.scales.cPtr(), x.cPtr(), out.cPtr())
             return
         }
         pQ = this.qBytes.ptr()
@@ -315,7 +315,7 @@ class LatencyTelemetry {
         if n == 0 { return 0.0 }
         sorted = this.samplesUs.clone()
         sorted.sort((a, b) => a < b ? -1 : (a > b ? 1 : 0))
-        idx = int(floor(mlClamp(p, 0.0, 1.0) * float(n - 1)))
+        idx = int(floor(math.clamp(p, 0.0, 1.0) * float(n - 1)))
         return sorted[idx]
     }
 

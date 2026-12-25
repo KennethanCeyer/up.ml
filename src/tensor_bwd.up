@@ -2,7 +2,6 @@
 
 import c
 import math
-import mlClamp from device
 import extUpmlConv2dF64, extUpmlLinearBwdF32, extUpmlLinearBwdF64, extUpmlMseBwdF32, extUpmlMseBwdF64, extUpmlReadF32Elem, extUpmlReluBwdF32, extUpmlReluBwdF64, mlNativeIsAvailable from native_backend
 import OpKind, Tensor, TapeNode from tensor_core
 
@@ -146,7 +145,7 @@ func mlTapeBackwardLinear(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: T
         modeDx = a.requiresGrad ? (a.gradZeroed ? 2 : 1) : 0; modeDw = b.requiresGrad ? (b.gradZeroed ? 2 : 1) : 0
         pAg = a.requiresGrad ? a.gradF32Ptr() : c.null(); pBg = b.requiresGrad ? b.gradF32Ptr() : c.null()
         if a.requiresGrad { a.gradZeroed = false }; if b.requiresGrad { b.gradZeroed = false }
-        extUpmlLinearBwdF32(m, n, k, a.dataF32.ptr(), b.dataF32.ptr(), out.gradF32Ptr(), modeBias, pBias, modeDx, pAg, modeDw, pBg)
+        extUpmlLinearBwdF32(m, n, k, a.dataF32Ptr(), b.dataF32Ptr(), out.gradF32Ptr(), modeBias, pBias, modeDx, pAg, modeDw, pBg)
         return
     }
     og = out.grad; ad = a.data; bd = b.data
@@ -207,7 +206,7 @@ func mlTapeBackwardActNorm(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: 
         if a.requiresGrad {
             if a.isF32 && out.isF32 && mlNativeIsAvailable() && out.size > 0 {
                 ov = a.gradZeroed ? 1 : 0; a.gradZeroed = false
-                extUpmlReluBwdF32(out.size, a.dataF32.ptr(), out.gradF32Ptr(), a.gradF32Ptr(), ov)
+                extUpmlReluBwdF32(out.size, a.dataF32Ptr(), out.gradF32Ptr(), a.gradF32Ptr(), ov)
             } else if mlNativeIsAvailable() && out.size > 0 {
                 a.gradZeroed = false; extUpmlReluBwdF64(out.size, a.data.cPtr(), out.grad.cPtr(), a.grad.cPtr())
             } else {
@@ -229,7 +228,7 @@ func mlTapeBackwardActNorm(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: 
             c0 = sqrt(2.0 / math.pi())
             for i in range(out.size) {
                 x = a.data[i]; u = c0 * (x + 0.044715 * x * x * x)
-                e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0)); th = (e2 - 1.0) / (e2 + 1.0)
+                e2 = math.exp(2.0 * math.clamp(u, -15.0, 15.0)); th = (e2 - 1.0) / (e2 + 1.0)
                 sech2 = 1.0 - th * th; du = c0 * (1.0 + 3.0 * 0.044715 * x * x)
                 a.grad[i] += out.grad[i] * (0.5 * (1.0 + th) + 0.5 * x * sech2 * du)
             }
@@ -239,7 +238,7 @@ func mlTapeBackwardActNorm(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: 
     if op == OpKind.Silu {
         if a.requiresGrad {
             for i in range(out.size) {
-                x = a.data[i]; s = 1.0 / (1.0 + math.exp(-mlClamp(x, -20.0, 20.0)))
+                x = a.data[i]; s = 1.0 / (1.0 + math.exp(-math.clamp(x, -20.0, 20.0)))
                 a.grad[i] += out.grad[i] * (s + x * s * (1.0 - s))
             }
         }
@@ -387,7 +386,7 @@ func mlTapeBackwardSpatialLoss(tensors: List<Tensor>, nd: TapeNode, out: Tensor,
             if a.isF32 && tgt.isF32 && out.isF32 && mlNativeIsAvailable() && a.size > 0 {
                 sc = 2.0 * extUpmlReadF32Elem(out.gradF32Ptr(), 0) / float(max(1, a.size))
                 ov = a.gradZeroed ? 1 : 0; a.gradZeroed = false
-                extUpmlMseBwdF32(a.size, a.dataF32.ptr(), tgt.dataF32.ptr(), sc, a.gradF32Ptr(), ov)
+                extUpmlMseBwdF32(a.size, a.dataF32Ptr(), tgt.dataF32Ptr(), sc, a.gradF32Ptr(), ov)
             } else {
                 sc = 2.0 * out.grad[0] / float(max(1, a.size)); a.gradZeroed = false
                 if mlNativeIsAvailable() && a.size > 0 {
@@ -442,7 +441,7 @@ func mlTapeBackwardSpatialLoss(tensors: List<Tensor>, nd: TapeNode, out: Tensor,
         if a.requiresGrad {
             sc = out.grad[0] / float(max(1, a.size))
             for i in range(a.size) {
-                sig = 1.0 / (1.0 + math.exp(-mlClamp(a.data[i], -40.0, 40.0)))
+                sig = 1.0 / (1.0 + math.exp(-math.clamp(a.data[i], -40.0, 40.0)))
                 a.grad[i] += sc * (sig - tgt.data[i])
             }
         }

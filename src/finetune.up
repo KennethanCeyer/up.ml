@@ -1,7 +1,6 @@
 # up.ml: Parameter-efficient fine-tuning (LoRA, DoRA, QLoRA), SFT, Reward Modeling, and LLM Alignment (RLHF/PPO, DPO, cDPO, IPO, KTO, ORPO, SimPO, CPO, DAPO, Best-of-N)
 
 import math
-import mlClamp from device
 import Tensor from tensor_core
 import AutogradEngine from tensor
 import QuantizedLinearInt4 from serving
@@ -233,7 +232,7 @@ func alignSoftplus(x: float) -> float {
 ## @param x Scalar input.
 ## @return Sigmoid value in (0, 1).
 func alignSigmoid(x: float) -> float {
-    return 1.0 / (1.0 + math.exp(-mlClamp(x, -20.0, 20.0)))
+    return 1.0 / (1.0 + math.exp(-math.clamp(x, -20.0, 20.0)))
 }
 
 ## Pairwise Bradley-Terry preference loss for RLHF Reward Model training: -log(sigmoid(rChosen - rRejected - margin)).
@@ -302,7 +301,7 @@ func dpoLossScalar(piChosenLogp: float, piRejectedLogp: float, refChosenLogp: fl
 func dpoBatchLoss(piChosen: List<float>, piRejected: List<float>, refChosen: List<float>, refRejected: List<float>, beta: float, labelSmoothing: float = 0.0) -> float {
     n = len(piChosen)
     if n == 0 { return 0.0 }
-    eps = mlClamp(labelSmoothing, 0.0, 0.49)
+    eps = math.clamp(labelSmoothing, 0.0, 0.49)
     acc = 0.0
     for i in range(n) {
         margin = beta * ((piChosen[i] - refChosen[i]) - (piRejected[i] - refRejected[i]))
@@ -351,8 +350,8 @@ func ktoLossScalar(piLogp: float, refLogp: float, klEstimate: float, isDesirable
 ## @return Combined scalar ORPO loss.
 func orpoLossScalar(sftNll: float, chosenAvgLogp: float, rejectedAvgLogp: float, lambdaOr: float = 0.1) -> float {
     # log_odds(y) = log(p / (1 - p)) = logp - log(1 - exp(logp))
-    pC = mlClamp(math.exp(mlClamp(chosenAvgLogp, -20.0, -1e-6)), 1e-9, 1.0 - 1e-6)
-    pR = mlClamp(math.exp(mlClamp(rejectedAvgLogp, -20.0, -1e-6)), 1e-9, 1.0 - 1e-6)
+    pC = math.clamp(math.exp(math.clamp(chosenAvgLogp, -20.0, -1e-6)), 1e-9, 1.0 - 1e-6)
+    pR = math.clamp(math.exp(math.clamp(rejectedAvgLogp, -20.0, -1e-6)), 1e-9, 1.0 - 1e-6)
     logOddsC = math.log(pC / (1.0 - pC))
     logOddsR = math.log(pR / (1.0 - pR))
     oddsLoss = alignSoftplus(-(logOddsC - logOddsR))
@@ -413,7 +412,7 @@ class AdaptiveKlController {
     ## @param nSteps Number of samples in the update step.
     ## @return Updated KL coefficient.
     func update(currentKl: float, nSteps: int = 1) -> float {
-        propErr = mlClamp((currentKl - this.targetKl) / this.targetKl, -0.2, 0.2)
+        propErr = math.clamp((currentKl - this.targetKl) / this.targetKl, -0.2, 0.2)
         mult = 1.0 + propErr * (float(max(1, nSteps)) / this.horizon)
         this.value = max(1e-6, this.value * mult)
         return this.value
@@ -432,10 +431,10 @@ func dapoClipHigherLoss(newLogps: List<float>, oldLogps: List<float>, advantages
     if n == 0 { return 0.0 }
     acc = 0.0
     for i in range(n) {
-        ratio = math.exp(mlClamp(newLogps[i] - oldLogps[i], -10.0, 10.0))
+        ratio = math.exp(math.clamp(newLogps[i] - oldLogps[i], -10.0, 10.0))
         adv = advantages[i]
         surr1 = ratio * adv
-        clipped = mlClamp(ratio, 1.0 - clipLow, 1.0 + clipHigh) * adv
+        clipped = math.clamp(ratio, 1.0 - clipLow, 1.0 + clipHigh) * adv
         acc -= min(surr1, clipped)
     }
     return acc / float(n)

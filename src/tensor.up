@@ -1,9 +1,8 @@
 # up.ml: Tape-based reverse-mode AutogradEngine and NoGradGuard (backed by tensor_core, tensor_index, tensor_io, tensor_bwd)
 
 import bytes
-import c
 import math
-import Device, deviceCpu, mlClamp from device
+import Device, deviceCpu from device
 import extUpmlF32ToF64, extUpmlF64ToF32, extUpmlGemmF64, extUpmlGeluF64, extUpmlLinearBiasActF32, extUpmlLinearBiasActF64, extUpmlMseFwdF32, extUpmlMseFwdF64, extUpmlReluFwdF32, extUpmlReluFwdF64, extUpmlRmsNormF64, extUpmlWriteF32Elem, extUpmlZeroF32, extUpmlZeroF64, mlNativeIsAvailable, mlPadeTanh from native_backend
 import OpKind, Tensor, TapeNode, mlComputeSize, mlComputeStrides from tensor_core
 import mlFormatShape, mlShapeDiagnostic from tensor_io
@@ -371,7 +370,7 @@ class AutogradEngine {
         if mlNativeIsAvailable() && mn > 0 {
             if x.isF32 && weight.isF32 && bias.isF32 {
                 t = this.acquireTapeTensorF32([m, n], mn, needGrad)
-                extUpmlLinearBiasActF32(m, n, k, x.dataF32.ptr(), weight.dataF32.ptr(), bias.dataF32.ptr(), 1, 0, t.dataF32.ptr())
+                extUpmlLinearBiasActF32(m, n, k, x.dataF32Ptr(), weight.dataF32Ptr(), bias.dataF32Ptr(), 1, 0, t.dataF32Ptr())
                 this.record(OpKind.Linear, x.id, weight.id, t, 0.0, [m, k, n, bias.id], List<float>())
                 return t
             }
@@ -431,7 +430,7 @@ class AutogradEngine {
         n = a.size
         if a.isF32 && mlNativeIsAvailable() && n > 0 {
             t = this.acquireTapeTensorF32(a.shape, n, this.gradEnabled && a.requiresGrad)
-            extUpmlReluFwdF32(n, a.dataF32.ptr(), t.dataF32.ptr())
+            extUpmlReluFwdF32(n, a.dataF32Ptr(), t.dataF32Ptr())
             this.record(OpKind.Relu, a.id, -1, t, 0.0, List<int>(), List<float>())
             return t
         }
@@ -477,7 +476,7 @@ class AutogradEngine {
         out = listFill(a.size, 0.0)
         for i in range(a.size) {
             x = a.data[i]
-            sig = 1.0 / (1.0 + math.exp(-mlClamp(x, -20.0, 20.0)))
+            sig = 1.0 / (1.0 + math.exp(-math.clamp(x, -20.0, 20.0)))
             out[i] = x * sig
         }
         t = this.makeOpTensor(a.shape, out, a.requiresGrad)
@@ -491,7 +490,7 @@ class AutogradEngine {
     func sigmoid(a: Tensor) -> Tensor {
         out = listFill(a.size, 0.0)
         for i in range(a.size) {
-            out[i] = 1.0 / (1.0 + math.exp(-mlClamp(a.data[i], -20.0, 20.0)))
+            out[i] = 1.0 / (1.0 + math.exp(-math.clamp(a.data[i], -20.0, 20.0)))
         }
         t = this.makeOpTensor(a.shape, out, a.requiresGrad)
         this.record(OpKind.Sigmoid, a.id, -1, t, 0.0, List<int>(), List<float>())
@@ -504,7 +503,7 @@ class AutogradEngine {
     func tanhAct(a: Tensor) -> Tensor {
         out = listFill(a.size, 0.0)
         for i in range(a.size) {
-            e2 = math.exp(2.0 * mlClamp(a.data[i], -15.0, 15.0))
+            e2 = math.exp(2.0 * math.clamp(a.data[i], -15.0, 15.0))
             out[i] = (e2 - 1.0) / (e2 + 1.0)
         }
         t = this.makeOpTensor(a.shape, out, a.requiresGrad)
@@ -729,7 +728,7 @@ class AutogradEngine {
         n = pred.size
         if pred.isF32 && target.isF32 && mlNativeIsAvailable() && n > 0 {
             t = this.acquireTapeTensorF32([1], 1, this.gradEnabled && pred.requiresGrad)
-            extUpmlWriteF32Elem(t.dataF32.ptr(), 0, extUpmlMseFwdF32(n, pred.dataF32.ptr(), target.dataF32.ptr()))
+            extUpmlWriteF32Elem(t.dataF32Ptr(), 0, extUpmlMseFwdF32(n, pred.dataF32Ptr(), target.dataF32Ptr()))
             this.record(OpKind.MseLoss, pred.id, target.id, t, 0.0, List<int>(), List<float>())
             return t
         }

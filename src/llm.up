@@ -4,8 +4,7 @@ import file
 import bytes
 import json
 import math
-import c
-import Device, deviceCpu , mlClamp from device
+import Device, deviceCpu from device
 import SafetensorsFile from weights
 
 ## Hyperparameter configuration for Llama, Qwen2/2.5/3, and Gemma2/3 transformer models.
@@ -464,14 +463,14 @@ class LlmModel {
                 for i in range(c.intermediateSize) {
                     g = gate[i]
                     u = geluC * (g + 0.044715 * g * g * g)
-                    e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0))
+                    e2 = math.exp(2.0 * math.clamp(u, -15.0, 15.0))
                     th = (e2 - 1.0) / (e2 + 1.0)
                     act[i] = 0.5 * g * (1.0 + th) * upV[i]
                 }
             } else {
                 for i in range(c.intermediateSize) {
                     g = gate[i]
-                    sig = 1.0 / (1.0 + math.exp(-mlClamp(g, -20.0, 20.0)))
+                    sig = 1.0 / (1.0 + math.exp(-math.clamp(g, -20.0, 20.0)))
                     act[i] = g * sig * upV[i]
                 }
             }
@@ -608,14 +607,14 @@ func sampleTopKTopP(logits: List<float>, temperature: float, topK: int, topP: fl
     probs = listFill(m, 0.0)
     sumP = 0.0
     for i in range(m) {
-        p = math.exp(mlClamp(candLogit[i] - mx, -30.0, 0.0))
+        p = math.exp(math.clamp(candLogit[i] - mx, -30.0, 0.0))
         probs[i] = p
         sumP += p
     }
     invSum = 1.0 / max(1e-12, sumP)
     for i in range(m) { probs[i] *= invSum }
     # Top-p nucleus truncation
-    pCut = mlClamp(topP, 0.01, 1.0)
+    pCut = math.clamp(topP, 0.01, 1.0)
     keep = m
     cum = 0.0
     for i in range(m) {
@@ -892,14 +891,14 @@ class CompactLlmModel {
                 for i in range(c.intermediateSize) {
                     g = gate[i]
                     u = geluC * (g + 0.044715 * g * g * g)
-                    e2 = math.exp(2.0 * mlClamp(u, -15.0, 15.0))
+                    e2 = math.exp(2.0 * math.clamp(u, -15.0, 15.0))
                     th = (e2 - 1.0) / (e2 + 1.0)
                     act[i] = 0.5 * g * (1.0 + th) * upV[i]
                 }
             } else {
                 for i in range(c.intermediateSize) {
                     g = gate[i]
-                    sig = 1.0 / (1.0 + math.exp(-mlClamp(g, -20.0, 20.0)))
+                    sig = 1.0 / (1.0 + math.exp(-math.clamp(g, -20.0, 20.0)))
                     act[i] = g * sig * upV[i]
                 }
             }
