@@ -1,7 +1,6 @@
 # up.ml: Core N-dimensional Tensor storage, strides, FP32/FP64 buffers, OpKind, and TapeNode
 
 import bytes
-import c
 import Device from device
 import extUpmlF32ToF64, extUpmlF64ToF32, extUpmlReadF32Elem, extUpmlSumF32, extUpmlZeroF32, extUpmlZeroF64, mlNativeIsAvailable from native_backend
 
@@ -142,11 +141,11 @@ class Tensor {
 
     ## Return the native pointer to the FP32 data buffer.
     ## @return Native pointer to the first float32 data element.
-    func dataF32Ptr() -> Ptr => c.bytesPtr(this.dataF32)
+    func dataF32Ptr() -> Ptr => this.dataF32.ptr()
 
     ## Return the 128-byte staggered native pointer to the FP32 gradient buffer (avoids 4KB L1D aliasing with dataF32).
     ## @return Native pointer to the first float32 gradient element.
-    func gradF32Ptr() -> Ptr => c.bytesPtr(this.gradF32).offset(128)
+    func gradF32Ptr() -> Ptr => this.gradF32.ptr().offset(128)
 
     ## Return true when this tensor has contiguous row-major strides.
     ## @return Contiguity flag.

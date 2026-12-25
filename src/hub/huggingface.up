@@ -8,16 +8,6 @@ import Device from device
 import CompactLlmModel, loadCompactLlm from llm
 import HfTokenizer, loadHfTokenizer from weights
 
-## Shell-quote a string safely for POSIX or Windows curl invocations.
-## @param s Raw string argument.
-## @return Escaped shell-quoted argument.
-func hfShellQuote(s: str) -> str {
-    if os.platform() == "windows" {
-        return "\"" + s.replace("\"", "\\\"") + "\""
-    }
-    return "'" + s.replace("'", "'\\''") + "'"
-}
-
 ## Resolve the default local cache root for HuggingFace Hub snapshots.
 ## @return Absolute or user-relative directory path for cached HF models.
 func hfDefaultCacheDir() -> str {

@@ -1,7 +1,6 @@
 # up.ml: Optimizers (SGD, Adam, AdamW, Lion), LR schedulers, and gradient clipping
 
 import bytes
-import c
 import math
 import Tensor from tensor_core
 import extUpmlAdamwStepF32, extUpmlAdamwStepF64Mv32, extUpmlSgdStepF64, mlNativeIsAvailable from native_backend
@@ -246,7 +245,7 @@ class AdamWOptimizer {
                 p = this.params[pi]
                 sz = p.size
                 if sz > 0 {
-                    mvPtr = c.bytesPtr(this.mvF32[pi]).offset(256)
+                    mvPtr = this.mvF32[pi].ptr().offset(256)
                     if p.isF32 {
                         extUpmlAdamwStepF32(sz, p.dataF32Ptr(), p.gradF32Ptr(), mvPtr, b1, om1, b2, om2, effStep, effEps, decay)
                     } else {

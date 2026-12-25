@@ -18,7 +18,7 @@ export const GROUP_1_CHAPTERS = [
         heading: "Install with upkg",
         body: "up.ml is distributed as a native up package with zero Python runtime dependencies. Installing via upkg resolves transitive math bindings and prepares optional native SIMD/GPU kernels automatically.",
         steps: [
-          { title: "Verify your up toolchain", text: "Ensure `up >= 0.5.0` is installed so LLVM O3 vectorization, trailing-block scopes, and `uptrans` ES2022 compilation are available." },
+          { title: "Verify your up toolchain", text: "Ensure `up >= 0.5.2` is installed so LLVM O3 vectorization, trailing-block scopes, and `uptrans` ES2022 compilation are available." },
           { title: "Add up.ml to your workspace", text: "Run `upkg add up.ml` inside your project directory to pin the latest release in `upkg.toml` and `upkg.lock`." },
           { title: "Optional: compile native SIMD/GPU kernels", text: "Run `scripts/build-native.sh` (Linux/macOS) or enable auto-detected AVX2, Apple Accelerate AMX, or CUDA cuBLAS acceleration." },
         ],
@@ -26,7 +26,7 @@ export const GROUP_1_CHAPTERS = [
         codeLang: "bash",
         code: `up --version
 upkg add up.ml`,
-        output: `up 0.5.0
+        output: `up 0.5.2
 + up.ml@0.1.0 (resolved in 180ms)
 Updated upkg.toml and upkg.lock`,
       },

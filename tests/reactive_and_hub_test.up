@@ -2,7 +2,7 @@
 
 import file
 import os
-import { AutogradEngine, HfRepoSpec, KaggleModelSpec, MetricStream, ReactiveTrainer, StateDict, WatchScalar, deviceCpu, hfDefaultCacheDir, hfDefaultEndpoint, hfOpenWeightPresets, hfResolveUrl, hfSanitizeRepoId, hfShellQuote, kaggleDefaultCacheDir, kaggleOpenWeightPresets, kaggleResolveCredentials, mlIsNonFinite, parseKaggleHandle, supportedHubProviders, watchScalar } from mod
+import { AutogradEngine, HfRepoSpec, KaggleModelSpec, MetricStream, ReactiveTrainer, StateDict, WatchScalar, deviceCpu, hfDefaultCacheDir, hfDefaultEndpoint, hfOpenWeightPresets, hfResolveUrl, hfSanitizeRepoId, kaggleDefaultCacheDir, kaggleOpenWeightPresets, kaggleResolveCredentials, mlIsNonFinite, parseKaggleHandle, supportedHubProviders, watchScalar } from mod
 
 test "reactive: MetricStream filter, map, ema, windowMean, takeEvery, anomalies, onNaN, collect" {
     assertFalse(mlIsNonFinite(0.0))
@@ -107,7 +107,6 @@ test "hub: providers, HuggingFace & Kaggle specs, URLs, presets, and credential 
         hfResolveUrl("Qwen/Qwen2.5-0.5B-Instruct", "config.json", "main", "https://huggingface.co/"),
         "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/resolve/main/config.json"
     )
-    assertTrue(len(hfShellQuote("hello'world")) > 4)
     hfSpec = HfRepoSpec("google/gemma-3-1b-it", "main", "/tmp/hf_cache_test", "tok123", "https://huggingface.co")
     assertEq(hfSpec.repoId, "google/gemma-3-1b-it")
     assertTrue(hfSpec.snapshotDir().contains("google--gemma-3-1b-it"))
