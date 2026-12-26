@@ -1,5 +1,6 @@
 # up.ml: Model artifact registry, model cards, integrity manifests, and self-contained interactive HTML web training reports
 
+import encoding
 import file
 import json
 import math
@@ -183,7 +184,7 @@ class ModelArtifact {
 ## @param s Raw text string.
 ## @return HTML-escaped string.
 func htmlEscape(s: str) -> str {
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    return encoding.htmlEscape(s)
 }
 
 ## Format a float compactly to 4 decimal places for web report cards and tooltips.

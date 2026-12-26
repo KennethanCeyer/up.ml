@@ -6,161 +6,163 @@ import os
 
 var gMlNativeProbeMode: int = 0
 
-## External native version probe symbol.
-@c.extern(lib = "up_ml_native", sym = "upml_native_version")
-func extUpmlNativeVersion() -> int32
+@c.extern(lib = "up_ml_native") {
+    ## External native version probe symbol.
+    @c.extern(sym = "upml_native_version")
+    func extUpmlNativeVersion() -> int32
 
-## External hardware accelerator kind query (0 = CPU SIMD, 1 = NVIDIA CUDA/cuBLAS, 2 = Apple Accelerate AMX + Metal/MPS).
-@c.extern(lib = "up_ml_native", sym = "upml_accel_kind")
-func extUpmlAccelKind() -> int32
+    ## External hardware accelerator kind query (0 = CPU SIMD, 1 = NVIDIA CUDA/cuBLAS, 2 = Apple Accelerate AMX + Metal/MPS).
+    @c.extern(sym = "upml_accel_kind")
+    func extUpmlAccelKind() -> int32
 
-## External runtime probe returning 1 when NVIDIA CUDA/cuBLAS is initialized and active.
-@c.extern(lib = "up_ml_native", sym = "upml_accel_cuda_available")
-func extUpmlAccelCudaAvailable() -> int32
+    ## External runtime probe returning 1 when NVIDIA CUDA/cuBLAS is initialized and active.
+    @c.extern(sym = "upml_accel_cuda_available")
+    func extUpmlAccelCudaAvailable() -> int32
 
-## External runtime probe returning 1 when Apple Metal/MPS and Accelerate AMX are active.
-@c.extern(lib = "up_ml_native", sym = "upml_accel_mps_available")
-func extUpmlAccelMpsAvailable() -> int32
+    ## External runtime probe returning 1 when Apple Metal/MPS and Accelerate AMX are active.
+    @c.extern(sym = "upml_accel_mps_available")
+    func extUpmlAccelMpsAvailable() -> int32
 
-## External hardware accelerator name writer returning string byte length.
-@c.extern(lib = "up_ml_native", sym = "upml_accel_name")
-func extUpmlAccelName(buf: Ptr, cap: int32) -> int32
+    ## External hardware accelerator name writer returning string byte length.
+    @c.extern(sym = "upml_accel_name")
+    func extUpmlAccelName(buf: Ptr, cap: int32) -> int32
 
-## External counter of GEMM/Conv2D/MHA dispatches executed on a hardware accelerator.
-@c.extern(lib = "up_ml_native", sym = "upml_accel_dispatch_count")
-func extUpmlAccelDispatchCount() -> int64
+    ## External counter of GEMM/Conv2D/MHA dispatches executed on a hardware accelerator.
+    @c.extern(sym = "upml_accel_dispatch_count")
+    func extUpmlAccelDispatchCount() -> int64
 
-## External reset routine for hardware accelerator dispatch telemetry.
-@c.extern(lib = "up_ml_native", sym = "upml_accel_reset_stats")
-func extUpmlAccelResetStats() -> nil
+    ## External reset routine for hardware accelerator dispatch telemetry.
+    @c.extern(sym = "upml_accel_reset_stats")
+    func extUpmlAccelResetStats() -> nil
 
-## External runtime setter for the minimum m*n*k work threshold before CUDA GPU offload.
-@c.extern(lib = "up_ml_native", sym = "upml_accel_set_gpu_threshold")
-func extUpmlAccelSetGpuThreshold(threshold: int64) -> nil
+    ## External runtime setter for the minimum m*n*k work threshold before CUDA GPU offload.
+    @c.extern(sym = "upml_accel_set_gpu_threshold")
+    func extUpmlAccelSetGpuThreshold(threshold: int64) -> nil
 
-## External native im2col + accelerated GEMM 2D convolution kernel for float64 tensors.
-@c.extern(lib = "up_ml_native", sym = "upml_conv2d_f64")
-func extUpmlConv2dF64(batch: int32, cin: int32, h: int32, w: int32, cout: int32, kh: int32, kw: int32, stride: int32, pad: int32, inp: Ptr, weight: Ptr, out: Ptr) -> nil
+    ## External native im2col + accelerated GEMM 2D convolution kernel for float64 tensors.
+    @c.extern(sym = "upml_conv2d_f64")
+    func extUpmlConv2dF64(batch: int32, cin: int32, h: int32, w: int32, cout: int32, kh: int32, kw: int32, stride: int32, pad: int32, inp: Ptr, weight: Ptr, out: Ptr) -> nil
 
-## External native zero-fill routine for contiguous float64 buffers.
-@c.extern(lib = "up_ml_native", sym = "upml_zero_f64")
-func extUpmlZeroF64(n: int64, dst: Ptr) -> nil
+    ## External native zero-fill routine for contiguous float64 buffers.
+    @c.extern(sym = "upml_zero_f64")
+    func extUpmlZeroF64(n: int64, dst: Ptr) -> nil
 
-## External native cache-blocked GEMM C = alpha * op(A) @ op(B) + beta * C.
-@c.extern(lib = "up_ml_native", sym = "upml_gemm_f64")
-func extUpmlGemmF64(m: int32, n: int32, k: int32, transA: int32, transB: int32, alpha: float64, beta: float64, a: Ptr, b: Ptr, cBuf: Ptr) -> nil
+    ## External native cache-blocked GEMM C = alpha * op(A) @ op(B) + beta * C.
+    @c.extern(sym = "upml_gemm_f64")
+    func extUpmlGemmF64(m: int32, n: int32, k: int32, transA: int32, transB: int32, alpha: float64, beta: float64, a: Ptr, b: Ptr, cBuf: Ptr) -> nil
 
-## External native fused affine projection plus optional bias and activation.
-@c.extern(lib = "up_ml_native", sym = "upml_linear_bias_act_f64")
-func extUpmlLinearBiasActF64(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, bias: Ptr, hasBias: int32, actTag: int32, out: Ptr) -> nil
+    ## External native fused affine projection plus optional bias and activation.
+    @c.extern(sym = "upml_linear_bias_act_f64")
+    func extUpmlLinearBiasActF64(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, bias: Ptr, hasBias: int32, actTag: int32, out: Ptr) -> nil
 
-## External native fused linear/matmul backward kernel (dBias, dX, dW).
-@c.extern(lib = "up_ml_native", sym = "upml_linear_bwd_f64")
-func extUpmlLinearBwdF64(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, dOut: Ptr, needBias: int32, dBias: Ptr, needDx: int32, dX: Ptr, needDw: int32, dW: Ptr) -> nil
+    ## External native fused linear/matmul backward kernel (dBias, dX, dW).
+    @c.extern(sym = "upml_linear_bwd_f64")
+    func extUpmlLinearBwdF64(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, dOut: Ptr, needBias: int32, dBias: Ptr, needDx: int32, dX: Ptr, needDw: int32, dW: Ptr) -> nil
 
-## External native vectorized Padé GELU activation.
-@c.extern(lib = "up_ml_native", sym = "upml_gelu_f64")
-func extUpmlGeluF64(n: int64, x: Ptr, out: Ptr) -> nil
+    ## External native vectorized Padé GELU activation.
+    @c.extern(sym = "upml_gelu_f64")
+    func extUpmlGeluF64(n: int64, x: Ptr, out: Ptr) -> nil
 
-## External native vectorized ReLU forward pass.
-@c.extern(lib = "up_ml_native", sym = "upml_relu_fwd_f64")
-func extUpmlReluFwdF64(n: int64, x: Ptr, out: Ptr) -> nil
+    ## External native vectorized ReLU forward pass.
+    @c.extern(sym = "upml_relu_fwd_f64")
+    func extUpmlReluFwdF64(n: int64, x: Ptr, out: Ptr) -> nil
 
-## External native vectorized ReLU backward accumulation.
-@c.extern(lib = "up_ml_native", sym = "upml_relu_bwd_f64")
-func extUpmlReluBwdF64(n: int64, x: Ptr, dOut: Ptr, dIn: Ptr) -> nil
+    ## External native vectorized ReLU backward accumulation.
+    @c.extern(sym = "upml_relu_bwd_f64")
+    func extUpmlReluBwdF64(n: int64, x: Ptr, dOut: Ptr, dIn: Ptr) -> nil
 
-## External native vectorized MSE loss forward pass.
-@c.extern(lib = "up_ml_native", sym = "upml_mse_fwd_f64")
-func extUpmlMseFwdF64(n: int64, pred: Ptr, tgt: Ptr) -> float64
+    ## External native vectorized MSE loss forward pass.
+    @c.extern(sym = "upml_mse_fwd_f64")
+    func extUpmlMseFwdF64(n: int64, pred: Ptr, tgt: Ptr) -> float64
 
-## External native vectorized MSE loss backward gradient accumulation.
-@c.extern(lib = "up_ml_native", sym = "upml_mse_bwd_f64")
-func extUpmlMseBwdF64(n: int64, pred: Ptr, tgt: Ptr, scale: float64, dPred: Ptr) -> nil
+    ## External native vectorized MSE loss backward gradient accumulation.
+    @c.extern(sym = "upml_mse_bwd_f64")
+    func extUpmlMseBwdF64(n: int64, pred: Ptr, tgt: Ptr, scale: float64, dPred: Ptr) -> nil
 
-## External native 2D row-broadcast bias addition.
-@c.extern(lib = "up_ml_native", sym = "upml_add_bias_2d_f64")
-func extUpmlAddBias2dF64(m: int32, n: int32, x: Ptr, bias: Ptr, out: Ptr) -> nil
+    ## External native 2D row-broadcast bias addition.
+    @c.extern(sym = "upml_add_bias_2d_f64")
+    func extUpmlAddBias2dF64(m: int32, n: int32, x: Ptr, bias: Ptr, out: Ptr) -> nil
 
-## External native fused residual addition and LayerNorm.
-@c.extern(lib = "up_ml_native", sym = "upml_residual_layernorm_f64")
-func extUpmlResidualLayerNormF64(rows: int32, cols: int32, x: Ptr, res: Ptr, gamma: Ptr, beta: Ptr, eps: float64, out: Ptr) -> nil
+    ## External native fused residual addition and LayerNorm.
+    @c.extern(sym = "upml_residual_layernorm_f64")
+    func extUpmlResidualLayerNormF64(rows: int32, cols: int32, x: Ptr, res: Ptr, gamma: Ptr, beta: Ptr, eps: float64, out: Ptr) -> nil
 
-## External native vectorized RMSNorm.
-@c.extern(lib = "up_ml_native", sym = "upml_rmsnorm_f64")
-func extUpmlRmsNormF64(rows: int32, cols: int32, x: Ptr, weight: Ptr, eps: float64, out: Ptr) -> nil
+    ## External native vectorized RMSNorm.
+    @c.extern(sym = "upml_rmsnorm_f64")
+    func extUpmlRmsNormF64(rows: int32, cols: int32, x: Ptr, weight: Ptr, eps: float64, out: Ptr) -> nil
 
-## External native Flash-style tiled causal/full Multi-Head Attention over head range [h0, h1).
-@c.extern(lib = "up_ml_native", sym = "upml_mha_heads_f64")
-func extUpmlMhaHeadsF64(seqLen: int32, dModel: int32, headDim: int32, h0: int32, h1: int32, causal: int32, q: Ptr, k: Ptr, v: Ptr, out: Ptr) -> nil
+    ## External native Flash-style tiled causal/full Multi-Head Attention over head range [h0, h1).
+    @c.extern(sym = "upml_mha_heads_f64")
+    func extUpmlMhaHeadsF64(seqLen: int32, dModel: int32, headDim: int32, h0: int32, h1: int32, causal: int32, q: Ptr, k: Ptr, v: Ptr, out: Ptr) -> nil
 
-## External native 1-byte INT8 quantized GEMV kernel.
-@c.extern(lib = "up_ml_native", sym = "upml_int8_gemv_f64")
-func extUpmlInt8GemvF64(outDim: int32, inDim: int32, qBytes: Ptr, scales: Ptr, x: Ptr, out: Ptr) -> nil
+    ## External native 1-byte INT8 quantized GEMV kernel.
+    @c.extern(sym = "upml_int8_gemv_f64")
+    func extUpmlInt8GemvF64(outDim: int32, inDim: int32, qBytes: Ptr, scales: Ptr, x: Ptr, out: Ptr) -> nil
 
-## External native fused bias-corrected AdamW parameter sweep with compact FP32 moments.
-@c.extern(lib = "up_ml_native", sym = "upml_adamw_step_f64_m32")
-func extUpmlAdamwStepF64M32(n: int64, p: Ptr, g: Ptr, m: Ptr, v: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil
+    ## External native fused bias-corrected AdamW parameter sweep with compact FP32 moments.
+    @c.extern(sym = "upml_adamw_step_f64_m32")
+    func extUpmlAdamwStepF64M32(n: int64, p: Ptr, g: Ptr, m: Ptr, v: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil
 
-## External native 2x-unrolled L2-resident AdamW parameter sweep with interleaved FP32 (m, v) tile buffer.
-@c.extern(lib = "up_ml_native", sym = "upml_adamw_step_f64_mv32")
-func extUpmlAdamwStepF64Mv32(n: int64, p: Ptr, g: Ptr, mv: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil
+    ## External native 2x-unrolled L2-resident AdamW parameter sweep with interleaved FP32 (m, v) tile buffer.
+    @c.extern(sym = "upml_adamw_step_f64_mv32")
+    func extUpmlAdamwStepF64Mv32(n: int64, p: Ptr, g: Ptr, mv: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil
 
-## External native fused SGD parameter update with momentum and weight decay.
-@c.extern(lib = "up_ml_native", sym = "upml_sgd_step_f64")
-func extUpmlSgdStepF64(n: int64, p: Ptr, g: Ptr, vel: Ptr, lr: float64, momentum: float64, weightDecay: float64) -> nil
+    ## External native fused SGD parameter update with momentum and weight decay.
+    @c.extern(sym = "upml_sgd_step_f64")
+    func extUpmlSgdStepF64(n: int64, p: Ptr, g: Ptr, vel: Ptr, lr: float64, momentum: float64, weightDecay: float64) -> nil
 
-## External native zero-fill routine for contiguous float32 buffers.
-@c.extern(lib = "up_ml_native", sym = "upml_zero_f32")
-func extUpmlZeroF32(n: int64, dst: Ptr) -> nil
+    ## External native zero-fill routine for contiguous float32 buffers.
+    @c.extern(sym = "upml_zero_f32")
+    func extUpmlZeroF32(n: int64, dst: Ptr) -> nil
 
-## External native vectorized float64-to-float32 buffer conversion.
-@c.extern(lib = "up_ml_native", sym = "upml_f64_to_f32")
-func extUpmlF64ToF32(n: int64, src: Ptr, dst: Ptr) -> nil
+    ## External native vectorized float64-to-float32 buffer conversion.
+    @c.extern(sym = "upml_f64_to_f32")
+    func extUpmlF64ToF32(n: int64, src: Ptr, dst: Ptr) -> nil
 
-## External native vectorized float32-to-float64 buffer conversion.
-@c.extern(lib = "up_ml_native", sym = "upml_f32_to_f64")
-func extUpmlF32ToF64(n: int64, src: Ptr, dst: Ptr) -> nil
+    ## External native vectorized float32-to-float64 buffer conversion.
+    @c.extern(sym = "upml_f32_to_f64")
+    func extUpmlF32ToF64(n: int64, src: Ptr, dst: Ptr) -> nil
 
-## External native vectorized FP64-accumulated sum over a contiguous float32 buffer.
-@c.extern(lib = "up_ml_native", sym = "upml_sum_f32")
-func extUpmlSumF32(n: int64, src: Ptr) -> float64
+    ## External native vectorized FP64-accumulated sum over a contiguous float32 buffer.
+    @c.extern(sym = "upml_sum_f32")
+    func extUpmlSumF32(n: int64, src: Ptr) -> float64
 
-## External native single-element float32 read helper.
-@c.extern(lib = "up_ml_native", sym = "upml_read_f32_elem")
-func extUpmlReadF32Elem(src: Ptr, idx: int64) -> float64
+    ## External native single-element float32 read helper.
+    @c.extern(sym = "upml_read_f32_elem")
+    func extUpmlReadF32Elem(src: Ptr, idx: int64) -> float64
 
-## External native single-element float32 write helper.
-@c.extern(lib = "up_ml_native", sym = "upml_write_f32_elem")
-func extUpmlWriteF32Elem(dst: Ptr, idx: int64, val: float64) -> nil
+    ## External native single-element float32 write helper.
+    @c.extern(sym = "upml_write_f32_elem")
+    func extUpmlWriteF32Elem(dst: Ptr, idx: int64, val: float64) -> nil
 
-## External native direct FP32 fused linear + bias + activation kernel.
-@c.extern(lib = "up_ml_native", sym = "upml_linear_bias_act_f32")
-func extUpmlLinearBiasActF32(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, bias: Ptr, hasBias: int32, actTag: int32, out: Ptr) -> nil
+    ## External native direct FP32 fused linear + bias + activation kernel.
+    @c.extern(sym = "upml_linear_bias_act_f32")
+    func extUpmlLinearBiasActF32(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, bias: Ptr, hasBias: int32, actTag: int32, out: Ptr) -> nil
 
-## External native direct FP32 linear backward kernel (dBias, dX, dW).
-@c.extern(lib = "up_ml_native", sym = "upml_linear_bwd_f32")
-func extUpmlLinearBwdF32(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, dOut: Ptr, needBias: int32, dBias: Ptr, needDx: int32, dX: Ptr, needDw: int32, dW: Ptr) -> nil
+    ## External native direct FP32 linear backward kernel (dBias, dX, dW).
+    @c.extern(sym = "upml_linear_bwd_f32")
+    func extUpmlLinearBwdF32(m: int32, n: int32, k: int32, x: Ptr, w: Ptr, dOut: Ptr, needBias: int32, dBias: Ptr, needDx: int32, dX: Ptr, needDw: int32, dW: Ptr) -> nil
 
-## External native direct FP32 ReLU forward kernel.
-@c.extern(lib = "up_ml_native", sym = "upml_relu_fwd_f32")
-func extUpmlReluFwdF32(n: int64, x: Ptr, out: Ptr) -> nil
+    ## External native direct FP32 ReLU forward kernel.
+    @c.extern(sym = "upml_relu_fwd_f32")
+    func extUpmlReluFwdF32(n: int64, x: Ptr, out: Ptr) -> nil
 
-## External native direct FP32 ReLU backward kernel with overwrite mode.
-@c.extern(lib = "up_ml_native", sym = "upml_relu_bwd_f32")
-func extUpmlReluBwdF32(n: int64, x: Ptr, dOut: Ptr, dIn: Ptr, overwrite: int32) -> nil
+    ## External native direct FP32 ReLU backward kernel with overwrite mode.
+    @c.extern(sym = "upml_relu_bwd_f32")
+    func extUpmlReluBwdF32(n: int64, x: Ptr, dOut: Ptr, dIn: Ptr, overwrite: int32) -> nil
 
-## External native direct FP32 MSE loss forward kernel.
-@c.extern(lib = "up_ml_native", sym = "upml_mse_fwd_f32")
-func extUpmlMseFwdF32(n: int64, pred: Ptr, tgt: Ptr) -> float64
+    ## External native direct FP32 MSE loss forward kernel.
+    @c.extern(sym = "upml_mse_fwd_f32")
+    func extUpmlMseFwdF32(n: int64, pred: Ptr, tgt: Ptr) -> float64
 
-## External native direct FP32 MSE loss backward kernel with overwrite mode.
-@c.extern(lib = "up_ml_native", sym = "upml_mse_bwd_f32")
-func extUpmlMseBwdF32(n: int64, pred: Ptr, tgt: Ptr, scale: float64, dPred: Ptr, overwrite: int32) -> nil
+    ## External native direct FP32 MSE loss backward kernel with overwrite mode.
+    @c.extern(sym = "upml_mse_bwd_f32")
+    func extUpmlMseBwdF32(n: int64, pred: Ptr, tgt: Ptr, scale: float64, dPred: Ptr, overwrite: int32) -> nil
 
-## External native direct FP32 L2-resident bias-corrected AdamW parameter sweep.
-@c.extern(lib = "up_ml_native", sym = "upml_adamw_step_f32")
-func extUpmlAdamwStepF32(n: int64, p: Ptr, g: Ptr, mv: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil
+    ## External native direct FP32 L2-resident bias-corrected AdamW parameter sweep.
+    @c.extern(sym = "upml_adamw_step_f32")
+    func extUpmlAdamwStepF32(n: int64, p: Ptr, g: Ptr, mv: Ptr, b1: float64, om1: float64, b2: float64, om2: float64, effStep: float64, effEps: float64, decay: float64) -> nil
+}
 
 ## Probe and cache availability of the optional native C/SIMD kernel library at runtime.
 ##
