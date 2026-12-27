@@ -1,11 +1,12 @@
 # up.ml.hub.kaggle: External Kaggle Models Hub resolver, credential loader, archive extractor, and LLM loader
 
+import bytes
+import compress
 import encoding
 import file
 import http
 import os
 import json
-import process
 import Device from device
 import CompactLlmModel, loadCompactLlm from llm
 import HfTokenizer, loadHfTokenizer from weights
@@ -69,7 +70,12 @@ class KaggleModelSpec {
     ## Build the Kaggle Models REST API archive download URL.
     ## @return HTTPS endpoint URL for downloading this model archive.
     func downloadUrl() -> str {
-        return "https://www.kaggle.com/api/v1/models/" + this.owner + "/" + this.modelSlug + "/" + this.framework + "/" + this.variation + "/" + str(this.version) + "/download"
+        ep = os.env("UP_ML_KAGGLE_ENDPOINT").trim()
+        if ep == "" { ep = "https://www.kaggle.com" }
+        while len(ep) > 0 && ep.endsWith("/") {
+            ep = ep.readN(0, len(ep) - 1).toStr()
+        }
+        return ep + "/api/v1/models/" + this.owner + "/" + this.modelSlug + "/" + this.framework + "/" + this.variation + "/" + str(this.version) + "/download"
     }
 }
 
@@ -182,14 +188,63 @@ func kaggleDownloadModel(spec: KaggleModelSpec, forceDownload: bool = false) -> 
         if file.exists(archive) { file.remove(archive) }
         throw Error("kaggleDownloadModel: failed to download " + url + " (HTTP " + str(status) + "). Configure KAGGLE_USERNAME/KAGGLE_KEY or ~/.kaggle/kaggle.json.")
     }
-    # Extract tar.gz (Kaggle Models API returns .tar.gz archives)
-    extRes = process.run(["tar", "-xzf", archive, "-C", dstDir])
-    if !extRes.ok() {
-        extRes = process.run(["unzip", "-oq", archive, "-d", dstDir])
-    }
+    # Extract tar.gz or zip archive natively using stdlib compress (zero external shellouts)
+    rawArchive = file.readBytes(archive)
     file.remove(archive)
-    if !extRes.ok() {
+    isTar = false
+    isZip = false
+    tarBytes = bytes.alloc(0)
+    entries = List<str>()
+    try {
+        tarBytes = compress.gzipDecompress(rawArchive)
+        entries = compress.tarList(tarBytes)
+        if len(entries) > 0 { isTar = true }
+    } catch _e {
+        isTar = false
+    }
+    if !isTar {
+        try {
+            entries = compress.zipList(rawArchive)
+            if len(entries) > 0 { isZip = true }
+        } catch _e {
+            isZip = false
+        }
+    }
+    if !isTar && !isZip {
         throw Error("kaggleDownloadModel: failed to extract Kaggle model archive into " + dstDir)
+    }
+    for i in range(len(entries)) {
+        rawName = entries[i]
+        rel = rawName.replace("\\", "/")
+        while rel.startsWith("./") {
+            rel = rel.readN(2, len(rel) - 2).toStr()
+        }
+        if rel == "" || rel == "." { continue }
+        if rel.startsWith("/") || rel.contains(":") {
+            throw Error("kaggleDownloadModel: unsafe archive entry path '" + rawName + "'")
+        }
+        isDir = rel.endsWith("/")
+        cleanRel = isDir ? rel.readN(0, len(rel) - 1).toStr() : rel
+        if cleanRel == "" { continue }
+        segs = cleanRel.split("/")
+        for si in range(len(segs)) {
+            if segs[si] == ".." {
+                throw Error("kaggleDownloadModel: unsafe archive entry path '" + rawName + "'")
+            }
+        }
+        if isDir {
+            file.mkdirAll(dstDir + "/" + cleanRel)
+            continue
+        }
+        if len(segs) > 1 {
+            cur = dstDir
+            for si in range(len(segs) - 1) {
+                cur = cur + "/" + segs[si]
+                file.mkdirAll(cur)
+            }
+        }
+        payload = isTar ? compress.tarExtract(tarBytes, rawName) : compress.zipExtract(rawArchive, rawName)
+        _ = file.writeBytes(dstDir + "/" + cleanRel, payload)
     }
     return dstDir
 }
