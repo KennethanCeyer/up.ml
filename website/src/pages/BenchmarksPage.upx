@@ -41,7 +41,7 @@ export func BenchmarksPage() {
                         {BENCH_SUITES.map((s) => {
                             let upRow = s.rows[0]
                             let bestPeer = null
-                            for (let i = 0; i < s.rows.length; i = i + 1) {
+                            for (let i = 0; i < s.rows.length; i += 1) {
                                 const r = s.rows[i]
                                 if r.highlight {
                                     upRow = r

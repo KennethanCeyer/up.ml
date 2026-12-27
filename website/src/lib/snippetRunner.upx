@@ -120,7 +120,7 @@ export func executePlaygroundTrainLive(task, optKind, schedKind, lrVal) {
       : eng.makeTensor([4, 1], [-0.99, -0.48, 0.48, 0.99], false)
 
     let lastLoss = 0.0
-    for (let epoch = 0; epoch < 40; epoch = epoch + 1) {
+    for (let epoch = 0; epoch < 40; epoch += 1) {
       eng.clearTape()
       opt.zeroGrad()
       const h = eng.tanhAct(fc1.forward(eng, xs))
@@ -180,7 +180,7 @@ export func executeHomeQuickstartLive() {
 
     let initLoss = 0.0
     let finalLoss = 0.0
-    for (let step = 0; step < 60; step = step + 1) {
+    for (let step = 0; step < 60; step += 1) {
       opt.zeroGrad()
       const h = fc1.forward(xs).tanh()
       const pred = fc2.forward(h).sigmoid()
@@ -257,7 +257,7 @@ func executeExampleLiveInner(t0, exampleId) {
   if (exampleId === "08_training_viz_and_progress") {
     const r = webDemoMlpXor(40, 0.08, -1.0, 1.0)
     const losses = []
-    for (let i = 7; i < Math.min(r.length, 15); i = i + 1) losses.push(r[i])
+    for (let i = 7; i < Math.min(r.length, 15); i += 1) losses.push(r[i])
     return finishResult(t0, [
       `Sparkline: ${makeSparkline(losses)}`,
       `Training Loss [min=${fmt(Math.min(...losses), 4)}, max=${fmt(Math.max(...losses), 4)}, n=${losses.length}]`,
@@ -277,7 +277,7 @@ func executeExampleLiveInner(t0, exampleId) {
     space.addInt("hid", 8, 24, 3)
     const study = HpoStudy("mlp-tpe-gp", space, true)
     const tpe = TpeSampler(space, 17, 5, 0.25, 24)
-    for (let i = 0; i < 6; i = i + 1) {
+    for (let i = 0; i < 6; i += 1) {
       const cfg = tpe.suggest(study)
       const sc = Math.abs(cfg.getFloat("lr") - 0.05) + cfg.getInt("hid") * 0.001
       study.record(cfg, sc, "completed")

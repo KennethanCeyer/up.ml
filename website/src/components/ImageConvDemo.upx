@@ -57,18 +57,18 @@ func runConv2d(srcCanvas, dstCanvas, kernelId, useRelu) {
     const dst = dctx.createImageData(SIZE, SIZE)
 
     const gray = new Float32Array(SIZE * SIZE)
-    for (let i = 0; i < SIZE * SIZE; i = i + 1) {
+    for (let i = 0; i < SIZE * SIZE; i += 1) {
         const p = i * 4
         gray[i] = 0.299 * src.data[p] + 0.587 * src.data[p + 1] + 0.114 * src.data[p + 2]
     }
 
     let spec = KERNELS[0]
-    for (let i = 0; i < KERNELS.length; i = i + 1) {
+    for (let i = 0; i < KERNELS.length; i += 1) {
         if KERNELS[i].id === kernelId { spec = KERNELS[i]; break }
     }
 
-    for (let y = 1; y < SIZE - 1; y = y + 1) {
-        for (let x = 1; x < SIZE - 1; x = x + 1) {
+    for (let y = 1; y < SIZE - 1; y += 1) {
+        for (let x = 1; x < SIZE - 1; x += 1) {
             let v = 0
             if spec.type === "sobel" {
                 const gx =
@@ -83,10 +83,10 @@ func runConv2d(srcCanvas, dstCanvas, kernelId, useRelu) {
                 const k = spec.k
                 let sum = 0
                 let ki = 0
-                for (let dy = -1; dy <= 1; dy = dy + 1) {
-                    for (let dx = -1; dx <= 1; dx = dx + 1) {
+                for (let dy = -1; dy <= 1; dy += 1) {
+                    for (let dx = -1; dx <= 1; dx += 1) {
                         sum = sum + gray[(y + dy) * SIZE + (x + dx)] * k[ki]
-                        ki = ki + 1
+                        ki += 1
                     }
                 }
                 v = sum * spec.scale + (spec.bias || 0)

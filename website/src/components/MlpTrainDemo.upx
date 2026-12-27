@@ -7,7 +7,7 @@ const H_DIM = 10
 func makeDataset(kind) {
     if kind === "circle" {
         const pts = []
-        for (let i = 0; i < 12; i = i + 1) {
+        for (let i = 0; i < 12; i += 1) {
             const a = (i / 12) * Math.PI * 2
             pts.push({ x: Math.cos(a) * 0.32, y: Math.sin(a) * 0.32, c: 1 })
             pts.push({ x: Math.cos(a) * 0.74, y: Math.sin(a) * 0.74, c: 0 })
@@ -39,8 +39,8 @@ func initModel() {
     const w1 = []
     const b1 = []
     const w2 = []
-    for (let i = 0; i < 2 * H_DIM; i = i + 1) { w1.push((rnd() - 0.5) * 1.6) }
-    for (let j = 0; j < H_DIM; j = j + 1) {
+    for (let i = 0; i < 2 * H_DIM; i += 1) { w1.push((rnd() - 0.5) * 1.6) }
+    for (let j = 0; j < H_DIM; j += 1) {
         b1.push((rnd() - 0.5) * 0.3)
         w2.push((rnd() - 0.5) * 1.4)
     }
@@ -51,30 +51,30 @@ func trainSteps(model, pts, steps) {
     const n = pts.length
     if n === 0 { return }
     const lr = 0.25
-    for (let s = 0; s < steps; s = s + 1) {
+    for (let s = 0; s < steps; s += 1) {
         const gw1 = new Float32Array(2 * H_DIM)
         const gb1 = new Float32Array(H_DIM)
         const gw2 = new Float32Array(H_DIM)
         let gb2 = 0
         let loss = 0
         let ok = 0
-        for (let i = 0; i < n; i = i + 1) {
+        for (let i = 0; i < n; i += 1) {
             const pt = pts[i]
             const h = new Float32Array(H_DIM)
             let z = model.b2
-            for (let j = 0; j < H_DIM; j = j + 1) {
+            for (let j = 0; j < H_DIM; j += 1) {
                 h[j] = Math.tanh(pt.x * model.w1[j] + pt.y * model.w1[H_DIM + j] + model.b1[j])
                 z = z + h[j] * model.w2[j]
             }
             const p = 1 / (1 + Math.exp(-z))
             const pred = p >= 0.5 ? 1 : 0
-            if pred === pt.c { ok = ok + 1 }
+            if pred === pt.c { ok += 1 }
             const term1 = pt.c * Math.log(Math.max(p, 1e-6))
             const term0 = (1 - pt.c) * Math.log(Math.max(1 - p, 1e-6))
             loss = loss - term1 - term0
             const dz = (p - pt.c) / n
             gb2 = gb2 + dz
-            for (let j = 0; j < H_DIM; j = j + 1) {
+            for (let j = 0; j < H_DIM; j += 1) {
                 gw2[j] = gw2[j] + dz * h[j]
                 const dh = dz * model.w2[j] * (1 - h[j] * h[j])
                 gb1[j] = gb1[j] + dh
@@ -82,8 +82,8 @@ func trainSteps(model, pts, steps) {
                 gw1[H_DIM + j] = gw1[H_DIM + j] + dh * pt.y
             }
         }
-        for (let i = 0; i < 2 * H_DIM; i = i + 1) { model.w1[i] = model.w1[i] - lr * gw1[i] }
-        for (let j = 0; j < H_DIM; j = j + 1) {
+        for (let i = 0; i < 2 * H_DIM; i += 1) { model.w1[i] = model.w1[i] - lr * gw1[i] }
+        for (let j = 0; j < H_DIM; j += 1) {
             model.b1[j] = model.b1[j] - lr * gb1[j]
             model.w2[j] = model.w2[j] - lr * gw2[j]
         }
@@ -113,12 +113,12 @@ export func MlpTrainDemo({ theme }) {
         const cells = 36
         const cw = SIZE / cells
 
-        for (let iy = 0; iy < cells; iy = iy + 1) {
+        for (let iy = 0; iy < cells; iy += 1) {
             const ny = 1 - ((iy + 0.5) / cells) * 2
-            for (let ix = 0; ix < cells; ix = ix + 1) {
+            for (let ix = 0; ix < cells; ix += 1) {
                 const nx = ((ix + 0.5) / cells) * 2 - 1
                 let z = m.b2
-                for (let j = 0; j < H_DIM; j = j + 1) {
+                for (let j = 0; j < H_DIM; j += 1) {
                     z = z + Math.tanh(nx * m.w1[j] + ny * m.w1[H_DIM + j] + m.b1[j]) * m.w2[j]
                 }
                 const prob = 1 / (1 + Math.exp(-z))
@@ -134,7 +134,7 @@ export func MlpTrainDemo({ theme }) {
 
         const ink = isDark ? "rgb(255,255,255)" : "rgb(16,18,22)"
         const bg = isDark ? "rgb(10,10,10)" : "rgb(255,255,255)"
-        for (let i = 0; i < pts.length; i = i + 1) {
+        for (let i = 0; i < pts.length; i += 1) {
             const pt = pts[i]
             const px = (pt.x + 1) * 0.5 * SIZE
             const py = (1 - pt.y) * 0.5 * SIZE

@@ -14,7 +14,7 @@ export func GraphFormatVisualizer() {
     const [activeFmt, setActiveFmt] = useState("int4")
 
     let selected = FORMAT_MODES[0]
-    for (let i = 0; i < FORMAT_MODES.length; i = i + 1) {
+    for (let i = 0; i < FORMAT_MODES.length; i += 1) {
         if FORMAT_MODES[i].id === activeFmt {
             selected = FORMAT_MODES[i]
             break

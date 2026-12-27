@@ -25,7 +25,7 @@ export func DocsPage({ slug, navigate, theme }) {
   const resolvedSlug = resolveDocSlug(slug)
   let chapter = DOC_CHAPTERS[0]
   let curIdx = 0
-  for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
+  for (let i = 0; i < DOC_CHAPTERS.length; i += 1) {
     if (DOC_CHAPTERS[i].slug === resolvedSlug) {
       chapter = DOC_CHAPTERS[i]
       curIdx = i
@@ -45,7 +45,7 @@ export func DocsPage({ slug, navigate, theme }) {
     let initialActive = firstSectionId
     const hashId = window.location && window.location.hash ? window.location.hash.slice(1) : ""
     if (hashId) {
-      for (let i = 0; i < sections.length; i = i + 1) {
+      for (let i = 0; i < sections.length; i += 1) {
         if (sections[i].id === hashId) {
           initialActive = hashId
           break
@@ -57,7 +57,7 @@ export func DocsPage({ slug, navigate, theme }) {
 
     const onScroll = () => {
       let current = sections[0].id
-      for (let i = 0; i < sections.length; i = i + 1) {
+      for (let i = 0; i < sections.length; i += 1) {
         const el = document.getElementById(sections[i].id)
         if (el && el.getBoundingClientRect && el.getBoundingClientRect().top <= 140) {
           current = sections[i].id
@@ -116,7 +116,7 @@ export func DocsPage({ slug, navigate, theme }) {
       if (String(ch.description || "").toLowerCase().indexOf(q) >= 0) return true
       if (String(ch.group || "").toLowerCase().indexOf(q) >= 0) return true
       const secs = ch.sections || []
-      for (let i = 0; i < secs.length; i = i + 1) {
+      for (let i = 0; i < secs.length; i += 1) {
         if (String(secs[i].heading || "").toLowerCase().indexOf(q) >= 0) return true
       }
       return false
@@ -125,7 +125,7 @@ export func DocsPage({ slug, navigate, theme }) {
 
   const chapterMap = useMemo(() => {
     const m = {}
-    for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
+    for (let i = 0; i < DOC_CHAPTERS.length; i += 1) {
       m[DOC_CHAPTERS[i].slug] = DOC_CHAPTERS[i]
     }
     return m

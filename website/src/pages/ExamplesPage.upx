@@ -34,7 +34,7 @@ export func ExamplesPage({ theme, navigate }) {
     }, [navigate])
 
     const categories = ["all"]
-    for (let i = 0; i < SHOWCASE_EXAMPLES.length; i = i + 1) {
+    for (let i = 0; i < SHOWCASE_EXAMPLES.length; i += 1) {
         const c = SHOWCASE_EXAMPLES[i].category
         if categories.indexOf(c) < 0 { categories.push(c) }
     }

@@ -25,7 +25,7 @@ const EPOCHS = [
 
 func buildPoints(count, key) {
     let pts = ""
-    for (let i = 0; i < count; i = i + 1) {
+    for (let i = 0; i < count; i += 1) {
         const x = 44 + (i / 19) * 510
         const v = EPOCHS[i][key]
         const y = 162 - (v / 0.85) * 134
