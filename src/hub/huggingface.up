@@ -1,9 +1,9 @@
 # up.ml.hub.huggingface: External HuggingFace Hub resolver, cache manager, and open-weight LLM loader
 
 import file
+import http
 import os
 import json
-import process
 import Device from device
 import CompactLlmModel, loadCompactLlm from llm
 import HfTokenizer, loadHfTokenizer from weights
@@ -163,18 +163,14 @@ func hfDownloadFile(spec: HfRepoSpec, filename: str, forceDownload: bool = false
     }
     url = spec.fileUrl(filename)
     tmp = dst + ".part"
-    argv = ["curl", "-fsSL", "--retry", "3", "--connect-timeout", "20"]
+    headers = Map<str, str>()
     if spec.token != "" {
-        argv.push("-H")
-        argv.push("Authorization: Bearer " + spec.token)
+        headers["Authorization"] = "Bearer " + spec.token
     }
-    argv.push("-o")
-    argv.push(tmp)
-    argv.push(url)
-    res = process.run(argv)
-    if !res.ok() || !file.exists(tmp) {
+    status = http.downloadFile(url, tmp, headers)
+    if status < 200 || status >= 300 || !file.exists(tmp) {
         if file.exists(tmp) { file.remove(tmp) }
-        throw Error("hfDownloadFile: failed to download " + url + " (exit " + str(res.code()) + "). Set HF_TOKEN for gated repos.")
+        throw Error("hfDownloadFile: failed to download " + url + " (HTTP " + str(status) + "). Set HF_TOKEN for gated repos.")
     }
     raw = file.readBytesRange(tmp, 0, 1)
     if raw.len() == 0 {

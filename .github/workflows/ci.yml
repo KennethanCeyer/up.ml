@@ -40,47 +40,39 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: KennethanCeyer/up
-          ref: v0.5.5
+          ref: v0.5.7
           path: up
 
-      - name: Install standalone up v0.5.5 toolchain (Unix)
+      - name: Install standalone up v0.5.7 toolchain (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.5/install.sh | UP_VERSION=v0.5.5 sh
+          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.7/install.sh | UP_VERSION=v0.5.7 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "UP_NO_AUTO_DISPATCH=1" >> "$GITHUB_ENV"
           export PATH="$HOME/.local/bin:$PATH"
           export UP_NO_AUTO_DISPATCH=1
           VER_OUT="$(up version --verbose)"
           echo "$VER_OUT"
-          echo "$VER_OUT" | grep -q "up 0.5.5"
+          echo "$VER_OUT" | grep -q "up 0.5.7"
           if echo "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
             echo "UP_TEST_BACKEND=embedded" >> "$GITHUB_ENV"
-          elif [ "${RUNNER_OS}" = "macOS" ]; then
-            echo "macOS up uses driver (zig cc) backend; installing Zig 0.13.0 for macOS arm64"
-            mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-            curl -fsSL "https://ziglang.org/download/0.13.0/zig-macos-aarch64-0.13.0.tar.xz" \
-              | tar -xJ -C "$HOME/.local/opt"
-            ln -sf "$HOME/.local/opt/zig-macos-aarch64-0.13.0/zig" "$HOME/.local/bin/zig"
-            "$HOME/.local/bin/zig" version
-            echo "UP_TEST_BACKEND=driver" >> "$GITHUB_ENV"
           else
-            echo "Expected embedded libLLVM 18 backend on Linux" >&2
+            echo "Expected embedded libLLVM 18 backend" >&2
             exit 1
           fi
 
-      - name: Install standalone up v0.5.5 toolchain (Windows, zero Zig required)
+      - name: Install standalone up v0.5.7 toolchain (Windows, zero Zig required)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UP_VERSION: "v0.5.5"
+          UP_VERSION: "v0.5.7"
         run: |
           $ErrorActionPreference = "Stop"
           $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.5/install.ps1" -OutFile $Script -UseBasicParsing
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.7/install.ps1" -OutFile $Script -UseBasicParsing
           pwsh -NoProfile -File $Script
           $UpBinDir = Join-Path $env:LOCALAPPDATA "up\bin"
           Add-Content -Path $env:GITHUB_PATH -Value $UpBinDir
@@ -88,8 +80,8 @@ jobs:
           $env:UP_NO_AUTO_DISPATCH = "1"
           $ver = & (Join-Path $UpBinDir "up.exe") version --verbose
           Write-Host ($ver -join "`n")
-          if (($ver -join "`n") -notmatch "up 0\.5\.4") {
-            throw "Expected up 0.5.5 on Windows"
+          if (($ver -join "`n") -notmatch "up 0\.5\.6") {
+            throw "Expected up 0.5.7 on Windows"
           }
           if (($ver -join "`n") -notmatch "libLLVM 18 in-process") {
             throw "Expected embedded libLLVM 18 backend on Windows"
@@ -127,24 +119,13 @@ jobs:
           set -euo pipefail
           UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded node scripts/sync-examples.mjs --run --check
 
-      - name: Install Zig 0.13.0 for Linux SIMD native kernels, 0-byte leak wrapper & Alpine musl artifact
-        if: matrix.coverage_gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-          curl -fsSL "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz" \
-            | tar -xJ -C "$HOME/.local/opt"
-          ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
-          "$HOME/.local/bin/zig" version
-
       - name: Build native AVX2 SIMD library & run full test suite (native-simd + pure-up, >= 95% coverage) (Linux x86_64)
         if: matrix.coverage_gate
         working-directory: pkg
         shell: bash
         run: |
           set -euo pipefail
-          "$HOME/.local/bin/zig" cc -shared -fPIC -O3 -mavx2 -mfma -Wall -Wextra -Werror native/up_ml_kernels.c -o native/libup_ml_native.so -lm -ldl
+          gcc -shared -fPIC -O3 -mavx2 -mfma -Wall -Wextra -Werror native/up_ml_kernels.c -o native/libup_ml_native.so -lm -ldl
           UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
           UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded UP_ML_NO_NATIVE=1 up test --coverage --min-coverage 95 --no-cache tests/
 
@@ -165,7 +146,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.5/uptrans-linux-x86_64" \
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.7/uptrans-linux-x86_64" \
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UPTRANS_BIN="$HOME/.local/bin/uptrans" node scripts/verify-web-inference.mjs
@@ -185,7 +166,7 @@ jobs:
             UP_NO_AUTO_DISPATCH=1 up test --coverage --min-coverage 95 --no-cache tests/
             UP_NO_AUTO_DISPATCH=1 UP_ML_NO_NATIVE=1 up test --no-cache tests/perf_and_ergonomics_test.up tests/web_demos_test.up
           fi
-          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.5/uptrans-darwin-aarch64" \
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.7/uptrans-darwin-aarch64" \
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UPTRANS_BIN="$HOME/.local/bin/uptrans" node scripts/verify-web-inference.mjs
@@ -214,12 +195,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "up.ml pure-up parity tests failed on Windows (exit $LASTEXITCODE)" }
           Remove-Item Env:UP_ML_NO_NATIVE -ErrorAction SilentlyContinue
           $UptransExe = Join-Path $env:RUNNER_TEMP "uptrans.exe"
-          Invoke-WebRequest -Uri "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.5/uptrans-windows-x86_64.exe" -OutFile $UptransExe -UseBasicParsing
+          Invoke-WebRequest -Uri "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.7/uptrans-windows-x86_64.exe" -OutFile $UptransExe -UseBasicParsing
           $env:UPTRANS_BIN = $UptransExe
           & node scripts/verify-web-inference.mjs
           if ($LASTEXITCODE -ne 0) { throw "up.ml Windows cross-runtime Web parity failed (exit $LASTEXITCODE)" }
 
-      - name: Build native musl up v0.5.5 compiler artifact for Alpine Linux CI
+      - name: Build native musl up v0.5.7 compiler artifact for Alpine Linux CI
         if: matrix.coverage_gate
         working-directory: up
         shell: bash
@@ -275,13 +256,24 @@ jobs:
         run: |
           set -eu
           case "${{ matrix.distro }}" in
-            ubuntu|debian)
+            ubuntu)
               export DEBIAN_FRONTEND=noninteractive
               apt-get update -qq
               apt-get install -y -qq --no-install-recommends bash ca-certificates curl tar gzip coreutils
               ;;
+            debian)
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends bash ca-certificates curl tar gzip coreutils gnupg
+              curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg
+              echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-18 main" > /etc/apt/sources.list.d/llvm-18.list
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends libllvm18 lld-18
+              ln -sf /usr/bin/ld.lld-18 /usr/local/bin/ld.lld
+              ln -sf /usr/lib/x86_64-linux-gnu/libLLVM-18.so.1 /usr/local/lib/libLLVM-18.so
+              ;;
             alpine)
-              apk add --no-cache bash ca-certificates curl git tar xz coreutils
+              apk add --no-cache bash ca-certificates curl git tar xz coreutils llvm18-libs lld gcc musl-dev
               ;;
             fedora)
               dnf install -y -q bash ca-certificates curl-minimal tar gzip coreutils findutils
@@ -301,7 +293,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: KennethanCeyer/up
-          ref: v0.5.5
+          ref: v0.5.7
           path: up
 
       - name: Download musl up compiler (Alpine)
@@ -310,17 +302,6 @@ jobs:
         with:
           name: up-musl-x86_64
           path: /tmp/up-musl-boot
-
-      - name: Install Zig 0.13.0 (Alpine musl only)
-        if: matrix.musl
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-          curl -fsSL "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz" \
-            | tar -xJ -C "$HOME/.local/opt"
-          ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run up.ml tests & coverage (${{ matrix.label }})
         shell: bash
@@ -333,25 +314,12 @@ jobs:
             chmod +x /tmp/up-musl-boot/up-musl
             cp -f /tmp/up-musl-boot/up-musl "$HOME/.local/bin/up"
           else
-            curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.5/install.sh | UP_VERSION=v0.5.5 sh
+            curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.7/install.sh | UP_VERSION=v0.5.7 sh
             VER_OUT="$(up version --verbose)"
             echo "$VER_OUT"
-            echo "$VER_OUT" | grep -q "up 0.5.5"
+            echo "$VER_OUT" | grep -q "up 0.5.7"
             if echo "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
-              export UP_BACKEND=embedded
-            else
-              echo "Installed up uses driver (zig cc) backend on ${{ matrix.label }}; installing Zig 0.13.0"
-              case "${{ matrix.distro }}" in
-                ubuntu|debian) apt-get install -y -qq --no-install-recommends xz-utils ;;
-                fedora) dnf install -y -q xz ;;
-                arch) pacman -Sy --noconfirm --needed xz ;;
-              esac
-              mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-              curl -fsSL "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz" \
-                | tar -xJ -C "$HOME/.local/opt"
-              ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
-              "$HOME/.local/bin/zig" version
-            fi
+              export UP_BACKEND=embedded            fi
           fi
           chmod +x "$HOME/.local/bin/up"
           cd pkg
@@ -380,7 +348,7 @@ jobs:
       - name: Install uptrans compiler
         run: |
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.5/uptrans-linux-x86_64" \
+          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.7/uptrans-linux-x86_64" \
             -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"

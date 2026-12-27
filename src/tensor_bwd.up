@@ -1,6 +1,5 @@
 # up.ml: Tape-based AutogradEngine backward VJP dispatchers (arithmetic/matmul, activations/norms, spatial/losses)
 
-import c
 import math
 import extUpmlConv2dF64, extUpmlLinearBwdF32, extUpmlLinearBwdF64, extUpmlMseBwdF32, extUpmlMseBwdF64, extUpmlReadF32Elem, extUpmlReluBwdF32, extUpmlReluBwdF64, mlNativeIsAvailable from native_backend
 import OpKind, Tensor, TapeNode from tensor_core
@@ -137,28 +136,29 @@ func mlTapeBackwardLinear(tensors: List<Tensor>, nd: TapeNode, out: Tensor, a: T
     m = nd.auxInts[0]; k = nd.auxInts[1]; n = nd.auxInts[2]
     hasBias = nd.op == OpKind.Linear
     if out.isF32 && a.isF32 && b.isF32 && mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
-        modeBias = 0; pBias = c.null()
+        modeBias = 0; pBias = Ptr.null()
         if hasBias {
             bias = tensors[nd.auxInts[3]]
             if bias.requiresGrad { modeBias = bias.gradZeroed ? 2 : 1; pBias = bias.gradF32Ptr(); bias.gradZeroed = false }
         }
         modeDx = a.requiresGrad ? (a.gradZeroed ? 2 : 1) : 0; modeDw = b.requiresGrad ? (b.gradZeroed ? 2 : 1) : 0
-        pAg = a.requiresGrad ? a.gradF32Ptr() : c.null(); pBg = b.requiresGrad ? b.gradF32Ptr() : c.null()
+        pAg = a.requiresGrad ? a.gradF32Ptr() : Ptr.null(); pBg = b.requiresGrad ? b.gradF32Ptr() : Ptr.null()
         if a.requiresGrad { a.gradZeroed = false }; if b.requiresGrad { b.gradZeroed = false }
         extUpmlLinearBwdF32(m, n, k, a.dataF32Ptr(), b.dataF32Ptr(), out.gradF32Ptr(), modeBias, pBias, modeDx, pAg, modeDw, pBg)
         return
     }
     og = out.grad; ad = a.data; bd = b.data
-    needBias = false; modeBias = 0; pBias = c.null()
+    needBias = false; modeBias = 0
     if hasBias {
         bias = tensors[nd.auxInts[3]]
         if bias.requiresGrad {
-            needBias = true; modeBias = bias.gradZeroed ? 2 : 1; pBias = bias.grad.cPtr(); bias.gradZeroed = false
+            needBias = true; modeBias = bias.gradZeroed ? 2 : 1; bias.gradZeroed = false
         }
     }
     if mlNativeIsAvailable() && m > 0 && n > 0 && k > 0 {
+        pBias = needBias ? tensors[nd.auxInts[3]].grad.cPtr() : Ptr.null()
         modeDx = a.requiresGrad ? (a.gradZeroed ? 2 : 1) : 0; modeDw = b.requiresGrad ? (b.gradZeroed ? 2 : 1) : 0
-        pAg = a.requiresGrad ? a.grad.cPtr() : c.null(); pBg = b.requiresGrad ? b.grad.cPtr() : c.null()
+        pAg = a.requiresGrad ? a.grad.cPtr() : Ptr.null(); pBg = b.requiresGrad ? b.grad.cPtr() : Ptr.null()
         if a.requiresGrad { a.gradZeroed = false }; if b.requiresGrad { b.gradZeroed = false }
         extUpmlLinearBwdF64(m, n, k, ad.cPtr(), bd.cPtr(), og.cPtr(), modeBias, pBias, modeDx, pAg, modeDw, pBg)
         return

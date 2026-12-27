@@ -1,6 +1,5 @@
 # up.ml: ModelGraph optimization passes (DNE, operator fusion, adaptive weight compression) and standalone GraphInferenceSession
 
-import c
 import math
 import time
 import { GraphNode, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrStr } from graph_ir
@@ -315,7 +314,7 @@ class GraphInferenceSession {
         yGemm = listFill(rows * outDim, 0.0)
         actTag = act == "Relu" ? 1 : (act == "Gelu" ? 2 : (act == "Silu" ? 3 : (act == "Tanh" ? 4 : (act == "Sigmoid" ? 5 : 0))))
         if mlNativeIsAvailable() && transB == 0 && rows > 0 && outDim > 0 && inDim > 0 {
-            pB = hasBias ? b.cPtr() : c.null()
+            pB = hasBias ? b.cPtr() : Ptr.null()
             extUpmlLinearBiasActF64(rows, outDim, inDim, x.cPtr(), w.cPtr(), pB, hasBias ? 1 : 0, actTag, yGemm.cPtr())
         } else {
             for r in range(rows) {
