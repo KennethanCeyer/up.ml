@@ -469,7 +469,7 @@ func mlAccumBroadcastGrad(dst: Tensor, gradOut: List<float>, outShape: List<int>
         di = 0
         for d in range(outNdim) {
             coord = int(rem / stOut[d])
-            rem = rem - coord * stOut[d]
+            rem -= coord * stOut[d]
             di += coord * stDst[d]
         }
         dst.grad[di] += gradOut[flat]
