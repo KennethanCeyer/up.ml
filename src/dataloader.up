@@ -1,6 +1,5 @@
 # up.ml: PyTorch-compatible data loading pipeline (Dataset, IterableDataset, DistributedSampler, custom collateFn, and multi-worker upflow BatchDataLoader)
 
-import c
 import Tensor, mlComputeSize from tensor_core
 import mlShapeDiagnostic from tensor_io
 import tensor from autograd_core
@@ -390,22 +389,24 @@ class BatchDataLoader {
             s0 = this.dataset.getItem(0)
             fShape = s0.features.shape.clone(); tShape = s0.target.shape.clone()
             fDim = max(1, s0.features.size); tDim = max(1, s0.target.size)
-            memSX = c.alloc(nAll * fDim * 8); memSY = c.alloc(nAll * tDim * 8)
-            pSX = memSX.ptr(); pSY = memSY.ptr()
+            sXBuf = listFill(nAll * fDim, 0.0); sYBuf = listFill(nAll * tDim, 0.0)
             for r in range(nAll) {
                 sm = this.dataset.getItem(r)
-                for k in range(sm.features.size) { pSX.writeF64((r * fDim + k) * 8, sm.features.data[k]) }
-                for k in range(sm.target.size) { pSY.writeF64((r * tDim + k) * 8, sm.target.data[k]) }
+                for k in range(sm.features.size) { sXBuf[r * fDim + k] = sm.features.data[k] }
+                for k in range(sm.target.size) { sYBuf[r * tDim + k] = sm.target.data[k] }
             }
+            pSX = sXBuf.cPtr(); pSY = sYBuf.cPtr()
             totalStaged = 0
             for b in range(len(batchPlans)) { totalStaged += len(batchPlans[b]) }
-            memIdx = c.alloc(totalStaged * 8); memDX = c.alloc(totalStaged * fDim * 8); memDY = c.alloc(totalStaged * tDim * 8)
-            pIdx = memIdx.ptr(); pDX = memDX.ptr(); pDY = memDY.ptr()
+            idxBuf = listFill(totalStaged, 0.0)
+            dXBuf = listFill(totalStaged * fDim, 0.0)
+            dYBuf = listFill(totalStaged * tDim, 0.0)
+            pIdx = idxBuf.cPtr(); pDX = dXBuf.cPtr(); pDY = dYBuf.cPtr()
             curOff = 0
             starts = listFill(len(batchPlans), 0)
             for b in range(len(batchPlans)) {
                 starts[b] = curOff
-                for k in range(len(batchPlans[b])) { pIdx.writeF64((curOff + k) * 8, float(batchPlans[b][k])) }
+                for k in range(len(batchPlans[b])) { idxBuf[curOff + k] = float(batchPlans[b][k]) }
                 curOff += len(batchPlans[b])
             }
             flows = List<UpFlow<int>>()
@@ -419,8 +420,8 @@ class BatchDataLoader {
                 samples = List<DataSample>()
                 for j in range(len(plan)) {
                     fx = listFill(fDim, 0.0); fy = listFill(tDim, 0.0)
-                    for k in range(fDim) { fx[k] = pDX.readF64(((stB + j) * fDim + k) * 8) }
-                    for k in range(tDim) { fy[k] = pDY.readF64(((stB + j) * tDim + k) * 8) }
+                    for k in range(fDim) { fx[k] = dXBuf[(stB + j) * fDim + k] }
+                    for k in range(tDim) { fy[k] = dYBuf[(stB + j) * tDim + k] }
                     samples.push(DataSample(tensor(fx, fShape, false), tensor(fy, tShape, false), plan[j]))
                 }
                 this.prefetched.push(cfn(samples))

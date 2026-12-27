@@ -1,6 +1,5 @@
 # up.ml: upflow Parallelism — MlPipe, MlFlowPool, MlFlowGroup, AsyncDataLoader, Parallel Matmul/MHA/GradAccum, RL Rollouts & Async Checkpointing
 
-import c
 import math
 import file
 import json
@@ -339,10 +338,8 @@ class MlFlowPool {
     ## @return Product Tensor of shape [B, M, N].
     func parallelBatchedMatmul(a: Tensor, b: Tensor) -> Tensor {
         bs = a.shape[0]; m = a.shape[1]; k = a.shape[2]; n = b.shape[2]
-        memA = c.alloc(a.size * 8); memB = c.alloc(b.size * 8); memC = c.alloc(bs * m * n * 8)
-        pa = memA.ptr(); pb = memB.ptr(); pc = memC.ptr()
-        for i in range(a.size) { pa.writeF64(i * 8, a.data[i]) }
-        for i in range(b.size) { pb.writeF64(i * 8, b.data[i]) }
+        out = listFill(bs * m * n, 0.0)
+        pa = a.data.cPtr(); pb = b.data.cPtr(); pc = out.cPtr()
         w = this.workers < bs ? this.workers : bs
         chunk = (bs + w - 1) / max(1, w)
         flows = List<UpFlow<int>>()
@@ -354,8 +351,6 @@ class MlFlowPool {
             b0 = b1
         }
         for fi in range(len(flows)) { _ = down flows[fi] }
-        out = listFill(bs * m * n, 0.0)
-        for i in range(bs * m * n) { out[i] = pc.readF64(i * 8) }
         return tensor(out, [bs, m, n], false)
     }
 
@@ -401,12 +396,13 @@ class MlFlowPool {
     func parallelGradAccum(grads: List<Tensor>) -> Tensor {
         ng = len(grads)
         n = grads[0].size
-        memAll = c.alloc(ng * n * 8); memOut = c.alloc(n * 8)
-        pAll = memAll.ptr(); pOut = memOut.ptr()
+        allBuf = listFill(ng * n, 0.0)
+        out = listFill(n, 0.0)
         for g in range(ng) {
             gd = grads[g].data
-            for i in range(n) { pAll.writeF64((g * n + i) * 8, gd[i]) }
+            for i in range(n) { allBuf[g * n + i] = gd[i] }
         }
+        pAll = allBuf.cPtr(); pOut = out.cPtr()
         w = this.workers < n ? this.workers : n
         chunk = (n + w - 1) / max(1, w)
         flows = List<UpFlow<int>>()
@@ -418,8 +414,6 @@ class MlFlowPool {
             i0 = i1
         }
         for fi in range(len(flows)) { _ = down flows[fi] }
-        out = listFill(n, 0.0)
-        for i in range(n) { out[i] = pOut.readF64(i * 8) }
         return tensor(out, grads[0].shape, false)
     }
 }
@@ -457,20 +451,19 @@ func parallelRolloutEpisodes(numWorkers: int = 4, episodesPerWorker: int = 4, ma
     nw = max(1, numWorkers)
     epw = max(1, episodesPerWorker)
     totEp = nw * epw
-    memR = c.alloc(totEp * 8); memS = c.alloc(totEp * 8)
-    pr = memR.ptr(); ps = memS.ptr()
+    rews = listFill(totEp, 0.0)
+    stepsF = listFill(totEp, 0.0)
+    pr = rews.cPtr(); ps = stepsF.cPtr()
     flows = List<UpFlow<int>>()
     for w in range(nw) {
         flows.push(up mlParRlRolloutWorker(w, epw, maxSteps, seed, pr, ps))
     }
     totalSteps = 0
     for fi in range(len(flows)) { totalSteps += down flows[fi] }
-    rews = listFill(totEp, 0.0)
     steps = listFill(totEp, 0)
     sumR = 0.0
     for i in range(totEp) {
-        rews[i] = pr.readF64(i * 8)
-        steps[i] = int(ps.readF64(i * 8))
+        steps[i] = int(stepsF[i])
         sumR += rews[i]
     }
     return ParallelRolloutBatch(rews, steps, totalSteps, sumR / float(totEp), nw)
@@ -540,16 +533,14 @@ class AsyncDataLoader {
         numBatches = this.dropLast ? (this.numSamples / this.batchSize) : ((this.numSamples + this.batchSize - 1) / this.batchSize)
         this.pipe = MlPipe(max(4, numBatches))
         if numBatches == 0 { return }
-        memX = c.alloc(this.x.size * 8); memY = c.alloc(this.y.size * 8); memIdx = c.alloc(this.numSamples * 8)
-        pX = memX.ptr(); pY = memY.ptr(); pIdx = memIdx.ptr()
-        for i in range(this.x.size) { pX.writeF64(i * 8, this.x.data[i]) }
-        for i in range(this.y.size) { pY.writeF64(i * 8, this.y.data[i]) }
-        for i in range(this.numSamples) { pIdx.writeF64(i * 8, float(this.indices[i])) }
+        idxF = listFill(this.numSamples, 0.0)
+        for i in range(this.numSamples) { idxF[i] = float(this.indices[i]) }
+        pX = this.x.data.cPtr(); pY = this.y.data.cPtr(); pIdx = idxF.cPtr()
         # Stage all batches concurrently via upflow into contiguous output buffers
         totalStaged = this.dropLast ? (numBatches * this.batchSize) : this.numSamples
-        memOX = c.alloc(totalStaged * this.featDim * 8)
-        memOY = c.alloc(totalStaged * this.labelDim * 8)
-        pOX = memOX.ptr(); pOY = memOY.ptr()
+        outXBuf = listFill(totalStaged * this.featDim, 0.0)
+        outYBuf = listFill(totalStaged * this.labelDim, 0.0)
+        pOX = outXBuf.cPtr(); pOY = outYBuf.cPtr()
         flows = List<UpFlow<int>>()
         for b in range(numBatches) {
             s0 = b * this.batchSize
@@ -565,8 +556,8 @@ class AsyncDataLoader {
             if s0 + bSz > this.numSamples { bSz = this.numSamples - s0 }
             bx = listFill(bSz * this.featDim, 0.0)
             by = listFill(bSz * this.labelDim, 0.0)
-            for k in range(bSz * this.featDim) { bx[k] = pOX.readF64((s0 * this.featDim + k) * 8) }
-            for k in range(bSz * this.labelDim) { by[k] = pOY.readF64((s0 * this.labelDim + k) * 8) }
+            for k in range(bSz * this.featDim) { bx[k] = outXBuf[s0 * this.featDim + k] }
+            for k in range(bSz * this.labelDim) { by[k] = outYBuf[s0 * this.labelDim + k] }
             this.pipe.send(tensor(bx, [bSz, this.featDim], false), tensor(by, [bSz, this.labelDim], false))
         }
     }
@@ -624,7 +615,7 @@ func saveCheckpointAsync(sd: StateDict, path: str) -> int {
         }
     }
     out = outBuf.toBytes()
-    f = up mlAsyncWriteFileWorker(path, c.bytesPtr(out), total)
+    f = up mlAsyncWriteFileWorker(path, out.ptr(), total)
     return down f
 }
 
