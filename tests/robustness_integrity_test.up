@@ -226,12 +226,12 @@ test "Gradient NaN/Inf and float64-overflow explosion clipping sanitizes all gra
     w.grad = [nanVal, posInf, negInf, 3.0]
 
     n1 = clipGradNorm([w], 2.0)
-    assertTrue(n1 == n1)
+    assertTrue(!math.isNaN(n1))
     assertTrue(n1 < 1e300)
     sq1 = 0.0
     for i in range(4) {
         g = w.grad[i]
-        assertTrue(g == g)
+        assertTrue(!math.isNaN(g))
         assertTrue(abs(g) <= 2.0 + 1e-9)
         sq1 += g * g
     }
@@ -241,7 +241,7 @@ test "Gradient NaN/Inf and float64-overflow explosion clipping sanitizes all gra
     # Case 2: Extreme 1e200 gradient explosion (would overflow g*g to Inf without maxAbs scaling)
     w.grad = [1e200, -1e200, 0.0, 0.0]
     n2 = clipGradNorm([w], 1.0)
-    assertTrue(n2 == n2)
+    assertTrue(!math.isNaN(n2))
     assertTrue(n2 > 1e199)
     assertTrue(abs(w.grad[0] - 0.70710678) < 1e-5)
     assertTrue(abs(w.grad[1] + 0.70710678) < 1e-5)

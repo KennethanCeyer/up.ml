@@ -135,15 +135,15 @@ class Module {
     func infer(x: Tensor) -> Tensor {
         wasTraining = this.training
         if wasTraining { _ = this.eval() }
-        res = [x]
+        res = x
         try {
             inferenceScope {
-                res[0] = this.forward(x)
+                res = this.forward(x)
             }
         } finally {
             if wasTraining { _ = this.train() }
         }
-        return res[0]
+        return res
     }
 
     ## Zero gradient buffers across all trainable parameters in this module.
@@ -287,15 +287,15 @@ class Sequential {
     func infer(x: Tensor) -> Tensor {
         wasTraining = this.training
         if wasTraining { _ = this.eval() }
-        res = [x]
+        res = x
         try {
             inferenceScope {
-                res[0] = this.forward(x)
+                res = this.forward(x)
             }
         } finally {
             if wasTraining { _ = this.train() }
         }
-        return res[0]
+        return res
     }
 
     ## Collect all trainable parameters from all stages.

@@ -120,9 +120,9 @@ func tensorDeserializeBytes(raw: Bytes, requiresGrad: bool = false, dev: Device 
 func tensorToJson(t: Tensor) -> str {
     sb = StrBuf()
     sb.append("{\"dtype\":\"")
-    sb.append(t.dtype)
+    sb.append(json.escape(t.dtype))
     sb.append("\",\"device\":\"")
-    sb.append(t.device.toStr())
+    sb.append(json.escape(t.device.toStr()))
     sb.append("\",\"shape\":[")
     for i in range(len(t.shape)) {
         if i > 0 { sb.append(",") }

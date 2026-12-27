@@ -113,16 +113,20 @@ test "deviceWeb detection and forced web runtime placement" {
     assertTrue(!w0.isAccelerator())
     assertTrue(!probeWebAvailable())
 
-    os.setEnv("UP_ML_FORCE_WEB", "1")
-    assertTrue(probeWebAvailable())
-    assertEq(deviceAuto().toStr(), "web:0")
-    devs = listAvailableDevices()
-    foundWeb = false
-    for i in range(len(devs)) {
-        if devs[i].toStr() == "web:0" { foundWeb = true }
+    prevForceWeb = os.env("UP_ML_FORCE_WEB")
+    try {
+        os.setEnv("UP_ML_FORCE_WEB", "1")
+        assertTrue(probeWebAvailable())
+        assertEq(deviceAuto().toStr(), "web:0")
+        devs = listAvailableDevices()
+        foundWeb = false
+        for i in range(len(devs)) {
+            if devs[i].toStr() == "web:0" { foundWeb = true }
+        }
+        assertTrue(foundWeb)
+    } finally {
+        os.setEnv("UP_ML_FORCE_WEB", prevForceWeb)
     }
-    assertTrue(foundWeb)
-    os.setEnv("UP_ML_FORCE_WEB", "0")
     assertTrue(!probeWebAvailable())
 }
 

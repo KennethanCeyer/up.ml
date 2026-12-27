@@ -137,12 +137,12 @@ func gradCheckpoint(fn: (Tensor) -> Tensor, x: Tensor) -> Tensor {
     if !mlIsGradEnabled() {
         return fn(x)
     }
-    res = [x]
+    res = x
     noGradScope { _ =>
         xDet = Tensor(-1, x.shape, x.data.clone(), false, x.device)
-        res[0] = fn(xDet)
+        res = fn(xDet)
     }
-    yNoGrad = res[0]
+    yNoGrad = res
     y = mlDynTensor(yNoGrad.shape, yNoGrad.data.clone(), true, DynOp.Checkpoint, [x], List<int>(), List<float>())
     y.ckptFn = fn
     return y

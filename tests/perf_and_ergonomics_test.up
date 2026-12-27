@@ -493,9 +493,9 @@ test "up.ml separated training vs inference paths: zero grad/tape overhead, fuse
     kS = randn([6, 8], seed = 79, scale = 0.4)
     vS = randn([6, 8], seed = 83, scale = 0.4)
     sdpaRef = sdpa.forward(qS, kS, vS)
-    sdpaInf = [sdpaRef]
-    inferenceScope { sdpaInf[0] = sdpa.forward(qS, kS, vS) }
-    for i in range(sdpaRef.size) { assertTrue(abs(sdpaRef.data[i] - sdpaInf[0].data[i]) < 1e-5) }
+    sdpaInf = sdpaRef
+    inferenceScope { sdpaInf = sdpa.forward(qS, kS, vS) }
+    for i in range(sdpaRef.size) { assertTrue(abs(sdpaRef.data[i] - sdpaInf.data[i]) < 1e-5) }
 
     # Exercise pure-up inference fast paths too (Linear, BatchNorm1d, RMSNorm, MHA, SDPA Flash)
     mlSetForcePureUp(true)
@@ -503,14 +503,14 @@ test "up.ml separated training vs inference paths: zero grad/tape overhead, fuse
     for i in range(refEval.size) { assertTrue(abs(refEval.data[i] - pureInf.data[i]) < 1e-11) }
     pureMhaInf = mha.infer(seqX)
     for i in range(mhaRef.size) { assertTrue(abs(mhaRef.data[i] - pureMhaInf.data[i]) < 1e-5) }
-    sdpaPure = [sdpaRef]
+    sdpaPure = sdpaRef
     kRect = randn([4, 8], seed = 89, scale = 0.4)
     vRect = randn([4, 8], seed = 97, scale = 0.4)
     inferenceScope {
-        sdpaPure[0] = sdpa.forward(qS, kS, vS)
+        sdpaPure = sdpa.forward(qS, kS, vS)
         _ = sdpa.forward(qS, kRect, vRect)
     }
-    for i in range(sdpaRef.size) { assertTrue(abs(sdpaRef.data[i] - sdpaPure[0].data[i]) < 1e-5) }
+    for i in range(sdpaRef.size) { assertTrue(abs(sdpaRef.data[i] - sdpaPure.data[i]) < 1e-5) }
     # Empty Sequential infer edge case
     emptySeq = sequential { s => }
     assertEq(emptySeq.infer(dx).size, dx.size)
