@@ -26,7 +26,7 @@ export const GROUP_1_CHAPTERS = [
         codeLang: "bash",
         code: `up --version
 upkg add up.ml`,
-        output: `up 0.5.10
+        output: `up 0.5.11
 + up.ml@0.1.0 (resolved in 180ms)
 Updated upkg.toml and upkg.lock`,
       },
