@@ -1,6 +1,7 @@
 # up.ml: High-compression binary .upgraph (UPGR v1) model graph serializer & deserializer
 
 import bytes
+import encoding
 import file
 import math
 import { GraphNode, GraphSubgraph, GraphWeight, ModelGraph, WeightEncoding, graphAttrFloat, graphAttrInt, graphAttrInts, graphAttrStr, graphDTypeFromTag, graphDTypeTag, weightEncodingFromTag, weightEncodingTag } from graph_ir
@@ -39,50 +40,18 @@ func upGraphChecksum(data: Bytes) -> int {
     return parts[0] + parts[1] * 4294967296
 }
 
-## Encode a float value into its 16 bit IEEE 754 binary16 (FP16) bit pattern.
+## Encode a float value into its 16 bit IEEE 754 binary16 (FP16) bit pattern (saturating to finite FP16 range).
 ## @param val Input floating-point value.
 ## @return Unsigned 16 bit FP16 integer.
 func floatToF16Bits(val: float) -> int {
-    sign = 0
-    v = val
-    if v < 0.0 {
-        sign = 1
-        v = -v
-    }
-    if v == 0.0 { return sign << 15 }
-    if v > 65504.0 { v = 65504.0 }
-    exp = 15
-    mant = v
-    while mant >= 2.0 && exp < 30 {
-        mant = mant * 0.5
-        exp += 1
-    }
-    while mant < 1.0 && exp > 0 {
-        mant = mant * 2.0
-        exp -= 1
-    }
-    if exp == 0 {
-        mSub = int(round(mant * 512.0))
-        if mSub > 1023 { mSub = 1023 }
-        return (sign << 15) | mSub
-    }
-    mBits = int(round((mant - 1.0) * 1024.0))
-    if mBits >= 1024 {
-        mBits = 0
-        exp += 1
-    }
-    if exp > 30 {
-        exp = 30
-        mBits = 1023
-    }
-    return (sign << 15) | (exp << 10) | mBits
+    return math.f16ToBits(math.clamp(val, -65504.0, 65504.0))
 }
 
 ## Encode a float value into its 16 bit bfloat16 bit pattern (upper 16 bits of IEEE 754 F32).
 ## @param val Input floating-point value.
 ## @return Unsigned 16 bit BF16 integer.
 func floatToBf16Bits(val: float) -> int {
-    return (math.f32ToBits(val) >> 16) & 65535
+    return math.bf16ToBits(val)
 }
 
 ## Growable binary writer supporting varints, zigzag signed ints, F32, F64, and length-prefixed strings.
@@ -127,10 +96,7 @@ class UpBinWriter {
     ## Append a ZigZag-encoded signed LEB128 varint.
     ## @param val Signed integer.
     func writeVarSInt(val: int) -> nil {
-        zz = 0
-        if val >= 0 { zz = val * 2 }
-        else { zz = (-val) * 2 - 1 }
-        this.writeVarUInt(zz)
+        this.writeVarUInt(encoding.zigzagEncode(val))
     }
 
     ## Append a little-endian IEEE 754 float32 (4 bytes).
@@ -225,9 +191,7 @@ class UpBinReader {
     ## Read a ZigZag-encoded signed LEB128 varint.
     ## @return Decoded signed integer.
     func readVarSInt() -> int {
-        zz = this.readVarUInt()
-        if (zz & 1) == 0 { return zz >> 1 }
-        return -((zz + 1) >> 1)
+        return encoding.zigzagDecode(this.readVarUInt())
     }
 
     ## Read a little-endian IEEE 754 float32.
@@ -253,7 +217,7 @@ class UpBinReader {
     func readStr() -> str {
         n = this.readVarUInt()
         if this.pos + n > this.total { throw Error("UpBinReader: EOF reading str") }
-        s = this.data.slice(this.pos, this.pos + n).toStr()
+        s = this.data.readStr(this.pos, n)
         this.pos += n
         return s
     }
@@ -670,7 +634,7 @@ func encodeUpGraph(g: ModelGraph) -> Bytes {
 ## @return Decoded and checksum-verified ModelGraph.
 func decodeUpGraph(data: Bytes) -> ModelGraph {
     if data.len() < 16 { throw Error("decodeUpGraph: buffer too small") }
-    if data.slice(0, 4).toStr() != "UPGR" { throw Error("decodeUpGraph: invalid UPGR magic") }
+    if data.readStr(0, 4) != "UPGR" { throw Error("decodeUpGraph: invalid UPGR magic") }
     payloadLen = data.len() - 8
     payload = data.slice(0, payloadLen)
     expectedParts = upGraphChecksumParts(payload)

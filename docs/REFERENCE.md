@@ -9498,7 +9498,7 @@ Returns: Generated token IDs.
 
 ### `func buildBf16Lut() -> List<float>`
 
-Precompute a 65536 entry BF16-to-float lookup table for fast packed matvec execution.
+Precompute a 65536 entry BF16-to-float lookup table for fast packed matvec execution (cached).
 
 Returns: Lookup table mapping 16 bit BF16 integers to float values.
 
@@ -13847,7 +13847,7 @@ Returns: Positive integer checksum digest.
 
 ### `func floatToF16Bits(val: float) -> int`
 
-Encode a float value into its 16 bit IEEE 754 binary16 (FP16) bit pattern.
+Encode a float value into its 16 bit IEEE 754 binary16 (FP16) bit pattern (saturating to finite FP16 range).
 
 Parameters:
 

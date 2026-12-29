@@ -51,9 +51,7 @@ func formatDurationMs(ms: int) -> str {
     totalSec = ms / 1000
     mins = totalSec / 60
     secs = totalSec % 60
-    sMin = mins < 10 ? "0" + str(mins) : str(mins)
-    sSec = secs < 10 ? "0" + str(secs) : str(secs)
-    return sMin + ":" + sSec
+    return str(mins).padLeft(2, "0") + ":" + str(secs).padLeft(2, "0")
 }
 
 ## Live in-place animated progress bar for training and evaluation for-loops.
@@ -201,8 +199,7 @@ func asciiLineChart(values: List<float>, width: int = 44, height: int = 8, title
     sb.append(title + "  [min=" + formatFloat(lo, 4) + ", max=" + formatFloat(hi, 4) + ", n=" + str(n) + "]\n")
     for r in range(h) {
         yVal = hi - span * (float(r) / float(h - 1))
-        lbl = formatFloat(yVal, 3)
-        while len(lbl) < 8 { lbl = " " + lbl }
+        lbl = formatFloat(yVal, 3).padLeft(8, " ")
         sb.append(lbl + " ┤")
         for c in range(w) { sb.append(grid[r][c]) }
         sb.append("\n")
@@ -227,7 +224,7 @@ func confusionMatrixAscii(yTrue: List<int>, yPred: List<int>, numClasses: int) -
         t = yTrue[i]
         p = yPred[i]
         if t >= 0 && t < k && p >= 0 && p < k {
-            mat[t][p] = mat[t][p] + 1
+            mat[t][p] += 1
         }
     }
     sb = StrBuf()
@@ -238,8 +235,7 @@ func confusionMatrixAscii(yTrue: List<int>, yPred: List<int>, numClasses: int) -
     for r in range(k) {
         sb.append("  c" + str(r) + " |")
         for c in range(k) {
-            cell = str(mat[r][c])
-            while len(cell) < 5 { cell = " " + cell }
+            cell = str(mat[r][c]).padLeft(5, " ")
             sb.append(cell + " ")
         }
         sb.append("\n")

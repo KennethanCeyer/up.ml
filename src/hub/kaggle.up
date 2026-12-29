@@ -6,6 +6,7 @@ import encoding
 import file
 import http
 import os
+import path
 import json
 import Device from device
 import CompactLlmModel, loadCompactLlm from llm
@@ -196,17 +197,17 @@ func kaggleDownloadModel(spec: KaggleModelSpec, forceDownload: bool = false) -> 
     tarBytes = bytes.alloc(0)
     entries = List<str>()
     try {
-        tarBytes = compress.gzipDecompress(rawArchive)
+        tarBytes = compress.gzipDecompressBounded(rawArchive, 536870912)
         entries = compress.tarList(tarBytes)
         if len(entries) > 0 { isTar = true }
-    } catch _e {
+    } catch e {
         isTar = false
     }
     if !isTar {
         try {
             entries = compress.zipList(rawArchive)
             if len(entries) > 0 { isZip = true }
-        } catch _e {
+        } catch e {
             isZip = false
         }
     }
@@ -236,15 +237,10 @@ func kaggleDownloadModel(spec: KaggleModelSpec, forceDownload: bool = false) -> 
             file.mkdirAll(dstDir + "/" + cleanRel)
             continue
         }
-        if len(segs) > 1 {
-            cur = dstDir
-            for si in range(len(segs) - 1) {
-                cur = cur + "/" + segs[si]
-                file.mkdirAll(cur)
-            }
-        }
+        outPath = dstDir + "/" + cleanRel
+        file.mkdirAll(path.dir(outPath))
         payload = isTar ? compress.tarExtract(tarBytes, rawName) : compress.zipExtract(rawArchive, rawName)
-        _ = file.writeBytes(dstDir + "/" + cleanRel, payload)
+        _ = file.writeBytes(outPath, payload)
     }
     return dstDir
 }

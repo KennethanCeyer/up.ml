@@ -10,8 +10,7 @@ import strings
 ## @param bits Raw 16 bit BF16 integer representation.
 ## @return Decoded floating-point value.
 func bf16BitsToFloat(bits: int) -> float {
-    # BF16 is the upper 16 bits of IEEE 754 binary32!
-    return math.bitsToF32((bits & 65535) << 16)
+    return math.bitsToBf16(bits & 65535)
 }
 
 ## Convert an unsigned 16 bit IEEE 754 float16 bit pattern into a float value.
@@ -59,9 +58,7 @@ class SafetensorsFile {
         this.names = List<str>()
         hdrLenBytes = file.readBytesRange(path, 0, 8)
         if hdrLenBytes.len() < 8 { throw Error("safetensors: file too short") }
-        lo = hdrLenBytes.readU32Le(0)
-        hi = hdrLenBytes.readU32Le(4)
-        hdrLen = lo + hi * 4294967296
+        hdrLen = hdrLenBytes.readU64Le(0)
         if hdrLen <= 0 || hdrLen > 64 * 1024 * 1024 {
             throw Error("safetensors: invalid header length")
         }
@@ -136,7 +133,7 @@ class SafetensorsFile {
             n = byteLen / 2
             out = listFill(n, 0.0)
             for i in range(n) {
-                out[i] = math.bitsToF32(raw.readU16Le(i * 2) << 16)
+                out[i] = math.bitsToBf16(raw.readU16Le(i * 2))
             }
             return out
         }
@@ -170,7 +167,7 @@ class SafetensorsFile {
             for i in range(rowWidth) { out[i] = raw.readF32Le(i * 4) }
         } else if ent.dtype == "BF16" {
             for i in range(rowWidth) {
-                out[i] = math.bitsToF32(raw.readU16Le(i * 2) << 16)
+                out[i] = math.bitsToBf16(raw.readU16Le(i * 2))
             }
         } else if ent.dtype == "F16" {
             for i in range(rowWidth) { out[i] = math.bitsToF16(raw.readU16Le(i * 2)) }
@@ -240,7 +237,7 @@ class GgufHeader {
 ## @param data Raw bytes starting at byte 0 of a GGUF file.
 ## @return Parsed GgufHeader instance.
 func parseGgufHeader(data: Bytes) -> GgufHeader {
-    if data.len() < 24 || data.slice(0, 4).toStr() != "GGUF" {
+    if data.len() < 24 || data.readStr(0, 4) != "GGUF" {
         throw Error("parseGgufHeader: invalid GGUF magic")
     }
     ver = data.readU32Le(4)

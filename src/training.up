@@ -566,12 +566,21 @@ class StepProfiler {
     ## Render a compact tabular timing summary across all recorded phases.
     ## @return Multi-line profiling summary string.
     func report() -> str {
-        out = "StepProfiler Summary:\n"
+        sb = StrBuf()
+        sb.append("StepProfiler Summary:\n")
         for i in range(len(this.names)) {
             calls = max(1, this.callCounts[i])
             avg = float(this.totalMsList[i]) / float(calls)
-            out += "  " + this.names[i] + ": calls=" + str(this.callCounts[i]) + " total=" + str(this.totalMsList[i]) + "ms avg=" + formatFloat(avg, 2) + "ms\n"
+            sb.append("  ")
+            sb.append(this.names[i])
+            sb.append(": calls=")
+            sb.appendInt(this.callCounts[i])
+            sb.append(" total=")
+            sb.appendInt(this.totalMsList[i])
+            sb.append("ms avg=")
+            sb.appendFloat(avg, 2)
+            sb.append("ms\n")
         }
-        return out
+        return sb.str()
     }
 }

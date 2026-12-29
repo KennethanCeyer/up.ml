@@ -269,7 +269,7 @@ func mlAccelName() -> str {
     buf = bytes.alloc(160)
     n = int(extUpmlAccelName(buf.ptr(), 160))
     if n <= 0 { return "CPU SIMD" }
-    return buf.slice(0, n).toStr()
+    return buf.readStr(0, n)
 }
 
 ## Return the cumulative count of GEMM, Linear, Conv2D, and Attention calls dispatched to CUDA cuBLAS or Apple Accelerate AMX.

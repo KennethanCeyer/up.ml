@@ -15,8 +15,9 @@ import { GROUP_3_CHAPTERS } from "./docs-v2/03-neural-networks.mjs";
 import { GROUP_4_CHAPTERS } from "./docs-v2/04-training-transforms.mjs";
 import { GROUP_5_CHAPTERS } from "./docs-v2/05-persistence-ecosystem.mjs";
 import { GROUP_6_CHAPTERS } from "./docs-v2/06-scale-edge.mjs";
+import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC_DIR = path.join(ROOT, "website/public");
 const OUT_FILE = path.join(ROOT, "website/src/data/docs.upx");
 

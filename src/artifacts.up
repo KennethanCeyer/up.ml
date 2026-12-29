@@ -191,15 +191,9 @@ func htmlEscape(s: str) -> str {
 ## @param v Floating-point number.
 ## @return Formatted decimal string.
 func fmtReportFloat(v: float) -> str {
-    neg = v < 0.0
-    av = abs(v)
-    scaled = int(round(av * 10000.0))
-    whole = scaled / 10000
-    frac = scaled % 10000
-    fStr = str(frac)
-    while len(fStr) < 4 { fStr = "0" + fStr }
-    if neg { return "-" + str(whole) + "." + fStr }
-    return str(whole) + "." + fStr
+    s = formatFloat(v, 4)
+    if s == "-0.0000" { return "0.0000" }
+    return s
 }
 
 ## Build an inline polyline points attribute for an SVG chart inside the HTML training report.

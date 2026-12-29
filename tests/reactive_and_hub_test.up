@@ -5,7 +5,7 @@ import compress
 import file
 import net
 import os
-import { AutogradEngine, HfRepoSpec, KaggleModelSpec, MetricStream, ReactiveTrainer, StateDict, WatchScalar, deviceCpu, hfDefaultCacheDir, hfDefaultEndpoint, hfDownloadFile, hfOpenWeightPresets, hfResolveUrl, hfSanitizeRepoId, hfSnapshotDownload, kaggleDefaultCacheDir, kaggleDownloadModel, kaggleOpenWeightPresets, kaggleResolveCredentials, mlIsNonFinite, parseKaggleHandle, supportedHubProviders, watchScalar } from mod
+import { AutogradEngine, HfRepoSpec, KaggleModelSpec, MetricStream, ReactiveTrainer, StateDict, deviceCpu, hfDefaultCacheDir, hfDefaultEndpoint, hfDownloadFile, hfOpenWeightPresets, hfResolveUrl, hfSanitizeRepoId, hfSnapshotDownload, kaggleDefaultCacheDir, kaggleDownloadModel, kaggleOpenWeightPresets, kaggleResolveCredentials, mlIsNonFinite, parseKaggleHandle, supportedHubProviders, watchScalar } from mod
 
 test "reactive: MetricStream filter, map, ema, windowMean, takeEvery, anomalies, onNaN, collect" {
     assertFalse(mlIsNonFinite(0.0))
@@ -110,7 +110,7 @@ test "hub: providers, HuggingFace & Kaggle specs, URLs, presets, and credential 
         hfResolveUrl("Qwen/Qwen2.5-0.5B-Instruct", "config.json", "main", "https://huggingface.co/"),
         "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/resolve/main/config.json"
     )
-    hfSpec = HfRepoSpec("google/gemma-3-1b-it", "main", "/tmp/hf_cache_test", "tok123", "https://huggingface.co")
+    hfSpec = HfRepoSpec("google/gemma-3-1b-it", "main", file.tempDir() + "/hf_cache_test", "tok123", "https://huggingface.co")
     assertEq(hfSpec.repoId, "google/gemma-3-1b-it")
     assertTrue(hfSpec.snapshotDir().contains("google--gemma-3-1b-it"))
     hfPresets = hfOpenWeightPresets()
@@ -118,7 +118,7 @@ test "hub: providers, HuggingFace & Kaggle specs, URLs, presets, and credential 
 
     # Kaggle helpers
     assertTrue(len(kaggleDefaultCacheDir()) > 0)
-    kSpec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it/2", "/tmp/kg_cache_test")
+    kSpec = parseKaggleHandle("google/gemma-3/transformers/gemma-3-1b-it/2", file.tempDir() + "/kg_cache_test")
     assertEq(kSpec.owner, "google")
     assertEq(kSpec.modelSlug, "gemma-3")
     assertEq(kSpec.framework, "transformers")
@@ -165,46 +165,49 @@ test "hub: hfDownloadFile & hfSnapshotDownload over local mock HTTP server" {
     ep = "http://127.0.0.1:" + str(port)
     cacheRoot = file.tempDir().replace("\\", "/") + "/up_ml_hf_dl_test_" + str(os.pid())
     spec = HfRepoSpec("acme/tiny-lm", "main", cacheRoot, "hf_secret_tok", ep)
+    cfgPath = ""
+    snapDir = ""
+    try {
+        # 1. Successful file download with nested subdir + Bearer auth header verification
+        cfgBytes = bytes.fromStr("{\"hidden_size\":16,\"vocab_size\":64}")
+        srv1 = up serveOneHttpBytes(lfd, "200 OK", cfgBytes)
+        cfgPath = hfDownloadFile(spec, "nested/config.json", true)
+        req1 = down srv1
+        assertTrue(file.exists(cfgPath))
+        assertEq(file.readAll(cfgPath), "{\"hidden_size\":16,\"vocab_size\":64}")
+        assertTrue(req1.contains("/acme/tiny-lm/resolve/main/nested/config.json"))
+        assertTrue(req1.contains("Bearer hf_secret_tok"))
 
-    # 1. Successful file download with nested subdir + Bearer auth header verification
-    cfgBytes = bytes.fromStr("{\"hidden_size\":16,\"vocab_size\":64}")
-    srv1 = up serveOneHttpBytes(lfd, "200 OK", cfgBytes)
-    cfgPath = hfDownloadFile(spec, "nested/config.json", true)
-    req1 = down srv1
-    assertTrue(file.exists(cfgPath))
-    assertEq(file.readAll(cfgPath), "{\"hidden_size\":16,\"vocab_size\":64}")
-    assertTrue(req1.contains("/acme/tiny-lm/resolve/main/nested/config.json"))
-    assertTrue(req1.contains("Bearer hf_secret_tok"))
+        # 2. Cache hit when forceDownload=false (no server request needed)
+        cachedPath = hfDownloadFile(spec, "nested/config.json", false)
+        assertEq(cachedPath, cfgPath)
 
-    # 2. Cache hit when forceDownload=false (no server request needed)
-    cachedPath = hfDownloadFile(spec, "nested/config.json", false)
-    assertEq(cachedPath, cfgPath)
+        # 3. hfSnapshotDownload downloads missing file while reusing cached file
+        tokBytes = bytes.fromStr("{\"version\":\"1.0\"}")
+        srv2 = up serveOneHttpBytes(lfd, "200 OK", tokBytes)
+        snapDir = hfSnapshotDownload(spec, ["nested/config.json", "tokenizer.json"], false)
+        _ = down srv2
+        assertEq(file.readAll(snapDir + "/tokenizer.json"), "{\"version\":\"1.0\"}")
 
-    # 3. hfSnapshotDownload downloads missing file while reusing cached file
-    tokBytes = bytes.fromStr("{\"version\":\"1.0\"}")
-    srv2 = up serveOneHttpBytes(lfd, "200 OK", tokBytes)
-    snapDir = hfSnapshotDownload(spec, ["nested/config.json", "tokenizer.json"], false)
-    _ = down srv2
-    assertEq(file.readAll(snapDir + "/tokenizer.json"), "{\"version\":\"1.0\"}")
+        # 4. Empty body triggers error and cleans up .part file
+        srv3 = up serveOneHttpBytes(lfd, "200 OK", bytes.alloc(0))
+        threwEmpty = false
+        try { _ = hfDownloadFile(spec, "empty.bin", true) } catch e { threwEmpty = true }
+        _ = down srv3
+        assertTrue(threwEmpty)
+        assertFalse(file.exists(spec.localFilePath("empty.bin.part")))
 
-    # 4. Empty body triggers error and cleans up .part file
-    srv3 = up serveOneHttpBytes(lfd, "200 OK", bytes.alloc(0))
-    threwEmpty = false
-    try { _ = hfDownloadFile(spec, "empty.bin", true) } catch _e { threwEmpty = true }
-    _ = down srv3
-    assertTrue(threwEmpty)
-    assertFalse(file.exists(spec.localFilePath("empty.bin.part")))
-
-    # 5. Non-2xx HTTP status triggers error
-    srv4 = up serveOneHttpBytes(lfd, "404 Not Found", bytes.fromStr("missing"))
-    threw404 = false
-    try { _ = hfDownloadFile(spec, "missing.safetensors", true) } catch _e { threw404 = true }
-    _ = down srv4
-    assertTrue(threw404)
-
-    _ = net.closeFd(lfd)
-    _ = file.remove(cfgPath)
-    _ = file.remove(snapDir + "/tokenizer.json")
+        # 5. Non-2xx HTTP status triggers error
+        srv4 = up serveOneHttpBytes(lfd, "404 Not Found", bytes.fromStr("missing"))
+        threw404 = false
+        try { _ = hfDownloadFile(spec, "missing.safetensors", true) } catch e { threw404 = true }
+        _ = down srv4
+        assertTrue(threw404)
+    } finally {
+        _ = net.closeFd(lfd)
+        if cfgPath != "" && file.exists(cfgPath) { _ = file.remove(cfgPath) }
+        if snapDir != "" && file.exists(snapDir + "/tokenizer.json") { _ = file.remove(snapDir + "/tokenizer.json") }
+    }
 }
 
 test "hub: kaggleDownloadModel native tar.gz and zip extraction, caching, auth, and path-traversal safety" {
@@ -213,77 +216,83 @@ test "hub: kaggleDownloadModel native tar.gz and zip extraction, caching, auth, 
     assertTrue(port > 0)
     prevEp = os.env("UP_ML_KAGGLE_ENDPOINT")
     _ = os.setEnv("UP_ML_KAGGLE_ENDPOINT", "http://127.0.0.1:" + str(port))
-
     cacheRoot = file.tempDir().replace("\\", "/") + "/up_ml_kg_dl_test_" + str(os.pid())
+    outTarDir = ""
+    outZipDir = ""
+    try {
+        # 1. Native tar.gz extraction (including nested directory + binary payload + Basic auth header)
+        tarNames = ["config.json", "weights/tiny.bin"]
+        binPayload = bytes.alloc(8)
+        for i in range(8) { binPayload.set(i, i * 17) }
+        tarContents = [bytes.fromStr("{\"arch\":\"gemma\"}"), binPayload]
+        tgzArchive = compress.gzipCompressBytes(compress.tarPack(tarNames, tarContents), 6)
 
-    # 1. Native tar.gz extraction (including nested directory + binary payload + Basic auth header)
-    tarNames = ["config.json", "weights/tiny.bin"]
-    binPayload = bytes.alloc(8)
-    for i in range(8) { binPayload.set(i, i * 17) }
-    tarContents = [bytes.fromStr("{\"arch\":\"gemma\"}"), binPayload]
-    tgzArchive = compress.gzipCompressBytes(compress.tarPack(tarNames, tarContents), 6)
+        specTar = KaggleModelSpec("google", "tiny-gemma", "transformers", "v1-tar", 1, cacheRoot, "alice", "key99")
+        srvTar = up serveOneHttpBytes(lfd, "200 OK", tgzArchive)
+        outTarDir = kaggleDownloadModel(specTar, true)
+        reqTar = down srvTar
+        assertTrue(reqTar.contains("/api/v1/models/google/tiny-gemma/transformers/v1-tar/1/download"))
+        assertTrue(reqTar.contains("Authorization: Basic "))
+        assertEq(file.readAll(outTarDir + "/config.json"), "{\"arch\":\"gemma\"}")
+        gotBin = file.readBytes(outTarDir + "/weights/tiny.bin")
+        assertEq(gotBin.len(), 8)
+        assertEq(int(gotBin.get(3)), 51)
+        assertFalse(file.exists(outTarDir + "/archive.tar.gz"))
 
-    specTar = KaggleModelSpec("google", "tiny-gemma", "transformers", "v1-tar", 1, cacheRoot, "alice", "key99")
-    srvTar = up serveOneHttpBytes(lfd, "200 OK", tgzArchive)
-    outTarDir = kaggleDownloadModel(specTar, true)
-    reqTar = down srvTar
-    assertTrue(reqTar.contains("/api/v1/models/google/tiny-gemma/transformers/v1-tar/1/download"))
-    assertTrue(reqTar.contains("Authorization: Basic "))
-    assertEq(file.readAll(outTarDir + "/config.json"), "{\"arch\":\"gemma\"}")
-    gotBin = file.readBytes(outTarDir + "/weights/tiny.bin")
-    assertEq(gotBin.len(), 8)
-    assertEq(int(gotBin.get(3)), 51)
-    assertFalse(file.exists(outTarDir + "/archive.tar.gz"))
+        # 2. Cache hit when config.json already exists and forceDownload=false
+        cachedTarDir = kaggleDownloadModel(specTar, false)
+        assertEq(cachedTarDir, outTarDir)
 
-    # 2. Cache hit when config.json already exists and forceDownload=false
-    cachedTarDir = kaggleDownloadModel(specTar, false)
-    assertEq(cachedTarDir, outTarDir)
+        # 3. Native zip extraction fallback
+        zipNames = ["config.json", "sub/tokenizer.json"]
+        zipContents = [bytes.fromStr("{\"arch\":\"qwen\"}"), bytes.fromStr("{\"vocab\":32}")]
+        zipArchive = compress.zipPack(zipNames, zipContents, 6)
 
-    # 3. Native zip extraction fallback
-    zipNames = ["config.json", "sub/tokenizer.json"]
-    zipContents = [bytes.fromStr("{\"arch\":\"qwen\"}"), bytes.fromStr("{\"vocab\":32}")]
-    zipArchive = compress.zipPack(zipNames, zipContents, 6)
+        specZip = KaggleModelSpec("qwen-lm", "tiny-qwen", "transformers", "v1-zip", 1, cacheRoot, "bob", "key77")
+        srvZip = up serveOneHttpBytes(lfd, "200 OK", zipArchive)
+        outZipDir = kaggleDownloadModel(specZip, true)
+        _ = down srvZip
+        assertEq(file.readAll(outZipDir + "/config.json"), "{\"arch\":\"qwen\"}")
+        assertEq(file.readAll(outZipDir + "/sub/tokenizer.json"), "{\"vocab\":32}")
 
-    specZip = KaggleModelSpec("qwen-lm", "tiny-qwen", "transformers", "v1-zip", 1, cacheRoot, "bob", "key77")
-    srvZip = up serveOneHttpBytes(lfd, "200 OK", zipArchive)
-    outZipDir = kaggleDownloadModel(specZip, true)
-    _ = down srvZip
-    assertEq(file.readAll(outZipDir + "/config.json"), "{\"arch\":\"qwen\"}")
-    assertEq(file.readAll(outZipDir + "/sub/tokenizer.json"), "{\"vocab\":32}")
+        # 4. Path traversal entry in archive is rejected
+        badArchive = compress.zipPack(["../escape.txt"], [bytes.fromStr("evil")], 0)
+        specTrav = KaggleModelSpec("evil", "trav", "transformers", "v1", 1, cacheRoot, "bob", "key77")
+        srvTrav = up serveOneHttpBytes(lfd, "200 OK", badArchive)
+        threwTrav = false
+        try { _ = kaggleDownloadModel(specTrav, true) } catch e { threwTrav = true }
+        _ = down srvTrav
+        assertTrue(threwTrav)
 
-    # 4. Path traversal entry in archive is rejected
-    badArchive = compress.zipPack(["../escape.txt"], [bytes.fromStr("evil")], 0)
-    specTrav = KaggleModelSpec("evil", "trav", "transformers", "v1", 1, cacheRoot, "bob", "key77")
-    srvTrav = up serveOneHttpBytes(lfd, "200 OK", badArchive)
-    threwTrav = false
-    try { _ = kaggleDownloadModel(specTrav, true) } catch _e { threwTrav = true }
-    _ = down srvTrav
-    assertTrue(threwTrav)
+        # 5. Corrupt/non-archive payload throws extraction error
+        specBad = KaggleModelSpec("acme", "corrupt", "transformers", "v1", 1, cacheRoot, "bob", "key77")
+        srvBad = up serveOneHttpBytes(lfd, "200 OK", bytes.fromStr("not-an-archive"))
+        threwBad = false
+        try { _ = kaggleDownloadModel(specBad, true) } catch e { threwBad = true }
+        _ = down srvBad
+        assertTrue(threwBad)
 
-    # 5. Corrupt/non-archive payload throws extraction error
-    specBad = KaggleModelSpec("acme", "corrupt", "transformers", "v1", 1, cacheRoot, "bob", "key77")
-    srvBad = up serveOneHttpBytes(lfd, "200 OK", bytes.fromStr("not-an-archive"))
-    threwBad = false
-    try { _ = kaggleDownloadModel(specBad, true) } catch _e { threwBad = true }
-    _ = down srvBad
-    assertTrue(threwBad)
-
-    # 6. Non-2xx HTTP status throws download error
-    spec403 = KaggleModelSpec("acme", "gated", "transformers", "v1", 1, cacheRoot, "bob", "key77")
-    srv403 = up serveOneHttpBytes(lfd, "403 Forbidden", bytes.fromStr("denied"))
-    threw403 = false
-    try { _ = kaggleDownloadModel(spec403, true) } catch _e { threw403 = true }
-    _ = down srv403
-    assertTrue(threw403)
-
-    if prevEp == "" {
-        _ = os.unsetEnv("UP_ML_KAGGLE_ENDPOINT")
-    } else {
-        _ = os.setEnv("UP_ML_KAGGLE_ENDPOINT", prevEp)
+        # 6. Non-2xx HTTP status throws download error
+        spec403 = KaggleModelSpec("acme", "gated", "transformers", "v1", 1, cacheRoot, "bob", "key77")
+        srv403 = up serveOneHttpBytes(lfd, "403 Forbidden", bytes.fromStr("denied"))
+        threw403 = false
+        try { _ = kaggleDownloadModel(spec403, true) } catch e { threw403 = true }
+        _ = down srv403
+        assertTrue(threw403)
+    } finally {
+        if prevEp == "" {
+            _ = os.unsetEnv("UP_ML_KAGGLE_ENDPOINT")
+        } else {
+            _ = os.setEnv("UP_ML_KAGGLE_ENDPOINT", prevEp)
+        }
+        _ = net.closeFd(lfd)
+        if outTarDir != "" {
+            _ = file.remove(outTarDir + "/config.json")
+            _ = file.remove(outTarDir + "/weights/tiny.bin")
+        }
+        if outZipDir != "" {
+            _ = file.remove(outZipDir + "/config.json")
+            _ = file.remove(outZipDir + "/sub/tokenizer.json")
+        }
     }
-    _ = net.closeFd(lfd)
-    _ = file.remove(outTarDir + "/config.json")
-    _ = file.remove(outTarDir + "/weights/tiny.bin")
-    _ = file.remove(outZipDir + "/config.json")
-    _ = file.remove(outZipDir + "/sub/tokenizer.json")
 }

@@ -9,12 +9,14 @@ import Tensor, mlComputeSize from tensor_core
 ## @param shape Dimension sizes along each axis.
 ## @return Formatted shape string.
 func mlFormatShape(shape: List<int>) -> str {
-    out = "["
+    sb = StrBuf()
+    sb.append("[")
     for i in range(len(shape)) {
-        if i > 0 { out += ", " }
-        out += str(shape[i])
+        if i > 0 { sb.append(", ") }
+        sb.appendInt(shape[i])
     }
-    return out + "]"
+    sb.append("]")
+    return sb.str()
 }
 
 ## Format a standardized diagnostic message containing the layer/op name, expected shape, and actual shape.
@@ -119,14 +121,14 @@ func tensorDeserializeBytes(raw: Bytes, requiresGrad: bool = false, dev: Device 
 ## @return JSON string representation.
 func tensorToJson(t: Tensor) -> str {
     sb = StrBuf()
-    sb.append("{\"dtype\":\"")
-    sb.append(json.escape(t.dtype))
-    sb.append("\",\"device\":\"")
-    sb.append(json.escape(t.device.toStr()))
-    sb.append("\",\"shape\":[")
+    sb.append("{\"dtype\":")
+    sb.append(json.quote(t.dtype))
+    sb.append(",\"device\":")
+    sb.append(json.quote(t.device.toStr()))
+    sb.append(",\"shape\":[")
     for i in range(len(t.shape)) {
         if i > 0 { sb.append(",") }
-        sb.append(str(t.shape[i]))
+        sb.appendInt(t.shape[i])
     }
     sb.append("],\"data\":[")
     for i in range(len(t.data)) {

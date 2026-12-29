@@ -2,36 +2,41 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(rootDir, "dist");
 const ssrDir = path.join(rootDir, ".ssr");
 const cacheDir = path.join(rootDir, ".cache");
 const SITE_URL = "https://ml.uplang.dev";
-const UPX_RELEASE_URL =
+const UPTRANS_RELEASE_URL =
   process.env.UPTRANS_DOWNLOAD_URL ||
-  process.env.UPX_DOWNLOAD_URL ||
-  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.11/uptrans-linux-x86_64";
+  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.14/uptrans-linux-x86_64";
 
 function isExecutable(p) {
-  try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; }
+  try { fs.accessSync(p, process.platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK); return true; } catch { return false; }
 }
 
 async function resolveBundler() {
+  const isWin = process.platform === "win32";
+  const binName = isWin ? "uptrans.exe" : "uptrans";
   const candidates = [
     process.env.UPTRANS_BIN,
-    process.env.UPX_BIN,
-    path.join(os.homedir(), ".local/bin/uptrans"),
-    path.join(cacheDir, "uptrans"),
-    "/usr/local/bin/uptrans",
+    path.join(os.homedir(), ".local", "bin", binName),
+    isWin && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "up", "bin", binName) : null,
+    path.join(cacheDir, binName),
+    isWin ? null : "/usr/local/bin/uptrans",
   ].filter(Boolean);
   for (const c of candidates) {
     if (isExecutable(c)) return c;
   }
+  try {
+    const found = execFileSync(isWin ? "where" : "which", [binName], { encoding: "utf8" }).split(/\r?\n/)[0].trim();
+    if (found && isExecutable(found)) return found;
+  } catch {}
   fs.mkdirSync(cacheDir, { recursive: true });
   const target = path.join(cacheDir, "uptrans");
-  const resp = await fetch(UPX_RELEASE_URL, { redirect: "follow" });
+  const resp = await fetch(UPTRANS_RELEASE_URL, { redirect: "follow" });
   if (!resp.ok) throw new Error("Failed to download uptrans: " + resp.status);
   fs.writeFileSync(target, Buffer.from(await resp.arrayBuffer()), { mode: 0o755 });
   fs.chmodSync(target, 0o755);
@@ -215,14 +220,20 @@ function verifyNoEntityLeaks(srcDir, distRoot) {
     const dm = js.match(doubleEsc);
     if (dm) failures.push(`${path.relative(rootDir, f)}: double-escaped entity in JS (${dm[0]})`);
     // Catch literal HTML entities embedded in prose/UI strings (excluding single-entity HTML escaper tokens like "&amp;")
-    const uiEnt = /"(?:[^"\\]|\\.)*(?:&(?:amp|lt|gt|quot|apos|nbsp|mdash|ndash|middot|copy|rarr|larr|times|bull|hellip);)(?:[^"\\]|\\.)*"/g;
+    const uiEnt = /"(?:[^"\\\n\r]|\\.)*(?:&(?:amp|lt|gt|quot|apos|nbsp|mdash|ndash|middot|copy|rarr|larr|times|bull|hellip);)(?:[^"\\\n\r]|\\.)*"/g;
     const escToken = /^"&(?:amp|lt|gt|quot|apos);"$/;
-    let match;
-    while ((match = uiEnt.exec(js)) !== null) {
-      if (!escToken.test(match[0])) {
-        failures.push(`${path.relative(rootDir, f)}: literal HTML entity in JS UI string (${match[0].slice(0, 80)})`);
-        break;
+    const rtShimLine = /htmlEscape:\s*\(s\)\s*=>/;
+    for (const line of js.split(/\r?\n/)) {
+      if (rtShimLine.test(line)) continue;
+      let match;
+      uiEnt.lastIndex = 0;
+      while ((match = uiEnt.exec(line)) !== null) {
+        if (!escToken.test(match[0])) {
+          failures.push(`${path.relative(rootDir, f)}: literal HTML entity in JS UI string (${match[0].slice(0, 80)})`);
+          break;
+        }
       }
+      if (failures.length > 0) break;
     }
   }
 

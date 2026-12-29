@@ -3,6 +3,7 @@
 import file
 import http
 import os
+import path
 import json
 import Device from device
 import CompactLlmModel, loadCompactLlm from llm
@@ -152,15 +153,7 @@ func hfDownloadFile(spec: HfRepoSpec, filename: str, forceDownload: bool = false
     }
     snapDir = spec.snapshotDir()
     file.mkdirAll(snapDir)
-    # Create nested parent directories when filename contains "/"
-    if filename.contains("/") {
-        parts = filename.split("/")
-        cur = snapDir
-        for i in range(len(parts) - 1) {
-            cur = cur + "/" + parts[i]
-            file.mkdirAll(cur)
-        }
-    }
+    file.mkdirAll(path.dir(dst))
     url = spec.fileUrl(filename)
     tmp = dst + ".part"
     headers = Map<str, str>()

@@ -668,14 +668,18 @@ func llmGenerateSampled(model: LlmModel, promptIds: List<int>, maxNewTokens: int
 
 # ==================== Compact BF16/F32 Production HuggingFace LLM Runner ====================
 
-## Precompute a 65536 entry BF16-to-float lookup table for fast packed matvec execution.
+var gBf16LutCache: List<float> = List<float>()
+
+## Precompute a 65536 entry BF16-to-float lookup table for fast packed matvec execution (cached).
 ## @return Lookup table mapping 16 bit BF16 integers to float values.
 func buildBf16Lut() -> List<float> {
+    if len(gBf16LutCache) == 65536 { return gBf16LutCache }
     lut = listFill(65536, 0.0)
     for i in range(65536) {
-        lut[i] = math.bitsToF32(i << 16)
+        lut[i] = math.bitsToBf16(i)
     }
-    return lut
+    gBf16LutCache = lut
+    return gBf16LutCache
 }
 
 ## Compute a matrix-vector product directly over raw BF16 or F32 weight bytes.
@@ -790,7 +794,7 @@ class CompactLlmModel {
         this.cfg = cfg
         this.device = dev
         this.isBf16 = isBf16
-        this.lut = buildBf16Lut()
+        this.lut = isBf16 ? buildBf16Lut() : List<float>()
         this.embedBytes = embedBytes
         this.finalNorm = finalNorm
         this.lmHeadBytes = lmHeadBytes
