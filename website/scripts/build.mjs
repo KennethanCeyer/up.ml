@@ -11,7 +11,13 @@ const cacheDir = path.join(rootDir, ".cache");
 const SITE_URL = "https://ml.uplang.dev";
 const UPTRANS_RELEASE_URL =
   process.env.UPTRANS_DOWNLOAD_URL ||
-  "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.16/uptrans-linux-x86_64";
+  `https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.18/${uptransAssetName()}`;
+
+function uptransAssetName() {
+  if (process.platform === "win32") return "uptrans-windows-x86_64.exe";
+  if (process.platform === "darwin") return process.arch === "arm64" ? "uptrans-darwin-aarch64" : "uptrans-darwin-x86_64";
+  return process.arch === "arm64" ? "uptrans-linux-aarch64" : "uptrans-linux-x86_64";
+}
 
 function isExecutable(p) {
   try { fs.accessSync(p, process.platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK); return true; } catch { return false; }
@@ -35,7 +41,7 @@ async function resolveBundler() {
     if (found && isExecutable(found)) return found;
   } catch {}
   fs.mkdirSync(cacheDir, { recursive: true });
-  const target = path.join(cacheDir, "uptrans");
+  const target = path.join(cacheDir, binName);
   const resp = await fetch(UPTRANS_RELEASE_URL, { redirect: "follow" });
   if (!resp.ok) throw new Error("Failed to download uptrans: " + resp.status);
   fs.writeFileSync(target, Buffer.from(await resp.arrayBuffer()), { mode: 0o755 });
