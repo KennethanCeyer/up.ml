@@ -2507,7 +2507,7 @@ Returns: TopKResult containing values tensor and indices list.
 
 ### `func Tensor.sortTensor(dim: int = -1, descending: bool = false) -> TopKResult`
 
-Sort elements along axis dim in ascending or descending order.
+Sort elements along axis dim in ascending or descending order in O(N log N).
 
 Parameters:
 

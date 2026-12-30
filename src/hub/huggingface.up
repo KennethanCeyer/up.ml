@@ -166,7 +166,7 @@ func hfDownloadFile(spec: HfRepoSpec, filename: str, forceDownload: bool = false
         throw Error("hfDownloadFile: failed to download " + url + " (HTTP " + str(status) + "). Set HF_TOKEN for gated repos.")
     }
     raw = file.readBytesRange(tmp, 0, 1)
-    if raw.len() == 0 {
+    if raw.isEmpty() {
         file.remove(tmp)
         throw Error("hfDownloadFile: downloaded empty file from " + url)
     }

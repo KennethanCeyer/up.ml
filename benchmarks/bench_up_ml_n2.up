@@ -29,13 +29,8 @@ func readRssMb() -> float {
 
 func median(xs: List<float>) -> float {
     arr = xs.clone()
-    n = len(arr)
-    for i in range(n) {
-        for j in range(i + 1, n) {
-            if arr[j] < arr[i] { tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp }
-        }
-    }
-    return arr[n / 2]
+    arr.sort()
+    return arr[len(arr) / 2]
 }
 
 func detList(n: int, salt: int, scale: float) -> List<float> {

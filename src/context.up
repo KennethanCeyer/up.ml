@@ -9,21 +9,12 @@ import Tensor, mlComputeSize, mlComputeStrides from tensor_core
 ## @return Precision-rounded scalar value.
 func quantizeAutocast(x: float, dtype: str = "fp32") -> float {
     if dtype == "fp32" || x == 0.0 { return x }
-    ax = abs(x)
     if dtype == "bf16" {
-        # 7-bit mantissa precision (~1/128 relative step)
-        exp2 = floor(math.log(ax) / math.log(2.0))
-        step = math.pow(2.0, exp2 - 7.0)
-        if step <= 0.0 { return x }
-        return round(x / step) * step
+        return math.bitsToBf16(math.bf16ToBits(x))
     }
     if dtype == "fp16" {
-        # 10-bit mantissa precision, clamped to FP16 finite range
         clamped = math.clamp(x, -65504.0, 65504.0)
-        exp2 = floor(math.log(abs(clamped)) / math.log(2.0))
-        step = math.pow(2.0, exp2 - 10.0)
-        if step <= 0.0 { return clamped }
-        return round(clamped / step) * step
+        return math.bitsToF16(math.f16ToBits(clamped))
     }
     return x
 }

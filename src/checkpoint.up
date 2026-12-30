@@ -186,8 +186,13 @@ class CheckpointManager {
         written = saveSafetensorsF32(tmpWPath, allNames, allShapes, allDatas)
         rawBytes = file.readBytes(tmpWPath)
         chk = upGraphChecksum(rawBytes)
-        _ = file.writeBytes(wPath, rawBytes)
-        _ = file.remove(tmpWPath)
+        if !file.rename(tmpWPath, wPath) {
+            if file.exists(wPath) { _ = file.remove(wPath) }
+            if !file.rename(tmpWPath, wPath) {
+                _ = file.writeBytes(wPath, rawBytes)
+                _ = file.remove(tmpWPath)
+            }
+        }
 
         bundle.meta.weightsFile = wPath
         bundle.meta.checksum = chk

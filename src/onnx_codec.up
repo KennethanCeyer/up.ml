@@ -435,7 +435,7 @@ func onnxDecodeValueInfo(data: Bytes) -> GraphTensorSpec {
 ## @param data Raw .onnx Protobuf bytes.
 ## @return Parsed ModelGraph.
 func importFromOnnxBytes(data: Bytes) -> ModelGraph {
-    if data.len() == 0 {
+    if data.isEmpty() {
         throw Error("importFromOnnxBytes: empty ONNX buffer")
     }
     r = UpBinReader(data)

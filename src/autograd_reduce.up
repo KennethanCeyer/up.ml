@@ -368,11 +368,50 @@ func Tensor.topk(k: int, dim: int = -1, largest: bool = true) -> TopKResult {
     return TopKResult(mlDynTensor(outShape, outVals, false, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>()), outIdxs)
 }
 
-## Sort elements along axis dim in ascending or descending order.
+## Sort elements along axis dim in ascending or descending order in O(N log N).
 ## @param dim Axis along which to sort.
 ## @param descending Sort descending when true, ascending when false.
 ## @return TopKResult with sorted values tensor and permutation indices.
 func Tensor.sortTensor(dim: int = -1, descending: bool = false) -> TopKResult {
-    d = mlNormDim(dim, len(this.shape))
-    return this.topk(this.shape[d], d, descending)
+    nd = len(this.shape)
+    d = mlNormDim(dim, nd)
+    outer = 1; for i in range(d) { outer *= this.shape[i] }
+    axisLen = this.shape[d]
+    inner = 1; for i in range(d + 1, nd) { inner *= this.shape[i] }
+    outShape = this.shape.clone()
+    outVals = listFill(outer * axisLen * inner, 0.0)
+    outIdxs = listFill(outer * axisLen * inner, 0)
+    for o in range(outer) {
+        for inn in range(inner) {
+            base = o * axisLen * inner + inn
+            vals = listFill(axisLen, 0.0)
+            idxs = listFill(axisLen, 0)
+            for j in range(axisLen) {
+                vals[j] = this.data[base + j * inner]
+                idxs[j] = j
+            }
+            if descending {
+                idxs.sort((a: int, b: int) => {
+                    va = vals[a]; vb = vals[b]
+                    if va > vb { return -1 }
+                    if va < vb { return 1 }
+                    return a - b
+                })
+            } else {
+                idxs.sort((a: int, b: int) => {
+                    va = vals[a]; vb = vals[b]
+                    if va < vb { return -1 }
+                    if va > vb { return 1 }
+                    return a - b
+                })
+            }
+            for a in range(axisLen) {
+                srcIdx = idxs[a]
+                dst = (o * axisLen + a) * inner + inn
+                outVals[dst] = vals[srcIdx]
+                outIdxs[dst] = srcIdx
+            }
+        }
+    }
+    return TopKResult(mlDynTensor(outShape, outVals, false, DynOp.Leaf, List<Tensor>(), List<int>(), List<float>()), outIdxs)
 }

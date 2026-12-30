@@ -132,8 +132,19 @@ func main() {
     }
   }
 
-  const devMod = await import(pathToFileURL(path.join(jsOutDir, "device.js")).href);
-  const webDevStr = devMod.deviceAuto().toStr();
+  // In Node.js, uptrans os.platform() reports the host OS ('linux'/'macos'/'windows'),
+  // while browsers (where process is undefined) report 'web'. Force web mode here to
+  // exercise the browser deviceAuto() placement path inside Node parity verification.
+  const prevForceWeb = process.env.UP_ML_FORCE_WEB;
+  let webDevStr = "";
+  try {
+    process.env.UP_ML_FORCE_WEB = "1";
+    const devMod = await import(pathToFileURL(path.join(jsOutDir, "device.js")).href);
+    webDevStr = devMod.deviceAuto().toStr();
+  } finally {
+    if (prevForceWeb === undefined) delete process.env.UP_ML_FORCE_WEB;
+    else process.env.UP_ML_FORCE_WEB = prevForceWeb;
+  }
   if (webDevStr !== "web:0") {
     throw new Error(`Expected web deviceAuto().toStr() == "web:0", got "${webDevStr}"`);
   }

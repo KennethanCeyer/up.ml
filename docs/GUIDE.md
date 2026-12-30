@@ -10,11 +10,11 @@ Add `up.ml` to your project with [upkg](https://upkg.uplang.dev):
 up pkg add up.ml
 ```
 
-Or declare it in `upkg.toml` (requires `up` v0.5.14+):
+Or declare it in `upkg.toml` (requires `up` v0.5.16+):
 
 ```toml
 [toolchain]
-up = "0.5.14"
+up = "0.5.16"
 
 [dependencies]
 "up.ml" = "0.1.0"
